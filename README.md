@@ -106,8 +106,9 @@
 | PDF / docx → TXT | PyMuPDF / python-docx | 只取文字：PDF 按页、docx 含段落与表格；扫描件会提示需要 OCR |
 | docx → Markdown | python-docx | 保留标题层级、项目/编号列表、粗斜体与表格 |
 | PDF 页码提取 | PyMuPDF | 按 `1-3,5` 抽页组成新 PDF，顺序按填写顺序、重复页只取一次 |
+| PDF 内嵌图片 | PyMuPDF | 逐页导出页面里的图片，同一图片对象只导出一份 |
 
-网页/桌面版：拖入 `.pdf` 选 `docx`，或拖入 `.docx` 选 `pdf`；PDF 还可选「每页拆分 PDF」（产物在 `data/output/<文件名>-split/`）、「每页转 PNG」（`<文件名>-pages/`，150 DPI）、「合并为一个 PDF」（一次选多份 PDF，产物 `<第一份文件名>-合并.pdf`）、「提取页码范围」（填 `1-3,5`，产物 `<文件名>-提取.pdf`）或「提取文本 TXT」。docx 同样可选 `txt` 提取段落与表格文字，或选 `md` 转成 Markdown（标题、列表、表格都保留）。多张图片一起选中并选 `pdf`，会按选择顺序合成一个多页 PDF。
+网页/桌面版：拖入 `.pdf` 选 `docx`，或拖入 `.docx` 选 `pdf`；PDF 还可选「每页拆分 PDF」（产物在 `data/output/<文件名>-split/`）、「每页转 PNG」（`<文件名>-pages/`，150 DPI）、「合并为一个 PDF」（一次选多份 PDF，产物 `<第一份文件名>-合并.pdf`）、「提取页码范围」（填 `1-3,5`，产物 `<文件名>-提取.pdf`）、「提取内嵌图片」（产物在 `<文件名>-图片/`）或「提取文本 TXT」。docx 同样可选 `txt` 提取段落与表格文字，或选 `md` 转成 Markdown（标题、列表、表格都保留）。多张图片一起选中并选 `pdf`，会按选择顺序合成一个多页 PDF。
 
 命令行：
 
@@ -123,6 +124,8 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 封面.pdf 正文.pdf 附录.pdf pdf-merge
 # 提取指定页码为新 PDF（1 基，支持区间与多段）
 .venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf pdf-range --pages 1-3,5
+# 提取 PDF 页面里的内嵌图片
+.venv\Scripts\python.exe src\interfaces\cli.py convert 图文.pdf pdf-images
 .venv\Scripts\python.exe src\interfaces\cli.py convert 图1.png 图2.jpg 图3.webp pdf
 # 提取纯文本
 .venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf txt
@@ -132,7 +135,7 @@
 ```
 
 - 文件按魔数识别，不看扩展名（改名的 docx / PDF 也能正确判断真实格式）。
-- PDF 拆分/逐页转图/页码提取/合并/提取文本用 PyMuPDF（pdf2docx 已带），逐页处理并推进进度；加密 PDF 会提示先解除密码，失败不残留半成品目录；页码提取支持中英文逗号、顿号与空格分隔，区间倒序、0、越界都会给中文提示，重复页只取一次；扫描件没有文本层时提示需要 OCR，不产出空文件。docx 提取文本按段落顺序，表格逐行用 Tab 分隔；docx 转 Markdown 会按正文顺序输出标题、列表、粗斜体与管道表格，表格内的 `|` 会转义。
+- PDF 拆分/逐页转图/页码提取/合并/提取文本/提取图片用 PyMuPDF（pdf2docx 已带），逐页处理并推进进度；加密 PDF 会提示先解除密码，失败不残留半成品目录；提取图片按页面对象去重，同一张图在多页复用只导出一次，小于 16×16 的遮罩碎片会跳过；页码提取支持中英文逗号、顿号与空格分隔，区间倒序、0、越界都会给中文提示，重复页只取一次；扫描件没有文本层时提示需要 OCR，不产出空文件。docx 提取文本按段落顺序，表格逐行用 Tab 分隔；docx 转 Markdown 会按正文顺序输出标题、列表、粗斜体与管道表格，表格内的 `|` 会转义。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。未找到时错误提示会给出配置方法。
 - macOS / Linux：需系统安装 LibreOffice（macOS：`brew install --cask libreoffice`；Ubuntu/Debian：`sudo apt install libreoffice-writer`）。
@@ -191,7 +194,7 @@
 | --- | --- | --- |
 | 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF 互转，可输出多尺寸 ICO 图标；质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif） |
 | 音视频 | MP4 / MKV / WebM / MOV 互转；视频转 GIF / 动图 WebP；提取为 MP3 / WAV / FLAC / M4A / OGG；音频互转；四套编码预设；多音轨与字幕保留；音频响度标准化（-16 LUFS）；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；GIF/WebP 为 480px/12fps 无声） |
-| 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取；多份 PDF 合并；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
+| 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取 / 提取内嵌图片；多份 PDF 合并；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
 | 数据 | CSV / TSV / JSON / JSONL / XLSX 互转，编码探测、表头样式、多工作表 | 已可用（openpyxl） |
 | 压缩 | ZIP / 7Z / TAR / TAR.GZ / TAR.XZ 压缩与解压；单文件 GZ / XZ / BZ2 解压；RAR 只读解压；加密包密码（ZIP ZipCrypto/AES、7Z、RAR） | 已可用（跨平台中文名互通、Zip Slip/路径穿越防护、Mac 元数据剥离、失败不残留、压缩按条目真实进度） |
 
@@ -214,13 +217,13 @@
 .venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端、HEIC/AVIF、合成 PDF、长边缩放、ICO（85 项）
 .venv\Scripts\python.exe tests\test_media.py     # 音视频域含多轨字幕、GIF/WebP、响度与截取（58 项）
 .venv\Scripts\python.exe tests\test_data.py      # 数据表格域（60 项）
-.venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码提取（72 项）
+.venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码/图片提取（80 项）
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
-.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码、ICO（121 项）
+.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片、ICO（126 项）
 ```
 
-七套合计 487 项（另加 3 项冒烟，共 490）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
+七套合计 500 项（另加 3 项冒烟，共 503）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
 
 ## 打包
 

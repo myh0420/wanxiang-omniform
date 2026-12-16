@@ -364,7 +364,59 @@ check("失败不残留提取文件",
       set(OUT.glob(f"{PREFIX}_三页-提取*")) == before_fail,
       str(sorted(p.name for p in set(OUT.glob(f"{PREFIX}_三页-提取*")) - before_fail)))
 
-print("\n=== 12. 临时目录与跨进程锁文件 ===")
+print("\n=== 12. PDF 提取内嵌图片 ===")
+import io  # noqa: E402
+from PIL import Image  # noqa: E402
+
+img_targets = [t.ext for t in svc.targets_for(multi)]
+check("PDF 目标含 pdf-images", "pdf-images" in img_targets, str(img_targets))
+
+red_buf = io.BytesIO()
+Image.new("RGB", (120, 80), (220, 40, 40)).save(red_buf, format="PNG")
+blue_buf = io.BytesIO()
+Image.new("RGB", (200, 100), (40, 80, 220)).save(blue_buf, format="JPEG")
+
+pic_pdf = TMP / f"{PREFIX}_带图.pdf"
+pd = fitz.open()
+p1 = pd.new_page()
+p1.insert_image(fitz.Rect(40, 40, 160, 120), stream=red_buf.getvalue())
+xref = p1.get_images(full=True)[0][0]
+p2 = pd.new_page()
+p2.insert_image(fitz.Rect(40, 40, 240, 140), stream=blue_buf.getvalue())
+p3 = pd.new_page()
+p3.insert_image(fitz.Rect(40, 40, 160, 120), xref=xref)   # 复用同一图片对象
+pd.save(str(pic_pdf))
+pd.close()
+
+job_i = run_convert([pic_pdf], Format("pdf-images", DOCUMENT))
+pics_dir = job_i.output if job_i and job_i.status == "done" else None
+check("图片提取任务完成", pics_dir is not None and pics_dir.is_dir(),
+      f"{job_i.status if job_i else 'no job'} | {job_i.error if job_i else ''}")
+check("输出为 -图片 目录",
+      pics_dir is not None and pics_dir.name == f"{PREFIX}_带图-图片", str(pics_dir))
+if pics_dir and pics_dir.is_dir():
+    files = sorted(pics_dir.glob("*"))
+    check("同一 xref 只导出一份（共 2 张）", len(files) == 2,
+          str([p.name for p in files]))
+    sizes = set()
+    for f in files:
+        with Image.open(f) as im:
+            sizes.add(im.size)
+    check("导出图片可读且尺寸保留", sizes == {(120, 80), (200, 100)}, str(sizes))
+    check("文件名带页号", all(p.name.startswith("p") for p in files),
+          str([p.name for p in files]))
+
+before_fail_img = set(OUT.glob(f"{PREFIX}_三页-图片*"))
+job_i2 = run_convert([multi], Format("pdf-images", DOCUMENT))
+check("纯文字 PDF 给出可读拒绝",
+      job_i2 is not None and job_i2.status == "failed"
+      and "没有可提取" in (job_i2.error or ""),
+      str(job_i2.error if job_i2 else ""))
+check("失败不残留空图片目录",
+      set(OUT.glob(f"{PREFIX}_三页-图片*")) == before_fail_img,
+      str(sorted(p.name for p in set(OUT.glob(f"{PREFIX}_三页-图片*")) - before_fail_img)))
+
+print("\n=== 13. 临时目录与跨进程锁文件 ===")
 lo_after = set(TMP_ROOT.glob("omniform_lo_*"))
 check("LibreOffice 临时工作目录已清理（无新增残留）",
       lo_after == lo_before, str(sorted(p.name for p in lo_after - lo_before)))

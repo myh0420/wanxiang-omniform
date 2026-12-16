@@ -20,6 +20,7 @@ const TARGET_LABELS = {
   'pdf-pages': { zh: '每页转 PNG', en: 'Pages to PNG' },
   'pdf-merge': { zh: '合并为一个 PDF', en: 'Merge into one PDF' },
   'pdf-range': { zh: '提取页码范围', en: 'Extract page range' },
+  'pdf-images': { zh: '提取内嵌图片', en: 'Extract embedded images' },
   pdf: { zh: 'PDF', en: 'PDF' },
   ico: { zh: '图标 ICO', en: 'Icon ICO' },
 };

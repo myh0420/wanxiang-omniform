@@ -881,6 +881,40 @@ if view and view.get("status") == "done":
           code == 200 and "png" in data.get("targets", [])
           and "ico" not in data.get("targets", []), str(data)[:160])
 
+print("\n=== 20. PDF 提取内嵌图片 ===")
+code, data = get_json("/api/targets?ext=pdf&count=1")
+check("PDF 目标列表含 pdf-images",
+      code == 200 and "pdf-images" in data.get("targets", []), str(data)[:160])
+
+pic_buf = _io.BytesIO()
+Image.new("RGB", (140, 90), (220, 60, 60)).save(pic_buf, format="PNG")
+try:
+    import pymupdf
+    d = pymupdf.open()
+    page = d.new_page()
+    page.insert_image(pymupdf.Rect(40, 40, 180, 130), stream=pic_buf.getvalue())
+    pic_pdf_blob = d.tobytes()
+    d.close()
+except ImportError:
+    pic_pdf_blob = b""
+
+if pic_pdf_blob:
+    before = upload_dirs()
+    code, data, _ = post_convert(f"{PREFIX}_带图.pdf", pic_pdf_blob, "pdf-images")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 提取内嵌图片完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        out_dir = OUT / view["output"]
+        files = sorted(out_dir.glob("*")) if out_dir.is_dir() else []
+        check("Web 产物为含图片的目录", len(files) >= 1,
+              str([p.name for p in files]))
+        if files:
+            with Image.open(files[0]) as im:
+                check("Web 导出图片可读", im.size == (140, 90), str(im.size))
+    check("提取图片后上传目录已清理", wait_clean(before), str(upload_dirs()))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

@@ -213,6 +213,8 @@ class DocumentEngine:
                 return self._extract_pdf_pages(
                     job, Path(src), Path(output), preset.get("pages")
                 )
+            if target_ext == "pdf-images":
+                return self._extract_pdf_images(job, Path(src), Path(output))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -370,6 +372,61 @@ class DocumentEngine:
                 picked.close()
         finally:
             doc.close()
+        return Result.success(output)
+
+    def _extract_pdf_images(self, job: Job, src: Path,
+                            output: Path) -> Result:
+        """提取页面内嵌图片：同一 xref 只导出一次，文件名带首次出现页号。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "提取 PDF 图片需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再提取图片。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可提取图片的页面。")
+
+            output.mkdir(parents=True, exist_ok=True)
+            seen: set[int] = set()
+            count = 0
+            for page_no in range(total):
+                page = doc.load_page(page_no)
+                for index, info in enumerate(page.get_images(full=True), start=1):
+                    xref = info[0]
+                    if xref in seen:
+                        continue
+                    seen.add(xref)
+                    try:
+                        data = doc.extract_image(xref)
+                    except Exception:
+                        continue
+                    if not data or not data.get("image"):
+                        continue
+                    # 略过 1×1 / 极小遮罩，避免导出一堆无意义碎片
+                    if data.get("width", 0) < 16 or data.get("height", 0) < 16:
+                        continue
+                    ext = (data.get("ext") or "bin").lower()
+                    name = f"p{page_no + 1:02d}-img{index:02d}.{ext}"
+                    (output / name).write_bytes(data["image"])
+                    count += 1
+                job.progress = (page_no + 1) / total
+
+            if count == 0:
+                return Result.failure(
+                    "这个 PDF 没有可提取的内嵌图片（纯文字 PDF，或页面是矢量内容）。"
+                )
+        finally:
+            doc.close()
+
         return Result.success(output)
 
     def _extract_text(self, job: Job, src: Path, output: Path) -> Result:

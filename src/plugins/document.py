@@ -27,6 +27,7 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-pages", DOCUMENT),   # 每页导出 PNG
                     Format("pdf-merge", DOCUMENT),   # 多份 PDF 合并为一份
                     Format("pdf-range", DOCUMENT),   # 提取指定页码为新 PDF
+                    Format("pdf-images", DOCUMENT),  # 提取页面内嵌图片
                     Format("txt", DOCUMENT)]         # 提取文本层
         if src.ext == "docx":
             return [Format("pdf", DOCUMENT),
@@ -36,8 +37,9 @@ class DocumentConverter(BaseConverter):
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
         target_ext = job.target_format.ext
-        if target_ext in ("pdf-split", "pdf-pages"):
-            suffix = "-split" if target_ext == "pdf-split" else "-pages"
+        if target_ext in ("pdf-split", "pdf-pages", "pdf-images"):
+            suffix = {"pdf-split": "-split", "pdf-pages": "-pages",
+                      "pdf-images": "-图片"}[target_ext]
             output = self.storage.plan_output_dir(job.primary_source, suffix=suffix)
         elif target_ext == "pdf-merge":
             output = self.storage.plan_output(
