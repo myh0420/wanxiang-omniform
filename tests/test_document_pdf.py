@@ -301,7 +301,24 @@ check("提取失败不残留 txt 文件",
       not list(OUT.glob(f"{PREFIX}_无文本*")),
       str(list(OUT.glob(f"{PREFIX}_无文本*"))))
 
-print("\n=== 10. 临时目录与跨进程锁文件 ===")
+print("\n=== 10. docx → Markdown ===")
+md_targets = [t.ext for t in svc.targets_for(docx_path)]
+check("docx 目标含 md", "md" in md_targets, str(md_targets))
+
+job_md = run_convert([docx_path], Format("md", DOCUMENT))
+check("docx 转 Markdown 完成",
+      job_md is not None and job_md.status == "done"
+      and job_md.output is not None and job_md.output.suffix == ".md",
+      f"{job_md.status if job_md else 'no job'} | {job_md.error if job_md else ''}")
+if job_md and job_md.status == "done" and job_md.output:
+    md = job_md.output.read_text(encoding="utf-8")
+    check("标题转为一级标题", md.startswith("# 万象 OmniForm 文档测试"), repr(md[:60]))
+    check("表格转为管道表格",
+          "| 项目 | 结果 |" in md and "| --- | --- |" in md
+          and "| 格式 | PDF |" in md, repr(md[-120:]))
+    check("正文段落保留", "这是中文段落" in md, repr(md[:160]))
+
+print("\n=== 11. 临时目录与跨进程锁文件 ===")
 lo_after = set(TMP_ROOT.glob("omniform_lo_*"))
 check("LibreOffice 临时工作目录已清理（无新增残留）",
       lo_after == lo_before, str(sorted(p.name for p in lo_after - lo_before)))

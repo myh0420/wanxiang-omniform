@@ -714,6 +714,9 @@ class APIHandler(BaseHTTPRequestHandler):
         if ext == "txt" and src_category == "document":
             # txt 作为输出目标时只有文档域认它；普通 .txt 源仍按未知格式处理
             return Format("txt", "document")
+        if ext == "md" and src_category == "document":
+            # Markdown 输出目标，同样不改变 .md 源的未知格式定位
+            return Format("md", "document")
         src = svc.detector.EXT_MAP.get(ext)
         if src is None:
             return None

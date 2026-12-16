@@ -460,6 +460,27 @@ if pdf_name:
 check("docx→pdf 结束后上传目录已清理",
       wait_clean(before_uploads), str(upload_dirs()))
 
+# docx → Markdown
+code, data = get_json("/api/targets?ext=docx&count=1")
+check("docx 目标查询含 md",
+      code == 200 and "md" in data.get("targets", []), str(data)[:120])
+_md_buf = io.BytesIO()
+_md_doc = Document()
+_md_doc.add_heading("声纹档案", 0)
+_md_doc.add_paragraph("转成 Markdown 的正文。")
+_md_doc.save(_md_buf)
+code, md_data, _ = post_convert(f"{PREFIX}_doc2md.docx", _md_buf.getvalue(), "md")
+md_view = wait_job(md_data.get("job_id")) if md_data.get("job_id") else None
+check("Web docx 转 Markdown 完成",
+      code == 200 and bool(md_view) and md_view.get("status") == "done",
+      str(md_view or md_data)[:160])
+if md_view and md_view.get("status") == "done":
+    md_path = OUT / md_view["output"]
+    md_text = md_path.read_text(encoding="utf-8") if md_path.is_file() else ""
+    check("Web Markdown 标题与正文正确",
+          md_text.startswith("# 声纹档案") and "转成 Markdown 的正文。" in md_text,
+          repr(md_text[:120]))
+
 srv_code, _ = get_raw("/app.js")
 check("前端脚本可正常获取", srv_code == 200)
 

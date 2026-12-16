@@ -68,6 +68,11 @@ def cmd_convert(args) -> None:
     ):
         # PDF / docx 提取文本
         target = Format("txt", "document")
+    elif ext == "md" and all(
+        svc.detector.detect(s).category == "document" for s in sources
+    ):
+        # docx 转 Markdown
+        target = Format("md", "document")
     else:
         known = svc.detector.EXT_MAP.get(ext)
         target = Format(ext, known.category) if known else Format(ext, "image")

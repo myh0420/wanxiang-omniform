@@ -26,6 +26,62 @@ _SOFFICE_LOCK = threading.Lock()
 _SOFFICE_LOCK_TIMEOUT = 240.0
 
 
+class _Markdown:
+    """docx 结构 → Markdown 的小工具，避免把格式判断塞进主流程。"""
+
+    @staticmethod
+    def inline(para) -> str:
+        """拼段落内文本：粗体/斜体用 Markdown 标记，保留原有顺序。"""
+        parts = []
+        for run in para.runs:
+            text = run.text
+            if not text:
+                continue
+            if run.bold:
+                text = f"**{text}**"
+            if run.italic:
+                text = f"*{text}*"
+            parts.append(text)
+        return "".join(parts).strip() or (para.text or "").strip()
+
+    @staticmethod
+    def heading_level(style_name: str) -> int:
+        name = (style_name or "").strip()
+        if name.lower() == "title":
+            return 1
+        if name.lower().startswith("heading "):
+            tail = name.split(" ", 1)[1]
+            if tail.isdigit():
+                return max(1, min(6, int(tail)))
+        return 0
+
+    @staticmethod
+    def list_marker(style_name: str) -> str:
+        name = (style_name or "").lower()
+        if "list number" in name:
+            return "1. "
+        if "list bullet" in name or name == "list paragraph":
+            return "- "
+        return ""
+
+    @staticmethod
+    def table(table) -> str:
+        rows = []
+        for row in table.rows:
+            cells = [(c.text or "").replace("\n", "<br>").replace("|", r"\|").strip()
+                     for c in row.cells]
+            if any(cells):
+                rows.append(cells)
+        if not rows:
+            return ""
+        width = max(len(r) for r in rows)
+        rows = [r + [""] * (width - len(r)) for r in rows]
+        lines = ["| " + " | ".join(rows[0]) + " |",
+                 "| " + " | ".join(["---"] * width) + " |"]
+        lines += ["| " + " | ".join(r) + " |" for r in rows[1:]]
+        return "\n".join(lines)
+
+
 def _lock_file(fh, timeout: float) -> None:
     deadline = time.monotonic() + timeout
     if os.name == "nt":
@@ -155,6 +211,8 @@ class DocumentEngine:
                 return self._merge_pdfs(job, Path(output))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
+            if target_ext == "md":
+                return self._docx_markdown(Path(src), Path(output))
             return Result.failure(
                 f"文档转换 {src.suffix.lstrip('.') or '未知'} → {target_ext} 暂未实现"
             )
@@ -311,6 +369,71 @@ class DocumentEngine:
         body = "\n".join(lines).strip()
         if not body:
             return Result.failure("docx 中没有可提取的文字内容。")
+        output.write_text(body + "\n", encoding="utf-8")
+        return Result.success(output)
+
+    @staticmethod
+    def _docx_markdown(src: Path, output: Path) -> Result:
+        """docx → Markdown：按正文顺序保留标题、列表、表格与粗斜体。"""
+        try:
+            from docx import Document
+            from docx.table import Table
+            from docx.text.paragraph import Paragraph
+        except ImportError:
+            return Result.failure(
+                "docx 转 Markdown 需要 python-docx，请先运行 安装依赖.bat / install.sh。"
+            )
+        try:
+            doc = Document(str(src))
+        except Exception as exc:
+            return Result.failure(
+                f"源文件不是有效的 docx 文档（无法读取正文结构）：{exc}"
+            )
+
+        blocks: list[str] = []
+        list_lines: list[str] = []
+        list_kind = ""
+
+        def flush_list() -> None:
+            nonlocal list_kind
+            if list_lines:
+                blocks.append("\n".join(list_lines))
+                list_lines.clear()
+            list_kind = ""
+
+        for child in doc.element.body.iterchildren():
+            tag = child.tag.rsplit("}", 1)[-1]
+            if tag == "p":
+                para = Paragraph(child, doc)
+                text = _Markdown.inline(para)
+                if not text:
+                    continue
+                style = (para.style.name if para.style else "") or ""
+                heading = _Markdown.heading_level(style)
+                if heading:
+                    flush_list()
+                    blocks.append("#" * heading + " " + text)
+                elif _Markdown.list_marker(style):
+                    marker = _Markdown.list_marker(style)
+                    # 项目符号与编号是两种列表，混在一起会被 Markdown 当成同一段
+                    if list_kind and list_kind != marker:
+                        flush_list()
+                    list_kind = marker
+                    list_lines.append(marker + text)
+                else:
+                    flush_list()
+                    blocks.append(text)
+            elif tag == "tbl":
+                flush_list()
+                table = Table(child, doc)
+                rendered = _Markdown.table(table)
+                if rendered:
+                    blocks.append(rendered)
+
+        flush_list()
+        body = "\n\n".join(blocks).strip()
+        if not body:
+            return Result.failure("docx 中没有可转换的正文内容。")
         output.write_text(body + "\n", encoding="utf-8")
         return Result.success(output)
 
