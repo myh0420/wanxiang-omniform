@@ -99,6 +99,8 @@ def cmd_convert(args) -> None:
         preset["max_edge"] = args.max_edge
     if getattr(args, "pages", None):
         preset["pages"] = args.pages
+    if getattr(args, "rotate", None) is not None:
+        preset["rotate"] = args.rotate
     if getattr(args, "sheet", None):
         preset["sheet"] = args.sheet
     if getattr(args, "password", None):
@@ -163,6 +165,10 @@ def main() -> None:
     p_conv.add_argument(
         "--pages", default=None,
         help="pdf-range 目标：要提取的页码，如 1-3,5（从 1 开始）",
+    )
+    p_conv.add_argument(
+        "--rotate", type=int, default=None,
+        help="pdf-rotate 目标：顺时针旋转角度（90 / 180 / 270）",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

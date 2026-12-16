@@ -933,6 +933,34 @@ if view and view.get("status") == "done":
           md_text.startswith("| 名称 | 数量 |") and "A\\|B" in md_text,
           repr(md_text[:100]))
 
+print("\n=== 22. PDF 页面旋转 ===")
+code, data = get_json("/api/targets?ext=pdf&count=1")
+check("PDF 目标列表含 pdf-rotate",
+      code == 200 and "pdf-rotate" in data.get("targets", []), str(data)[:160])
+
+if pdf_blobs:
+    code, data, _ = post_convert(f"{PREFIX}_旋转.pdf", pdf_blobs[0], "pdf-rotate",
+                                 extra_fields={"rotate": "180"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PDF 旋转完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        rot_path = OUT / view["output"]
+        doc = pymupdf.open(str(rot_path))
+        rotation = doc[0].rotation
+        doc.close()
+        check("Web 旋转产物为 180° 且命名 -旋转.pdf",
+              rotation == 180 and rot_path.name == f"{PREFIX}_旋转-旋转.pdf",
+              f"{rotation} {rot_path.name}")
+
+    code, data, _ = post_convert(f"{PREFIX}_错角度.pdf", pdf_blobs[0], "pdf-rotate",
+                                 extra_fields={"rotate": "45"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 非法旋转角度返回可读错误",
+          bool(view) and view.get("status") == "failed"
+          and "90 / 180 / 270" in view.get("error", ""), str(view)[:160])
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

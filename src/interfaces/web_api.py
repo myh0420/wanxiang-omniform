@@ -652,6 +652,9 @@ class APIHandler(BaseHTTPRequestHandler):
         pages = (fields.get("pages") or "").strip()
         if pages:
             preset["pages"] = pages                  # PDF 目标：页码，如 1-3,5
+        rotate = (fields.get("rotate") or "").strip()
+        if rotate:
+            preset["rotate"] = rotate                # PDF 目标：顺时针旋转角度
         if target.category == MEDIA:
             preset["cancel_event"] = threading.Event()   # 供 /api/cancel 置位
         if target.category == ARCHIVE:

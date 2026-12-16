@@ -20,6 +20,7 @@ const TARGET_LABELS = {
   'pdf-pages': { zh: '每页转 PNG', en: 'Pages to PNG' },
   'pdf-merge': { zh: '合并为一个 PDF', en: 'Merge into one PDF' },
   'pdf-range': { zh: '提取页码范围', en: 'Extract page range' },
+  'pdf-rotate': { zh: '旋转 PDF', en: 'Rotate PDF' },
   'pdf-images': { zh: '提取内嵌图片', en: 'Extract embedded images' },
   pdf: { zh: 'PDF', en: 'PDF' },
   ico: { zh: '图标 ICO', en: 'Icon ICO' },
@@ -173,6 +174,7 @@ function selectTarget(target) {
   $('trimRow').hidden = !MEDIA_TARGETS.includes(target);
   $('pageRangeRow').hidden = target !== 'pdf-range';
   if (target !== 'pdf-range') $('pageRange').value = '';
+  $('rotateRow').hidden = target !== 'pdf-rotate';
   if (!MEDIA_TARGETS.includes(target)) {
     $('trimStart').value = '';
     $('trimEnd').value = '';
@@ -194,6 +196,7 @@ function renderTargets() {
   $('loudnormRow').hidden = true;
   $('trimRow').hidden = true;
   $('pageRangeRow').hidden = true;
+  $('rotateRow').hidden = true;
   $('passwordRow').hidden = true;
   if (!state.targets.length) {
     box.innerHTML = `<span style="font-size:12px;color:var(--ink-3)">${escapeHtml(state.reason || (state.lang === 'en' ? 'Unsupported format' : '暂不支持该格式'))}</span>`;
@@ -282,6 +285,9 @@ async function submitJob(tid, entries, target) {
   if (maxEdge) form.append('max_edge', maxEdge);
   const pages = $('pageRange') && $('pageRange').value.trim();
   if (pages) form.append('pages', pages);
+  if (state.selectedTarget === 'pdf-rotate') {
+    form.append('rotate', $('rotateAngle').value || '90');
+  }
     form.append('password', ($('password') && $('password').value) || '');
     const res = await fetch('/api/convert', { method: 'POST', body: form });
     const data = await res.json();

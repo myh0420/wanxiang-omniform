@@ -416,7 +416,47 @@ check("失败不残留空图片目录",
       set(OUT.glob(f"{PREFIX}_三页-图片*")) == before_fail_img,
       str(sorted(p.name for p in set(OUT.glob(f"{PREFIX}_三页-图片*")) - before_fail_img)))
 
-print("\n=== 13. 临时目录与跨进程锁文件 ===")
+print("\n=== 13. PDF 页面旋转 ===")
+rot_targets = [t.ext for t in svc.targets_for(multi)]
+check("PDF 目标含 pdf-rotate", "pdf-rotate" in rot_targets, str(rot_targets))
+
+job_rot = run_convert([multi], Format("pdf-rotate", DOCUMENT), {"rotate": "90"})
+rot_out = job_rot.output if job_rot and job_rot.status == "done" else None
+check("顺时针旋转 90° 完成",
+      rot_out is not None and rot_out.is_file(),
+      f"{job_rot.status if job_rot else 'no job'} | {job_rot.error if job_rot else ''}")
+check("产物为 <源名>-旋转.pdf",
+      rot_out is not None and rot_out.name == f"{PREFIX}_三页-旋转.pdf", str(rot_out))
+if rot_out and rot_out.is_file():
+    d = fitz.open(str(rot_out))
+    rotations = [p.rotation for p in d]
+    text = "".join(p.get_text() for p in d)
+    d.close()
+    check("所有页面 rotation 均为 90°", rotations == [90, 90, 90], str(rotations))
+    check("旋转后文字仍保留", "Page 1" in text and "Page 3" in text, repr(text[:40]))
+
+    job_rot2 = run_convert([rot_out], Format("pdf-rotate", DOCUMENT), {"rotate": "90"})
+    rot_out2 = job_rot2.output if job_rot2 and job_rot2.status == "done" else None
+    if rot_out2 and rot_out2.is_file():
+        d = fitz.open(str(rot_out2))
+        rotations2 = [p.rotation for p in d]
+        d.close()
+        check("原有旋转基础上累加（90 + 90 = 180）",
+              rotations2 == [180, 180, 180], str(rotations2))
+    else:
+        check("原有旋转基础上累加（90 + 90 = 180）", False,
+              str(job_rot2.error if job_rot2 else "no job"))
+
+job_rot_bad = run_convert([multi], Format("pdf-rotate", DOCUMENT), {"rotate": "45"})
+check("非法角度被拒绝", job_rot_bad is not None and job_rot_bad.status == "failed"
+      and "90 / 180 / 270" in (job_rot_bad.error or ""),
+      str(job_rot_bad.error if job_rot_bad else ""))
+job_rot_none = run_convert([multi], Format("pdf-rotate", DOCUMENT), {})
+check("未选角度被拒绝", job_rot_none is not None and job_rot_none.status == "failed"
+      and "90 / 180 / 270" in (job_rot_none.error or ""),
+      str(job_rot_none.error if job_rot_none else ""))
+
+print("\n=== 14. 临时目录与跨进程锁文件 ===")
 lo_after = set(TMP_ROOT.glob("omniform_lo_*"))
 check("LibreOffice 临时工作目录已清理（无新增残留）",
       lo_after == lo_before, str(sorted(p.name for p in lo_after - lo_before)))

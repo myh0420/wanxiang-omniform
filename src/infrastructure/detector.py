@@ -54,6 +54,7 @@ class HeaderDetector:
         "pdf-pages": Format("pdf-pages", "document"),
         "pdf-merge": Format("pdf-merge", "document"),   # 伪目标：合并 PDF
         "pdf-range": Format("pdf-range", "document"),   # 伪目标：按页码提取
+        "pdf-rotate": Format("pdf-rotate", "document"), # 伪目标：页面旋转
         "pdf-images": Format("pdf-images", "document"), # 伪目标：提取内嵌图片
         # 数据表格域（纯文本格式靠扩展名识别；xlsx 先经 ZIP 魔数再读内部结构）
         "xlsx": Formats.XLSX, "csv": Formats.CSV, "tsv": Formats.TSV,

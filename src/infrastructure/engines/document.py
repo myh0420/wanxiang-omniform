@@ -215,6 +215,10 @@ class DocumentEngine:
                 )
             if target_ext == "pdf-images":
                 return self._extract_pdf_images(job, Path(src), Path(output))
+            if target_ext == "pdf-rotate":
+                return self._rotate_pdf(
+                    job, Path(src), Path(output), preset.get("rotate")
+                )
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -370,6 +374,42 @@ class DocumentEngine:
                 picked.save(str(output), garbage=3, deflate=True)
             finally:
                 picked.close()
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _rotate_pdf(self, job: Job, src: Path, output: Path, angle) -> Result:
+        """整份 PDF 顺时针旋转：在原页面 rotation 上累加，保留已有旋转。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 旋转需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        raw = str(angle if angle is not None else "").strip()
+        try:
+            degrees = int(raw)
+        except (TypeError, ValueError):
+            degrees = 0
+        if degrees not in (90, 180, 270):
+            return Result.failure("请选择旋转角度：90 / 180 / 270。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再旋转。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可旋转的页面。")
+            for page_no in range(total):
+                page = doc.load_page(page_no)
+                page.set_rotation((page.rotation + degrees) % 360)
+                job.progress = (page_no + 1) / total
+            doc.save(str(output), garbage=3, deflate=True)
         finally:
             doc.close()
         return Result.success(output)
