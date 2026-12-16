@@ -80,6 +80,8 @@ def cmd_convert(args) -> None:
         preset["trim_start"] = args.start
     if getattr(args, "end", None) is not None:
         preset["trim_end"] = args.end
+    if getattr(args, "max_edge", None) is not None:
+        preset["max_edge"] = args.max_edge
     if getattr(args, "sheet", None):
         preset["sheet"] = args.sheet
     if getattr(args, "password", None):
@@ -136,6 +138,10 @@ def main() -> None:
     p_conv.add_argument(
         "--end", type=float, default=None,
         help="截取终点（秒），省略则到片尾",
+    )
+    p_conv.add_argument(
+        "--max-edge", type=int, default=None,
+        help="图片目标：长边缩放到指定像素（等比、不放大），如 1920",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

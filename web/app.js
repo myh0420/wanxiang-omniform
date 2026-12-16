@@ -12,6 +12,7 @@ const ARCHIVE_OUTPUTS = ['zip', '7z', 'tar', 'tar.gz', 'tar.xz'];
 const VIDEO_TARGETS = ['mp4', 'mkv', 'webm', 'mov'];
 const AUDIO_TARGETS = ['mp3', 'wav', 'flac', 'm4a', 'ogg'];
 const MEDIA_TARGETS = [...VIDEO_TARGETS, ...AUDIO_TARGETS, 'gif'];
+const IMAGE_TARGETS = ['png', 'jpg', 'webp', 'tiff', 'bmp', 'heic', 'avif'];
 const MEDIA_ORDER = ['mp4', 'mkv', 'webm', 'mov', 'mp3', 'wav', 'flac', 'm4a', 'ogg'];
 const TARGET_LABELS = {
   unzip: { zh: '解压到文件夹', en: 'Extract to folder' },
@@ -161,6 +162,8 @@ function selectTarget(target) {
   chip.classList.add('selected');
   // 图片显示质量滑块，视频显示编码预设，解压显示密码框（可留空），其他隐藏
   $('qualityRow').hidden = !['png', 'jpg', 'webp', 'gif', 'tiff', 'bmp', 'heic', 'avif'].includes(target);
+  $('sizeRow').hidden = !IMAGE_TARGETS.includes(target);
+  if (!IMAGE_TARGETS.includes(target)) $('maxEdge').value = '';
   $('profileRow').hidden = !VIDEO_TARGETS.includes(target);
   $('loudnormRow').hidden = !AUDIO_TARGETS.includes(target);
   $('trimRow').hidden = !MEDIA_TARGETS.includes(target);
@@ -180,6 +183,7 @@ function renderTargets() {
   box.innerHTML = '';
   state.selectedTarget = null;
   $('qualityRow').hidden = true;
+  $('sizeRow').hidden = true;
   $('profileRow').hidden = true;
   $('loudnormRow').hidden = true;
   $('trimRow').hidden = true;
@@ -267,6 +271,8 @@ async function submitJob(tid, entries, target) {
   const trimEnd = $('trimEnd') && $('trimEnd').value.trim();
   if (trimStart) form.append('trim_start', trimStart);
   if (trimEnd) form.append('trim_end', trimEnd);
+  const maxEdge = $('maxEdge') && $('maxEdge').value.trim();
+  if (maxEdge) form.append('max_edge', maxEdge);
     form.append('password', ($('password') && $('password').value) || '');
     const res = await fetch('/api/convert', { method: 'POST', body: form });
     const data = await res.json();

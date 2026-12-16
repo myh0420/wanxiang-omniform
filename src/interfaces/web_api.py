@@ -646,6 +646,9 @@ class APIHandler(BaseHTTPRequestHandler):
             raw = (fields.get(key) or "").strip()
             if raw:
                 preset[key] = raw                   # 引擎负责数字校验与越界钳制
+        max_edge = (fields.get("max_edge") or "").strip()
+        if max_edge:
+            preset["max_edge"] = max_edge            # 图片目标：长边像素
         if target.category == MEDIA:
             preset["cancel_event"] = threading.Event()   # 供 /api/cancel 置位
         if target.category == ARCHIVE:

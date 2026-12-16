@@ -431,5 +431,45 @@ if one and one.status == "done" and one.output and one.output.exists():
     doc.close()
     check("单张图片 PDF 为 1 页", pages == 1, str(pages))
 
+print("\n=== 19. 图片长边缩放 ===")
+resize_src = TMP / "resize_big.png"
+Image.new("RGB", (800, 600), (30, 120, 200)).save(resize_src)
+
+jid = svc.convert_one(resize_src, Formats.JPEG, preset={"quality": 85, "max_edge": 400})
+svc.wait_all()
+job = svc.status(jid)
+size = Image.open(job.output).size if job and job.status == "done" and job.output else None
+check("长边 400 等比缩放到 400×300", size == (400, 300), str(size))
+
+jid = svc.convert_one(resize_src, Formats.JPEG, preset={"quality": 85, "max_edge": 1000})
+svc.wait_all()
+job = svc.status(jid)
+size = Image.open(job.output).size if job and job.status == "done" and job.output else None
+check("目标比原图大时不放大", size == (800, 600), str(size))
+
+resize_gif = TMP / "resize_anim.gif"
+resize_frames = [Image.new("RGB", (64, 64), c).convert("P", palette=Image.ADAPTIVE)
+                 for c in ((255, 0, 0), (0, 255, 0), (0, 0, 255))]
+resize_frames[0].save(resize_gif, save_all=True, append_images=resize_frames[1:],
+                      duration=100, loop=0)
+jid = svc.convert_one(resize_gif, Formats.WEBP, preset={"max_edge": 32})
+svc.wait_all()
+job = svc.status(jid)
+if job and job.status == "done" and job.output:
+    with Image.open(job.output) as im:
+        frames, size = im.n_frames, im.size
+    check("动图缩放后保留全部帧", frames == 3, str(frames))
+    check("动图逐帧等比缩放（64×64 → 32×32）", size == (32, 32), str(size))
+else:
+    check("动图缩放后保留全部帧", False, str(job.error if job else "no job"))
+    check("动图逐帧等比缩放（64×64 → 32×32）", False, "")
+
+jid = svc.convert_one(resize_src, Formats.JPEG, preset={"max_edge": 0})
+svc.wait_all()
+job = svc.status(jid)
+check("非法长边给出可读拒绝",
+      job is not None and job.status == "failed"
+      and "16–10000" in (job.error or ""), str(job.error if job else ""))
+
 print(f"\n=== 结果：{passed} 通过 / {failed} 失败 ===")
 sys.exit(1 if failed else 0)

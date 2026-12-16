@@ -748,6 +748,32 @@ if gif_src.is_file():
             got = 0.0
         check("Web 片段时长约 1 秒", abs(got - 1.0) <= 0.2, f"{got:.2f}")
 
+print("\n=== 16. 图片长边缩放 ===")
+code, page = 0, ""
+try:
+    conn = _conn()
+    conn.request("GET", "/")
+    resp = conn.getresponse()
+    page = resp.read().decode("utf-8", "replace")
+    code = resp.status
+finally:
+    conn.close()
+check("界面含长边像素输入", code == 200 and 'id="maxEdge"' in page, str(code))
+check("输入框有中文说明", "长边像素" in page, "")
+
+resize_src = TMP / f"{PREFIX}_big.png"
+Image.new("RGB", (640, 480), (40, 110, 210)).save(resize_src)
+code, data, _ = post_convert(f"{PREFIX}_big.png", resize_src.read_bytes(), "jpg",
+                             extra_fields={"max_edge": "160"})
+view = wait_job(data.get("job_id")) if data.get("job_id") else None
+check("Web 缩放转换完成",
+      code == 200 and bool(view) and view.get("status") == "done",
+      str(view or data)[:160])
+if view and view.get("status") == "done":
+    with Image.open(OUT / view["output"]) as im:
+        size = im.size
+    check("Web 产物缩放到 160×120", size == (160, 120), str(size))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

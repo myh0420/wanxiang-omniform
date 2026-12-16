@@ -54,6 +54,10 @@ class PillowEngine:
         target_ext = job.target_format.ext.lower()
         quality = preset.get("quality", 85)
 
+        max_edge, edge_err = self._parse_max_edge(preset.get("max_edge"))
+        if edge_err:
+            return Result.failure(edge_err)
+
         if target_ext == "pdf":
             return self._save_pdf(job, output)
 
@@ -73,7 +77,7 @@ class PillowEngine:
                 frames = getattr(opened, "n_frames", 1) or 1
                 if frames > 1 and target_ext in _ANIMATED_TARGETS:
                     return self._save_animated(
-                        opened, ImageSequence, output, target_ext, quality
+                        opened, ImageSequence, output, target_ext, quality, max_edge
                     )
 
                 # 2) EXIF 方向转正（手机竖拍照片不处理会躺倒）
@@ -81,6 +85,9 @@ class PillowEngine:
                     img = ImageOps.exif_transpose(opened) or opened
                 except Exception:
                     img = opened
+
+                # 2.5) 指定长边时等比缩放（小图不放大，避免插值糊化）
+                img = self._resize_long_edge(img, max_edge)
 
                 # 3) 单帧：透明底转 JPEG 需要铺白底
                 if target_ext in ("jpg", "jpeg") and img.mode in ("RGBA", "P", "LA"):
@@ -115,6 +122,34 @@ class PillowEngine:
         return Result.success(output)
 
     # ------------------------------------------------------------------ 内部
+    @staticmethod
+    def _parse_max_edge(raw) -> tuple[int | None, str | None]:
+        """解析「长边像素」：留空表示不缩放，范围 16–10000。"""
+        if raw in (None, ""):
+            return None, None
+        try:
+            value = int(float(raw))
+        except (TypeError, ValueError):
+            return None, "长边像素必须是数字（例如 1920）。"
+        if not 16 <= value <= 10000:
+            return None, "长边像素需在 16–10000 之间。"
+        return value, None
+
+    @staticmethod
+    def _resize_long_edge(img, max_edge: int | None):
+        """按长边等比缩放；原图比目标还小则原样返回。"""
+        if not max_edge:
+            return img
+        from PIL import Image
+
+        width, height = img.size
+        longest = max(width, height)
+        if longest <= max_edge:
+            return img
+        ratio = max_edge / longest
+        size = (max(1, round(width * ratio)), max(1, round(height * ratio)))
+        return img.resize(size, Image.LANCZOS)
+
     @staticmethod
     def _save_pdf(job: Job, output: object) -> Result:
         """一张或多张图片合成 PDF：按 150 DPI 落页，透明区域铺白底。"""
@@ -162,12 +197,13 @@ class PillowEngine:
 
     @staticmethod
     def _save_animated(img, ImageSequence, output, target_ext: str,
-                       quality: int) -> Result:
+                       quality: int, max_edge: int | None = None) -> Result:
         """多帧写出：GIF 用调色板，WebP 用 RGB(A)；保留帧间隔与循环次数。"""
         from PIL import Image
 
         frames = []
         for frame in ImageSequence.Iterator(img):
+            frame = PillowEngine._resize_long_edge(frame, max_edge)
             if target_ext == "gif":
                 frames.append(frame.convert("P", palette=Image.ADAPTIVE)
                               if frame.mode not in ("P", "L") else frame.copy())
