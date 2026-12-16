@@ -58,6 +58,11 @@ def cmd_convert(args) -> None:
     ):
         # 视频转 GIF：gif 默认是图片格式，源为音视频时按 MEDIA 目标处理
         target = Format("gif", "media")
+    elif ext == "txt" and all(
+        svc.detector.detect(s).category == "document" for s in sources
+    ):
+        # PDF / docx 提取文本
+        target = Format("txt", "document")
     else:
         known = svc.detector.EXT_MAP.get(ext)
         target = Format(ext, known.category) if known else Format(ext, "image")

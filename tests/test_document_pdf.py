@@ -262,7 +262,46 @@ check("单个 PDF 合并被拒绝且原因可读",
       and "至少需要 2 个" in (job8.error or ""),
       str(job8.error if job8 else ""))
 
-print("\n=== 9. 临时目录与跨进程锁文件 ===")
+print("\n=== 9. 提取纯文本（PDF / docx → txt）===")
+pdf_targets = [t.ext for t in svc.targets_for(multi)]
+check("PDF 目标含 txt", "txt" in pdf_targets, str(pdf_targets))
+docx_targets = [t.ext for t in svc.targets_for(docx_path)]
+check("docx 目标含 txt", "txt" in docx_targets, str(docx_targets))
+
+job9 = run_convert([multi], Format("txt", DOCUMENT))
+check("PDF 提取文本完成", job9 is not None and job9.status == "done"
+      and job9.output is not None and job9.output.suffix == ".txt",
+      f"{job9.status if job9 else 'no job'} | {job9.error if job9 else ''}")
+if job9 and job9.status == "done" and job9.output:
+    text = job9.output.read_text(encoding="utf-8")
+    check("PDF 文本保留每页内容",
+          "Page 1" in text and "Page 3" in text, repr(text[:120]))
+
+job10 = run_convert([docx_path], Format("txt", DOCUMENT))
+check("docx 提取文本完成", job10 is not None and job10.status == "done"
+      and job10.output is not None,
+      f"{job10.status if job10 else 'no job'} | {job10.error if job10 else ''}")
+if job10 and job10.status == "done" and job10.output:
+    text = job10.output.read_text(encoding="utf-8")
+    check("docx 保留标题与正文",
+          "万象 OmniForm 文档测试" in text and "这是中文段落" in text, repr(text[:160]))
+    check("docx 表格按行提取",
+          "格式\tPDF" in text or ("格式" in text and "PDF" in text), repr(text[-80:]))
+
+blank_pdf = TMP / f"{PREFIX}_无文本.pdf"
+doc = fitz.open()
+doc.new_page()
+doc.save(str(blank_pdf))
+doc.close()
+job11 = run_convert([blank_pdf], Format("txt", DOCUMENT))
+check("无文本层 PDF 给出 OCR 提示", job11 is not None and job11.status == "failed"
+      and "OCR" in (job11.error or ""),
+      str(job11.error if job11 else ""))
+check("提取失败不残留 txt 文件",
+      not list(OUT.glob(f"{PREFIX}_无文本*")),
+      str(list(OUT.glob(f"{PREFIX}_无文本*"))))
+
+print("\n=== 10. 临时目录与跨进程锁文件 ===")
 lo_after = set(TMP_ROOT.glob("omniform_lo_*"))
 check("LibreOffice 临时工作目录已清理（无新增残留）",
       lo_after == lo_before, str(sorted(p.name for p in lo_after - lo_before)))

@@ -699,6 +699,9 @@ class APIHandler(BaseHTTPRequestHandler):
             return Formats.UNZIP
         if ext == "gif" and src_category == "media":
             return Format("gif", "media")
+        if ext == "txt" and src_category == "document":
+            # txt 作为输出目标时只有文档域认它；普通 .txt 源仍按未知格式处理
+            return Format("txt", "document")
         src = svc.detector.EXT_MAP.get(ext)
         if src is None:
             return None

@@ -153,6 +153,8 @@ class DocumentEngine:
                 return self._split_pdf(job, Path(src), Path(output), target_ext)
             if target_ext == "pdf-merge":
                 return self._merge_pdfs(job, Path(output))
+            if target_ext == "txt":
+                return self._extract_text(job, Path(src), Path(output))
             return Result.failure(
                 f"文档转换 {src.suffix.lstrip('.') or '未知'} → {target_ext} 暂未实现"
             )
@@ -239,6 +241,77 @@ class DocumentEngine:
             merged.save(str(output), garbage=3, deflate=True)
         finally:
             merged.close()
+        return Result.success(output)
+
+    def _extract_text(self, job: Job, src: Path, output: Path) -> Result:
+        """PDF / docx 提取纯文本：用于检索、喂给大模型或做翻译底稿。"""
+        suffix = src.suffix.lower().lstrip(".")
+        if suffix == "pdf":
+            return self._pdf_text(job, src, output)
+        if suffix == "docx":
+            return self._docx_text(src, output)
+        return Result.failure(f"暂不支持从 {suffix or '未知格式'} 提取文本")
+
+    def _pdf_text(self, job: Job, src: Path, output: Path) -> Result:
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 提取文本需要 PyMuPDF，请先运行 安装依赖.bat / install.sh 安装依赖。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再提取文本。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可提取的页面。")
+            chunks = []
+            for i in range(total):
+                text = doc.load_page(i).get_text("text")
+                if text.strip():
+                    chunks.append(text.rstrip())
+                job.progress = (i + 1) / total
+        finally:
+            doc.close()
+
+        body = "\n\n".join(chunks).strip()
+        if not body:
+            return Result.failure(
+                "PDF 没有可提取的文本层（可能是扫描件或纯图片），需要 OCR 才能识别。"
+            )
+        output.write_text(body + "\n", encoding="utf-8")
+        return Result.success(output)
+
+    @staticmethod
+    def _docx_text(src: Path, output: Path) -> Result:
+        try:
+            from docx import Document
+        except ImportError:
+            return Result.failure(
+                "docx 提取文本需要 python-docx，请先运行 安装依赖.bat / install.sh 安装依赖。"
+            )
+        try:
+            doc = Document(str(src))
+        except Exception as exc:
+            return Result.failure(
+                f"源文件不是有效的 docx 文档（无法读取正文结构）：{exc}"
+            )
+
+        lines = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+        for table in doc.tables:
+            for row in table.rows:
+                cells = [c.text.strip().replace("\n", " ") for c in row.cells]
+                if any(cells):
+                    lines.append("\t".join(cells))
+        body = "\n".join(lines).strip()
+        if not body:
+            return Result.failure("docx 中没有可提取的文字内容。")
+        output.write_text(body + "\n", encoding="utf-8")
         return Result.success(output)
 
     def _pdf_to_docx(self, src: Path, output: Path) -> Result:

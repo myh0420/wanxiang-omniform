@@ -25,9 +25,11 @@ class DocumentConverter(BaseConverter):
             return [Format("docx", DOCUMENT),
                     Format("pdf-split", DOCUMENT),   # 每页拆成独立 PDF
                     Format("pdf-pages", DOCUMENT),   # 每页导出 PNG
-                    Format("pdf-merge", DOCUMENT)]   # 多份 PDF 合并为一份
+                    Format("pdf-merge", DOCUMENT),   # 多份 PDF 合并为一份
+                    Format("txt", DOCUMENT)]         # 提取文本层
         if src.ext == "docx":
-            return [Format("pdf", DOCUMENT)]
+            return [Format("pdf", DOCUMENT),
+                    Format("txt", DOCUMENT)]         # 提取段落与表格文本
         return []
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:

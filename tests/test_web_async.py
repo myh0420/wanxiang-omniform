@@ -623,6 +623,22 @@ if pdf_blobs:
         check("Web 合并 PDF 共 2 页", pages == 2, str(pages))
     check("合并 PDF 上传目录已清理", wait_clean(before), str(upload_dirs()))
 
+# 文档提取文本：pdf 上传后目标选 txt
+code, data = get_json("/api/targets?ext=pdf&count=1")
+check("PDF 目标列表含 txt", code == 200 and "txt" in data.get("targets", []), str(data))
+if pdf_blobs:
+    before = upload_dirs()
+    code, data, _ = post_convert(f"{PREFIX}_提文本.pdf", pdf_blobs[0], "txt")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PDF 提取文本完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        txt_path = OUT / view["output"]
+        text = txt_path.read_text(encoding="utf-8") if txt_path.is_file() else ""
+        check("提取文本内容正确", "Web merge 1" in text, repr(text[:80]))
+    check("提取文本后上传目录已清理", wait_clean(before), str(upload_dirs()))
+
 # 视频 → GIF：gif 默认是图片目标，源为视频时必须解析成 MEDIA 目标
 gif_src = TMP / f"{PREFIX}_gif_src.mp4"
 r = subprocess.run([
