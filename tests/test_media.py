@@ -288,6 +288,50 @@ def main() -> int:
         check("未勾选时保持原响度", abs(lufs(plain_job.output) - before) <= 1.0,
               str(lufs(plain_job.output)))
 
+    print("\n=== 15. 截取片段（起止秒）===")
+
+    def media_duration(path: Path) -> float:
+        out = subprocess.run(
+            [FP, "-v", "error", "-show_entries", "format=duration",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, check=True,
+        )
+        return float(json.loads(out.stdout)["format"]["duration"])
+
+    jid = svc.convert([src_mp4], Format("mkv", MEDIA),
+                      preset={"trim_start": 0.5, "trim_end": 1.5, "quality": 85})
+    svc.wait_all()
+    trim_job = svc.status(jid)
+    check("截取 0.5–1.5 秒成功", trim_job is not None and trim_job.status == "done"
+          and trim_job.output is not None, str(trim_job.error if trim_job else "?"))
+    if trim_job and trim_job.status == "done" and trim_job.output:
+        got = media_duration(trim_job.output)
+        check("片段时长约 1 秒", abs(got - 1.0) <= 0.2, f"{got:.2f}")
+
+    jid = svc.convert([src_mp4], Format("mkv", MEDIA),
+                      preset={"trim_start": 1.2, "quality": 85})
+    svc.wait_all()
+    tail_job = svc.status(jid)
+    check("只给起点则截到片尾", tail_job is not None and tail_job.status == "done",
+          str(tail_job.error if tail_job else "?"))
+    if tail_job and tail_job.status == "done" and tail_job.output:
+        got = media_duration(tail_job.output)
+        check("片尾片段约 0.8 秒", abs(got - 0.8) <= 0.2, f"{got:.2f}")
+
+    jid = svc.convert([src_mp4], Format("mkv", MEDIA),
+                      preset={"trim_start": 9, "trim_end": 10})
+    svc.wait_all()
+    bad_job = svc.status(jid)
+    check("起点超时长被拒绝", bad_job is not None and bad_job.status == "failed"
+          and "超出时长" in (bad_job.error or ""), str(bad_job.error if bad_job else ""))
+
+    jid = svc.convert([src_mp4], Format("mkv", MEDIA),
+                      preset={"trim_start": 1, "trim_end": 1})
+    svc.wait_all()
+    bad_job = svc.status(jid)
+    check("终点必须大于起点", bad_job is not None and bad_job.status == "failed"
+          and "大于起点" in (bad_job.error or ""), str(bad_job.error if bad_job else ""))
+
     # 清理测试产物（data/output 里以 mediasrc / probe 开头的文件）
     for p in list(OUTPUT.glob("mediasrc*")) + list(OUTPUT.glob("probe*")) \
             + list(OUTPUT.glob("multi*")) + list(OUTPUT.glob("quiet*")):

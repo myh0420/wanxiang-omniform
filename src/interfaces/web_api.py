@@ -642,6 +642,10 @@ class APIHandler(BaseHTTPRequestHandler):
             preset["password"] = password            # 加密压缩包解压密码（可留空）
         if fields.get("loudnorm") in ("1", "true", "on"):
             preset["loudnorm"] = True                # 音频目标：两遍响度标准化
+        for key in ("trim_start", "trim_end"):
+            raw = (fields.get(key) or "").strip()
+            if raw:
+                preset[key] = raw                   # 引擎负责数字校验与越界钳制
         if target.category == MEDIA:
             preset["cancel_event"] = threading.Event()   # 供 /api/cancel 置位
         if target.category == ARCHIVE:

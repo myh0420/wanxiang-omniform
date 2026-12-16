@@ -27,6 +27,7 @@ OUT = ROOT / "data" / "output"
 UPLOADS = ROOT / ".runtime" / "temp" / "uploads"
 PREFIX = "web_async_test"
 FFMPEG = ROOT / "tools" / "ffmpeg" / "ffmpeg.exe"
+FFPROBE = ROOT / "tools" / "ffmpeg" / "ffprobe.exe"
 TMP.mkdir(parents=True, exist_ok=True)
 
 for p in TMP.glob("*"):
@@ -709,6 +710,43 @@ if view and view.get("status") == "done":
             lufs = None
     check("Web 产物响度贴近 -16 LUFS",
           lufs is not None and abs(lufs + 16) <= 1.5, str(lufs))
+
+print("\n=== 15. 音视频截取片段 ===")
+code, page = 0, ""
+try:
+    conn = _conn()
+    conn.request("GET", "/")
+    resp = conn.getresponse()
+    page = resp.read().decode("utf-8", "replace")
+    code = resp.status
+finally:
+    conn.close()
+check("界面含起止秒输入", code == 200 and 'id="trimStart"' in page
+      and 'id="trimEnd"' in page, str(code))
+check("输入框有中文说明", "截取片段" in page and "留空为整段" in page, "")
+
+if gif_src.is_file():
+    code, data, _ = post_convert(f"{PREFIX}_截取.mp4", gif_src.read_bytes(),
+                                 "mkv", extra_fields={
+                                     "trim_start": "0.5", "trim_end": "1.5",
+                                 })
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 截取转换完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        out = OUT / view["output"]
+        r = subprocess.run([
+            str(FFPROBE), "-v", "error", "-show_entries", "format=duration",
+            "-of", "json", str(out),
+        ], capture_output=True, text=True, timeout=30,
+           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        got = 0.0
+        try:
+            got = float(json.loads(r.stdout)["format"]["duration"])
+        except (ValueError, KeyError):
+            got = 0.0
+        check("Web 片段时长约 1 秒", abs(got - 1.0) <= 0.2, f"{got:.2f}")
 
 print(f"\n结果：{passed} 通过，{failed} 失败")
 

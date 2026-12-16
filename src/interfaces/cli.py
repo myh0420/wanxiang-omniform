@@ -76,6 +76,10 @@ def cmd_convert(args) -> None:
     preset = {"quality": args.quality, "profile": getattr(args, "profile", "compat")}
     if getattr(args, "normalize", False):
         preset["loudnorm"] = True
+    if getattr(args, "start", None) is not None:
+        preset["trim_start"] = args.start
+    if getattr(args, "end", None) is not None:
+        preset["trim_end"] = args.end
     if getattr(args, "sheet", None):
         preset["sheet"] = args.sheet
     if getattr(args, "password", None):
@@ -124,6 +128,14 @@ def main() -> None:
         "--profile", default="compat",
         choices=["compat", "compact", "web", "fastcopy"],
         help="音视频编码预设：compat 兼容 / compact 省空间 / web 网页 / fastcopy 换容器",
+    )
+    p_conv.add_argument(
+        "--start", type=float, default=None,
+        help="截取起点（秒），音视频目标有效",
+    )
+    p_conv.add_argument(
+        "--end", type=float, default=None,
+        help="截取终点（秒），省略则到片尾",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

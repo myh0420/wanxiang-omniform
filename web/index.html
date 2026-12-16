@@ -91,6 +91,15 @@
                 <option value="fastcopy" data-i18n="opt.fastcopy">极速换容器（不重编码）</option>
               </select>
             </div>
+            <div class="quality-row" id="trimRow" hidden>
+              <label data-i18n="label.trim">截取片段</label>
+              <div class="trim-inputs">
+                <input type="number" id="trimStart" class="text-input" min="0" step="0.1" placeholder="开始秒">
+                <span class="trim-sep">—</span>
+                <input type="number" id="trimEnd" class="text-input" min="0" step="0.1" placeholder="结束秒">
+                <span class="trim-hint" data-i18n="hint.trim">留空为整段</span>
+              </div>
+            </div>
             <div class="quality-row" id="loudnormRow" hidden>
               <label class="check-label">
                 <input type="checkbox" id="loudnorm">

@@ -11,6 +11,7 @@ const state = {
 const ARCHIVE_OUTPUTS = ['zip', '7z', 'tar', 'tar.gz', 'tar.xz'];
 const VIDEO_TARGETS = ['mp4', 'mkv', 'webm', 'mov'];
 const AUDIO_TARGETS = ['mp3', 'wav', 'flac', 'm4a', 'ogg'];
+const MEDIA_TARGETS = [...VIDEO_TARGETS, ...AUDIO_TARGETS, 'gif'];
 const MEDIA_ORDER = ['mp4', 'mkv', 'webm', 'mov', 'mp3', 'wav', 'flac', 'm4a', 'ogg'];
 const TARGET_LABELS = {
   unzip: { zh: '解压到文件夹', en: 'Extract to folder' },
@@ -162,6 +163,11 @@ function selectTarget(target) {
   $('qualityRow').hidden = !['png', 'jpg', 'webp', 'gif', 'tiff', 'bmp', 'heic', 'avif'].includes(target);
   $('profileRow').hidden = !VIDEO_TARGETS.includes(target);
   $('loudnormRow').hidden = !AUDIO_TARGETS.includes(target);
+  $('trimRow').hidden = !MEDIA_TARGETS.includes(target);
+  if (!MEDIA_TARGETS.includes(target)) {
+    $('trimStart').value = '';
+    $('trimEnd').value = '';
+  }
   $('passwordRow').hidden = target !== 'unzip';
   if (target !== 'unzip') $('password').value = '';
   if (VIDEO_TARGETS.includes(target)) syncProfileOptions(target);
@@ -176,6 +182,7 @@ function renderTargets() {
   $('qualityRow').hidden = true;
   $('profileRow').hidden = true;
   $('loudnormRow').hidden = true;
+  $('trimRow').hidden = true;
   $('passwordRow').hidden = true;
   if (!state.targets.length) {
     box.innerHTML = `<span style="font-size:12px;color:var(--ink-3)">${escapeHtml(state.reason || (state.lang === 'en' ? 'Unsupported format' : '暂不支持该格式'))}</span>`;
@@ -256,6 +263,10 @@ async function submitJob(tid, entries, target) {
     form.append('quality', String(parseInt($('quality').value, 10)));
     form.append('profile', ($('profile') && $('profile').value) || 'compat');
   form.append('loudnorm', $('loudnorm') && $('loudnorm').checked ? '1' : '0');
+  const trimStart = $('trimStart') && $('trimStart').value.trim();
+  const trimEnd = $('trimEnd') && $('trimEnd').value.trim();
+  if (trimStart) form.append('trim_start', trimStart);
+  if (trimEnd) form.append('trim_end', trimEnd);
     form.append('password', ($('password') && $('password').value) || '');
     const res = await fetch('/api/convert', { method: 'POST', body: form });
     const data = await res.json();

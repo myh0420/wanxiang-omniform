@@ -119,6 +119,9 @@ body {
 .quality-row input[type=range] { flex: 1; accent-color: var(--teal-600); }
 .check-label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; min-width: 0 !important; }
 .check-label input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--teal-600); }
+.trim-inputs { display: flex; align-items: center; gap: 8px; flex: 1; }
+.trim-inputs .text-input { width: 86px; flex: none; }
+.trim-sep, .trim-hint { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 .select-input {
   padding: 6px 12px; border: 0.5px solid var(--line); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--ink-2); font-family: inherit; font-size: 12px;

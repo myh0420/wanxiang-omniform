@@ -83,12 +83,20 @@ class MediaEngine:
         codec_args, err = self._build_codec_args(target, profile, quality)
         if err:
             return Result.failure(err)
+
+        duration = self._probe_duration(src)
+        trim_args, clip_duration, trim_err = self._trim_span(preset, duration)
+        if trim_err:
+            return Result.failure(trim_err)
+        if trim_args:
+            # 截取片段时进度分母用片段时长，否则进度条永远到不了 100%
+            duration = clip_duration or duration
+
         if preset.get("loudnorm") and target in AUDIO_TARGETS:
-            filt = self._loudnorm_filter(src)
+            filt = self._loudnorm_filter(src, trim_args)
             if filt:
                 codec_args = ["-af", filt, *codec_args]
 
-        duration = self._probe_duration(src)
         streams = self._probe_streams(src)
         cancel = preset.get("cancel_event")
 
@@ -96,6 +104,7 @@ class MediaEngine:
         cmd = [
             self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-y", "-i", str(src),
+            *trim_args,
             *self._mapping_args(target, profile, streams),
             *codec_args,
             "-map_metadata", "0",
@@ -158,13 +167,49 @@ class MediaEngine:
         return Result.success(output)
 
     # ---------------------------------------------------------------- 参数
-    def _loudnorm_filter(self, src: Path) -> str:
+    @staticmethod
+    def _trim_span(preset: dict, duration: float | None):
+        """解析起止秒，返回 (FFmpeg 参数, 片段时长, 错误)。
+
+        用输出侧 `-ss`（放在 -i 之后）而不是输入端快进：前者逐帧解码后丢弃，
+        切点是准的；后者按关键帧跳，短视频会多出半秒内容。
+        """
+        raw_start = preset.get("trim_start")
+        raw_end = preset.get("trim_end")
+        if raw_start in (None, "") and raw_end in (None, ""):
+            return [], None, None
+        try:
+            start = float(raw_start) if raw_start not in (None, "") else 0.0
+            end = float(raw_end) if raw_end not in (None, "") else None
+        except (TypeError, ValueError):
+            return [], None, "截取时间必须是数字（单位：秒）。"
+        if start < 0 or (end is not None and end < 0):
+            return [], None, "截取时间不能为负数。"
+        if end is not None and end <= start:
+            return [], None, "截取终点必须大于起点。"
+        if duration and start >= duration:
+            return [], None, f"截取起点超出时长（源仅 {duration:.1f} 秒）。"
+        if duration and end is not None:
+            end = min(end, duration)
+
+        args: list[str] = []
+        if start > 0:
+            args += ["-ss", f"{start:.3f}"]
+        clip = None
+        if end is not None:
+            clip = end - start
+            args += ["-t", f"{clip:.3f}"]
+        elif duration:
+            clip = max(0.0, duration - start)
+        return args, clip, None
+
+    def _loudnorm_filter(self, src: Path, trim_args: list[str] | None = None) -> str:
         """两遍响度标准化：先测量，再把实测值喂给第二遍。
 
         只做一遍 dynamic 也能压到目标附近，但会随素材起伏；两遍用
         measured_* + linear=true 才真正把整段拉到同一响度。
         """
-        measured = self._measure_loudness(src)
+        measured = self._measure_loudness(src, trim_args or [])
         if not measured:
             return LOUDNORM_TARGET
         return (
@@ -177,12 +222,14 @@ class MediaEngine:
             ":linear=true"
         )
 
-    def _measure_loudness(self, src: Path) -> dict | None:
+    def _measure_loudness(self, src: Path,
+                          trim_args: list[str] | None = None) -> dict | None:
         """跑一遍空输出，从 stderr 末尾的 JSON 取实测响度；失败则退回单遍。"""
         if not self.ffmpeg:
             return None
         cmd = [
             self.ffmpeg, "-hide_banner", "-nostdin", "-i", str(src),
+            *(trim_args or []),
             "-map", "0:a:0", "-af", f"{LOUDNORM_TARGET}:print_format=json",
             "-f", "null", "-",
         ]
