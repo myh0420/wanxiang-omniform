@@ -265,6 +265,24 @@ def _write_json(table: Table, output: Path, lines: bool) -> None:
             f.write("\n")
 
 
+def _write_markdown(table: Table, output: Path) -> None:
+    """把表写成 Markdown 管道表格：转义竖线、单元格换行转 <br>。"""
+    def cell(value: object) -> str:
+        text = _to_text(value)
+        return (text.replace("|", "\\|")
+                    .replace("\r\n", "<br>")
+                    .replace("\n", "<br>")
+                    .replace("\r", "<br>"))
+
+    lines = [
+        "| " + " | ".join(cell(h) for h in table.headers) + " |",
+        "| " + " | ".join("---" for _ in table.headers) + " |",
+    ]
+    for row in table.rows:
+        lines.append("| " + " | ".join(cell(v) for v in row) + " |")
+    output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _coerce_number(value: object) -> object:
     """安全的数字形态文本转数字；带前导零的编号（如 0012）保持文本。"""
     if isinstance(value, str):
@@ -378,5 +396,7 @@ class DataEngine:
             _write_json(table, output, lines=(target_ext == "jsonl"))
         elif target_ext == "xlsx":
             _write_xlsx(table, output, job)
+        elif target_ext == "md":
+            _write_markdown(table, output)
         else:
             raise ValueError(f"不支持写出 .{target_ext} 文件")

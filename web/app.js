@@ -23,6 +23,7 @@ const TARGET_LABELS = {
   'pdf-images': { zh: '提取内嵌图片', en: 'Extract embedded images' },
   pdf: { zh: 'PDF', en: 'PDF' },
   ico: { zh: '图标 ICO', en: 'Icon ICO' },
+  md: { zh: 'Markdown', en: 'Markdown' },
 };
 
 // 合并类任务：多文件要一起提交，不能拆成每文件一个任务

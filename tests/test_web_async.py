@@ -204,7 +204,7 @@ code, body = get_raw("/")
 check("首页可访问", code == 200 and "万象".encode("utf-8") in body)
 code, data = get_json("/api/targets?ext=csv&count=1")
 check("targets 查询返回真实数据目标",
-      code == 200 and set(data["targets"]) == {"xlsx", "json", "jsonl", "tsv"},
+      code == 200 and set(data["targets"]) == {"xlsx", "json", "jsonl", "tsv", "md"},
       str(data))
 code, data = get_json("/api/targets?ext=dir&count=3")
 check("文件夹（ext=dir）只返回压缩目标且含 7z",
@@ -914,6 +914,24 @@ if pic_pdf_blob:
             with Image.open(files[0]) as im:
                 check("Web 导出图片可读", im.size == (140, 90), str(im.size))
     check("提取图片后上传目录已清理", wait_clean(before), str(upload_dirs()))
+
+print("\n=== 21. 表格导出 Markdown ===")
+code, data = get_json("/api/targets?ext=csv&count=1")
+check("CSV 目标列表含 md", code == 200 and "md" in data.get("targets", []),
+      str(data)[:160])
+
+csv_blob = "名称,数量\nA|B,3\n".encode("utf-8")
+code, data, _ = post_convert(f"{PREFIX}_表格.csv", csv_blob, "md")
+view = wait_job(data.get("job_id")) if data.get("job_id") else None
+check("Web CSV 转 Markdown 完成",
+      code == 200 and bool(view) and view.get("status") == "done",
+      str(view or data)[:160])
+if view and view.get("status") == "done":
+    md_path = OUT / view["output"]
+    md_text = md_path.read_text(encoding="utf-8") if md_path.is_file() else ""
+    check("Web Markdown 表头与转义正确",
+          md_text.startswith("| 名称 | 数量 |") and "A\\|B" in md_text,
+          repr(md_text[:100]))
 
 print(f"\n结果：{passed} 通过，{failed} 失败")
 

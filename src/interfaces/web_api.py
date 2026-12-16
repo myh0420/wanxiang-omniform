@@ -720,6 +720,9 @@ class APIHandler(BaseHTTPRequestHandler):
         if ext == "md" and src_category == "document":
             # Markdown 输出目标，同样不改变 .md 源的未知格式定位
             return Format("md", "document")
+        if ext == "md" and src_category == "data":
+            # 表格导出 Markdown：数据域也有 md 目标
+            return Format("md", "data")
         src = svc.detector.EXT_MAP.get(ext)
         if src is None:
             return None

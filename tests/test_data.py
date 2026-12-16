@@ -105,14 +105,14 @@ def data_targets(path):
     return {t.ext for t in svc.targets_for(path) if t.category == "data"}
 
 csv_targets = data_targets(csv_src)
-check("csv 可转 xlsx/json/jsonl/tsv",
-      csv_targets == {"xlsx", "json", "jsonl", "tsv"}, str(csv_targets))
+check("csv 可转 xlsx/json/jsonl/tsv/md",
+      csv_targets == {"xlsx", "json", "jsonl", "tsv", "md"}, str(csv_targets))
 json_targets = data_targets(json_src)
-check("json 可转 xlsx/csv/tsv/jsonl",
-      json_targets == {"xlsx", "csv", "tsv", "jsonl"}, str(json_targets))
+check("json 可转 xlsx/csv/tsv/jsonl/md",
+      json_targets == {"xlsx", "csv", "tsv", "jsonl", "md"}, str(json_targets))
 xlsx_targets = data_targets(xlsx_src)
-check("xlsx 可转 csv/tsv/json/jsonl",
-      xlsx_targets == {"csv", "tsv", "json", "jsonl"}, str(xlsx_targets))
+check("xlsx 可转 csv/tsv/json/jsonl/md",
+      xlsx_targets == {"csv", "tsv", "json", "jsonl", "md"}, str(xlsx_targets))
 check("不混入图片/文档/音视频目标",
       all(t.category not in ("image", "document", "media")
           for t in svc.targets_for(csv_src)),
@@ -321,6 +321,47 @@ check("首次输出原名", o1 is not None and o1.name == f"{PREFIX}dupname.xlsx
 check("二次输出加 -1 不覆盖",
       o2 is not None and o1 is not None and o2 != o1
       and o2.name == f"{PREFIX}dupname-1.xlsx", str(o2))
+
+print("\n=== 14. 表格导出 Markdown ===")
+md_csv = TMP / f"{PREFIX}md.csv"
+md_csv.write_text(
+    '名称,说明,数量\n'
+    '"A|B","第一行\n第二行",3\n'
+    'C,普通,4\n',
+    encoding="utf-8",
+)
+md_targets = data_targets(md_csv)
+check("CSV 目标含 md", "md" in md_targets, str(md_targets))
+
+job_md, err_md = run(svc, md_csv, Format("md", "data"))
+out_md = job_md.output if job_md else None
+check("CSV → Markdown 完成",
+      job_md is not None and job_md.status == "done"
+      and out_md is not None and out_md.suffix == ".md",
+      f"{err_md or ''} {out_md}")
+if out_md and out_md.is_file():
+    md_text = out_md.read_text(encoding="utf-8")
+    check("表头与分隔行正确",
+          md_text.startswith("| 名称 | 说明 | 数量 |\n| --- | --- | --- |"),
+          repr(md_text[:80]))
+    check("竖线转义、单元格换行转 <br>",
+          "A\\|B" in md_text and "第一行<br>第二行" in md_text,
+          repr(md_text))
+    check("数据行完整", "| C | 普通 | 4 |" in md_text, repr(md_text))
+
+job_tsv_md, err_tsv_md = run(svc, tsv_src, Format("md", "data"))
+tsv_md = job_tsv_md.output if job_tsv_md else None
+check("TSV → Markdown 中文正确",
+      tsv_md is not None and tsv_md.is_file()
+      and "| 城市 | 人口 |" in tsv_md.read_text(encoding="utf-8")
+      and "北京" in tsv_md.read_text(encoding="utf-8"),
+      str(err_tsv_md))
+
+md_as_source = TMP / f"{PREFIX}note.md"
+md_as_source.write_text("# 标题\n", encoding="utf-8")
+check("Markdown 文件作为源仍是未知格式（不被数据域接管）",
+      detector.detect(md_as_source).category == "unknown",
+      str(detector.detect(md_as_source)))
 
 print(f"\n结果：{passed} 通过，{failed} 失败")
 

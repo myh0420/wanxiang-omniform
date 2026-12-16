@@ -73,6 +73,11 @@ def cmd_convert(args) -> None:
     ):
         # docx 转 Markdown
         target = Format("md", "document")
+    elif ext == "md" and all(
+        svc.detector.detect(s).category == "data" for s in sources
+    ):
+        # 表格导出 Markdown
+        target = Format("md", "data")
     else:
         known = svc.detector.EXT_MAP.get(ext)
         target = Format(ext, known.category) if known else Format(ext, "image")

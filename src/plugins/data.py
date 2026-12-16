@@ -11,11 +11,11 @@ from domain.ports import Engine
 
 # 源格式 → 可转目标（不列自身）
 _TARGETS = {
-    "csv": ["xlsx", "json", "jsonl", "tsv"],
-    "tsv": ["xlsx", "json", "jsonl", "csv"],
-    "json": ["xlsx", "csv", "tsv", "jsonl"],
-    "jsonl": ["xlsx", "csv", "tsv", "json"],
-    "xlsx": ["csv", "tsv", "json", "jsonl"],
+    "csv": ["xlsx", "json", "jsonl", "tsv", "md"],
+    "tsv": ["xlsx", "json", "jsonl", "csv", "md"],
+    "json": ["xlsx", "csv", "tsv", "jsonl", "md"],
+    "jsonl": ["xlsx", "csv", "tsv", "json", "md"],
+    "xlsx": ["csv", "tsv", "json", "jsonl", "md"],
 }
 
 

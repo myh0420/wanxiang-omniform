@@ -2,7 +2,7 @@
 
 万般格式，一键万象。
 
-跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段、视频转动图）、文档 PDF ↔ docx 双向互转、PDF 拆分/逐页转图/合并、PDF 与 docx 提取纯文本、数据表格互转（CSV / TSV / JSON / JSONL / XLSX）、跨平台压缩/解压（ZIP / 7Z / TAR 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 解压；加密包支持密码）。
+跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段、视频转动图）、文档 PDF ↔ docx 双向互转、PDF 拆分/逐页转图/合并、PDF 与 docx 提取纯文本、数据表格互转（CSV / TSV / JSON / JSONL / XLSX，可导出 Markdown 表格）、跨平台压缩/解压（ZIP / 7Z / TAR 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 解压；加密包支持密码）。
 
 依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pywebview（桌面壳）、pdf2docx（PDF→docx）、openpyxl（表格 xlsx）、py7zr（7Z）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP）、FFmpeg（音视频）、LibreOffice（docx→PDF）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。docx → PDF 用 LibreOffice 无头模式：Windows 版已内置便携版于 `tools/libreoffice/`（官方 26.8.3 解包，约 1.6GB，MPL-2.0），无需安装；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
 
@@ -142,7 +142,7 @@
 
 ### 数据表格转换
 
-支持五种格式互转，任意两种之间都能直转：
+支持五种格式互转，任意两种之间都能直转，也可导出为 Markdown 表格：
 
 | 格式 | 读 | 写 | 说明 |
 | --- | --- | --- | --- |
@@ -152,7 +152,7 @@
 | JSONL | ✓ | ✓ | 每行一个 JSON（`.ndjson` 同样识别为 JSONL） |
 | XLSX | ✓ | ✓ | 默认读活动工作表，可在 CLI 用 `--sheet` 指定；写出带表头配色、冻结首行、筛选、列宽自适应 |
 
-网页/桌面版：拖入表格文件，选择目标格式即可（如 `.csv` → `xlsx` / `json` / `tsv`）。
+网页/桌面版：拖入表格文件，选择目标格式即可（如 `.csv` → `xlsx` / `json` / `tsv`，或选 `Markdown` 导出管道表格）。
 
 命令行：
 
@@ -165,9 +165,11 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 数据.json csv
 # TSV → CSV
 .venv\Scripts\python.exe src\interfaces\cli.py convert 导出.tsv csv
+# 表格 → Markdown（首行作表头，可直接贴进文档/喂给模型）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 名单.csv md
 ```
 
-细节：CSV/TSV 输出带 UTF-8 BOM，Windows Excel 双击打开中文不乱码；纯数字文本转数字时保留 `0012` 这类前导零编号；嵌套对象/数组序列化为 JSON 文本写入单元格；写入 xlsx 时以 `=` 开头的文本强制按字符串保存，防止公式注入；空文件、坏 JSON、坏 JSONL（含出错行号）、不存在的工作表都给出中文原因。
+细节：CSV/TSV 输出带 UTF-8 BOM，Windows Excel 双击打开中文不乱码；纯数字文本转数字时保留 `0012` 这类前导零编号；嵌套对象/数组序列化为 JSON 文本写入单元格；写入 xlsx 时以 `=` 开头的文本强制按字符串保存，防止公式注入；Markdown 输出首行作表头，单元格里的 `|` 转义为 `\|`、换行转 `<br>`；空文件、坏 JSON、坏 JSONL（含出错行号）、不存在的工作表都给出中文原因。
 
 ## 快速开始（macOS / Linux）
 
@@ -195,7 +197,7 @@
 | 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF 互转，可输出多尺寸 ICO 图标；质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif） |
 | 音视频 | MP4 / MKV / WebM / MOV 互转；视频转 GIF / 动图 WebP；提取为 MP3 / WAV / FLAC / M4A / OGG；音频互转；四套编码预设；多音轨与字幕保留；音频响度标准化（-16 LUFS）；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；GIF/WebP 为 480px/12fps 无声） |
 | 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取 / 提取内嵌图片；多份 PDF 合并；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
-| 数据 | CSV / TSV / JSON / JSONL / XLSX 互转，编码探测、表头样式、多工作表 | 已可用（openpyxl） |
+| 数据 | CSV / TSV / JSON / JSONL / XLSX 互转，也可导出 Markdown 表格；编码探测、表头样式、多工作表 | 已可用（openpyxl） |
 | 压缩 | ZIP / 7Z / TAR / TAR.GZ / TAR.XZ 压缩与解压；单文件 GZ / XZ / BZ2 解压；RAR 只读解压；加密包密码（ZIP ZipCrypto/AES、7Z、RAR） | 已可用（跨平台中文名互通、Zip Slip/路径穿越防护、Mac 元数据剥离、失败不残留、压缩按条目真实进度） |
 
 ## 设计
@@ -216,14 +218,14 @@
 # 逐套单跑
 .venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端、HEIC/AVIF、合成 PDF、长边缩放、ICO（85 项）
 .venv\Scripts\python.exe tests\test_media.py     # 音视频域含多轨字幕、GIF/WebP、响度与截取（58 项）
-.venv\Scripts\python.exe tests\test_data.py      # 数据表格域（60 项）
+.venv\Scripts\python.exe tests\test_data.py      # 数据表格域（67 项）
 .venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码/图片提取（80 项）
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
-.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片、ICO（126 项）
+.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片、ICO（129 项）
 ```
 
-七套合计 500 项（另加 3 项冒烟，共 503）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
+七套合计 510 项（另加 3 项冒烟，共 513）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
 
 ## 打包
 
