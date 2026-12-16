@@ -1,6 +1,7 @@
 """P0 端到端验收：JPG→WebP + 各层职责验证。"""
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
 
@@ -10,7 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from PIL import Image  # noqa: E402
 
 from bootstrap import build_service  # noqa: E402
-from domain.model import Formats  # noqa: E402
+from domain.model import Formats, Format, IMAGE  # noqa: E402
 from application.events import Events  # noqa: E402
 from infrastructure.detector import HeaderDetector  # noqa: E402
 
@@ -470,6 +471,64 @@ job = svc.status(jid)
 check("非法长边给出可读拒绝",
       job is not None and job.status == "failed"
       and "16–10000" in (job.error or ""), str(job.error if job else ""))
+
+print("\n=== 20. 图片转 ICO 图标 ===")
+ico_src = TMP / "icon_src.png"
+Image.new("RGBA", (300, 200), (30, 120, 200, 180)).save(ico_src)
+ico_targets = [t.ext for t in svc.targets_for(ico_src)]
+check("图片目标含 ico", "ico" in ico_targets, str(ico_targets))
+
+jid = svc.convert_one(ico_src, Format("ico", IMAGE))
+svc.wait_all()
+job = svc.status(jid)
+ico_out = job.output if job and job.status == "done" else None
+check("PNG → ICO 完成", ico_out is not None and ico_out.suffix == ".ico",
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+if ico_out and ico_out.is_file():
+    with Image.open(ico_out) as im:
+        fmt, size = im.format, im.size
+        sizes = set(im.info.get("sizes", []))
+        mode = im.mode
+    check("产物是多尺寸 ICO（16/32/48/256）",
+          fmt == "ICO" and size == (256, 256) and mode == "RGBA"
+          and {(16, 16), (32, 32), (48, 48), (256, 256)} <= sizes,
+          f"{fmt} {size} {mode} {sorted(sizes)}")
+
+small_src = TMP / "icon_small.png"
+Image.new("RGBA", (12, 8), (200, 50, 50, 255)).save(small_src)
+jid = svc.convert_one(small_src, Format("ico", IMAGE))
+svc.wait_all()
+job = svc.status(jid)
+small_ico = job.output if job and job.status == "done" else None
+if small_ico and small_ico.is_file():
+    with Image.open(small_ico) as im:
+        small_size, small_sizes = im.size, set(im.info.get("sizes", []))
+    check("小图不做无意义放大，只保留不超过原图的尺寸",
+          small_size == (12, 12) and small_sizes == {(12, 12)},
+          f"{small_size} {sorted(small_sizes)}")
+else:
+    check("小图不做无意义放大，只保留不超过原图的尺寸", False,
+          str(job.error if job else "no job"))
+
+renamed = TMP / "icon_renamed.dat"
+shutil.copyfile(ico_out, renamed) if ico_out and ico_out.is_file() else None
+check("ICO 魔数探测（改名 .dat 仍识别）",
+      ico_out is not None and detector.detect(renamed).ext == "ico",
+      detector.detect(renamed).ext if ico_out else "无产物")
+
+if ico_out and ico_out.is_file():
+    ico_targets2 = [t.ext for t in svc.targets_for(ico_out)]
+    check("ICO 可作为源再转其他图片", "png" in ico_targets2 and "ico" not in ico_targets2,
+          str(ico_targets2))
+    jid = svc.convert_one(ico_out, Formats.PNG)
+    svc.wait_all()
+    job = svc.status(jid)
+    if job and job.status == "done" and job.output:
+        with Image.open(job.output) as im:
+            check("ICO → PNG 可读且尺寸正确",
+                  im.format == "PNG" and im.size == (256, 256), f"{im.format} {im.size}")
+    else:
+        check("ICO → PNG 可读且尺寸正确", False, str(job.error if job else "no job"))
 
 print(f"\n=== 结果：{passed} 通过 / {failed} 失败 ===")
 sys.exit(1 if failed else 0)

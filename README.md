@@ -2,7 +2,7 @@
 
 万般格式，一键万象。
 
-跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF、动图保帧、EXIF 方向转正、按长边批量缩放）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段、视频转动图）、文档 PDF ↔ docx 双向互转、PDF 拆分/逐页转图/合并、PDF 与 docx 提取纯文本、数据表格互转（CSV / TSV / JSON / JSONL / XLSX）、跨平台压缩/解压（ZIP / 7Z / TAR 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 解压；加密包支持密码）。
+跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段、视频转动图）、文档 PDF ↔ docx 双向互转、PDF 拆分/逐页转图/合并、PDF 与 docx 提取纯文本、数据表格互转（CSV / TSV / JSON / JSONL / XLSX）、跨平台压缩/解压（ZIP / 7Z / TAR 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 解压；加密包支持密码）。
 
 依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pywebview（桌面壳）、pdf2docx（PDF→docx）、openpyxl（表格 xlsx）、py7zr（7Z）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP）、FFmpeg（音视频）、LibreOffice（docx→PDF）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。docx → PDF 用 LibreOffice 无头模式：Windows 版已内置便携版于 `tools/libreoffice/`（官方 26.8.3 解包，约 1.6GB，MPL-2.0），无需安装；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
 
@@ -20,7 +20,7 @@
 
 输出默认在 `data/output/`，同名文件自动加 `-1`、`-2`，不覆盖原文件。
 
-图片目标可加 `--max-edge 1920`（界面「长边像素」同效）：按长边等比缩放，比目标小则保持原尺寸，动图逐帧处理。
+图片目标可加 `--max-edge 1920`（界面「长边像素」同效）：按长边等比缩放，比目标小则保持原尺寸，动图逐帧处理。选 `ico` 会生成含 16/32/48/256 多尺寸的网站图标，原图小于某档时不放大；`.ico` 也能作为源再转 PNG/JPG 等格式。
 
 网页/桌面版的任务是异步执行的：点「开始转换」后文件立刻入队并返回任务号，任务卡进度条实时更新（视频转码按已处理时长推进）；批量文件同时入队，由后端线程池并发转换。运行中的长任务（音视频转码）可点「取消任务」中止，半成品会被清理；上传的临时副本在任务结束后自动删除。服务接口：`POST /api/convert` 返回 `job_id`，`GET /api/job?id=` 查实时进度，`POST /api/cancel?id=` 取消。
 
@@ -189,7 +189,7 @@
 
 | 域 | 支持 | 状态 |
 | --- | --- | --- |
-| 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF 互转，质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif） |
+| 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF 互转，可输出多尺寸 ICO 图标；质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif） |
 | 音视频 | MP4 / MKV / WebM / MOV 互转；视频转 GIF / 动图 WebP；提取为 MP3 / WAV / FLAC / M4A / OGG；音频互转；四套编码预设；多音轨与字幕保留；音频响度标准化（-16 LUFS）；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；GIF/WebP 为 480px/12fps 无声） |
 | 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取；多份 PDF 合并；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
 | 数据 | CSV / TSV / JSON / JSONL / XLSX 互转，编码探测、表头样式、多工作表 | 已可用（openpyxl） |
@@ -211,16 +211,16 @@
 .venv\Scripts\python.exe -m pytest tests\test_smoke.py
 
 # 逐套单跑
-.venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端、HEIC/AVIF、合成 PDF、长边缩放（78 项）
+.venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端、HEIC/AVIF、合成 PDF、长边缩放、ICO（85 项）
 .venv\Scripts\python.exe tests\test_media.py     # 音视频域含多轨字幕、GIF/WebP、响度与截取（58 项）
 .venv\Scripts\python.exe tests\test_data.py      # 数据表格域（60 项）
 .venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码提取（72 项）
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
-.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码（117 项）
+.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码、ICO（121 项）
 ```
 
-七套合计 476 项（另加 3 项冒烟，共 479）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
+七套合计 487 项（另加 3 项冒烟，共 490）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
 
 ## 打包
 

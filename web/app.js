@@ -21,11 +21,12 @@ const TARGET_LABELS = {
   'pdf-merge': { zh: '合并为一个 PDF', en: 'Merge into one PDF' },
   'pdf-range': { zh: '提取页码范围', en: 'Extract page range' },
   pdf: { zh: 'PDF', en: 'PDF' },
+  ico: { zh: '图标 ICO', en: 'Icon ICO' },
 };
 
 // 合并类任务：多文件要一起提交，不能拆成每文件一个任务
 const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'tiff', 'tif',
-                    'bmp', 'heic', 'heif', 'avif'];
+                    'bmp', 'heic', 'heif', 'avif', 'ico'];
 const isImageEntry = (e) => IMAGE_EXTS.includes(
   (e.file.name.split('.').pop() || '').toLowerCase());
 const t = (k) => (window.t ? window.t(k) : k);

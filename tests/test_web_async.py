@@ -856,6 +856,31 @@ if range_blob:
           bool(view) and view.get("status") == "failed"
           and "超出范围" in view.get("error", ""), str(view)[:160])
 
+print("\n=== 19. 图片转 ICO 图标 ===")
+code, data = get_json("/api/targets?ext=png&count=1")
+check("图片目标列表含 ico", code == 200 and "ico" in data.get("targets", []),
+      str(data)[:160])
+
+buf = _io.BytesIO()
+Image.new("RGBA", (300, 200), (30, 120, 200, 180)).save(buf, format="PNG")
+code, data, _ = post_convert(f"{PREFIX}_图标.png", buf.getvalue(), "ico")
+view = wait_job(data.get("job_id")) if data.get("job_id") else None
+check("Web PNG 转 ICO 完成",
+      code == 200 and bool(view) and view.get("status") == "done",
+      str(view or data)[:160])
+if view and view.get("status") == "done":
+    ico_path = OUT / view["output"]
+    with Image.open(ico_path) as im:
+        fmt, size, sizes = im.format, im.size, set(im.info.get("sizes", []))
+    check("Web 产物为多尺寸 ICO",
+          fmt == "ICO" and size == (256, 256)
+          and {(16, 16), (32, 32), (48, 48), (256, 256)} <= sizes,
+          f"{fmt} {size} {sorted(sizes)}")
+    code, data = get_json("/api/targets?ext=ico&count=1")
+    check("ICO 可作为源转其他图片",
+          code == 200 and "png" in data.get("targets", [])
+          and "ico" not in data.get("targets", []), str(data)[:160])
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

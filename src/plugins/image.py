@@ -32,7 +32,8 @@ class ImageConverter(BaseConverter):
             return []
         image_formats = [Formats.PNG, Formats.JPG, Formats.WEBP,
                          Formats.GIF, Formats.TIFF, Formats.BMP,
-                         Formats.HEIC, Formats.AVIF]
+                         Formats.HEIC, Formats.AVIF,
+                         Format("ico", IMAGE)]   # 网站图标：多尺寸单文件
         targets = [f for f in image_formats if _canon(f.ext) != _canon(src.ext)]
         # 多张图片可合成一个多页 PDF（单张也成立，产物是单页 PDF）
         targets.append(Format("pdf", DOCUMENT))

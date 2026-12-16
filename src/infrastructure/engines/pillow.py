@@ -89,6 +89,10 @@ class PillowEngine:
                 # 2.5) 指定长边时等比缩放（小图不放大，避免插值糊化）
                 img = self._resize_long_edge(img, max_edge)
 
+                # 2.6) ICO 图标：居中放进透明正方形画布，再写多尺寸
+                if target_ext == "ico":
+                    return self._save_ico(img, output)
+
                 # 3) 单帧：透明底转 JPEG 需要铺白底
                 if target_ext in ("jpg", "jpeg") and img.mode in ("RGBA", "P", "LA"):
                     background = Image.new("RGB", img.size, (255, 255, 255))
@@ -122,6 +126,26 @@ class PillowEngine:
         return Result.success(output)
 
     # ------------------------------------------------------------------ 内部
+    @staticmethod
+    def _save_ico(img, output: object) -> Result:
+        """写 ICO：透明正方形画布居中，包含 16/32/48/256 中不超过原图的尺寸。"""
+        from PIL import Image
+
+        rgba = img.convert("RGBA")
+        side = max(rgba.size)
+        canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+        canvas.paste(rgba, ((side - rgba.width) // 2, (side - rgba.height) // 2), rgba)
+        try:
+            sizes = [(s, s) for s in (16, 32, 48, 256) if s <= side]
+            if not sizes:
+                sizes = [(max(1, side), max(1, side))]
+            canvas.save(output, format="ICO", sizes=sizes)
+        finally:
+            canvas.close()
+            if rgba is not img:
+                rgba.close()
+        return Result.success(output)
+
     @staticmethod
     def _parse_max_edge(raw) -> tuple[int | None, str | None]:
         """解析「长边像素」：留空表示不缩放，范围 16–10000。"""

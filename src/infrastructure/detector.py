@@ -19,6 +19,7 @@ class HeaderDetector:
         (0, b"GIF87a", Formats.GIF),
         (0, b"GIF89a", Formats.GIF),
         (0, b"BM", Formats.BMP),
+        (0, b"\x00\x00\x01\x00", Format("ico", "image")),  # ICO 图标
         (0, b"II*\x00", Formats.TIFF),
         (0, b"MM\x00*", Formats.TIFF),
         (0, b"%PDF", None),  # PDF，特殊处理
@@ -32,6 +33,7 @@ class HeaderDetector:
         "webp": Formats.WEBP, "gif": Formats.GIF, "tiff": Formats.TIFF,
         "tif": Formats.TIFF, "bmp": Formats.BMP,
         "heic": Formats.HEIC, "heif": Formats.HEIC, "avif": Formats.AVIF,
+        "ico": Format("ico", "image"),
         "mp4": Formats.MP4, "mkv": Formats.MKV, "mp3": Formats.MP3,
         "wav": Formats.WAV, "flac": Formats.FLAC, "zip": Formats.ZIP,
         # 音视频域扩展名（含目标扩展名，供接口层反查类别）
