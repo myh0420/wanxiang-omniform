@@ -169,6 +169,16 @@ class MediaEngine:
                 return ["-vn", "-c:a", "aac", "-b:a", f"{br}k"], None
             return ["-vn", "-c:a", "libvorbis", "-q:a", "5"], None
 
+        # 视频 → GIF：调色板两遍法，宽 480、12fps，去掉音轨
+        if target == "gif":
+            if profile == "fastcopy":
+                return [], "导出 GIF 需要重新编码，不能使用「极速换容器」预设。"
+            vf = ("fps=12,scale=480:-1:flags=lanczos,split[s0][s1];"
+                  "[s0]palettegen=max_colors=256[p];"
+                  "[s1][p]paletteuse=dither=bayer:bayer_scale=3[out]")
+            return ["-an", "-filter_complex", vf, "-map", "[out]",
+                    "-loop", "0"], None
+
         # 视频目标
         if target not in VIDEO_CONTAINERS:
             return [], f"不支持的音视频目标格式：{target}"
@@ -225,6 +235,8 @@ class MediaEngine:
         """
         if target in ("mp3", "wav", "flac", "m4a", "ogg"):
             return []                       # 音频目标靠 -vn 处理
+        if target == "gif":
+            return []                       # 映射由 filter_complex 的 [out] 指定
 
         if profile == "fastcopy":
             return ["-map", "0:v:0?", "-map", "0:a?", "-map", "0:s?"]

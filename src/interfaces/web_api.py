@@ -615,7 +615,12 @@ class APIHandler(BaseHTTPRequestHandler):
             quality = 85
 
         svc = get_service()
-        target = self._resolve_target(svc, target_ext)
+        src_category = None
+        try:
+            src_category = svc.detector.detect(sources[0]).category
+        except Exception:
+            pass
+        target = self._resolve_target(svc, target_ext, src_category)
         if target is None:
             shutil.rmtree(batch_dir, ignore_errors=True)
             self._json(200, {
@@ -683,11 +688,17 @@ class APIHandler(BaseHTTPRequestHandler):
             return top.rsplit(".", 1)[0] or top
         return top
 
-    def _resolve_target(self, svc, ext: str):
-        """按扩展名构造目标 Format（unzip 为压缩域专用伪目标）。"""
+    def _resolve_target(self, svc, ext: str, src_category: str | None = None):
+        """按扩展名构造目标 Format（unzip 为压缩域专用伪目标）。
+
+        gif 同时是图片格式与视频导出目标：源是音视频时按 MEDIA 处理，
+        否则会走到图片插件报"不支持的转换"。
+        """
         ext = ext.lower().lstrip(".")
         if ext == "unzip":
             return Formats.UNZIP
+        if ext == "gif" and src_category == "media":
+            return Format("gif", "media")
         src = svc.detector.EXT_MAP.get(ext)
         if src is None:
             return None

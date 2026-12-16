@@ -623,6 +623,31 @@ if pdf_blobs:
         check("Web 合并 PDF 共 2 页", pages == 2, str(pages))
     check("合并 PDF 上传目录已清理", wait_clean(before), str(upload_dirs()))
 
+# 视频 → GIF：gif 默认是图片目标，源为视频时必须解析成 MEDIA 目标
+gif_src = TMP / f"{PREFIX}_gif_src.mp4"
+r = subprocess.run([
+    str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
+    "-f", "lavfi", "-i", "testsrc=duration=1.5:size=240x180:rate=15",
+    "-f", "lavfi", "-i", "sine=frequency=440:duration=1.5",
+    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+    "-c:a", "aac", "-shortest", str(gif_src),
+], capture_output=True, text=True, timeout=120,
+   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+if r.returncode == 0:
+    code, data, _ = post_convert(f"{PREFIX}_转gif.mp4", gif_src.read_bytes(), "gif")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 视频转 GIF 完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        gif_path = OUT / view["output"]
+        check("产物为 .gif", gif_path.suffix == ".gif" and gif_path.is_file(),
+              str(gif_path))
+        with Image.open(gif_path) as im:
+            frames, size = im.n_frames, im.size
+        check("Web GIF 多帧且宽 480", frames >= 15 and size[0] == 480,
+              f"{frames} {size}")
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

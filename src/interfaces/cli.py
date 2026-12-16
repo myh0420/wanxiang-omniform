@@ -53,6 +53,11 @@ def cmd_convert(args) -> None:
     ext = args.target.lower().lstrip(".")
     if ext == "unzip":
         target = Formats.UNZIP
+    elif ext == "gif" and all(
+        svc.detector.detect(s).category == "media" for s in sources
+    ):
+        # 视频转 GIF：gif 默认是图片格式，源为音视频时按 MEDIA 目标处理
+        target = Format("gif", "media")
     else:
         known = svc.detector.EXT_MAP.get(ext)
         target = Format(ext, known.category) if known else Format(ext, "image")

@@ -227,6 +227,25 @@ def main() -> int:
         check("WEBM 保留 2 条音轨", audios == 2, str(probe(multi_webm)))
         check("WEBM 不携带字幕（容器不支持）", subs == [], str(subs))
 
+    print("\n=== 13. 视频 → GIF（调色板两遍法）===")
+    gif_targets = {t.ext for t in svc.targets_for(src_mp4)}
+    check("视频源目标含 gif", "gif" in gif_targets, str(gif_targets))
+
+    _, status, gif_out = convert(svc, src_mp4, "gif")
+    check("视频转 GIF 成功", status == "done" and gif_out is not None
+          and gif_out.exists(), status)
+    if gif_out and gif_out.exists():
+        from PIL import Image
+        with Image.open(gif_out) as im:
+            frames, size = im.n_frames, im.size
+        check("产物为 GIF89a", gif_out.read_bytes()[:6] == b"GIF89a")
+        check("保留多帧（2 秒 × 12fps ≈ 24 帧）", frames >= 20, str(frames))
+        check("宽度缩放到 480", size[0] == 480 and size[1] > 0, str(size))
+
+    jid, status, _ = convert(svc, src_mp4, "gif", profile="fastcopy")
+    err = _states.get(jid, {}).get("error", "")
+    check("GIF 不支持极速换容器", status == "failed" and "重新编码" in err, err)
+
     # 清理测试产物（data/output 里以 mediasrc / probe 开头的文件）
     for p in list(OUTPUT.glob("mediasrc*")) + list(OUTPUT.glob("probe*")) \
             + list(OUTPUT.glob("multi*")):
