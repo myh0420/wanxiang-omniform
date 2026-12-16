@@ -209,6 +209,10 @@ class DocumentEngine:
                 return self._split_pdf(job, Path(src), Path(output), target_ext)
             if target_ext == "pdf-merge":
                 return self._merge_pdfs(job, Path(output))
+            if target_ext == "pdf-range":
+                return self._extract_pdf_pages(
+                    job, Path(src), Path(output), preset.get("pages")
+                )
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -299,6 +303,73 @@ class DocumentEngine:
             merged.save(str(output), garbage=3, deflate=True)
         finally:
             merged.close()
+        return Result.success(output)
+
+    @staticmethod
+    def _parse_pages(spec, total: int) -> tuple[list[int], str | None]:
+        """解析「1-3,5」为 1 基页码列表；重复页码只保留首次出现。"""
+        raw = str(spec or "").strip().replace("，", ",").replace("、", ",")
+        if not raw:
+            return [], "请填写要提取的页码，例如 1-3,5。"
+        pages: list[int] = []
+        seen: set[int] = set()
+        for token in raw.replace(" ", ",").split(","):
+            token = token.strip()
+            if not token:
+                continue
+            parts = token.split("-")
+            if len(parts) > 2 or not all(p.strip().isdigit() for p in parts):
+                return [], f"页码格式不正确：{token}（示例：1-3,5）"
+            start = int(parts[0])
+            end = int(parts[1]) if len(parts) == 2 else start
+            if start < 1 or end < 1:
+                return [], "页码从 1 开始，不能小于 1。"
+            if end < start:
+                return [], f"页码范围写反了：{token}（应为 {end}-{start}）"
+            if start > total or end > total:
+                return [], f"页码超出范围：{token}（源共 {total} 页）"
+            for page in range(start, end + 1):
+                if page not in seen:
+                    seen.add(page)
+                    pages.append(page)
+        if not pages:
+            return [], "没有解析到有效页码。"
+        return pages, None
+
+    def _extract_pdf_pages(self, job: Job, src: Path, output: Path,
+                           spec) -> Result:
+        """按页码提取为新 PDF：顺序按用户书写，重复页只取一次。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 页码提取需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再提取页码。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可提取的页面。")
+            pages, err = self._parse_pages(spec, total)
+            if err:
+                return Result.failure(err)
+
+            picked = fitz.open()
+            try:
+                for i, page_no in enumerate(pages):
+                    picked.insert_pdf(doc, from_page=page_no - 1, to_page=page_no - 1)
+                    job.progress = (i + 1) / len(pages)
+                picked.save(str(output), garbage=3, deflate=True)
+            finally:
+                picked.close()
+        finally:
+            doc.close()
         return Result.success(output)
 
     def _extract_text(self, job: Job, src: Path, output: Path) -> Result:

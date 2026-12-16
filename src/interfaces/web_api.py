@@ -649,6 +649,9 @@ class APIHandler(BaseHTTPRequestHandler):
         max_edge = (fields.get("max_edge") or "").strip()
         if max_edge:
             preset["max_edge"] = max_edge            # 图片目标：长边像素
+        pages = (fields.get("pages") or "").strip()
+        if pages:
+            preset["pages"] = pages                  # PDF 目标：页码，如 1-3,5
         if target.category == MEDIA:
             preset["cancel_event"] = threading.Event()   # 供 /api/cancel 置位
         if target.category == ARCHIVE:

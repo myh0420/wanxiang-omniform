@@ -318,7 +318,53 @@ if job_md and job_md.status == "done" and job_md.output:
           and "| 格式 | PDF |" in md, repr(md[-120:]))
     check("正文段落保留", "这是中文段落" in md, repr(md[:160]))
 
-print("\n=== 11. 临时目录与跨进程锁文件 ===")
+print("\n=== 11. PDF 页码范围提取 ===")
+range_targets = [t.ext for t in svc.targets_for(multi)]
+check("PDF 目标含 pdf-range", "pdf-range" in range_targets, str(range_targets))
+
+job_r = run_convert([multi], Format("pdf-range", DOCUMENT), {"pages": "3,1"})
+check("按页码提取完成",
+      job_r is not None and job_r.status == "done"
+      and job_r.output is not None and job_r.output.is_file(),
+      f"{job_r.status if job_r else 'no job'} | {job_r.error if job_r else ''}")
+extracted = job_r.output if job_r else None
+check("产物为 <源名>-提取.pdf",
+      extracted is not None and extracted.name == f"{PREFIX}_三页-提取.pdf",
+      str(extracted))
+if extracted and extracted.is_file():
+    pages, text = pdf_text(extracted)
+    check("只保留指定页（2 页）", pages == 2, str(pages))
+    check("页码顺序按用户书写（先 3 后 1）",
+          text.find("Page 3") >= 0 and text.find("Page 1") >= 0
+          and text.find("Page 3") < text.find("Page 1"), repr(text[:60]))
+
+job_d = run_convert([multi], Format("pdf-range", DOCUMENT), {"pages": "1，1、2"})
+check("中文逗号/顿号与重复页只取一次",
+      job_d is not None and job_d.status == "done"
+      and job_d.output is not None and pdf_text(job_d.output)[0] == 2,
+      f"{job_d.status if job_d else 'no job'} | "
+      f"{pdf_text(job_d.output)[0] if job_d and job_d.output else '无产物'}")
+
+before_fail = set(OUT.glob(f"{PREFIX}_三页-提取*"))
+job_z = run_convert([multi], Format("pdf-range", DOCUMENT), {"pages": "0"})
+check("页码 0 被拒绝", job_z is not None and job_z.status == "failed"
+      and "不能小于 1" in (job_z.error or ""), str(job_z.error if job_z else ""))
+job_o = run_convert([multi], Format("pdf-range", DOCUMENT), {"pages": "4"})
+check("越界页码被拒绝并提示总页数",
+      job_o is not None and job_o.status == "failed"
+      and "超出范围" in (job_o.error or "") and "3 页" in (job_o.error or ""),
+      str(job_o.error if job_o else ""))
+job_rev = run_convert([multi], Format("pdf-range", DOCUMENT), {"pages": "2-1"})
+check("倒序区间被拒绝", job_rev is not None and job_rev.status == "failed"
+      and "写反" in (job_rev.error or ""), str(job_rev.error if job_rev else ""))
+job_blank = run_convert([multi], Format("pdf-range", DOCUMENT), {})
+check("未填页码被拒绝", job_blank is not None and job_blank.status == "failed"
+      and "请填写" in (job_blank.error or ""), str(job_blank.error if job_blank else ""))
+check("失败不残留提取文件",
+      set(OUT.glob(f"{PREFIX}_三页-提取*")) == before_fail,
+      str(sorted(p.name for p in set(OUT.glob(f"{PREFIX}_三页-提取*")) - before_fail)))
+
+print("\n=== 12. 临时目录与跨进程锁文件 ===")
 lo_after = set(TMP_ROOT.glob("omniform_lo_*"))
 check("LibreOffice 临时工作目录已清理（无新增残留）",
       lo_after == lo_before, str(sorted(p.name for p in lo_after - lo_before)))

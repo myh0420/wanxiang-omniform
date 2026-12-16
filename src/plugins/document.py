@@ -26,6 +26,7 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-split", DOCUMENT),   # 每页拆成独立 PDF
                     Format("pdf-pages", DOCUMENT),   # 每页导出 PNG
                     Format("pdf-merge", DOCUMENT),   # 多份 PDF 合并为一份
+                    Format("pdf-range", DOCUMENT),   # 提取指定页码为新 PDF
                     Format("txt", DOCUMENT)]         # 提取文本层
         if src.ext == "docx":
             return [Format("pdf", DOCUMENT),
@@ -42,6 +43,11 @@ class DocumentConverter(BaseConverter):
             output = self.storage.plan_output(
                 job.primary_source, "pdf",
                 name=f"{job.primary_source.stem}-合并",
+            )
+        elif target_ext == "pdf-range":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf",
+                name=f"{job.primary_source.stem}-提取",
             )
         else:
             output = self.storage.plan_output(

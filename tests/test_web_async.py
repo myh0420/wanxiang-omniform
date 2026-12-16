@@ -813,6 +813,49 @@ if gif_src.is_file():
               fmt == "WEBP" and frames >= 15 and size[0] == 480,
               f"{fmt} {frames} {size}")
 
+print("\n=== 18. PDF 页码范围提取 ===")
+code, data = get_json("/api/targets?ext=pdf&count=1")
+check("PDF 目标列表含 pdf-range",
+      code == 200 and "pdf-range" in data.get("targets", []), str(data)[:160])
+
+try:
+    import pymupdf
+    d = pymupdf.open()
+    for n in (1, 2):
+        page = d.new_page()
+        page.insert_text((72, 72), f"Range {n}", fontsize=18)
+    range_blob = d.tobytes()
+    d.close()
+except ImportError:
+    range_blob = b""
+
+if range_blob:
+    before = upload_dirs()
+    code, data, _ = post_convert(f"{PREFIX}_范围.pdf", range_blob, "pdf-range",
+                                 extra_fields={"pages": "2"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 页码范围提取完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        out_path = OUT / view["output"]
+        doc = pymupdf.open(str(out_path))
+        pages, text = doc.page_count, "".join(p.get_text() for p in doc)
+        doc.close()
+        check("Web 提取产物为 1 页且只含第 2 页",
+              pages == 1 and "Range 2" in text and "Range 1" not in text,
+              f"{pages} {text[:40]}")
+        check("Web 提取产物命名为 -提取.pdf",
+              out_path.name == f"{PREFIX}_范围-提取.pdf", out_path.name)
+    check("提取后上传目录已清理", wait_clean(before), str(upload_dirs()))
+
+    code, data, _ = post_convert(f"{PREFIX}_越界.pdf", range_blob, "pdf-range",
+                                 extra_fields={"pages": "9"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 越界页码返回可读错误",
+          bool(view) and view.get("status") == "failed"
+          and "超出范围" in view.get("error", ""), str(view)[:160])
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

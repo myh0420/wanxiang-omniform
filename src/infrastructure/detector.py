@@ -50,7 +50,8 @@ class HeaderDetector:
         # PDF 拆分类伪目标（仅作为输出目标，不参与魔数探测）
         "pdf-split": Format("pdf-split", "document"),
         "pdf-pages": Format("pdf-pages", "document"),
-        "pdf-merge": Format("pdf-merge", "document"),
+        "pdf-merge": Format("pdf-merge", "document"),   # 伪目标：合并 PDF
+        "pdf-range": Format("pdf-range", "document"),   # 伪目标：按页码提取
         # 数据表格域（纯文本格式靠扩展名识别；xlsx 先经 ZIP 魔数再读内部结构）
         "xlsx": Formats.XLSX, "csv": Formats.CSV, "tsv": Formats.TSV,
         "json": Formats.JSON, "jsonl": Formats.JSONL, "ndjson": Formats.JSONL,

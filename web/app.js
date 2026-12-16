@@ -19,6 +19,7 @@ const TARGET_LABELS = {
   'pdf-split': { zh: '每页拆分 PDF', en: 'Split into pages' },
   'pdf-pages': { zh: '每页转 PNG', en: 'Pages to PNG' },
   'pdf-merge': { zh: '合并为一个 PDF', en: 'Merge into one PDF' },
+  'pdf-range': { zh: '提取页码范围', en: 'Extract page range' },
   pdf: { zh: 'PDF', en: 'PDF' },
 };
 
@@ -167,6 +168,8 @@ function selectTarget(target) {
   $('profileRow').hidden = !VIDEO_TARGETS.includes(target);
   $('loudnormRow').hidden = !AUDIO_TARGETS.includes(target);
   $('trimRow').hidden = !MEDIA_TARGETS.includes(target);
+  $('pageRangeRow').hidden = target !== 'pdf-range';
+  if (target !== 'pdf-range') $('pageRange').value = '';
   if (!MEDIA_TARGETS.includes(target)) {
     $('trimStart').value = '';
     $('trimEnd').value = '';
@@ -187,6 +190,7 @@ function renderTargets() {
   $('profileRow').hidden = true;
   $('loudnormRow').hidden = true;
   $('trimRow').hidden = true;
+  $('pageRangeRow').hidden = true;
   $('passwordRow').hidden = true;
   if (!state.targets.length) {
     box.innerHTML = `<span style="font-size:12px;color:var(--ink-3)">${escapeHtml(state.reason || (state.lang === 'en' ? 'Unsupported format' : '暂不支持该格式'))}</span>`;
@@ -273,6 +277,8 @@ async function submitJob(tid, entries, target) {
   if (trimEnd) form.append('trim_end', trimEnd);
   const maxEdge = $('maxEdge') && $('maxEdge').value.trim();
   if (maxEdge) form.append('max_edge', maxEdge);
+  const pages = $('pageRange') && $('pageRange').value.trim();
+  if (pages) form.append('pages', pages);
     form.append('password', ($('password') && $('password').value) || '');
     const res = await fetch('/api/convert', { method: 'POST', body: form });
     const data = await res.json();
