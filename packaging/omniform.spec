@@ -9,16 +9,19 @@
 """
 from pathlib import Path
 
+from PyInstaller.utils.hooks import collect_dynamic_libs
+
 ROOT = Path(SPECPATH).parent
 
 a = Analysis(
     [str(ROOT / "src" / "launcher.py")],
     pathex=[str(ROOT / "src")],
-    binaries=[],
+    binaries=collect_dynamic_libs("pillow_heif"),
     datas=[(str(ROOT / "web"), "web")],
     hiddenimports=[
         "webview.platforms.winforms",
         "webview.platforms.edgechromium",
+        "pillow_heif",
     ],
     hookspath=[],
     hooksconfig={},

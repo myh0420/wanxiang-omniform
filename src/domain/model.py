@@ -87,6 +87,8 @@ class Formats:
     GIF = Format("gif", IMAGE)
     TIFF = Format("tiff", IMAGE)
     BMP = Format("bmp", IMAGE)
+    HEIC = Format("heic", IMAGE)
+    AVIF = Format("avif", IMAGE)
 
     MP4 = Format("mp4", MEDIA)
     MKV = Format("mkv", MEDIA)

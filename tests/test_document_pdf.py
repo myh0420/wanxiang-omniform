@@ -174,7 +174,63 @@ if pdf_out and pdf_out.is_file():
         rt_text = "\n".join(p.text for p in rt.paragraphs)
         check("回环 Word 中保留中文标题", "万象" in rt_text, rt_text[:80])
 
-print("\n=== 7. 临时目录与跨进程锁文件 ===")
+print("\n=== 7. PDF 拆分与逐页转图 ===")
+try:
+    import pymupdf as fitz
+except ImportError:
+    import fitz  # type: ignore
+
+multi = TMP / f"{PREFIX}_三页.pdf"
+doc = fitz.open()
+for i in range(3):
+    page = doc.new_page()
+    page.insert_text((72, 72), f"Page {i + 1}", fontsize=24)
+doc.save(str(multi))
+doc.close()
+
+check("多页 PDF 被识别为 pdf", detector.detect(multi).ext == "pdf")
+split_targets = [t.ext for t in svc.targets_for(multi)]
+check("PDF 提供拆分与逐页转图目标",
+      {"pdf-split", "pdf-pages", "docx"} <= set(split_targets), str(split_targets))
+
+job5 = run_convert([multi], Format("pdf-split", DOCUMENT))
+check("拆分任务完成", job5 is not None and job5.status == "done",
+      f"{job5.status if job5 else 'no job'} | {job5.error if job5 else ''}")
+split_dir = job5.output if job5 else None
+check("输出为 -split 目录且落在 data/output",
+      split_dir is not None and split_dir.is_dir()
+      and split_dir.name == f"{PREFIX}_三页-split"
+      and split_dir.parent == OUT, str(split_dir))
+if split_dir and split_dir.is_dir():
+    parts = sorted(split_dir.glob("*.pdf"))
+    check("每页一个 PDF（共 3 个）", len(parts) == 3,
+          str([p.name for p in parts]))
+    check("分页命名带页号", [p.name for p in parts] == [
+        f"{PREFIX}_三页-p01.pdf", f"{PREFIX}_三页-p02.pdf", f"{PREFIX}_三页-p03.pdf"],
+        str([p.name for p in parts]))
+    if parts:
+        pages0, text0 = pdf_text(parts[0])
+        check("拆分后每个文件仍是 1 页", pages0 == 1, str(pages0))
+        check("拆分后内容保留", "Page 1" in text0, text0[:40])
+
+job6 = run_convert([multi], Format("pdf-pages", DOCUMENT))
+check("逐页转图任务完成", job6 is not None and job6.status == "done",
+      f"{job6.status if job6 else 'no job'} | {job6.error if job6 else ''}")
+pages_dir = job6.output if job6 else None
+check("输出为 -pages 目录",
+      pages_dir is not None and pages_dir.is_dir()
+      and pages_dir.name == f"{PREFIX}_三页-pages", str(pages_dir))
+if pages_dir and pages_dir.is_dir():
+    pngs = sorted(pages_dir.glob("*.png"))
+    check("每页一张 PNG（共 3 张）", len(pngs) == 3, str([p.name for p in pngs]))
+    if pngs:
+        from PIL import Image
+        with Image.open(pngs[0]) as im:
+            check("PNG 可读且尺寸合理（150 DPI）",
+                  im.format == "PNG" and im.width > 400 and im.height > 400,
+                  f"{im.format} {im.size}")
+
+print("\n=== 8. 临时目录与跨进程锁文件 ===")
 lo_after = set(TMP_ROOT.glob("omniform_lo_*"))
 check("LibreOffice 临时工作目录已清理（无新增残留）",
       lo_after == lo_before, str(sorted(p.name for p in lo_after - lo_before)))

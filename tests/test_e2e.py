@@ -341,5 +341,48 @@ try:
 finally:
     archive_engine.MAX_EXTRACT_BYTES = old_limit
 
+print("\n=== 17. HEIC / AVIF（pillow-heif）===")
+try:
+    import pillow_heif  # noqa: F401
+    has_heif = True
+except ImportError:
+    has_heif = False
+check("pillow-heif 可选依赖已安装", has_heif, "pip install pillow-heif")
+
+if has_heif:
+    heif_src = TMP / "heif_src.png"
+    Image.new("RGB", (48, 32), (20, 130, 200)).save(heif_src)
+    image_targets = {t.ext for t in svc.targets_for(heif_src)}
+    check("图片源提供 heic / avif 目标",
+          {"heic", "avif"} <= image_targets, str(image_targets))
+
+    detector = HeaderDetector()
+    for ext in ("heic", "avif"):
+        jid = svc.convert_one(heif_src, Formats.HEIC if ext == "heic" else Formats.AVIF)
+        svc.wait_all()
+        job = svc.status(jid)
+        check(f"PNG → {ext.upper()} 成功",
+              job is not None and job.status == "done"
+              and job.output is not None and job.output.suffix == f".{ext}",
+              f"{getattr(job, 'status', None)} {getattr(job, 'error', None)}")
+        if job is None or job.status != "done" or job.output is None:
+            continue
+        detected = detector.detect(job.output)
+        check(f"{ext.upper()} 按 ftyp 品牌识别为图片（不是 mp4）",
+              detected.ext == ext and detected.category == "image", str(detected))
+        with Image.open(job.output) as im:
+            check(f"{ext.upper()} 可读且尺寸正确", im.size == (48, 32), str(im.size))
+
+        jid = svc.convert_one(job.output, Formats.PNG)
+        svc.wait_all()
+        back = svc.status(jid)
+        check(f"{ext.upper()} → PNG 回转成功",
+              back is not None and back.status == "done"
+              and back.output is not None and back.output.exists(),
+              f"{getattr(back, 'status', None)} {getattr(back, 'error', None)}")
+        if back and back.output and back.output.exists():
+            with Image.open(back.output) as im:
+                check(f"{ext.upper()} 回转尺寸一致", im.size == (48, 32), str(im.size))
+
 print(f"\n=== 结果：{passed} 通过 / {failed} 失败 ===")
 sys.exit(1 if failed else 0)

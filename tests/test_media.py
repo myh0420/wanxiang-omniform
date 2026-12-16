@@ -175,8 +175,61 @@ def main() -> int:
     check("音频→视频被拒绝", job is not None and job.status == "failed", str(job))
     check("拒绝原因可读", bool(job and job.error and "不支持" in job.error), str(job.error if job else ""))
 
+    print("\n=== 12. 多音轨与字幕保留 ===")
+    srt_src = TMP / "sub.srt"
+    srt_src.write_text("1\n00:00:00,000 --> 00:00:01,400\n万象字幕\n", encoding="utf-8")
+    multi_src = TMP / "multi.mkv"
+    run_ff(["-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc=duration=1.5:size=160x120:rate=10",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=1.5",
+            "-f", "lavfi", "-i", "sine=frequency=880:duration=1.5",
+            "-i", str(srt_src),
+            "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-c:s", "srt", str(multi_src)])
+
+    def counts(path: Path) -> dict[str, int]:
+        out = {"video": 0, "audio": 0, "subtitle": 0}
+        for s in probe(path):
+            out[s["codec_type"]] = out.get(s["codec_type"], 0) + 1
+        return out
+
+    def audio_subs(path: Path) -> tuple[int, list[str]]:
+        streams = probe(path)
+        return (sum(1 for s in streams if s["codec_type"] == "audio"),
+                [s.get("codec_name", "") for s in streams
+                 if s["codec_type"] == "subtitle"])
+
+    check("测试源含 2 条音轨 + 1 条字幕", counts(multi_src) ==
+          {"video": 1, "audio": 2, "subtitle": 1}, str(counts(multi_src)))
+
+    _, status, multi_mp4 = convert(svc, multi_src, "mp4")
+    check("多轨 MKV → MP4 成功", status == "done" and multi_mp4 is not None
+          and multi_mp4.exists(), status)
+    if multi_mp4 and multi_mp4.exists():
+        audios, subs = audio_subs(multi_mp4)
+        check("MP4 保留 2 条音轨", audios == 2, str(probe(multi_mp4)))
+        check("MP4 字幕转为 mov_text 并保留", subs == ["mov_text"], str(subs))
+
+        _, status, back_mkv = convert(svc, multi_mp4, "mkv")
+        check("多轨 MP4 → MKV 成功（字幕 mov_text → srt）",
+              status == "done" and back_mkv is not None and back_mkv.exists(), status)
+        if back_mkv and back_mkv.exists():
+            audios, subs = audio_subs(back_mkv)
+            check("MKV 保留 2 条音轨", audios == 2, str(probe(back_mkv)))
+            check("MKV 字幕编码为 srt", subs == ["subrip"], str(subs))
+
+    _, status, multi_webm = convert(svc, multi_src, "webm", profile="web")
+    check("多轨 MKV → WEBM 成功", status == "done" and multi_webm is not None
+          and multi_webm.exists(), status)
+    if multi_webm and multi_webm.exists():
+        audios, subs = audio_subs(multi_webm)
+        check("WEBM 保留 2 条音轨", audios == 2, str(probe(multi_webm)))
+        check("WEBM 不携带字幕（容器不支持）", subs == [], str(subs))
+
     # 清理测试产物（data/output 里以 mediasrc / probe 开头的文件）
-    for p in list(OUTPUT.glob("mediasrc*")) + list(OUTPUT.glob("probe*")):
+    for p in list(OUTPUT.glob("mediasrc*")) + list(OUTPUT.glob("probe*")) \
+            + list(OUTPUT.glob("multi*")):
         if p.is_file():
             p.unlink()
     shutil.rmtree(TMP, ignore_errors=True)

@@ -42,7 +42,7 @@ if errorlevel 1 (
 
 echo.
 echo   验证依赖是否可导入...
-"%ROOT%.venv\Scripts\python.exe" -c "import warnings; warnings.filterwarnings('ignore'); import PIL, webview, pdf2docx, openpyxl, py7zr, rarfile, pyzipper, cryptography; print('  Pillow    ', PIL.__version__); print('  pywebview ', 'OK'); print('  pdf2docx  ', 'OK'); print('  openpyxl  ', openpyxl.__version__); print('  py7zr     ', py7zr.__version__); print('  rarfile   ', rarfile.__version__); print('  pyzipper  ', pyzipper.__version__); print('  crypto    ', cryptography.__version__)"
+"%ROOT%.venv\Scripts\python.exe" -c "import warnings; warnings.filterwarnings('ignore'); import PIL, pillow_heif, webview, pdf2docx, openpyxl, py7zr, rarfile, pyzipper, cryptography; print('  Pillow    ', PIL.__version__); print('  pillow-heif', pillow_heif.__version__); print('  pywebview ', 'OK'); print('  pdf2docx  ', 'OK'); print('  openpyxl  ', openpyxl.__version__); print('  py7zr     ', py7zr.__version__); print('  rarfile   ', rarfile.__version__); print('  pyzipper  ', pyzipper.__version__); print('  crypto    ', cryptography.__version__)"
 if errorlevel 1 (
   echo.
   echo   依赖验证失败，安装可能不完整。
@@ -52,7 +52,7 @@ if errorlevel 1 (
 
 echo.
 echo   安装完成，所有依赖均已就绪。
-echo   依赖清单：requirements.txt（Pillow / pywebview / pdf2docx / openpyxl / py7zr / rarfile / cryptography / pyzipper）
+echo   依赖清单：requirements.txt（Pillow / pillow-heif / pywebview / pdf2docx / openpyxl / py7zr / rarfile / cryptography / pyzipper）
 echo   文档 docx→PDF 使用工程内 tools/libreoffice（随工程提供，无需安装）
 pause
 exit /b 0

@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -79,12 +80,14 @@ class MediaEngine:
             return Result.failure(err)
 
         duration = self._probe_duration(src)
+        streams = self._probe_streams(src)
         cancel = preset.get("cancel_event")
 
         output.parent.mkdir(parents=True, exist_ok=True)
         cmd = [
             self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-y", "-i", str(src),
+            *self._mapping_args(target, profile, streams),
             *codec_args,
             "-map_metadata", "0",
             "-progress", "pipe:1", "-nostats",
@@ -196,6 +199,58 @@ class MediaEngine:
         return video + ["-c:a", "aac", "-b:a", "128k"] + extra, None
 
     # ---------------------------------------------------------------- 探测
+    TEXT_SUBTITLE_CODECS = {"subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"}
+
+    def _probe_streams(self, src: Path) -> list[dict]:
+        """读出所有流：用于保留多音轨与字幕（默认映射只会取一路音频）。"""
+        if not self.ffprobe:
+            return []
+        cmd = [
+            self.ffprobe, "-v", "error",
+            "-show_entries", "stream=index,codec_type,codec_name",
+            "-of", "json", str(src),
+        ]
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
+                                 creationflags=creationflags)
+            return json.loads(out.stdout or "{}").get("streams", [])
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return []
+
+    def _mapping_args(self, target: str, profile: str, streams: list[dict]) -> list[str]:
+        """显式映射：视频取第一路，音频全保留，字幕按容器能力保留。
+
+        不写 -map 时 FFmpeg 每种类型只挑一路，双语音轨/字幕会静默丢失。
+        """
+        if target in ("mp3", "wav", "flac", "m4a", "ogg"):
+            return []                       # 音频目标靠 -vn 处理
+
+        if profile == "fastcopy":
+            return ["-map", "0:v:0?", "-map", "0:a?", "-map", "0:s?"]
+
+        args = ["-map", "0:v:0?", "-map", "0:a?"]
+        subs = [s for s in streams if s.get("codec_type") == "subtitle"]
+        if not subs or target == "webm":
+            return args                     # WebM 不带字幕
+
+        # 逐条字幕映射并单独指定编码：整组 -c:s copy 遇到容器不认的字幕
+        # （如 mp4 的 mov_text 进 mkv）会让整次转换失败。
+        out_index = 0
+        for s in subs:
+            codec = s.get("codec_name") or ""
+            if target == "mkv":
+                out_codec = "srt" if codec in ("mov_text", "text") else "copy"
+            elif target in ("mp4", "mov"):
+                if codec not in self.TEXT_SUBTITLE_CODECS:
+                    continue                # 位图字幕（PGS/DVD）无法转成 mov_text
+                out_codec = "mov_text"
+            else:
+                continue
+            args += ["-map", f"0:{s['index']}", f"-c:s:{out_index}", out_codec]
+            out_index += 1
+        return args
+
     def _probe_duration(self, src: Path) -> float | None:
         if not self.ffprobe:
             return None

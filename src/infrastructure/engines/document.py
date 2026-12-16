@@ -149,11 +149,55 @@ class DocumentEngine:
                 return self._pdf_to_docx(Path(src), Path(output))
             if target_ext == "pdf":
                 return self._docx_to_pdf(job, Path(src), Path(output))
+            if target_ext in ("pdf-split", "pdf-pages"):
+                return self._split_pdf(job, Path(src), Path(output), target_ext)
             return Result.failure(
                 f"文档转换 {src.suffix.lstrip('.') or '未知'} → {target_ext} 暂未实现"
             )
         except Exception as exc:
             return Result.failure(f"文档转换出错：{exc}")
+
+    def _split_pdf(self, job: Job, src: Path, output: Path,
+                   mode: str) -> Result:
+        """PDF 拆分：mode=pdf-split 每页一个 PDF，mode=pdf-pages 每页一张 PNG。"""
+        try:
+            try:
+                import pymupdf as fitz      # PyMuPDF 1.24+ 推荐入口
+            except ImportError:
+                import fitz                 # 旧版兼容
+        except ImportError:
+            return Result.failure(
+                "PDF 拆分需要 PyMuPDF，请先运行 安装依赖.bat / install.sh 安装依赖。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再拆分。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可拆分的页面。")
+
+            output.mkdir(parents=True, exist_ok=True)
+            stem = src.stem
+            for i in range(total):
+                if mode == "pdf-split":
+                    page_doc = fitz.open()
+                    try:
+                        page_doc.insert_pdf(doc, from_page=i, to_page=i)
+                        page_doc.save(str(output / f"{stem}-p{i + 1:02d}.pdf"))
+                    finally:
+                        page_doc.close()
+                else:
+                    page = doc.load_page(i)
+                    # 150 DPI：屏幕阅读与打印预览都够清晰，体积可控
+                    pix = page.get_pixmap(matrix=fitz.Matrix(150 / 72, 150 / 72))
+                    pix.save(str(output / f"{stem}-p{i + 1:02d}.png"))
+                job.progress = (i + 1) / total
+        finally:
+            doc.close()
+
+        return Result.success(output)
 
     def _pdf_to_docx(self, src: Path, output: Path) -> Result:
         try:

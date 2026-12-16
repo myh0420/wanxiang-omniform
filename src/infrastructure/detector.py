@@ -31,6 +31,7 @@ class HeaderDetector:
         "png": Formats.PNG, "jpg": Formats.JPG, "jpeg": Formats.JPEG,
         "webp": Formats.WEBP, "gif": Formats.GIF, "tiff": Formats.TIFF,
         "tif": Formats.TIFF, "bmp": Formats.BMP,
+        "heic": Formats.HEIC, "heif": Formats.HEIC, "avif": Formats.AVIF,
         "mp4": Formats.MP4, "mkv": Formats.MKV, "mp3": Formats.MP3,
         "wav": Formats.WAV, "flac": Formats.FLAC, "zip": Formats.ZIP,
         # 音视频域扩展名（含目标扩展名，供接口层反查类别）
@@ -46,6 +47,9 @@ class HeaderDetector:
         "aif": Format("aif", MEDIA), "mka": Format("mka", MEDIA),
         "amr": Format("amr", MEDIA),
         "pdf": Format("pdf", "document"), "docx": Format("docx", "document"),
+        # PDF 拆分类伪目标（仅作为输出目标，不参与魔数探测）
+        "pdf-split": Format("pdf-split", "document"),
+        "pdf-pages": Format("pdf-pages", "document"),
         # 数据表格域（纯文本格式靠扩展名识别；xlsx 先经 ZIP 魔数再读内部结构）
         "xlsx": Formats.XLSX, "csv": Formats.CSV, "tsv": Formats.TSV,
         "json": Formats.JSON, "jsonl": Formats.JSONL, "ndjson": Formats.JSONL,
@@ -84,6 +88,12 @@ class HeaderDetector:
                 return Format("mov", MEDIA)
             if brand.startswith(b"3gp"):
                 return Format("3gp", MEDIA)
+            # HEIF/AVIF 同为 ISO BMFF：品牌码决定是不是图片
+            if brand in (b"heic", b"heix", b"heim", b"heis", b"hevc",
+                         b"hevx", b"mif1", b"msf1", b"mif2"):
+                return Formats.HEIC
+            if brand in (b"avif", b"avis"):
+                return Formats.AVIF
             return Format("mp4", MEDIA)
 
         # Matroska 家族：EBML 头 + 内部 DocType 区分 webm / mkv

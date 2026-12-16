@@ -22,20 +22,29 @@ class DocumentConverter(BaseConverter):
             return []
         # PDF ↔ Word 双向；其他文档格式按能力逐步开放
         if src.ext == "pdf":
-            return [Format("docx", DOCUMENT)]
+            return [Format("docx", DOCUMENT),
+                    Format("pdf-split", DOCUMENT),   # 每页拆成独立 PDF
+                    Format("pdf-pages", DOCUMENT)]   # 每页导出 PNG
         if src.ext == "docx":
             return [Format("pdf", DOCUMENT)]
         return []
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
-        output = self.storage.plan_output(
-            job.primary_source, job.target_format.ext
-        )
+        if job.target_format.ext in ("pdf-split", "pdf-pages"):
+            suffix = "-split" if job.target_format.ext == "pdf-split" else "-pages"
+            output = self.storage.plan_output_dir(job.primary_source, suffix=suffix)
+        else:
+            output = self.storage.plan_output(
+                job.primary_source, job.target_format.ext
+            )
         result = engine.run(job, job.preset, output)
         # 失败不残留半成品/空文件
         if not result.ok:
             try:
-                if output.is_file():
+                if output.is_dir():
+                    import shutil
+                    shutil.rmtree(output, ignore_errors=True)
+                elif output.is_file():
                     output.unlink()
             except OSError:
                 pass

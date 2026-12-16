@@ -11,7 +11,11 @@ const state = {
 const ARCHIVE_OUTPUTS = ['zip', '7z', 'tar', 'tar.gz', 'tar.xz'];
 const VIDEO_TARGETS = ['mp4', 'mkv', 'webm', 'mov'];
 const MEDIA_ORDER = ['mp4', 'mkv', 'webm', 'mov', 'mp3', 'wav', 'flac', 'm4a', 'ogg'];
-const TARGET_LABELS = { unzip: { zh: '解压到文件夹', en: 'Extract to folder' } };
+const TARGET_LABELS = {
+  unzip: { zh: '解压到文件夹', en: 'Extract to folder' },
+  'pdf-split': { zh: '每页拆分 PDF', en: 'Split into pages' },
+  'pdf-pages': { zh: '每页转 PNG', en: 'Pages to PNG' },
+};
 const t = (k) => (window.t ? window.t(k) : k);
 
 const $ = (id) => document.getElementById(id);
@@ -146,7 +150,7 @@ function selectTarget(target) {
   document.querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
   chip.classList.add('selected');
   // 图片显示质量滑块，视频显示编码预设，解压显示密码框（可留空），其他隐藏
-  $('qualityRow').hidden = !['png', 'jpg', 'webp', 'gif', 'tiff', 'bmp'].includes(target);
+  $('qualityRow').hidden = !['png', 'jpg', 'webp', 'gif', 'tiff', 'bmp', 'heic', 'avif'].includes(target);
   $('profileRow').hidden = !VIDEO_TARGETS.includes(target);
   $('passwordRow').hidden = target !== 'unzip';
   if (target !== 'unzip') $('password').value = '';

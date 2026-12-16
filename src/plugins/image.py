@@ -11,7 +11,7 @@ from domain.model import Format, Formats, IMAGE, Job, Result
 from domain.ports import Engine
 
 # 同一格式的别名：目标扩展名按主名比较
-_ALIASES = {"jpeg": "jpg"}
+_ALIASES = {"jpeg": "jpg", "heif": "heic"}
 
 
 def _canon(ext: str) -> str:
@@ -31,7 +31,8 @@ class ImageConverter(BaseConverter):
         if src.category != IMAGE:
             return []
         image_formats = [Formats.PNG, Formats.JPG, Formats.WEBP,
-                         Formats.GIF, Formats.TIFF, Formats.BMP]
+                         Formats.GIF, Formats.TIFF, Formats.BMP,
+                         Formats.HEIC, Formats.AVIF]
         return [f for f in image_formats if _canon(f.ext) != _canon(src.ext)]
 
     def supports(self, src: Format, dst: Format) -> bool:

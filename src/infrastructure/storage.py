@@ -58,11 +58,15 @@ class OutputStorage:
             i += 1
 
     def plan_output_dir(self, source: Path,
-                        out_dir: Path | None = None) -> Path:
-        """解压输出目录：同名自动加 -1、-2，不覆盖已有目录。"""
+                        out_dir: Path | None = None,
+                        suffix: str = "") -> Path:
+        """解压/拆分类输出目录：同名自动加 -1、-2，不覆盖已有目录。
+
+        suffix：给目录名加后缀（如 PDF 拆分用 -split、逐页转图用 -pages）。
+        """
         directory = out_dir or self.default_dir
         directory.mkdir(parents=True, exist_ok=True)
-        stem = _archive_stem(source.name)
+        stem = _archive_stem(source.name) + suffix
         candidate = directory / stem
         if not candidate.exists():
             return candidate

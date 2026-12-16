@@ -5,6 +5,10 @@
 # 图片域：JPG / PNG / WebP / GIF / TIFF / BMP 互转（src/infrastructure/engines/pillow.py）
 Pillow==13.0.0
 
+# 图片域可选：HEIC / AVIF 读写（iPhone 照片、新一代网页图片）。
+# 引擎里做了懒加载，装不上时 HEIC/AVIF 目标会给出明确提示，其他格式不受影响。
+pillow-heif==1.9.0
+
 # 桌面壳：复用系统 WebView2 渲染前端（src/interfaces/desktop.py）
 # Windows 下经 pythonnet / clr_loader 调用；macOS 用 Cocoa，Linux 用 GTK。
 pywebview==6.2.1

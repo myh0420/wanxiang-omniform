@@ -13,6 +13,22 @@ from domain.model import Job, Result
 _ANIMATED_TARGETS = ("gif", "webp")
 # 可以携带 EXIF 的目标格式
 _EXIF_TARGETS = ("jpg", "jpeg", "webp", "tiff")
+# 需要 pillow-heif 注册读写器的格式
+_HEIF_EXTS = ("heic", "heif", "avif")
+_heif_ready: bool | None = None
+
+
+def heif_available() -> bool:
+    """pillow-heif 是否可用（HEIC/AVIF 依赖它，属于可选依赖）。"""
+    global _heif_ready
+    if _heif_ready is None:
+        try:
+            import pillow_heif
+            pillow_heif.register_heif_opener()
+            _heif_ready = True
+        except Exception:
+            _heif_ready = False
+    return _heif_ready
 
 
 class PillowEngine:
@@ -35,6 +51,15 @@ class PillowEngine:
         src = job.primary_source
         target_ext = job.target_format.ext.lower()
         quality = preset.get("quality", 85)
+
+        if target_ext in _HEIF_EXTS and not heif_available():
+            return Result.failure(
+                "HEIC/AVIF 需要 pillow-heif：pip install pillow-heif 后重试。"
+            )
+        if src.suffix.lower().lstrip(".") in _HEIF_EXTS and not heif_available():
+            return Result.failure(
+                "读取 HEIC/AVIF 需要 pillow-heif：pip install pillow-heif 后重试。"
+            )
 
         try:
             with Image.open(src) as opened:
@@ -64,7 +89,7 @@ class PillowEngine:
                     img = img.convert("RGB")
 
                 save_kwargs: dict = {}
-                if target_ext in ("webp", "jpg", "jpeg"):
+                if target_ext in ("webp", "jpg", "jpeg", "heic", "heif", "avif"):
                     save_kwargs["quality"] = quality
                 if target_ext in ("jpg", "jpeg"):
                     save_kwargs["optimize"] = True

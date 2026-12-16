@@ -186,6 +186,10 @@ check("单文件未知格式给出压缩目标（压缩对任何文件都成立�
       code == 200 and {"zip", "7z"} <= set(data["targets"])
       and data.get("category") == "unknown", str(data))
 code, data = get_json("/api/targets?ext=heic&count=1")
+check("HEIC 单文件返回图片目标（含 AVIF / PNG）",
+      code == 200 and data.get("category") == "image"
+      and {"png", "jpg", "avif"} <= set(data["targets"]), str(data))
+code, data = get_json("/api/targets?ext=xyz&count=1")
 check("未支持的单文件类型也只给压缩目标，不再返回空列表",
       code == 200 and set(data["targets"]) == {"zip", "7z", "tar", "tar.gz", "tar.xz"},
       str(data))
