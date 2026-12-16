@@ -151,6 +151,8 @@ class DocumentEngine:
                 return self._docx_to_pdf(job, Path(src), Path(output))
             if target_ext in ("pdf-split", "pdf-pages"):
                 return self._split_pdf(job, Path(src), Path(output), target_ext)
+            if target_ext == "pdf-merge":
+                return self._merge_pdfs(job, Path(output))
             return Result.failure(
                 f"文档转换 {src.suffix.lstrip('.') or '未知'} → {target_ext} 暂未实现"
             )
@@ -197,6 +199,46 @@ class DocumentEngine:
         finally:
             doc.close()
 
+        return Result.success(output)
+
+    def _merge_pdfs(self, job: Job, output: Path) -> Result:
+        """多份 PDF 按选择顺序合并为一份。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 合并需要 PyMuPDF，请先运行 安装依赖.bat / install.sh 安装依赖。"
+            )
+
+        sources = [Path(p) for p in (getattr(job, "sources", None) or
+                                     [job.primary_source])]
+        if len(sources) < 2:
+            return Result.failure("PDF 合并至少需要 2 个 PDF 文件。")
+
+        merged = fitz.open()
+        try:
+            for i, path in enumerate(sources):
+                try:
+                    part = fitz.open(str(path))
+                except Exception as exc:
+                    return Result.failure(f"打开 {path.name} 失败：{exc}")
+                try:
+                    if part.needs_pass:
+                        return Result.failure(
+                            f"{path.name} 已加密，请先解除密码后再合并。"
+                        )
+                    if part.page_count == 0:
+                        return Result.failure(f"{path.name} 没有可合并的页面。")
+                    merged.insert_pdf(part)
+                finally:
+                    part.close()
+                job.progress = (i + 1) / len(sources)
+            merged.save(str(output), garbage=3, deflate=True)
+        finally:
+            merged.close()
         return Result.success(output)
 
     def _pdf_to_docx(self, src: Path, output: Path) -> Result:

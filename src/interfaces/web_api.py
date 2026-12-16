@@ -645,7 +645,16 @@ class APIHandler(BaseHTTPRequestHandler):
                 preset["relative_paths"] = rel_map
                 preset["output_name"] = self._archive_name(sources, rel_map)
         else:
+            # 合并类目标需要多文件一起进同一个任务；单文件转换只取第一个
             job_sources = [sources[0]]
+            if target.ext == "pdf-merge":
+                job_sources = sources
+            elif target.ext == "pdf":
+                try:
+                    if svc.detector.detect(sources[0]).category == "image":
+                        job_sources = sources      # 多张图片合成一个 PDF
+                except Exception:
+                    pass
 
         # 只入队，不等转换完成：立即把 job_id 交还前端去轮询进度
         try:

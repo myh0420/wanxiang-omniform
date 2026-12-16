@@ -24,15 +24,22 @@ class DocumentConverter(BaseConverter):
         if src.ext == "pdf":
             return [Format("docx", DOCUMENT),
                     Format("pdf-split", DOCUMENT),   # 每页拆成独立 PDF
-                    Format("pdf-pages", DOCUMENT)]   # 每页导出 PNG
+                    Format("pdf-pages", DOCUMENT),   # 每页导出 PNG
+                    Format("pdf-merge", DOCUMENT)]   # 多份 PDF 合并为一份
         if src.ext == "docx":
             return [Format("pdf", DOCUMENT)]
         return []
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
-        if job.target_format.ext in ("pdf-split", "pdf-pages"):
-            suffix = "-split" if job.target_format.ext == "pdf-split" else "-pages"
+        target_ext = job.target_format.ext
+        if target_ext in ("pdf-split", "pdf-pages"):
+            suffix = "-split" if target_ext == "pdf-split" else "-pages"
             output = self.storage.plan_output_dir(job.primary_source, suffix=suffix)
+        elif target_ext == "pdf-merge":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf",
+                name=f"{job.primary_source.stem}-合并",
+            )
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

@@ -139,6 +139,38 @@ def post_convert(filename: str, content: bytes, target: str, profile: str = "com
         conn.close()
 
 
+def post_convert_files(files: list[tuple[str, bytes]], target: str,
+                       extra_fields: dict | None = None):
+    """多文件 multipart 提交：合并类目标（PDF 合并 / 多图合成 PDF）用。"""
+    boundary = "----wba" + uuid.uuid4().hex
+    parts = []
+    fields = [("target", target), ("quality", "85"), ("profile", "compat")]
+    if extra_fields:
+        fields.extend(extra_fields.items())
+    for k, v in fields:
+        parts.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
+        )
+    for filename, content in files:
+        parts.append(
+            (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
+             f"filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode()
+            + content + b"\r\n"
+        )
+    parts.append(f"--{boundary}--\r\n".encode())
+    body = b"".join(parts)
+    conn = _conn()
+    try:
+        conn.request("POST", "/api/convert", body=body, headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Length": str(len(body)),
+        })
+        resp = conn.getresponse()
+        return resp.status, json.loads(resp.read())
+    finally:
+        conn.close()
+
+
 def wait_job(jid: str, timeout: float = 60.0, interval: float = 0.12):
     deadline = time.time() + timeout
     last = None
@@ -519,6 +551,77 @@ check("设置接口给出输出目录与三个引擎",
       and len(settings.get("engines", [])) == 3, str(settings)[:200])
 code, updated = post_json_body("/api/settings", {"language": "zh"})
 check("设置可写回语言", code == 200 and updated.get("language") == "zh", str(updated)[:120])
+
+print("\n=== 11. 合并类目标：多图合成 PDF / PDF 合并入口 ===")
+code, data = get_json("/api/targets?ext=png&count=1")
+check("图片源目标含 pdf（合成 PDF）", code == 200 and "pdf" in data.get("targets", []),
+      str(data))
+code, data = get_json("/api/targets?ext=pdf&count=1")
+check("PDF 源目标含 pdf-merge", code == 200 and "pdf-merge" in data.get("targets", []),
+      str(data))
+
+from PIL import Image  # noqa: E402
+import io as _io  # noqa: E402
+
+bufs = []
+for color in ((200, 30, 30), (30, 160, 80)):
+    buf = _io.BytesIO()
+    Image.new("RGB", (120, 80), color).save(buf, format="PNG")
+    bufs.append(buf.getvalue())
+
+before = upload_dirs()
+code, data = post_convert_files(
+    [(f"{PREFIX}_合并图1.png", bufs[0]), (f"{PREFIX}_合并图2.png", bufs[1])], "pdf")
+jid = data.get("job_id")
+check("多图合成 PDF 提交成功", code == 200 and bool(jid), str(data)[:160])
+view = wait_job(jid) if jid else None
+check("多图合成 PDF 完成", bool(view) and view.get("status") == "done",
+      str(view)[:160])
+if view and view.get("status") == "done":
+    pdf_path = OUT / view["output"]
+    check("产物为 PDF 文件", pdf_path.is_file() and pdf_path.suffix == ".pdf",
+          str(pdf_path))
+    if pdf_path.is_file():
+        try:
+            import pymupdf
+            doc = pymupdf.open(str(pdf_path))
+            pages = doc.page_count
+            doc.close()
+        except ImportError:
+            pages = None
+        check("合成 PDF 共 2 页", pages == 2, str(pages))
+check("合并任务结束后上传临时目录已清理", wait_clean(before), str(upload_dirs()))
+
+# PDF 合并：两个单页 PDF 上传后应得到一个 2 页 PDF
+try:
+    import pymupdf
+    pdf_blobs = []
+    for n in (1, 2):
+        d = pymupdf.open()
+        page = d.new_page()
+        page.insert_text((72, 72), f"Web merge {n}", fontsize=18)
+        pdf_blobs.append(d.tobytes())
+        d.close()
+except ImportError:
+    pdf_blobs = []
+
+if pdf_blobs:
+    before = upload_dirs()
+    code, data = post_convert_files(
+        [(f"{PREFIX}_合并A.pdf", pdf_blobs[0]),
+         (f"{PREFIX}_合并B.pdf", pdf_blobs[1])], "pdf-merge")
+    jid = data.get("job_id")
+    view = wait_job(jid) if jid else None
+    check("Web PDF 合并完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        merged_path = OUT / view["output"]
+        doc = pymupdf.open(str(merged_path))
+        pages = doc.page_count
+        doc.close()
+        check("Web 合并 PDF 共 2 页", pages == 2, str(pages))
+    check("合并 PDF 上传目录已清理", wait_clean(before), str(upload_dirs()))
 
 print(f"\n结果：{passed} 通过，{failed} 失败")
 

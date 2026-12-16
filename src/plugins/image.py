@@ -7,7 +7,7 @@ jpg / jpeg 是同一格式的两种扩展名，比较格式对时按别名归一
 from __future__ import annotations
 
 from domain.converter import BaseConverter
-from domain.model import Format, Formats, IMAGE, Job, Result
+from domain.model import DOCUMENT, Format, Formats, IMAGE, Job, Result
 from domain.ports import Engine
 
 # 同一格式的别名：目标扩展名按主名比较
@@ -33,9 +33,16 @@ class ImageConverter(BaseConverter):
         image_formats = [Formats.PNG, Formats.JPG, Formats.WEBP,
                          Formats.GIF, Formats.TIFF, Formats.BMP,
                          Formats.HEIC, Formats.AVIF]
-        return [f for f in image_formats if _canon(f.ext) != _canon(src.ext)]
+        targets = [f for f in image_formats if _canon(f.ext) != _canon(src.ext)]
+        # 多张图片可合成一个多页 PDF（单张也成立，产物是单页 PDF）
+        targets.append(Format("pdf", DOCUMENT))
+        return targets
 
     def supports(self, src: Format, dst: Format) -> bool:
+        if src.category != IMAGE:
+            return False
+        if dst.ext.lower() == "pdf" and dst.category == DOCUMENT:
+            return True
         if dst.category != IMAGE:
             return False
         same_format = _canon(dst.ext) == _canon(src.ext)

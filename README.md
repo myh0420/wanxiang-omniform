@@ -90,7 +90,7 @@
 | PDF → docx | pdf2docx | 保留段落、表格、图片排版 |
 | docx → PDF | LibreOffice 无头模式 | 中文、表格、分页按 Word 排版还原 |
 
-网页/桌面版：拖入 `.pdf` 选 `docx`，或拖入 `.docx` 选 `pdf`；PDF 还可选「每页拆分 PDF」（产物在 `data/output/<文件名>-split/`）或「每页转 PNG」（`<文件名>-pages/`，150 DPI）。
+网页/桌面版：拖入 `.pdf` 选 `docx`，或拖入 `.docx` 选 `pdf`；PDF 还可选「每页拆分 PDF」（产物在 `data/output/<文件名>-split/`）、「每页转 PNG」（`<文件名>-pages/`，150 DPI）或「合并为一个 PDF」（一次选多份 PDF，产物 `<第一份文件名>-合并.pdf`）。多张图片一起选中并选 `pdf`，会按选择顺序合成一个多页 PDF。
 
 命令行：
 
@@ -102,6 +102,9 @@
 # PDF 每页拆成独立 PDF / 每页导出 PNG
 .venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf pdf-split
 .venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf pdf-pages
+# 多份 PDF 合并 / 多张图片合成 PDF
+.venv\Scripts\python.exe src\interfaces\cli.py convert 封面.pdf 正文.pdf 附录.pdf pdf-merge
+.venv\Scripts\python.exe src\interfaces\cli.py convert 图1.png 图2.jpg 图3.webp pdf
 ```
 
 - 文件按魔数识别，不看扩展名（改名的 docx / PDF 也能正确判断真实格式）。
@@ -162,9 +165,9 @@
 
 | 域 | 支持 | 状态 |
 | --- | --- | --- |
-| 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF 互转，质量可调；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif） |
+| 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF 互转，质量可调；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif） |
 | 音视频 | MP4 / MKV / WebM / MOV 互转；提取为 MP3 / WAV / FLAC / M4A / OGG；音频互转；四套编码预设；多音轨与字幕保留 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕） |
-| 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
+| 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG；多份 PDF 合并 | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
 | 数据 | CSV / TSV / JSON / JSONL / XLSX 互转，编码探测、表头样式、多工作表 | 已可用（openpyxl） |
 | 压缩 | ZIP / 7Z / TAR / TAR.GZ / TAR.XZ 压缩与解压；单文件 GZ / XZ / BZ2 解压；RAR 只读解压；加密包密码（ZIP ZipCrypto/AES、7Z、RAR） | 已可用（跨平台中文名互通、Zip Slip/路径穿越防护、Mac 元数据剥离、失败不残留、压缩按条目真实进度） |
 
@@ -184,16 +187,16 @@
 .venv\Scripts\python.exe -m pytest tests\test_smoke.py
 
 # 逐套单跑
-.venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端与 HEIC/AVIF（67 项）
+.venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端、HEIC/AVIF、图片合成 PDF（73 项）
 .venv\Scripts\python.exe tests\test_media.py     # 音视频域含多轨字幕（35 项）
 .venv\Scripts\python.exe tests\test_data.py      # 数据表格域（60 项）
-.venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转与 PDF 拆分（41 项）
+.venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、PDF 拆分与合并（47 项）
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
-.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/流式上传/跨站防护/三页接口（75 项）
+.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/流式上传/跨站防护/合并目标（85 项）
 ```
 
-七套合计 369 项（另加 3 项冒烟，共 372）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
+七套合计 391 项（另加 3 项冒烟，共 394）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
 
 ## 打包
 

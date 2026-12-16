@@ -230,7 +230,39 @@ if pages_dir and pages_dir.is_dir():
                   im.format == "PNG" and im.width > 400 and im.height > 400,
                   f"{im.format} {im.size}")
 
-print("\n=== 8. 临时目录与跨进程锁文件 ===")
+print("\n=== 8. PDF 合并 ===")
+other = TMP / f"{PREFIX}_两页.pdf"
+doc = fitz.open()
+for i in range(2):
+    page = doc.new_page()
+    page.insert_text((72, 72), f"Other {i + 1}", fontsize=24)
+doc.save(str(other))
+doc.close()
+
+merge_targets = [t.ext for t in svc.targets_for(multi)]
+check("PDF 提供 pdf-merge 目标", "pdf-merge" in merge_targets, str(merge_targets))
+
+job7 = run_convert([multi, other], Format("pdf-merge", DOCUMENT))
+check("合并任务完成", job7 is not None and job7.status == "done",
+      f"{job7.status if job7 else 'no job'} | {job7.error if job7 else ''}")
+merged = job7.output if job7 else None
+check("产物为 <首个文件>-合并.pdf",
+      merged is not None and merged.is_file() and merged.name == f"{PREFIX}_三页-合并.pdf",
+      str(merged))
+if merged and merged.is_file():
+    pages, text = pdf_text(merged)
+    check("合并后总页数为 3 + 2", pages == 5, str(pages))
+    check("合并保留两份文件内容",
+          "Page 1" in text and "Page 3" in text and "Other 1" in text
+          and "Other 2" in text, text[:120])
+
+job8 = run_convert([multi], Format("pdf-merge", DOCUMENT))
+check("单个 PDF 合并被拒绝且原因可读",
+      job8 is not None and job8.status == "failed"
+      and "至少需要 2 个" in (job8.error or ""),
+      str(job8.error if job8 else ""))
+
+print("\n=== 9. 临时目录与跨进程锁文件 ===")
 lo_after = set(TMP_ROOT.glob("omniform_lo_*"))
 check("LibreOffice 临时工作目录已清理（无新增残留）",
       lo_after == lo_before, str(sorted(p.name for p in lo_after - lo_before)))

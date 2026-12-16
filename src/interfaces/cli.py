@@ -73,6 +73,14 @@ def cmd_convert(args) -> None:
         job_ids = [svc.convert(
             sources if ext != "unzip" else [sources[0]], target, preset=preset
         )]
+    elif ext == "pdf-merge":
+        # PDF 合并：全部源文件一次性交给同一个任务
+        job_ids = [svc.convert(sources, target, preset=preset)]
+    elif ext == "pdf" and len(sources) > 1 and all(
+        svc.detector.detect(s).category == "image" for s in sources
+    ):
+        # 多张图片合成一个 PDF
+        job_ids = [svc.convert(sources, target, preset=preset)]
     else:
         # 普通转换：每个源文件一个任务（批量）
         job_ids = [svc.convert([src], target, preset=preset) for src in sources]

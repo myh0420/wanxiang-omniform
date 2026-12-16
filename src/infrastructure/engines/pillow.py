@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from domain.model import Job, Result
 
 # 支持多帧保存的目标格式
@@ -51,6 +53,9 @@ class PillowEngine:
         src = job.primary_source
         target_ext = job.target_format.ext.lower()
         quality = preset.get("quality", 85)
+
+        if target_ext == "pdf":
+            return self._save_pdf(job, output)
 
         if target_ext in _HEIF_EXTS and not heif_available():
             return Result.failure(
@@ -110,6 +115,51 @@ class PillowEngine:
         return Result.success(output)
 
     # ------------------------------------------------------------------ 内部
+    @staticmethod
+    def _save_pdf(job: Job, output: object) -> Result:
+        """一张或多张图片合成 PDF：按 150 DPI 落页，透明区域铺白底。"""
+        from PIL import Image, ImageOps
+
+        sources = list(getattr(job, "sources", None) or [job.primary_source])
+        if any(Path(p).suffix.lower().lstrip(".") in _HEIF_EXTS for p in sources):
+            if not heif_available():
+                return Result.failure(
+                    "读取 HEIC/AVIF 需要 pillow-heif：pip install pillow-heif 后重试。"
+                )
+        pages = []
+        try:
+            for path in sources:
+                with Image.open(path) as opened:
+                    try:
+                        img = ImageOps.exif_transpose(opened) or opened
+                    except Exception:
+                        img = opened
+                    if img.mode in ("RGBA", "P", "LA"):
+                        background = Image.new("RGB", img.size, (255, 255, 255))
+                        if img.mode == "P":
+                            img = img.convert("RGBA")
+                        mask = img.getchannel("A") if "A" in img.getbands() else None
+                        background.paste(img, mask=mask)
+                        img = background
+                    elif img.mode not in ("RGB", "L"):
+                        img = img.convert("RGB")
+                    pages.append(img.copy())
+        except Exception as exc:
+            return Result.failure(f"读取图片失败：{exc}")
+
+        if not pages:
+            return Result.failure("没有可写入 PDF 的图片。")
+
+        try:
+            pages[0].save(output, "PDF", save_all=True, append_images=pages[1:],
+                          resolution=150)
+        except Exception as exc:
+            return Result.failure(f"生成 PDF 失败：{exc}")
+        finally:
+            for page in pages:
+                page.close()
+        return Result.success(output)
+
     @staticmethod
     def _save_animated(img, ImageSequence, output, target_ext: str,
                        quality: int) -> Result:

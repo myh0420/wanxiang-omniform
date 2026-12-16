@@ -15,7 +15,15 @@ const TARGET_LABELS = {
   unzip: { zh: '解压到文件夹', en: 'Extract to folder' },
   'pdf-split': { zh: '每页拆分 PDF', en: 'Split into pages' },
   'pdf-pages': { zh: '每页转 PNG', en: 'Pages to PNG' },
+  'pdf-merge': { zh: '合并为一个 PDF', en: 'Merge into one PDF' },
+  pdf: { zh: 'PDF', en: 'PDF' },
 };
+
+// 合并类任务：多文件要一起提交，不能拆成每文件一个任务
+const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'tiff', 'tif',
+                    'bmp', 'heic', 'heif', 'avif'];
+const isImageEntry = (e) => IMAGE_EXTS.includes(
+  (e.file.name.split('.').pop() || '').toLowerCase());
 const t = (k) => (window.t ? window.t(k) : k);
 
 const $ = (id) => document.getElementById(id);
@@ -293,6 +301,17 @@ $('startBtn').addEventListener('click', async () => {
     const tid = `local-${Date.now()}-u-${suffix()}`;
     addTaskCard(tid, e0.file.name, target);
     tasks = [submitJob(tid, [e0], target)];
+  } else if (target === 'pdf-merge' ||
+             (target === 'pdf' && state.entries.every(isImageEntry))) {
+    // 合并：多份 PDF（或一张/多张图片）合成一个产物
+    const tid = `local-${Date.now()}-m-${suffix()}`;
+    const title = target === 'pdf-merge'
+      ? `${state.entries.length} 份 PDF → 合并`
+      : (state.entries.length === 1
+        ? state.entries[0].file.name
+        : `${state.entries.length} 张图片 → PDF`);
+    addTaskCard(tid, title, target);
+    tasks = [submitJob(tid, state.entries, target)];
   } else {
     // 普通转换：全部文件同时入队（后端线程池并发执行），各自轮询进度
     tasks = state.entries.map((entry) => {

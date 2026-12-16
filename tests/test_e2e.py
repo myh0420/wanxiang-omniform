@@ -384,5 +384,52 @@ if has_heif:
             with Image.open(back.output) as im:
                 check(f"{ext.upper()} 回转尺寸一致", im.size == (48, 32), str(im.size))
 
+print("\n=== 18. 图片合成 PDF（单张 / 多张）===")
+from domain.model import DOCUMENT, Format  # noqa: E402
+
+pdf_imgs = []
+for i, color in enumerate(((210, 40, 40), (40, 170, 90), (50, 90, 210))):
+    p = TMP / f"topdf_{i + 1}.png"
+    Image.new("RGB", (120, 90), color).save(p)
+    pdf_imgs.append(p)
+image_targets = {t.ext for t in svc.targets_for(pdf_imgs[0])}
+check("图片目标含 pdf", "pdf" in image_targets, str(image_targets))
+
+jid = svc.convert(pdf_imgs, Format("pdf", DOCUMENT), preset={"quality": 85})
+svc.wait_all()
+job = svc.status(jid)
+check("3 张图片合成 PDF 成功",
+      job is not None and job.status == "done" and job.output is not None
+      and job.output.suffix == ".pdf",
+      f"{getattr(job, 'status', None)} {getattr(job, 'error', None)}")
+if job and job.status == "done" and job.output and job.output.exists():
+    try:
+        import pymupdf as fitz
+    except ImportError:
+        import fitz  # type: ignore
+    doc = fitz.open(str(job.output))
+    pages = doc.page_count
+    width = doc[0].rect.width
+    doc.close()
+    check("合成 PDF 共 3 页", pages == 3, str(pages))
+    check("页面尺寸有效（120px / 150DPI ≈ 57.6pt）",
+          55 <= width <= 60, str(width))
+
+jid = svc.convert_one(pdf_imgs[0], Format("pdf", DOCUMENT))
+svc.wait_all()
+one = svc.status(jid)
+check("单张图片也能转单页 PDF",
+      one is not None and one.status == "done" and one.output is not None,
+      f"{getattr(one, 'status', None)} {getattr(one, 'error', None)}")
+if one and one.status == "done" and one.output and one.output.exists():
+    try:
+        import pymupdf as fitz
+    except ImportError:
+        import fitz  # type: ignore
+    doc = fitz.open(str(one.output))
+    pages = doc.page_count
+    doc.close()
+    check("单张图片 PDF 为 1 页", pages == 1, str(pages))
+
 print(f"\n=== 结果：{passed} 通过 / {failed} 失败 ===")
 sys.exit(1 if failed else 0)
