@@ -1,7 +1,16 @@
 """输出落盘与命名冲突处理。"""
 from __future__ import annotations
 
+import tempfile
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
+
+# 中转转换（如 PDF → docx → md）需要把中间产物关进临时目录，
+# 但又不能改插件里每一条 plan_output 调用；用上下文变量做线程内覆盖。
+_OUTPUT_DIR_OVERRIDE: ContextVar[Path | None] = ContextVar(
+    "omniform_output_dir_override", default=None
+)
 
 _ARCHIVE_SUFFIXES = (".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".txz",
                      ".zip", ".7z", ".rar", ".tar",
@@ -32,6 +41,21 @@ class OutputStorage:
         self.default_dir = path
         return path
 
+    def create_work_dir(self) -> Path:
+        """为多跳转换建临时目录，放在输出盘内，避免落 C 盘、也方便原子移动。"""
+        base = self.default_dir / ".route-tmp"
+        base.mkdir(parents=True, exist_ok=True)
+        return Path(tempfile.mkdtemp(prefix="route-", dir=str(base)))
+
+    @contextmanager
+    def use_output_dir(self, path: Path):
+        """临时把 plan_output/plan_output_dir 的落点改到指定目录。"""
+        token = _OUTPUT_DIR_OVERRIDE.set(Path(path))
+        try:
+            yield
+        finally:
+            _OUTPUT_DIR_OVERRIDE.reset(token)
+
     def plan_output(self, source: Path, target_ext: str,
                     out_dir: Path | None = None,
                     name: str | None = None) -> Path:
@@ -39,7 +63,7 @@ class OutputStorage:
 
         name：显式指定输出文件名（不含扩展名），用于压缩包命名。
         """
-        directory = out_dir or self.default_dir
+        directory = out_dir or _OUTPUT_DIR_OVERRIDE.get() or self.default_dir
         directory.mkdir(parents=True, exist_ok=True)
         if name:
             stem = name
@@ -64,7 +88,7 @@ class OutputStorage:
 
         suffix：给目录名加后缀（如 PDF 拆分用 -split、逐页转图用 -pages）。
         """
-        directory = out_dir or self.default_dir
+        directory = out_dir or _OUTPUT_DIR_OVERRIDE.get() or self.default_dir
         directory.mkdir(parents=True, exist_ok=True)
         stem = _archive_stem(source.name) + suffix
         candidate = directory / stem

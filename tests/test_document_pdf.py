@@ -467,6 +467,37 @@ check("跨进程互斥锁文件位于工程 .runtime 内",
 check("工程内无 LibreOffice 系统用户目录污染痕迹（配置落 .runtime）",
       (ROOT / ".runtime" / "lo_profile").is_dir())
 
+print("\n=== 15. 多跳路由：PDF → docx → Markdown ===")
+route_docx = TMP / f"{PREFIX}_路由源.docx"
+make_docx(route_docx, "万象路由标题", "这是 PDF 经 docx 中转再转 Markdown 的正文。")
+job_route_pdf = run_convert([route_docx], Format("pdf", DOCUMENT))
+route_pdf = job_route_pdf.output if job_route_pdf and job_route_pdf.status == "done" else None
+check("路由源 PDF 生成成功", route_pdf is not None and route_pdf.is_file(),
+      f"{job_route_pdf.status if job_route_pdf else 'no job'} | "
+      f"{job_route_pdf.error if job_route_pdf else ''}")
+
+route_targets = [t.ext for t in svc.targets_for(route_pdf)] if route_pdf else []
+check("PDF 目标含中转得到的 md", "md" in route_targets, str(route_targets))
+check("中转目标不污染直连列表（pdf 源不含 docx 自身）",
+      "pdf" not in route_targets, str(route_targets))
+
+job_route_md = run_convert([route_pdf], Format("md", DOCUMENT)) if route_pdf else None
+route_md = job_route_md.output if job_route_md and job_route_md.status == "done" else None
+check("PDF → Markdown 两跳完成",
+      route_md is not None and route_md.suffix == ".md",
+      f"{job_route_md.status if job_route_md else 'no job'} | "
+      f"{job_route_md.error if job_route_md else ''}")
+check("多跳产物落在 data/output 且为同名 md",
+      route_md is not None and route_md.parent == OUT
+      and route_md.stem.startswith(f"{PREFIX}_路由源"), str(route_md))
+if route_md and route_md.is_file():
+    route_text = route_md.read_text(encoding="utf-8")
+    check("多跳 Markdown 保留中文正文",
+          "PDF 经 docx 中转" in route_text, repr(route_text[:160]))
+check("多跳临时目录已清理",
+      not list((OUT / ".route-tmp").glob("route-*")),
+      str(list((OUT / ".route-tmp").glob("route-*"))))
+
 # 只清理本测试创建的产物
 for p in OUT.glob(f"{PREFIX}*"):
     if p.is_dir():

@@ -360,8 +360,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 # 所以至少把压缩域的输出给出来（和 CLI targets 保持一致）
                 src = Format(ext or "file", "unknown")
 
-        # 真实查询注册表：这个源格式能转成什么
-        fmt_targets = svc.registry.targets_for(src)
+        # 真实查询注册表：这个源格式能转成什么（含多跳中转目标）
+        fmt_targets = svc.targets_for_format(src)
         # 单个普通文件不展示压缩选项（避免界面杂乱）；多文件/未知类型/文件夹场景才展示
         if (count <= 1 and not is_folder
                 and src.category not in (ARCHIVE, "unknown")):

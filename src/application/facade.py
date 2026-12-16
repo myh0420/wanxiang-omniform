@@ -12,6 +12,7 @@ from domain.ports import Detector, Converter
 from .events import EventBus, Events
 from .queue import JobQueue
 from .registry import ConverterRegistry
+from .routing import RouteConverter, RoutePlanner
 
 
 class ConversionService:
@@ -27,6 +28,7 @@ class ConversionService:
         self.bus = bus
         self.storage = storage          # 输出目录的持有者，设置页改目录时直接改它
         self.queue = JobQueue(registry, bus, detector, max_workers, max_jobs)
+        self.planner = RoutePlanner(registry)
         self._rejected: dict[str, Job] = {}
 
     # 统一转换入口：普通格式 sources 一项，压缩多项/目录
@@ -39,9 +41,13 @@ class ConversionService:
         except Exception as exc:
             # 源文件不可读（权限 / 已被删除）也要给出可读原因，不能抛穿入口层
             return self._reject(job, f"无法识别源文件：{exc}")
-        converter = self.registry.find(src, target)
-        if converter is None:
+        route = self.planner.plan(src, target)
+        if route is None:
             return self._reject(job, f"不支持 {src.ext} → {target.ext} 的转换")
+        if len(route) == 1:
+            converter = route.steps[0].converter
+        else:
+            converter = RouteConverter(route, self.storage)
         return self.queue.submit(job, converter)
 
     def _reject(self, job: Job, error: str) -> str:
@@ -61,8 +67,19 @@ class ConversionService:
         return self.convert([source], target, preset)
 
     def targets_for(self, source: Path) -> list[Format]:
-        src = self.detector.detect(source)
-        return self.registry.targets_for(src)
+        return self.targets_for_format(self.detector.detect(source))
+
+    def targets_for_format(self, src: Format) -> list[Format]:
+        """按格式给目标；Web 只拿得到扩展名时走这里。"""
+        direct = self.registry.targets_for(src)
+        extra = self.planner.extra_targets(src, direct)
+        seen = {(f.ext.lower(), f.category, f.codec) for f in direct}
+        for fmt in extra:
+            key = (fmt.ext.lower(), fmt.category, fmt.codec)
+            if key not in seen:
+                seen.add(key)
+                direct.append(fmt)
+        return direct
 
     def status(self, job_id: str) -> Job | None:
         if job_id in self._rejected:
