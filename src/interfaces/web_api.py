@@ -708,6 +708,9 @@ class APIHandler(BaseHTTPRequestHandler):
             return Formats.UNZIP
         if ext == "gif" and src_category == "media":
             return Format("gif", "media")
+        if ext == "webp" and src_category == "media":
+            # 视频转动态 WebP：webp 默认是图片目标，源为音视频时改走媒体引擎
+            return Format("webp", "media")
         if ext == "txt" and src_category == "document":
             # txt 作为输出目标时只有文档域认它；普通 .txt 源仍按未知格式处理
             return Format("txt", "document")

@@ -2,7 +2,7 @@
 
 万般格式，一键万象。
 
-跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF、动图保帧、EXIF 方向转正、按长边批量缩放）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段）、文档 PDF ↔ docx 双向互转、PDF 拆分/逐页转图/合并、PDF 与 docx 提取纯文本、数据表格互转（CSV / TSV / JSON / JSONL / XLSX）、跨平台压缩/解压（ZIP / 7Z / TAR 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 解压；加密包支持密码）。
+跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF、动图保帧、EXIF 方向转正、按长边批量缩放）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段、视频转动图）、文档 PDF ↔ docx 双向互转、PDF 拆分/逐页转图/合并、PDF 与 docx 提取纯文本、数据表格互转（CSV / TSV / JSON / JSONL / XLSX）、跨平台压缩/解压（ZIP / 7Z / TAR 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 解压；加密包支持密码）。
 
 依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pywebview（桌面壳）、pdf2docx（PDF→docx）、openpyxl（表格 xlsx）、py7zr（7Z）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP）、FFmpeg（音视频）、LibreOffice（docx→PDF）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。docx → PDF 用 LibreOffice 无头模式：Windows 版已内置便携版于 `tools/libreoffice/`（官方 26.8.3 解包，约 1.6GB，MPL-2.0），无需安装；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
 
@@ -77,6 +77,8 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 视频.mp4 mp3
 # 视频转 GIF（480px / 12fps / 无声）
 .venv\Scripts\python.exe src\interfaces\cli.py convert 视频.mp4 gif
+# 视频转动图 WebP（480px / 12fps，体积通常远小于 GIF）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 视频.mp4 webp
 # 视频转 WebM（网页优先预设）
 .venv\Scripts\python.exe src\interfaces\cli.py convert 视频.mp4 webm --profile web
 # 只换容器（不重编码）
@@ -87,7 +89,7 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 视频.mp4 mkv --start 12.5 --end 28
 ```
 
-- 视频容器输出：`mp4` / `mkv` / `webm` / `mov`；音频输出：`mp3` / `wav` / `flac` / `m4a` / `ogg`；视频还可导出 `gif`（宽 480、12 fps、调色板两遍法，无声）。
+- 视频容器输出：`mp4` / `mkv` / `webm` / `mov`；音频输出：`mp3` / `wav` / `flac` / `m4a` / `ogg`；视频还可导出 `gif` 或动图 `webp`（宽 480、12 fps、无声；GIF 用调色板两遍法，WebP 用 `libwebp_anim`，体积通常更小）。
 - 输入兼容常见视频（mp4/mkv/webm/mov/avi/flv/wmv/m4v/ts/3gp/mpg/mpeg/m2ts）与音频（mp3/wav/flac/m4a/aac/ogg/opus/wma/aiff/mka/amr）。
 - 极速换容器与源编码不兼容时会明确报错并提示改用「通用兼容」重编码，不会静默失败。
 - 响度标准化只作用于音频目标：`loudnorm` 两遍（先测量、再 linear 应用），目标 -16 LUFS / 峰值 -1.5 dBTP；未勾选则原样转码。
@@ -182,7 +184,7 @@
 | 域 | 支持 | 状态 |
 | --- | --- | --- |
 | 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF 互转，质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif） |
-| 音视频 | MP4 / MKV / WebM / MOV 互转；视频转 GIF；提取为 MP3 / WAV / FLAC / M4A / OGG；音频互转；四套编码预设；多音轨与字幕保留；音频响度标准化（-16 LUFS）；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；GIF 为 480px/12fps 无声） |
+| 音视频 | MP4 / MKV / WebM / MOV 互转；视频转 GIF / 动图 WebP；提取为 MP3 / WAV / FLAC / M4A / OGG；音频互转；四套编码预设；多音轨与字幕保留；音频响度标准化（-16 LUFS）；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；GIF/WebP 为 480px/12fps 无声） |
 | 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG；多份 PDF 合并；PDF、docx 提取纯文本 TXT（扫描件提示 OCR） | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
 | 数据 | CSV / TSV / JSON / JSONL / XLSX 互转，编码探测、表头样式、多工作表 | 已可用（openpyxl） |
 | 压缩 | ZIP / 7Z / TAR / TAR.GZ / TAR.XZ 压缩与解压；单文件 GZ / XZ / BZ2 解压；RAR 只读解压；加密包密码（ZIP ZipCrypto/AES、7Z、RAR） | 已可用（跨平台中文名互通、Zip Slip/路径穿越防护、Mac 元数据剥离、失败不残留、压缩按条目真实进度） |
@@ -204,15 +206,15 @@
 
 # 逐套单跑
 .venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端、HEIC/AVIF、合成 PDF、长边缩放（78 项）
-.venv\Scripts\python.exe tests\test_media.py     # 音视频域含多轨字幕、GIF、响度与截取（52 项）
+.venv\Scripts\python.exe tests\test_media.py     # 音视频域含多轨字幕、GIF/WebP、响度与截取（58 项）
 .venv\Scripts\python.exe tests\test_data.py      # 数据表格域（60 项）
 .venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、提取文本（56 项）
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
-.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF、文本、响度、截取与缩放（105 项）
+.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、文本、响度、截取与缩放（108 项）
 ```
 
-七套合计 442 项（另加 3 项冒烟，共 445）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
+七套合计 451 项（另加 3 项冒烟，共 454）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
 
 ## 打包
 

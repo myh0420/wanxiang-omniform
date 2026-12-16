@@ -36,7 +36,7 @@ class MediaConverter(BaseConverter):
             return []
         ext = src.ext.lower()
         if ext in VIDEO_INPUTS:
-            outs = list(VIDEO_OUTPUTS) + list(AUDIO_OUTPUTS) + ["gif"]
+            outs = list(VIDEO_OUTPUTS) + list(AUDIO_OUTPUTS) + ["gif", "webp"]
         elif ext in AUDIO_INPUTS:
             outs = list(AUDIO_OUTPUTS)
         else:

@@ -774,6 +774,24 @@ if view and view.get("status") == "done":
         size = im.size
     check("Web 产物缩放到 160×120", size == (160, 120), str(size))
 
+print("\n=== 17. 视频转动图 WebP ===")
+code, data = get_json("/api/targets?ext=mp4&count=1")
+check("视频目标列表含 webp", code == 200 and "webp" in data.get("targets", []),
+      str(data)[:120])
+
+if gif_src.is_file():
+    code, data, _ = post_convert(f"{PREFIX}_转webp.mp4", gif_src.read_bytes(), "webp")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 视频转 WebP 完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        with Image.open(OUT / view["output"]) as im:
+            frames, size, fmt = im.n_frames, im.size, im.format
+        check("Web 产物为多帧 WebP 且宽 480",
+              fmt == "WEBP" and frames >= 15 and size[0] == 480,
+              f"{fmt} {frames} {size}")
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

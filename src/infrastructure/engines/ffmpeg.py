@@ -289,6 +289,14 @@ class MediaEngine:
             return ["-an", "-filter_complex", vf, "-map", "[out]",
                     "-loop", "0"], None
 
+        # 视频 → 动图 WebP：宽 480、12fps，libwebp_anim 直接写多帧
+        if target == "webp":
+            if profile == "fastcopy":
+                return [], "导出动图 WebP 需要重新编码，不能使用「极速换容器」预设。"
+            return ["-an", "-vf", "fps=12,scale=480:-1:flags=lanczos",
+                    "-c:v", "libwebp_anim", "-lossless", "0",
+                    "-q:v", str(q), "-loop", "0"], None
+
         # 视频目标
         if target not in VIDEO_CONTAINERS:
             return [], f"不支持的音视频目标格式：{target}"
@@ -347,6 +355,8 @@ class MediaEngine:
             return []                       # 音频目标靠 -vn 处理
         if target == "gif":
             return []                       # 映射由 filter_complex 的 [out] 指定
+        if target == "webp":
+            return []                       # 单路视频滤镜 + -an，交给默认选择
 
         if profile == "fastcopy":
             return ["-map", "0:v:0?", "-map", "0:a?", "-map", "0:s?"]

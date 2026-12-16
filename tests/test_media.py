@@ -332,6 +332,27 @@ def main() -> int:
     check("终点必须大于起点", bad_job is not None and bad_job.status == "failed"
           and "大于起点" in (bad_job.error or ""), str(bad_job.error if bad_job else ""))
 
+    print("\n=== 16. 视频转动图 WebP ===")
+    webp_targets = {t.ext for t in svc.targets_for(src_mp4)}
+    check("视频源目标含 webp", "webp" in webp_targets, str(webp_targets))
+
+    _, status, webp_anim = convert(svc, src_mp4, "webp")
+    check("视频转 WebP 成功", status == "done" and webp_anim is not None
+          and webp_anim.exists(), status)
+    if webp_anim and webp_anim.exists():
+        from PIL import Image
+        with Image.open(webp_anim) as im:
+            frames, size, fmt = im.n_frames, im.size, im.format
+            loop = im.info.get("loop")
+        check("产物为多帧 WebP", fmt == "WEBP" and frames >= 20,
+              f"{fmt} {frames}")
+        check("宽度缩放到 480", size[0] == 480, str(size))
+        check("循环次数为无限", loop == 0, str(loop))
+
+    jid, status, _ = convert(svc, src_mp4, "webp", profile="fastcopy")
+    err = _states.get(jid, {}).get("error", "")
+    check("WebP 动图不支持极速换容器", status == "failed" and "重新编码" in err, err)
+
     # 清理测试产物（data/output 里以 mediasrc / probe 开头的文件）
     for p in list(OUTPUT.glob("mediasrc*")) + list(OUTPUT.glob("probe*")) \
             + list(OUTPUT.glob("multi*")) + list(OUTPUT.glob("quiet*")):

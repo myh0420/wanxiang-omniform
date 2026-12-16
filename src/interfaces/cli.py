@@ -58,6 +58,11 @@ def cmd_convert(args) -> None:
     ):
         # 视频转 GIF：gif 默认是图片格式，源为音视频时按 MEDIA 目标处理
         target = Format("gif", "media")
+    elif ext == "webp" and all(
+        svc.detector.detect(s).category == "media" for s in sources
+    ):
+        # 视频转动图 WebP：同上，避免被图片插件接手
+        target = Format("webp", "media")
     elif ext == "txt" and all(
         svc.detector.detect(s).category == "document" for s in sources
     ):
