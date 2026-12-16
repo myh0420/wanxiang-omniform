@@ -1,0 +1,127 @@
+"""Pillow 引擎适配器：图片转换。
+
+把 Pillow 的函数调用统一成 Engine 协议的 run()。
+两个易被忽略但用户一眼能看出来的细节在这里收口：
+- EXIF 方向：手机竖拍照片带 Orientation 标记，不转正就会躺倒；
+- 动图：GIF/WebP 多帧，直接 save 只留第一帧，需要 save_all 逐帧写出。
+"""
+from __future__ import annotations
+
+from domain.model import Job, Result
+
+# 支持多帧保存的目标格式
+_ANIMATED_TARGETS = ("gif", "webp")
+# 可以携带 EXIF 的目标格式
+_EXIF_TARGETS = ("jpg", "jpeg", "webp", "tiff")
+
+
+class PillowEngine:
+    """图片引擎：依赖 Pillow，但领域层不知道。"""
+
+    def available(self) -> bool:
+        try:
+            import PIL  # noqa: F401
+            return True
+        except ImportError:
+            return False
+
+    def run(self, job: Job, preset: dict, output: object) -> Result:
+        """执行图片转换。output 为已规划好的输出路径（避免领域层碰存储）。"""
+        try:
+            from PIL import Image, ImageOps, ImageSequence
+        except ImportError:
+            return Result.failure("Pillow 未安装")
+
+        src = job.primary_source
+        target_ext = job.target_format.ext.lower()
+        quality = preset.get("quality", 85)
+
+        try:
+            with Image.open(src) as opened:
+                # 1) 动图：多帧且目标支持动画时逐帧写出（必须在 exif_transpose 之前判断，
+                #    transpose 返回的是当前帧的副本，会把 n_frames 丢掉）
+                frames = getattr(opened, "n_frames", 1) or 1
+                if frames > 1 and target_ext in _ANIMATED_TARGETS:
+                    return self._save_animated(
+                        opened, ImageSequence, output, target_ext, quality
+                    )
+
+                # 2) EXIF 方向转正（手机竖拍照片不处理会躺倒）
+                try:
+                    img = ImageOps.exif_transpose(opened) or opened
+                except Exception:
+                    img = opened
+
+                # 3) 单帧：透明底转 JPEG 需要铺白底
+                if target_ext in ("jpg", "jpeg") and img.mode in ("RGBA", "P", "LA"):
+                    background = Image.new("RGB", img.size, (255, 255, 255))
+                    if img.mode == "P":
+                        img = img.convert("RGBA")
+                    mask = img.getchannel("A") if "A" in img.getbands() else None
+                    background.paste(img, mask=mask)
+                    img = background
+                elif img.mode == "P" and target_ext != "gif":
+                    img = img.convert("RGB")
+
+                save_kwargs: dict = {}
+                if target_ext in ("webp", "jpg", "jpeg"):
+                    save_kwargs["quality"] = quality
+                if target_ext in ("jpg", "jpeg"):
+                    save_kwargs["optimize"] = True
+
+                # GIF 需要调色板
+                if target_ext == "gif" and img.mode not in ("P", "L"):
+                    img = img.convert("P", palette=Image.ADAPTIVE)
+
+                # 4) 保留 EXIF（方向已转正，把标记复位成 1，避免二次旋转）
+                exif_bytes = self._exif_bytes(img, target_ext)
+                if exif_bytes:
+                    save_kwargs["exif"] = exif_bytes
+
+                img.save(output, **save_kwargs)
+        except Exception as exc:
+            return Result.failure(f"Pillow 转换出错：{exc}")
+
+        return Result.success(output)
+
+    # ------------------------------------------------------------------ 内部
+    @staticmethod
+    def _save_animated(img, ImageSequence, output, target_ext: str,
+                       quality: int) -> Result:
+        """多帧写出：GIF 用调色板，WebP 用 RGB(A)；保留帧间隔与循环次数。"""
+        from PIL import Image
+
+        frames = []
+        for frame in ImageSequence.Iterator(img):
+            if target_ext == "gif":
+                frames.append(frame.convert("P", palette=Image.ADAPTIVE)
+                              if frame.mode not in ("P", "L") else frame.copy())
+            else:
+                frames.append(frame.convert("RGBA") if "A" in frame.getbands()
+                              else frame.convert("RGB"))
+
+        duration = img.info.get("duration", 100) or 100
+        save_kwargs: dict = {
+            "save_all": True,
+            "append_images": frames[1:],
+            "duration": duration,
+            "loop": img.info.get("loop", 0),
+        }
+        if target_ext == "webp":
+            save_kwargs["quality"] = quality
+        frames[0].save(output, **save_kwargs)
+        return Result.success(output)
+
+    @staticmethod
+    def _exif_bytes(img, target_ext: str) -> bytes | None:
+        """取出 EXIF 并复位方向标记；不支持 EXIF 的目标返回 None。"""
+        if target_ext not in _EXIF_TARGETS:
+            return None
+        try:
+            exif = img.getexif()
+            if not exif:
+                return None
+            exif[274] = 1  # Orientation = 正常
+            return exif.tobytes()
+        except Exception:
+            return None

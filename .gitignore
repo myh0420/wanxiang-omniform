@@ -1,0 +1,26 @@
+# 虚拟环境与缓存
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# 运行时产物（零 C 盘落地，全部可重建）
+.runtime/
+data/output/
+data/config.json
+data/presets.json
+
+# 内置二进制引擎：体积大、可按需获取，不入库
+tools/ffmpeg/
+tools/libreoffice/
+tools/unrar/
+!tools/README.md
+
+# 打包产物
+build/
+dist/
+*.spec.bak
+
+# 内部记录：缺陷根因、逐批修复过程，不随仓库发布
+docs/private/

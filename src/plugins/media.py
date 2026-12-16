@@ -1,0 +1,51 @@
+"""音视频域插件：视频/音频互转与提取音轨（FFmpeg）。
+
+与其他域同构：策略声明支持的格式对，模板方法负责探测与校验，
+差异步骤只有"规划输出路径 + 调引擎"。
+编码预设通过 preset["profile"] 传给引擎（容器由目标扩展名表达）。
+"""
+from __future__ import annotations
+
+from domain.converter import BaseConverter
+from domain.model import MEDIA, Format, Job, Result
+from domain.ports import Engine
+
+VIDEO_INPUTS = {
+    "mp4", "mkv", "webm", "mov", "avi", "flv", "wmv", "m4v", "ts",
+    "3gp", "mpg", "mpeg", "m2ts",
+}
+AUDIO_INPUTS = {
+    "mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma",
+    "aiff", "aif", "mka", "amr",
+}
+
+VIDEO_OUTPUTS = ("mp4", "mkv", "webm", "mov")
+AUDIO_OUTPUTS = ("mp3", "wav", "flac", "m4a", "ogg")
+
+
+class MediaConverter(BaseConverter):
+    def __init__(self, detector, engine: Engine, storage) -> None:
+        super().__init__(detector, engine)
+        self.storage = storage
+
+    def target_category(self) -> str:
+        return MEDIA
+
+    def supported_targets(self, src: Format) -> list[Format]:
+        if src.category != MEDIA:
+            return []
+        ext = src.ext.lower()
+        if ext in VIDEO_INPUTS:
+            outs = list(VIDEO_OUTPUTS) + list(AUDIO_OUTPUTS)
+        elif ext in AUDIO_INPUTS:
+            outs = list(AUDIO_OUTPUTS)
+        else:
+            return []
+        # 同扩展名互转没有意义，不展示
+        return [Format(x, MEDIA) for x in outs if x != ext]
+
+    def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
+        output = self.storage.plan_output(
+            job.primary_source, job.target_format.ext
+        )
+        return engine.run(job, job.preset, output)

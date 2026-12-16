@@ -1,0 +1,68 @@
+[project]
+name = "wanxiang-omniform"
+version = "1.0.0"
+description = "万象 OmniForm：跨平台本地文件格式转换器（图片 / 文档 / 音视频 / 数据表格 / 压缩归档）"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "万象 OmniForm contributors" }]
+keywords = ["converter", "image", "pdf", "ffmpeg", "archive", "offline"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Environment :: Web Environment",
+]
+dependencies = [
+  "Pillow==13.0.0",
+  "pywebview==6.2.1",
+  "pdf2docx==0.5.13",
+  "openpyxl==3.1.5",
+  "py7zr==1.1.4",
+  "rarfile==4.5",
+  "cryptography==51.0.1",
+  "pyzipper==0.4.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9.0", "pyinstaller>=6.22", "ruff>=0.6"]
+
+[project.scripts]
+omniform = "interfaces.cli:main"
+omniform-web = "interfaces.web_api:run"
+omniform-desktop = "interfaces.desktop:main"
+
+[project.urls]
+Homepage = "https://github.com/"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+py-modules = ["bootstrap"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["domain*", "application*", "infrastructure*", "plugins*", "interfaces*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["src"]
+# 七套脚本式测试会自己跑完并 sys.exit，不能由 pytest 直接 import 收集；
+# 它们统一由 test_suites.py 以子进程调度。
+python_files = ["test_smoke.py", "test_suites.py"]
+markers = [
+  "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+exclude = [".venv", "tools", ".runtime", "build", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501"]

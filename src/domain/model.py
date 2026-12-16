@@ -1,0 +1,115 @@
+"""领域模型：值对象与实体。
+
+这里只描述"一次转换是什么"，不含任何怎么转换的细节。
+领域层禁止 import 第三方库。
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+import time
+
+
+# 五类格式域
+IMAGE = "image"
+DOCUMENT = "document"
+MEDIA = "media"
+DATA = "data"
+ARCHIVE = "archive"
+
+
+@dataclass(frozen=True)
+class Format:
+    """一种文件格式。
+
+    ext: 扩展名（不含点），如 "png" / "mp4"
+    category: 所属域，见上方常量
+    codec: 音视频专用编码组合，如 "h264+aac"（第十二章）；其他域为 None
+    """
+
+    ext: str
+    category: str
+    codec: str | None = None
+
+    def __str__(self) -> str:
+        base = self.ext.lower()
+        return f"{base}[{self.codec}]" if self.codec else base
+
+
+@dataclass
+class Job:
+    """命令对象：一次转换的完整描述。
+
+    sources 为列表，普通转换只有一项；压缩域可多源或目录。
+    这样压缩/解压复用同一模型，不必另起一套。
+    """
+
+    sources: list[Path]
+    target_format: Format
+    preset: dict[str, Any] = field(default_factory=dict)
+    status: str = "pending"       # pending / running / done / failed / canceled
+    progress: float = 0.0
+    output: Path | None = None
+    error: str | None = None
+    created_at: float = field(default_factory=time.time)
+    finished_at: float | None = None
+
+    @property
+    def primary_source(self) -> Path:
+        return self.sources[0]
+
+
+@dataclass
+class Result:
+    """一次转换的结果（值对象）。"""
+
+    output: Path | None
+    ok: bool
+    error: str | None = None
+
+    @classmethod
+    def success(cls, output: Path) -> Result:
+        return cls(output=output, ok=True, error=None)
+
+    @classmethod
+    def failure(cls, error: str) -> Result:
+        return cls(output=None, ok=False, error=error)
+
+
+# 常用格式常量（供注册表与插件声明）
+class Formats:
+    PNG = Format("png", IMAGE)
+    JPG = Format("jpg", IMAGE)
+    JPEG = Format("jpeg", IMAGE)
+    WEBP = Format("webp", IMAGE)
+    GIF = Format("gif", IMAGE)
+    TIFF = Format("tiff", IMAGE)
+    BMP = Format("bmp", IMAGE)
+
+    MP4 = Format("mp4", MEDIA)
+    MKV = Format("mkv", MEDIA)
+    MP3 = Format("mp3", MEDIA)
+    WAV = Format("wav", MEDIA)
+    FLAC = Format("flac", MEDIA)
+
+    ZIP = Format("zip", ARCHIVE)
+    SEVEN_Z = Format("7z", ARCHIVE)
+    RAR = Format("rar", ARCHIVE)  # 仅作解压源；RAR 为专有格式，不提供压缩输出
+    TAR = Format("tar", ARCHIVE)
+    TAR_GZ = Format("tar.gz", ARCHIVE)
+    TAR_XZ = Format("tar.xz", ARCHIVE)
+    # 解压到文件夹（伪目标格式，仅压缩域使用）
+    UNZIP = Format("unzip", ARCHIVE)
+
+    # 数据表格域
+    CSV = Format("csv", DATA)
+    TSV = Format("tsv", DATA)
+    JSON = Format("json", DATA)
+    JSONL = Format("jsonl", DATA)
+    XLSX = Format("xlsx", DATA)
+
+    @staticmethod
+    def of(ext: str, category: str, codec: str | None = None) -> Format:
+        return Format(ext.lower().lstrip("."), category, codec)

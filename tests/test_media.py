@@ -1,0 +1,189 @@
+"""音视频域端到端验收测试（需要 tools/ffmpeg 或 PATH 中有 FFmpeg）。
+
+覆盖：魔数探测、目标过滤、容器互转、提取音轨、编码预设、极速换容器、
+不兼容组合的可读报错、不支持的源格式拒绝。
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from bootstrap import build_service  # noqa: E402
+from domain.model import Format, MEDIA  # noqa: E402
+from application.events import Events  # noqa: E402
+from infrastructure.engines.ffmpeg import find_tool  # noqa: E402
+
+FF = find_tool("ffmpeg")
+FP = find_tool("ffprobe")
+if not FF or not FP:
+    print("SKIP: 未找到 ffmpeg/ffprobe")
+    sys.exit(0)
+
+TMP = ROOT / ".runtime" / "temp" / "mediatest"
+OUTPUT = ROOT / "data" / "output"
+
+passed = 0
+failed = 0
+_states: dict[str, dict] = {}
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    global passed, failed
+    if ok:
+        passed += 1
+        print(f"  PASS  {name}")
+    else:
+        failed += 1
+        print(f"  FAIL  {name}  {detail}")
+
+
+def run_ff(args: list[str]) -> None:
+    subprocess.run([FF, *args], check=True, capture_output=True)
+
+
+def probe(path: Path) -> list[dict]:
+    out = subprocess.run(
+        [FP, "-v", "error", "-show_entries", "stream=codec_type,codec_name",
+         "-of", "json", str(path)],
+        capture_output=True, text=True, check=True,
+    )
+    return json.loads(out.stdout).get("streams", [])
+
+
+def kinds(path: Path) -> dict[str, str]:
+    return {s["codec_type"]: s.get("codec_name", "") for s in probe(path)}
+
+
+def convert(svc, src: Path, target_ext: str, profile: str = "compat") -> tuple[str, str, Path | None]:
+    jid = svc.convert([src], Format(target_ext, MEDIA),
+                      preset={"profile": profile, "quality": 85})
+    svc.wait_all()
+    job = svc.status(jid)
+    return jid, (job.status if job else "?"), (job.output if job else None)
+
+
+def main() -> int:
+    global passed, failed
+    shutil.rmtree(TMP, ignore_errors=True)
+    TMP.mkdir(parents=True)
+
+    # 生成 2 秒测试视频（H.264 + AAC）与测试音频
+    src_mp4 = TMP / "mediasrc.mp4"
+    run_ff(["-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=15",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", str(src_mp4)])
+
+    svc = build_service()
+    _states.clear()
+
+    def on_done(job_id, job, result):
+        _states[job_id] = {"status": "done"}
+
+    def on_failed(job_id, job, error):
+        _states[job_id] = {"status": "failed", "error": error}
+
+    svc.subscribe(Events.DONE, on_done)
+    svc.subscribe(Events.FAILED, on_failed)
+
+    print("=== 1. 魔数探测 ===")
+    f = svc.detector.detect(src_mp4)
+    check("mp4 魔数识别", f.ext == "mp4" and f.category == MEDIA, str(f))
+    mkv_src = TMP / "tone.mkv"  # 由下面转换产生后回测
+    mp3_probe_src = TMP / "probe.mp3"
+    run_ff(["-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+            "-i", "sine=frequency=440:duration=1", "-c:a", "libmp3lame", str(mp3_probe_src)])
+    f = svc.detector.detect(mp3_probe_src)
+    check("mp3 魔数识别", f.ext == "mp3" and f.category == MEDIA, str(f))
+
+    print("=== 2. 目标过滤 ===")
+    targets = {t.ext for t in svc.targets_for(src_mp4)}
+    check("视频源含视频容器", {"mkv", "webm", "mov"} <= targets, str(targets))
+    check("视频源含音频目标", {"mp3", "wav", "flac", "m4a", "ogg"} <= targets, str(targets))
+    check("排除自身 mp4", "mp4" not in targets, str(targets))
+    audio_targets = {t.ext for t in svc.targets_for(mp3_probe_src) if t.category == MEDIA}
+    check("音频源只有音频目标", audio_targets == {"wav", "flac", "m4a", "ogg"}, str(audio_targets))
+
+    print("=== 3. MP4 → MKV（通用兼容） ===")
+    _, status, out = convert(svc, src_mp4, "mkv")
+    check("转换成功", status == "done" and out is not None and out.exists(), status)
+    if out and out.exists():
+        k = kinds(out)
+        check("视频 h264", k.get("video") == "h264", str(k))
+        check("音频 aac", k.get("audio") == "aac", str(k))
+        mkv_src = out
+
+    print("=== 4. MP4 → MP3（提取音轨） ===")
+    _, status, mp3_out = convert(svc, src_mp4, "mp3")
+    check("转换成功", status == "done" and mp3_out is not None and mp3_out.exists(), status)
+    if mp3_out and mp3_out.exists():
+        k = kinds(mp3_out)
+        check("仅音频流且为 mp3", k == {"audio": "mp3"}, str(k))
+
+    print("=== 5. MP4 → WAV ===")
+    _, status, wav_out = convert(svc, src_mp4, "wav")
+    check("转换成功", status == "done" and wav_out and wav_out.exists(), status)
+    if wav_out and wav_out.exists():
+        check("wav pcm_s16le", kinds(wav_out).get("audio") == "pcm_s16le", str(kinds(wav_out)))
+
+    print("=== 6. MP4 → MOV（极速换容器 copy） ===")
+    _, status, mov_out = convert(svc, src_mp4, "mov", profile="fastcopy")
+    check("copy 成功", status == "done" and mov_out and mov_out.exists(), status)
+    if mov_out and mov_out.exists():
+        k = kinds(mov_out)
+        check("保持 h264/aac", k.get("video") == "h264" and k.get("audio") == "aac", str(k))
+
+    print("=== 7. MP4 → WEBM（网页优先 VP9+Opus） ===")
+    _, status, webm_out = convert(svc, src_mp4, "webm", profile="web")
+    check("转换成功", status == "done" and webm_out and webm_out.exists(), status)
+    if webm_out and webm_out.exists():
+        k = kinds(webm_out)
+        check("vp9 + opus", k.get("video") == "vp9" and k.get("audio") == "opus", str(k))
+
+    print("=== 8. MKV → MP4（兼容） ===")
+    if mkv_src and mkv_src.exists():
+        _, status, back_out = convert(svc, mkv_src, "mp4")
+        check("转换成功", status == "done" and back_out and back_out.exists(), status)
+        if back_out and back_out.exists():
+            k = kinds(back_out)
+            check("h264 + aac", k.get("video") == "h264" and k.get("audio") == "aac", str(k))
+
+    print("=== 9. MP3 → FLAC（音频互转） ===")
+    if mp3_out and mp3_out.exists():
+        _, status, flac_out = convert(svc, mp3_out, "flac")
+        check("转换成功", status == "done" and flac_out and flac_out.exists(), status)
+        if flac_out and flac_out.exists():
+            check("flac 编码", kinds(flac_out).get("audio") == "flac", str(kinds(flac_out)))
+
+    print("=== 10. 不兼容组合的可读报错 ===")
+    jid, status, _ = convert(svc, src_mp4, "webm", profile="fastcopy")
+    err = _states.get(jid, {}).get("error", "")
+    check("fastcopy→webm 失败", status == "failed", status)
+    check("给出中文原因", "极速换容器" in err, err)
+
+    print("=== 11. 不支持的源拒绝 ===")
+    jid = svc.convert([mp3_probe_src], Format("mp4", MEDIA), preset={})
+    svc.wait_all()
+    job = svc.status(jid)
+    check("音频→视频被拒绝", job is not None and job.status == "failed", str(job))
+    check("拒绝原因可读", bool(job and job.error and "不支持" in job.error), str(job.error if job else ""))
+
+    # 清理测试产物（data/output 里以 mediasrc / probe 开头的文件）
+    for p in list(OUTPUT.glob("mediasrc*")) + list(OUTPUT.glob("probe*")):
+        if p.is_file():
+            p.unlink()
+    shutil.rmtree(TMP, ignore_errors=True)
+
+    print(f"\n=== 结果：{passed} 通过 / {failed} 失败 ===")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

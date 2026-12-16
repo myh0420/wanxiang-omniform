@@ -1,0 +1,69 @@
+"""转换器基类：模板方法。
+
+定义不可变的转换骨架，子类只填差异步骤（do_convert / 前置校验）。
+可靠性由骨架保证，不会漏掉探测、校验、落盘、通知。
+"""
+from __future__ import annotations
+
+from .model import Format, Job, Result
+from .ports import Detector, Engine
+
+
+class BaseConverter:
+    """模板方法：一次转换的固定流程。"""
+
+    def __init__(self, detector: Detector, engine: Engine) -> None:
+        self.detector = detector
+        self.engine = engine
+
+    # ---- 子类必须实现 ----
+    def supported_targets(self, src: Format) -> list[Format]:
+        """给定源格式，返回可转的目标格式列表（供界面智能过滤）。"""
+        raise NotImplementedError
+
+    def target_category(self) -> str:
+        """本转换器负责的目标域。"""
+        raise NotImplementedError
+
+    # ---- 模板方法骨架 ----
+    def supports(self, src: Format, dst: Format) -> bool:
+        return dst.category == self.target_category() and dst in self.supported_targets(src)
+
+    def convert(self, job: Job, engine: Engine | None = None) -> Result:
+        eng = engine or self.engine
+
+        # 1. 引擎可用性检查
+        if not eng.available():
+            return Result.failure("转换引擎未就绪，请先安装。")
+
+        # 2. 探测真实格式（不信任扩展名）
+        try:
+            real_src = self.detector.detect(job.primary_source)
+        except Exception as exc:
+            return Result.failure(f"无法识别源文件：{exc}")
+
+        # 3. 校验格式对是否支持
+        if not self.supports(real_src, job.target_format):
+            return Result.failure(
+                f"不支持 {real_src.ext} → {job.target_format.ext} 的转换"
+            )
+
+        # 4. 执行转换（子类只关心这一步）
+        try:
+            result = self.do_convert(job, eng, real_src)
+        except Exception as exc:
+            return Result.failure(f"转换失败：{exc}")
+
+        # 5. 结果校验：产物必须存在且非空（解压产物是目录：存在即可）
+        if result.ok:
+            out = result.output
+            if out is None or not out.exists():
+                return Result.failure("转换产物为空，请检查源文件。")
+            if out.is_file() and out.stat().st_size == 0:
+                return Result.failure("转换产物为空，请检查源文件。")
+
+        return result
+
+    def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
+        """留给子类的差异步骤。"""
+        raise NotImplementedError

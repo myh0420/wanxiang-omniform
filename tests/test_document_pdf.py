@@ -1,0 +1,197 @@
+"""文档域 docx → PDF 验收（LibreOffice 无头）+ PDF → docx 回归。
+
+覆盖：
+- 魔数探测（docx 改名 .dat / pdf 改名 .dat 仍正确识别）与 targets_for 目标过滤；
+- 中文 docx → pdf：产物 %PDF、文字/表格内容保留、进度与产物落盘；
+- 同名输出自动 -1 不覆盖；失败（损坏 docx）可读中文报错且不残留产物；
+- PDF → docx 反向仍可用（两向互转闭环）；临时工作目录清理干净。
+"""
+from __future__ import annotations
+
+import shutil
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from docx import Document  # noqa: E402
+
+from bootstrap import build_service  # noqa: E402
+from domain.model import Format, DOCUMENT  # noqa: E402
+from infrastructure.detector import HeaderDetector  # noqa: E402
+
+TMP = ROOT / ".runtime" / "temp" / "test_document_pdf"
+OUT = ROOT / "data" / "output"
+TMP_ROOT = ROOT / ".runtime" / "temp"
+PREFIX = "docpdf_test"
+TMP.mkdir(parents=True, exist_ok=True)
+OUT.mkdir(parents=True, exist_ok=True)
+
+shutil.rmtree(TMP, ignore_errors=True)
+TMP.mkdir(parents=True, exist_ok=True)
+for p in OUT.glob(f"{PREFIX}*"):
+    if p.is_dir():
+        shutil.rmtree(p, ignore_errors=True)
+    else:
+        p.unlink(missing_ok=True)
+
+passed = 0
+failed = 0
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    global passed, failed
+    if cond:
+        passed += 1
+        print(f"  [通过] {name}")
+    else:
+        failed += 1
+        print(f"  [失败] {name} {detail}")
+
+
+def run_convert(sources, target, preset=None):
+    jid = svc.convert(sources, target, preset=preset or {})
+    svc.wait_all()
+    return svc.status(jid)
+
+
+def make_docx(path: Path, title: str, body: str) -> None:
+    doc = Document()
+    doc.add_heading(title, 0)
+    doc.add_paragraph(body)
+    tbl = doc.add_table(rows=2, cols=2)
+    tbl.cell(0, 0).text = "项目"
+    tbl.cell(0, 1).text = "结果"
+    tbl.cell(1, 0).text = "格式"
+    tbl.cell(1, 1).text = "PDF"
+    doc.save(path)
+
+
+def pdf_text(path: Path) -> tuple[int, str]:
+    try:
+        import pymupdf as fitz  # PyMuPDF 新版入口
+    except ImportError:  # 兼容旧入口
+        import fitz  # type: ignore
+    doc = fitz.open(str(path))
+    try:
+        return doc.page_count, "".join(page.get_text() for page in doc)
+    finally:
+        doc.close()
+
+
+svc = build_service()
+docx_path = TMP / f"{PREFIX}_报告.docx"
+make_docx(docx_path, "万象 OmniForm 文档测试", "这是中文段落，用于 docx 转 PDF 的验证。")
+
+print("\n=== 1. 探测与目标过滤 ===")
+detector = HeaderDetector()
+check("docx 被识别为 docx", detector.detect(docx_path).ext == "docx")
+renamed = TMP / f"{PREFIX}_改名为dat.dat"
+shutil.copyfile(docx_path, renamed)
+check("docx 改名 .dat 仍识别为 docx", detector.detect(renamed).ext == "docx",
+      detector.detect(renamed).ext)
+docx_targets = [t.ext for t in svc.targets_for(docx_path)]
+check("docx 可转 pdf", "pdf" in docx_targets, str(docx_targets))
+check("docx 不返回自身", "docx" not in docx_targets, str(docx_targets))
+check("docx 仍可作为压缩源（含 7z）", "zip" in docx_targets and "7z" in docx_targets,
+      str(docx_targets))
+
+print("\n=== 2. 核心：中文 docx → PDF ===")
+lo_before = set(TMP_ROOT.glob("omniform_lo_*"))
+job = run_convert([docx_path], Format("pdf", DOCUMENT))
+check("任务完成", job is not None and job.status == "done",
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+pdf_out = job.output if job else None
+check("输出为同名 .pdf 且落在 data/output",
+      pdf_out is not None and pdf_out.name == f"{PREFIX}_报告.pdf"
+      and pdf_out.parent == OUT, str(pdf_out))
+if pdf_out and pdf_out.is_file():
+    data = pdf_out.read_bytes()
+    check("产物以 %PDF- 开头", data[:5] == b"%PDF-", repr(data[:8]))
+    check("产物非空且体积合理", len(data) > 5000, f"{len(data)}B")
+    pages, text = pdf_text(pdf_out)
+    check("PDF 至少 1 页", pages >= 1, str(pages))
+    check("中文标题保留", "万象 OmniForm 文档测试" in text, text[:80])
+    check("中文正文保留", "这是中文段落" in text, text[:160])
+    check("表格内容保留", "结果" in text and "PDF" in text, text[:200])
+
+print("\n=== 3. 魔数优先：docx 改名 .pdf 仍按源格式 docx 处理 ===")
+fake_pdf = TMP / f"{PREFIX}_伪装源.pdf"
+shutil.copyfile(docx_path, fake_pdf)
+check("伪装成 .pdf 的 docx 仍被识别为 docx", detector.detect(fake_pdf).ext == "docx")
+check("其可转目标仍是 pdf（而非 docx）",
+      [t.ext for t in svc.targets_for(fake_pdf)] and
+      "pdf" in [t.ext for t in svc.targets_for(fake_pdf)],
+      str([t.ext for t in svc.targets_for(fake_pdf)]))
+
+print("\n=== 4. 命名冲突：同名自动加 -1，不覆盖 ===")
+job2 = run_convert([docx_path], Format("pdf", DOCUMENT))
+check("再次转换完成", job2 is not None and job2.status == "done",
+      f"{job2.status if job2 else 'no job'} | {job2.error if job2 else ''}")
+if job2 and job2.status == "done":
+    check("产物名为 -1 后缀", job2.output.name == f"{PREFIX}_报告-1.pdf",
+          job2.output.name)
+
+print("\n=== 5. 失败路径：损坏 docx 不产出、不残留 ===")
+bad = TMP / f"{PREFIX}_坏档.docx"
+bad.write_bytes(b"this is not a real docx file")
+job3 = run_convert([bad], Format("pdf", DOCUMENT))
+check("损坏 docx 任务失败", job3 is not None and job3.status == "failed",
+      f"{job3.status if job3 else 'no job'}")
+check("报错为可读中文", job3 is not None and "有效的 docx" in (job3.error or ""),
+      str(job3.error if job3 else ""))
+check("失败不残留输出文件", job3 is not None and job3.output is None
+      and not list(OUT.glob(f"{PREFIX}_坏档*")),
+      str(list(OUT.glob(f"{PREFIX}_坏档*"))))
+
+empty = TMP / f"{PREFIX}_空壳.docx"
+with zipfile.ZipFile(empty, "w") as zf:
+    zf.writestr("mimetype", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+job3b = run_convert([empty], Format("pdf", DOCUMENT))
+check("缺少 word/document.xml 的 ZIP 改名 docx 按 zip 识别并拒绝转 pdf",
+      job3b is not None and job3b.status == "failed"
+      and "不支持 zip → pdf" in (job3b.error or "")
+      and not list(OUT.glob(f"{PREFIX}_空壳*")),
+      str(job3b.error if job3b else ""))
+
+print("\n=== 6. 反向回归：PDF → docx 仍可用 ===")
+if pdf_out and pdf_out.is_file():
+    check("PDF 被识别为 pdf", detector.detect(pdf_out).ext == "pdf")
+    pdf_targets = [t.ext for t in svc.targets_for(pdf_out)]
+    check("PDF 可转 docx 且不含自身", "docx" in pdf_targets and "pdf" not in pdf_targets,
+          str(pdf_targets))
+    src_pdf = TMP / f"{PREFIX}_回环源.pdf"
+    shutil.copyfile(pdf_out, src_pdf)
+    job4 = run_convert([src_pdf], Format("docx", DOCUMENT))
+    check("PDF → docx 完成", job4 is not None and job4.status == "done",
+          f"{job4.status if job4 else 'no job'} | {job4.error if job4 else ''}")
+    if job4 and job4.status == "done" and job4.output and job4.output.is_file():
+        check("回环产出 docx 名称正确",
+              job4.output.name == f"{PREFIX}_回环源.docx", job4.output.name)
+        rt = Document(str(job4.output))
+        rt_text = "\n".join(p.text for p in rt.paragraphs)
+        check("回环 Word 中保留中文标题", "万象" in rt_text, rt_text[:80])
+
+print("\n=== 7. 临时目录与跨进程锁文件 ===")
+lo_after = set(TMP_ROOT.glob("omniform_lo_*"))
+check("LibreOffice 临时工作目录已清理（无新增残留）",
+      lo_after == lo_before, str(sorted(p.name for p in lo_after - lo_before)))
+lock_file = ROOT / ".runtime" / "soffice.lock"
+check("跨进程互斥锁文件位于工程 .runtime 内",
+      lock_file.is_file() and lock_file.resolve().is_relative_to(ROOT.resolve()),
+      str(lock_file))
+check("工程内无 LibreOffice 系统用户目录污染痕迹（配置落 .runtime）",
+      (ROOT / ".runtime" / "lo_profile").is_dir())
+
+# 只清理本测试创建的产物
+for p in OUT.glob(f"{PREFIX}*"):
+    if p.is_dir():
+        shutil.rmtree(p, ignore_errors=True)
+    else:
+        p.unlink(missing_ok=True)
+shutil.rmtree(TMP, ignore_errors=True)
+
+print(f"\n=== 结果：{passed} 通过 / {failed} 失败 ===")
+sys.exit(1 if failed else 0)

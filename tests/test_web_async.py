@@ -1,0 +1,534 @@
+"""Web 接口异步任务验收：立即返回 job_id、进度轮询、取消、并发、临时文件清理。
+
+不依赖常驻 8766 服务：在进程内用 create_server(port=0) 启一个临时端口，
+测试结束自动关闭；只清理本测试自建的 `web_async_test*` 产物与临时目录。
+"""
+from __future__ import annotations
+
+import http.client
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+import interfaces.web_api as wa  # noqa: E402
+
+TMP = ROOT / ".runtime" / "temp" / "test_web_async"
+OUT = ROOT / "data" / "output"
+UPLOADS = ROOT / ".runtime" / "temp" / "uploads"
+PREFIX = "web_async_test"
+FFMPEG = ROOT / "tools" / "ffmpeg" / "ffmpeg.exe"
+TMP.mkdir(parents=True, exist_ok=True)
+
+for p in TMP.glob("*"):
+    if p.is_file():
+        p.unlink()
+for p in OUT.glob(f"{PREFIX}*"):
+    if p.is_file():
+        p.unlink()
+    elif p.is_dir():
+        shutil.rmtree(p, ignore_errors=True)
+
+passed = 0
+failed = 0
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    global passed, failed
+    if cond:
+        passed += 1
+        print(f"  [通过] {name}")
+    else:
+        failed += 1
+        print(f"  [失败] {name} {detail}")
+
+
+# ---------------------------------------------------------------- 测试服务
+server = wa.create_server("127.0.0.1", 0)
+PORT = server.server_address[1]
+threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+def _conn() -> http.client.HTTPConnection:
+    return http.client.HTTPConnection("127.0.0.1", PORT, timeout=60)
+
+
+def get_json(path: str):
+    conn = _conn()
+    try:
+        conn.request("GET", path)
+        resp = conn.getresponse()
+        body = resp.read()
+        return resp.status, json.loads(body)
+    finally:
+        conn.close()
+
+
+def get_raw(path: str):
+    conn = _conn()
+    try:
+        conn.request("GET", path)
+        resp = conn.getresponse()
+        return resp.status, resp.read()
+    finally:
+        conn.close()
+
+
+def post_json(path: str):
+    conn = _conn()
+    try:
+        conn.request("POST", path, body=b"", headers={"Content-Length": "0"})
+        resp = conn.getresponse()
+        return resp.status, json.loads(resp.read())
+    finally:
+        conn.close()
+
+
+def post_json_body(path: str, payload: dict):
+    conn = _conn()
+    try:
+        body = json.dumps(payload).encode("utf-8")
+        conn.request("POST", path, body=body, headers={
+            "Content-Type": "application/json",
+            "Content-Length": str(len(body)),
+        })
+        resp = conn.getresponse()
+        return resp.status, json.loads(resp.read())
+    finally:
+        conn.close()
+
+
+def post_convert(filename: str, content: bytes, target: str, profile: str = "compat",
+                 extra_fields: dict | None = None):
+    boundary = "----wba" + uuid.uuid4().hex
+    parts = []
+    fields = [("target", target), ("quality", "85"), ("profile", profile)]
+    if extra_fields:
+        fields.extend(extra_fields.items())
+    for k, v in fields:
+        parts.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
+        )
+    parts.append(
+        (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
+         f"filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode()
+        + content + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode())
+    body = b"".join(parts)
+    conn = _conn()
+    try:
+        t0 = time.perf_counter()
+        conn.request("POST", "/api/convert", body=body, headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Length": str(len(body)),
+        })
+        resp = conn.getresponse()
+        data = json.loads(resp.read())
+        return resp.status, data, time.perf_counter() - t0
+    finally:
+        conn.close()
+
+
+def wait_job(jid: str, timeout: float = 60.0, interval: float = 0.12):
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        code, data = get_json(f"/api/job?id={jid}")
+        if code == 200:
+            last = data
+            if data["status"] in ("done", "failed"):
+                return data
+        time.sleep(interval)
+    return last
+
+
+def upload_dirs() -> set[str]:
+    return {p.name for p in UPLOADS.glob("batch-*")} if UPLOADS.exists() else set()
+
+
+def wait_clean(before: set[str], timeout: float = 3.0) -> bool:
+    """清理发生在任务结束事件里，与状态轮询有毫秒级先后，稍等收敛。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if upload_dirs() == before:
+            return True
+        time.sleep(0.05)
+    return upload_dirs() == before
+
+
+print("\n=== 1. 基础：静态资源与目标查询 ===")
+code, body = get_raw("/")
+check("首页可访问", code == 200 and "万象".encode("utf-8") in body)
+code, data = get_json("/api/targets?ext=csv&count=1")
+check("targets 查询返回真实数据目标",
+      code == 200 and set(data["targets"]) == {"xlsx", "json", "jsonl", "tsv"},
+      str(data))
+code, data = get_json("/api/targets?ext=dir&count=3")
+check("文件夹（ext=dir）只返回压缩目标且含 7z",
+      code == 200 and set(data["targets"]) == {"zip", "7z", "tar", "tar.gz", "tar.xz"}
+      and data.get("category") == "folder", str(data))
+code, data = get_json("/api/targets?ext=txt&count=2")
+check("多文件首文件未知时仍可查询压缩目标",
+      code == 200 and set(data["targets"]) == {"zip", "7z", "tar", "tar.gz", "tar.xz"},
+      str(data))
+code, data = get_json("/api/targets?ext=txt&count=1")
+check("单文件未知格式给出压缩目标（压缩对任何文件都成立）",
+      code == 200 and {"zip", "7z"} <= set(data["targets"])
+      and data.get("category") == "unknown", str(data))
+code, data = get_json("/api/targets?ext=heic&count=1")
+check("未支持的单文件类型也只给压缩目标，不再返回空列表",
+      code == 200 and set(data["targets"]) == {"zip", "7z", "tar", "tar.gz", "tar.xz"},
+      str(data))
+code, data = get_json("/api/targets?ext=7z&count=1")
+check("7z 压缩包只返回 unzip 目标",
+      code == 200 and data["targets"] == ["unzip"] and data.get("category") == "archive",
+      str(data))
+
+print("\n=== 2. 异步提交：立即返回 job_id，轮询到完成 ===")
+before_uploads = upload_dirs()
+csv_name = f"{PREFIX}_table.csv"
+code, data, elapsed = post_convert(
+    csv_name, "姓名,分数\n甲,90\n乙,85.5\n".encode("utf-8"), "xlsx"
+)
+jid = data.get("job_id")
+check("/api/convert 返回 200 且带 job_id", code == 200 and bool(jid), str(data))
+check("返回时尚未阻塞等待完成（pending/running/done 之一且耗时短）",
+      data.get("status") in ("pending", "running", "done") and elapsed < 5,
+      f"{data.get('status')} / {elapsed:.2f}s")
+final = wait_job(jid, timeout=20)
+check("轮询最终为 done", final is not None and final["status"] == "done", str(final))
+check("完成时进度为 100", final is not None and final["progress"] == 100.0, str(final))
+check("非音视频任务标记为不可取消",
+      final is not None and final.get("cancelable") is False, str(final))
+out_name = (final or {}).get("output")
+check("返回产物名", out_name == f"{PREFIX}_table.xlsx", str(out_name))
+dl_code, dl_body = get_raw(f"/api/download?name={out_name}")
+check("产物可下载且非空", dl_code == 200 and len(dl_body) > 1000,
+      f"{dl_code} / {len(dl_body)}B")
+check("任务结束后上传临时目录已清理", wait_clean(before_uploads),
+      f"前 {before_uploads} 后 {upload_dirs()}")
+code, fin = get_json(f"/api/job?id={jid}")
+check("已完成任务可再次查询（状态保持）",
+      code == 200 and fin["status"] == "done" and fin["progress"] == 100.0)
+code, c = post_json(f"/api/cancel?id={jid}")
+check("取消已完成任务被礼貌拒绝",
+      code == 200 and c["canceled"] is False and "已结束" in c.get("reason", ""),
+      str(c))
+
+print("\n=== 2b. 下载文件名 / 上传字节完整性 / 单文件压缩 ===")
+conn = _conn()
+conn.request("GET", f"/api/download?name={out_name}")
+resp = conn.getresponse()
+dl_headers = {k.lower(): v for k, v in resp.getheaders()}
+resp.read()
+conn.close()
+check("下载响应带 Content-Disposition 且含文件名",
+      out_name in dl_headers.get("content-disposition", ""),
+      str(dl_headers.get("content-disposition")))
+
+payload = b"line1\nline2\n"
+code, d, _ = post_convert(f"{PREFIX}_tail.txt", payload, "zip")
+fin2 = wait_job(d.get("job_id"), timeout=30)
+check("单文件 .txt 可直接压缩为 zip",
+      fin2 is not None and fin2["status"] == "done", str(fin2))
+zip_name = (fin2 or {}).get("output") or ""
+zc, zbody = get_raw(f"/api/download?name={zip_name}")
+inner_names, inner_bytes = [], b""
+if zc == 200 and zbody:
+    import io as _io
+    import zipfile as _zipfile
+    with _zipfile.ZipFile(_io.BytesIO(zbody)) as zf:
+        inner_names = zf.namelist()
+        inner_bytes = zf.read(inner_names[0]) if inner_names else b""
+check("压缩包内保留原文件名",
+      inner_names == [f"{PREFIX}_tail.txt"], str(inner_names))
+check("上传内容的尾部换行完整保留（multipart 不吃内容字节）",
+      inner_bytes == payload, repr(inner_bytes))
+
+print("\n=== 3. 未知任务 / 不支持的格式 ===")
+code, unk = get_json("/api/job?id=no-such-job")
+check("未知 job_id 返回 404", code == 404, f"{code} {unk}")
+code, unk2 = post_json("/api/cancel?id=no-such-job")
+check("取消未知任务返回 404", code == 404, str(unk2))
+code, bad, _ = post_convert(f"{PREFIX}_x.csv", b"a\n1\n", "xyz")
+check("未知目标格式立即返回可读失败",
+      code == 200 and bad.get("job_id") is None and bad.get("status") == "failed"
+      and "暂不支持" in (bad.get("error") or ""), str(bad))
+code, rej, _ = post_convert(f"{PREFIX}_y.csv", b"a\n1\n", "docx")
+rej_final = wait_job(rej.get("job_id")) if rej.get("job_id") else rej
+check("csv→docx 无可用策略时返回失败原因",
+      rej_final is not None and rej_final["status"] == "failed"
+      and "不支持" in (rej_final.get("error") or ""), str(rej_final))
+check("被拒绝的任务同样清理上传目录", wait_clean(before_uploads),
+      str(upload_dirs()))
+
+print("\n=== 4. 并发提交：多个任务各自独立完成 ===")
+before_uploads = upload_dirs()
+ids = []
+for i in range(3):
+    _, d, _ = post_convert(f"{PREFIX}_m{i}.csv",
+                           f"编号,值\n{i},v{i}\n".encode("utf-8"), "json")
+    ids.append(d.get("job_id"))
+check("3 个任务都拿到 job_id", all(ids) and len(set(ids)) == 3, str(ids))
+results = [wait_job(j, timeout=30) for j in ids]
+check("3 个任务全部 done",
+      all(r is not None and r["status"] == "done" for r in results),
+      str([(r or {}).get("status") for r in results]))
+check("3 个产物都落盘且互不覆盖",
+      len({(r or {}).get("output") for r in results}) == 3
+      and all((OUT / r["output"]).exists() for r in results if r and r["output"]),
+      str([(r or {}).get("output") for r in results]))
+check("批量任务结束后上传目录已清理", wait_clean(before_uploads),
+      str(upload_dirs()))
+
+print("\n=== 5. 长任务：提交不阻塞、进度递增 ===")
+src_video = TMP / "long_src.mp4"
+if not src_video.exists():
+    cmd = [
+        str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100",
+        "-t", "15", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", str(src_video),
+    ]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=120,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    check("测试视频生成成功", r.returncode == 0 and src_video.stat().st_size > 10000,
+          r.stderr[-200:])
+
+video_bytes = src_video.read_bytes()
+before_uploads = upload_dirs()
+code, d, elapsed = post_convert(f"{PREFIX}_long.mp4", video_bytes, "webm", "web")
+long_jid = d.get("job_id")
+check("视频提交立即返回（不等转码完成）",
+      code == 200 and bool(long_jid) and d.get("status") in ("pending", "running")
+      and elapsed < 5, f"{d.get('status')} {elapsed:.2f}s")
+check("视频任务标记为可取消", d.get("cancelable") is True, str(d))
+samples = []
+deadline = time.time() + 120
+final = None
+while time.time() < deadline:
+    c, jd = get_json(f"/api/job?id={long_jid}")
+    if c == 200:
+        if jd["status"] in ("done", "failed"):
+            final = jd
+            break
+        samples.append(jd["progress"])
+    time.sleep(0.08)
+mid = [p for p in samples if 0 < p < 100]
+check("轮询观察到 0 与 100 之间的中间进度", len(mid) >= 1,
+      f"共 {len(samples)} 次采样，样例 {samples[:12]}")
+check("进度单调不减", all(b >= a for a, b in zip(samples, samples[1:])))
+check("长任务转码完成", final is not None and final["status"] == "done", str(final))
+check("视频任务结束后上传目录已清理", wait_clean(before_uploads),
+      str(upload_dirs()))
+
+print("\n=== 6. 取消运行中的长任务 ===")
+before_uploads = upload_dirs()
+code, d2, _ = post_convert(f"{PREFIX}_cancel.mp4", video_bytes, "webm", "web")
+cj = d2.get("job_id")
+check("提交第二个长任务", code == 200 and bool(cj), str(d2))
+# 等它真正跑起来（观察到进度或进入 running）再取消
+deadline = time.time() + 10
+started = False
+while time.time() < deadline:
+    c, jd = get_json(f"/api/job?id={cj}")
+    if c == 200 and (jd["status"] == "running" or jd["progress"] > 0):
+        started = True
+        break
+    time.sleep(0.05)
+check("任务进入运行态", started)
+c, cancel_resp = post_json(f"/api/cancel?id={cj}")
+check("取消接口返回已受理",
+      c == 200 and cancel_resp.get("canceled") is True, str(cancel_resp))
+canceled_final = wait_job(cj, timeout=20)
+check("任务最终为 failed 且标记 canceled",
+      canceled_final is not None and canceled_final["status"] == "failed"
+      and canceled_final["canceled"] is True
+      and canceled_final["error"] == "已取消", str(canceled_final))
+check("取消后不产出/不残留半成品",
+      canceled_final is not None and canceled_final["output"] is None
+      and not (OUT / f"{PREFIX}_cancel.webm").exists(),
+      str(canceled_final))
+check("取消任务后上传目录已清理", wait_clean(before_uploads),
+      str(upload_dirs()))
+
+print("\n=== 7. 加密压缩包解压：password 表单字段 ===")
+crypto_bytes = (ROOT / "tests" / "fixtures" / "archive" / "zipcrypto.zip").read_bytes()
+before_uploads = upload_dirs()
+code, d3, _ = post_convert(f"{PREFIX}_crypto.zip", crypto_bytes, "unzip")
+cj = d3.get("job_id")
+check("加密 ZIP 提交返回 job_id", code == 200 and bool(cj), str(d3))
+no_pwd = wait_job(cj, timeout=20)
+check("缺密码任务失败且提示含“加密”",
+      no_pwd is not None and no_pwd["status"] == "failed"
+      and "加密" in (no_pwd.get("error") or ""), str(no_pwd))
+check("缺密码失败后上传目录已清理", wait_clean(before_uploads), str(upload_dirs()))
+before_uploads = upload_dirs()
+code, d4, _ = post_convert(f"{PREFIX}_crypto.zip", crypto_bytes, "unzip",
+                           extra_fields={"password": "zip123"})
+cj = d4.get("job_id")
+pwd_ok = wait_job(cj, timeout=20)
+check("带正确密码解压完成",
+      code == 200 and bool(cj) and pwd_ok is not None
+      and pwd_ok["status"] == "done" and pwd_ok.get("is_dir") is True, str(pwd_ok))
+if pwd_ok and pwd_ok.get("output"):
+    out_dir = OUT / pwd_ok["output"]
+    check("解压目录名用包名且内容还原",
+          out_dir.is_dir() and (out_dir / "secret.txt").is_file()
+          and (out_dir / "secret.txt").read_text(encoding="utf-8") == "你好 ZipCrypto",
+          str(out_dir))
+check("带密码任务结束后上传目录已清理", wait_clean(before_uploads), str(upload_dirs()))
+
+print("\n=== 8. 文档 docx → pdf：异步提交与目标查询 ===")
+from docx import Document  # noqa: E402
+
+code, data = get_json("/api/targets?ext=docx&count=1")
+check("docx 目标查询含 pdf",
+      code == 200 and "pdf" in data.get("targets", []), str(data))
+code, data = get_json("/api/targets?ext=pdf&count=1")
+check("pdf 目标查询仍含 docx",
+      code == 200 and "docx" in data.get("targets", []), str(data))
+buf = io.BytesIO()
+_d = Document()
+_d.add_heading("万象 OmniForm 异步测试", 0)
+_d.add_paragraph("中文段落，验证 Web 异步 docx 转 PDF。")
+_d.save(buf)
+before_uploads = upload_dirs()
+code, d5, elapsed = post_convert(f"{PREFIX}_doc2pdf.docx", buf.getvalue(), "pdf")
+dj = d5.get("job_id")
+check("docx→pdf 提交返回 job_id 且不阻塞",
+      code == 200 and bool(dj) and elapsed < 5, str(d5))
+pdf_final = wait_job(dj, timeout=90)
+check("docx→pdf 异步任务完成",
+      pdf_final is not None and pdf_final["status"] == "done", str(pdf_final))
+pdf_name = (pdf_final or {}).get("output")
+check("返回 PDF 产物名", pdf_name == f"{PREFIX}_doc2pdf.pdf", str(pdf_name))
+if pdf_name:
+    dl_code, dl_body = get_raw(f"/api/download?name={pdf_name}")
+    check("PDF 可下载且为 %PDF- 开头",
+          dl_code == 200 and dl_body[:5] == b"%PDF-",
+          f"{dl_code} {dl_body[:5]!r}")
+    check("PDF 体积合理", len(dl_body) > 5000, f"{len(dl_body)}B")
+check("docx→pdf 结束后上传目录已清理",
+      wait_clean(before_uploads), str(upload_dirs()))
+
+srv_code, _ = get_raw("/app.js")
+check("前端脚本可正常获取", srv_code == 200)
+
+print("\n=== 9. 跨站防护、上传体积上限、流式大文件 ===")
+conn = _conn()
+try:
+    conn.request("GET", "/api/targets?ext=csv&count=1", headers={"Host": "evil.example"})
+    code = conn.getresponse().status
+finally:
+    conn.close()
+check("Host 非本机（DNS rebinding）返回 403", code == 403, str(code))
+
+conn = _conn()
+try:
+    conn.request("POST", "/api/convert", body=b"", headers={
+        "Content-Length": "0", "Origin": "http://evil.example",
+    })
+    code = conn.getresponse().status
+finally:
+    conn.close()
+check("跨源 Origin 提交返回 403", code == 403, str(code))
+
+conn = _conn()
+try:
+    conn.request("POST", "/api/convert", body=b"", headers={
+        "Content-Length": "0", "Origin": f"http://127.0.0.1:{PORT}",
+    })
+    resp = conn.getresponse()
+    code = resp.status
+    resp.read()
+finally:
+    conn.close()
+check("同源 Origin 放行（进入业务校验而非被拦）", code != 403, str(code))
+
+import interfaces.web_api as web_api_mod  # noqa: E402
+
+old_bytes = web_api_mod.MAX_UPLOAD_BYTES
+web_api_mod.MAX_UPLOAD_BYTES = 512
+try:
+    code, data, _ = post_convert(f"{PREFIX}_big.bin", b"x" * 4096, "zip")
+    check("上传超上限返回 413 且带可读提示",
+          code == 413 and "上限" in str(data.get("error", "")), f"{code} {data}")
+finally:
+    web_api_mod.MAX_UPLOAD_BYTES = old_bytes
+
+blob = os.urandom(3 * 1024 * 1024)
+before_uploads = upload_dirs()
+code, data, elapsed = post_convert(f"{PREFIX}_blob.bin", blob, "zip")
+zj = data.get("job_id")
+check("3MB 二进制流式上传被接受",
+      code == 200 and bool(zj) and elapsed < 10, f"{code} {data} {elapsed:.2f}s")
+zfinal = wait_job(zj, timeout=60)
+zname = (zfinal or {}).get("output")
+check("大文件压缩完成", zfinal is not None and zfinal["status"] == "done", str(zfinal))
+if zname:
+    dl_code, zip_body = get_raw(f"/api/download?name={zname}")
+    check("压缩包可流式下载且体积合理",
+          dl_code == 200 and len(zip_body) > 1000, f"{dl_code} {len(zip_body)}B")
+    import io as _io
+    import zipfile as _zipfile
+    with _zipfile.ZipFile(_io.BytesIO(zip_body)) as zf:
+        inner = zf.read(zf.namelist()[0])
+    check("解包后内容与上传字节完全一致", inner == blob,
+          f"{len(inner)} vs {len(blob)}")
+check("大文件任务结束后上传目录已清理",
+      wait_clean(before_uploads), str(upload_dirs()))
+
+print("\n=== 10. 历史 / 预设 / 设置接口 ===")
+code, hist = get_json("/api/history?limit=20")
+items = (hist or {}).get("items", [])
+check("历史接口返回已完成任务", code == 200 and any(
+    it.get("source") == csv_name for it in items), str(hist)[:160])
+check("历史项带目标与时间", bool(items) and items[0].get("target")
+      and items[0].get("finished_at"), str(items[:1]))
+check("历史默认只列已结束任务", all(
+    it.get("status") in ("done", "failed") for it in items), str(items)[:120])
+
+code, saved = post_json_body("/api/presets", {
+    "name": "test-preset", "target": "webp", "quality": 90, "profile": "web",
+})
+check("预设保存后可读回", code == 200 and any(
+    p["name"] == "test-preset" for p in saved.get("presets", [])), str(saved)[:160])
+code, deleted = post_json_body("/api/presets/delete", {"name": "test-preset"})
+check("预设删除生效", code == 200 and not any(
+    p["name"] == "test-preset" for p in deleted.get("presets", [])), str(deleted)[:160])
+
+code, settings = get_json("/api/settings")
+check("设置接口给出输出目录与三个引擎",
+      code == 200 and settings.get("output_dir")
+      and len(settings.get("engines", [])) == 3, str(settings)[:200])
+code, updated = post_json_body("/api/settings", {"language": "zh"})
+check("设置可写回语言", code == 200 and updated.get("language") == "zh", str(updated)[:120])
+
+print(f"\n结果：{passed} 通过，{failed} 失败")
+
+# ---------------------------------------------------------------- 收尾清理
+server.shutdown()
+server.server_close()
+for p in OUT.glob(f"{PREFIX}*"):
+    if p.is_file():
+        p.unlink()
+    elif p.is_dir():
+        shutil.rmtree(p, ignore_errors=True)
+for p in TMP.glob("*"):
+    if p.is_file():
+        p.unlink()
+
+if failed:
+    sys.exit(1)

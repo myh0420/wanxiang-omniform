@@ -1,0 +1,624 @@
+const state = {
+  entries: [],          // { file, rel }，rel 为相对路径（文件夹保留目录结构）
+  targets: [],
+  selectedTarget: null,
+  jobs: new Map(),
+  lang: window.OMNI_LANG || 'zh',
+  settings: null,
+  pendingPreset: null,  // 从预设页套用后，等文件选好再自动选中目标
+};
+
+const ARCHIVE_OUTPUTS = ['zip', '7z', 'tar', 'tar.gz', 'tar.xz'];
+const VIDEO_TARGETS = ['mp4', 'mkv', 'webm', 'mov'];
+const MEDIA_ORDER = ['mp4', 'mkv', 'webm', 'mov', 'mp3', 'wav', 'flac', 'm4a', 'ogg'];
+const TARGET_LABELS = { unzip: { zh: '解压到文件夹', en: 'Extract to folder' } };
+const t = (k) => (window.t ? window.t(k) : k);
+
+const $ = (id) => document.getElementById(id);
+
+/* ---------- 文件/文件夹选择 ---------- */
+const dropzone = $('dropzone');
+const fileInput = $('fileInput');
+const folderInput = $('folderInput');
+
+$('browseBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  fileInput.click();
+});
+$('folderBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  folderInput.click();
+});
+dropzone.addEventListener('click', (e) => {
+  if (e.target.closest('button, input')) return;
+  fileInput.click();
+});
+
+const pick = (f) => ({ file: f, rel: f.webkitRelativePath || f.relPath || f.name });
+fileInput.addEventListener('change', (e) => addEntries(Array.from(e.target.files).map(pick)));
+folderInput.addEventListener('change', (e) => addEntries(Array.from(e.target.files).map(pick)));
+
+['dragenter', 'dragover'].forEach(ev =>
+  dropzone.addEventListener(ev, (e) => {
+    e.preventDefault();
+    dropzone.classList.add('dragover');
+  })
+);
+['dragleave', 'drop'].forEach(ev =>
+  dropzone.addEventListener(ev, (e) => {
+    e.preventDefault();
+    dropzone.classList.remove('dragover');
+  })
+);
+dropzone.addEventListener('drop', async (e) => {
+  const items = Array.from(e.dataTransfer.items || []);
+  const roots = items.map(it => it.webkitGetAsEntry ? it.webkitGetAsEntry() : null).filter(Boolean);
+  if (roots.length) {
+    const collected = [];
+    for (const root of roots) await walkEntry(root, '', collected);
+    if (collected.length) { addEntries(collected); return; }
+  }
+  if (e.dataTransfer.files.length) {
+    addEntries(Array.from(e.dataTransfer.files).map(pick));
+  }
+});
+
+/* 拖入目录时递归收集文件并保留相对路径 */
+function walkEntry(entry, prefix, out) {
+  return new Promise((resolve) => {
+    if (entry.isFile) {
+      entry.file((file) => {
+        out.push({ file, rel: prefix + entry.name });
+        resolve();
+      }, () => resolve());
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      const next = () => {
+        reader.readEntries(async (children) => {
+          if (!children.length) { resolve(); return; }
+          for (const child of children) {
+            await walkEntry(child, prefix + entry.name + '/', out);
+          }
+          next();
+        }, () => resolve());
+      };
+      next();
+    } else {
+      resolve();
+    }
+  });
+}
+
+async function addEntries(newEntries) {
+  for (const e of newEntries) {
+    const dup = state.entries.some(x => x.rel === e.rel && x.file.size === e.file.size);
+    if (!dup) state.entries.push(e);
+  }
+  if (!state.entries.length) return;
+  const first = state.entries[0];
+  const folder = first.rel.includes('/') ? first.rel.split('/')[0] : null;
+  $('selectedCount').textContent = folder
+    ? (state.lang === 'en'
+      ? `Folder ${folder} (${state.entries.length} files)`
+      : `文件夹 ${folder}（${state.entries.length} 个文件）`)
+    : (state.lang === 'en'
+      ? `${state.entries.length} file(s)`
+      : `${state.entries.length} 个文件`);
+  $('convertPanel').hidden = false;
+
+  // 智能过滤：文件夹固定走压缩域；普通文件用第一个文件后缀 + 文件数向后端查询真实可用目标
+  const ext = folder ? 'dir' : first.file.name.split('.').pop().toLowerCase();
+  try {
+    const res = await fetch(`/api/targets?ext=${encodeURIComponent(ext)}&count=${state.entries.length}`);
+    const data = await res.json();
+    state.targets = sortTargets(data.targets || []);
+    state.reason = data.reason || null;
+    renderTargets();
+  } catch (err) {
+    state.targets = [];
+    state.reason = state.lang === 'en'
+      ? 'Cannot query formats, check the service.'
+      : '无法查询可用格式，请检查服务是否正常';
+    renderTargets();
+  }
+}
+
+function sortTargets(list) {
+  if (!list.some(t => MEDIA_ORDER.includes(t))) return list;
+  return list.slice().sort((a, b) => {
+    const ia = MEDIA_ORDER.indexOf(a), ib = MEDIA_ORDER.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+}
+
+function syncProfileOptions(target) {
+  const sel = $('profile');
+  const isWebm = target === 'webm';
+  [...sel.options].forEach(o => { o.disabled = isWebm && o.value !== 'web'; });
+  if (isWebm) sel.value = 'web';
+  else if (sel.value === 'web') sel.value = 'compat';
+}
+
+function selectTarget(target) {
+  const chip = document.querySelector(`.chip[data-target="${target}"]`);
+  if (!chip) return false;
+  state.selectedTarget = target;
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
+  chip.classList.add('selected');
+  // 图片显示质量滑块，视频显示编码预设，解压显示密码框（可留空），其他隐藏
+  $('qualityRow').hidden = !['png', 'jpg', 'webp', 'gif', 'tiff', 'bmp'].includes(target);
+  $('profileRow').hidden = !VIDEO_TARGETS.includes(target);
+  $('passwordRow').hidden = target !== 'unzip';
+  if (target !== 'unzip') $('password').value = '';
+  if (VIDEO_TARGETS.includes(target)) syncProfileOptions(target);
+  $('startBtn').disabled = false;
+  return true;
+}
+
+function renderTargets() {
+  const box = $('targetChips');
+  box.innerHTML = '';
+  state.selectedTarget = null;
+  $('qualityRow').hidden = true;
+  $('profileRow').hidden = true;
+  $('passwordRow').hidden = true;
+  if (!state.targets.length) {
+    box.innerHTML = `<span style="font-size:12px;color:var(--ink-3)">${escapeHtml(state.reason || (state.lang === 'en' ? 'Unsupported format' : '暂不支持该格式'))}</span>`;
+    $('startBtn').disabled = true;
+    return;
+  }
+  state.targets.forEach(target => {
+    const chip = document.createElement('button');
+    chip.className = 'chip';
+    chip.textContent = TARGET_LABELS[target] ? TARGET_LABELS[target][state.lang] : target;
+    chip.dataset.target = target;
+    chip.addEventListener('click', () => selectTarget(target));
+    box.appendChild(chip);
+  });
+  $('startBtn').disabled = true;
+
+  // 预设套用：文件选好后自动选中预设目标
+  if (state.pendingPreset) {
+    const p = state.pendingPreset;
+    if (selectTarget(p.target)) {
+      if (p.quality) { $('quality').value = p.quality; $('qualityValue').textContent = p.quality; }
+      if (p.profile) $('profile').value = p.profile;
+    }
+    state.pendingPreset = null;
+  }
+}
+
+$('clearBtn').addEventListener('click', () => {
+  state.entries = [];
+  state.targets = [];
+  state.selectedTarget = null;
+  $('convertPanel').hidden = true;
+  $('passwordRow').hidden = true;
+  $('password').value = '';
+  fileInput.value = '';
+  folderInput.value = '';
+});
+
+$('quality').addEventListener('input', (e) => {
+  $('qualityValue').textContent = e.target.value;
+});
+
+/* ---------- 开始转换 ---------- */
+const POLL_MS = 350;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/* 轮询任务状态，实时更新进度条，直到完成/失败 */
+async function pollJob(tid, jid) {
+  while (true) {
+    let data;
+    try {
+      const res = await fetch(`/api/job?id=${encodeURIComponent(jid)}`);
+      data = await res.json();
+    } catch (err) {
+      updateTaskCard(tid, 'failed', null, 'Network error: ' + err.message);
+      return;
+    }
+    if (data.status === 'done') {
+      updateTaskCard(tid, 'done', data.output, null, data.is_dir);
+      return;
+    }
+    if (data.status === 'failed') {
+      updateTaskCard(tid, 'failed', null, data.error || t('task.failed'));
+      return;
+    }
+    updateTaskProgress(tid, data.progress || 0, data.status);
+    await sleep(POLL_MS);
+  }
+}
+
+/* 上传并入队：/api/convert 立即返回 job_id，不再等转换完成 */
+async function submitJob(tid, entries, target) {
+  const card = $(`task-${tid}`);
+  try {
+    const form = new FormData();
+    for (const e of entries) form.append('file', e.file, e.rel);
+    form.append('target', target);
+    form.append('quality', String(parseInt($('quality').value, 10)));
+    form.append('profile', ($('profile') && $('profile').value) || 'compat');
+    form.append('password', ($('password') && $('password').value) || '');
+    const res = await fetch('/api/convert', { method: 'POST', body: form });
+    const data = await res.json();
+    if (!data.job_id) {
+      updateTaskCard(tid, 'failed', null, data.error || 'Submit failed');
+      return;
+    }
+    if (card) {
+      card.dataset.jobId = data.job_id;
+      const cancelBtn = card.querySelector('.cancel-btn');
+      if (cancelBtn && data.cancelable && data.status !== 'done' && data.status !== 'failed') {
+        cancelBtn.hidden = false;
+      }
+    }
+    if (data.status === 'done') {
+      updateTaskCard(tid, 'done', data.output, null, data.is_dir);
+      return;
+    }
+    if (data.status === 'failed') {
+      updateTaskCard(tid, 'failed', null, data.error || t('task.failed'));
+      return;
+    }
+    updateTaskProgress(tid, data.progress || 0, data.status);
+    await pollJob(tid, data.job_id);
+  } catch (err) {
+    updateTaskCard(tid, 'failed', null, 'Network error: ' + err.message);
+  }
+}
+
+$('startBtn').addEventListener('click', async () => {
+  if (!state.selectedTarget || !state.entries.length) return;
+  const btn = $('startBtn');
+  btn.disabled = true;
+  btn.textContent = t('btn.converting');
+  const target = state.selectedTarget;
+  const suffix = () => Math.random().toString(36).slice(2, 6);
+
+  let tasks;
+  if (ARCHIVE_OUTPUTS.includes(target)) {
+    // 压缩：全部文件一次提交，保留相对路径
+    const tid = `local-${Date.now()}-a-${suffix()}`;
+    addTaskCard(tid, `${state.entries.length} → ${target.toUpperCase()}`, target);
+    tasks = [submitJob(tid, state.entries, target)];
+  } else if (target === 'unzip') {
+    // 解压：只处理第一个压缩包
+    const e0 = state.entries[0];
+    const tid = `local-${Date.now()}-u-${suffix()}`;
+    addTaskCard(tid, e0.file.name, target);
+    tasks = [submitJob(tid, [e0], target)];
+  } else {
+    // 普通转换：全部文件同时入队（后端线程池并发执行），各自轮询进度
+    tasks = state.entries.map((entry) => {
+      const tid = `local-${Date.now()}-${suffix()}`;
+      addTaskCard(tid, entry.file.name, target);
+      return submitJob(tid, [entry], target);
+    });
+  }
+
+  await Promise.all(tasks);
+  btn.disabled = false;
+  btn.innerHTML = `${t('btn.start')} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>`;
+});
+
+/* ---------- 任务卡渲染 ---------- */
+function addTaskCard(id, filename, target) {
+  $('emptyState')?.remove();
+  const card = document.createElement('div');
+  card.className = 'task-card';
+  card.id = `task-${id}`;
+  const targetLabel = TARGET_LABELS[target] ? TARGET_LABELS[target][state.lang] : String(target || '').toUpperCase();
+  card.innerHTML = `
+    <div class="task-file">${escapeHtml(filename)}</div>
+    ${target ? `<div class="task-arrow">→ ${escapeHtml(targetLabel)}</div>` : ''}
+    <div class="task-status running" id="status-${id}">
+      <span class="dot amber"></span><span>${t('task.pending')}</span>
+    </div>
+    <div class="progress-track"><div class="progress-fill" style="width:0%"></div></div>
+    <button class="cancel-btn" type="button" hidden>${t('task.cancel')}</button>
+  `;
+  const cancelBtn = card.querySelector('.cancel-btn');
+  cancelBtn.addEventListener('click', async () => {
+    const jid = card.dataset.jobId;
+    if (!jid) return;
+    cancelBtn.disabled = true;
+    cancelBtn.textContent = '…';
+    try {
+      const res = await fetch(`/api/cancel?id=${encodeURIComponent(jid)}`, { method: 'POST' });
+      const data = await res.json();
+      if (!data.canceled) {
+        cancelBtn.textContent = data.reason || '—';
+      }
+    } catch (err) {
+      cancelBtn.disabled = false;
+      cancelBtn.textContent = t('task.cancel');
+    }
+  });
+  $('taskList').prepend(card);
+  updateTaskCount();
+}
+
+/* 更新进度条宽度与状态文字（status: pending / running） */
+function updateTaskProgress(id, percent, status) {
+  const card = $(`task-${id}`);
+  const s = $(`status-${id}`);
+  if (!card || !s) return;
+  const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+  const fill = card.querySelector('.progress-fill');
+  if (fill) fill.style.width = pct + '%';
+  const label = s.querySelector('span:last-child');
+  if (label && s.classList.contains('running')) {
+    if (status === 'pending') label.textContent = t('task.pending');
+    else label.textContent = pct >= 1
+      ? `${t('task.running')} ${Math.round(pct)}%`
+      : t('task.running');
+  }
+}
+
+function updateTaskCard(id, status, output, error, isDir) {
+  const s = $(`status-${id}`);
+  const card = $(`task-${id}`);
+  if (!s || !card) return;
+  const track = card.querySelector('.progress-track');
+  if (track) track.style.display = 'none';
+  const cancelBtn = card.querySelector('.cancel-btn');
+  if (cancelBtn) cancelBtn.hidden = true;
+
+  if (status === 'done') {
+    s.className = 'task-status done';
+    s.innerHTML = `<span class="dot teal"></span><span>${t('task.done')}</span>`;
+    if (output) {
+      if (isDir) {
+        const el = document.createElement('div');
+        el.className = 'download-link';
+        el.textContent = `${t('task.outDir')}：${output}`;
+        card.appendChild(el);
+      } else {
+        const a = document.createElement('a');
+        a.className = 'download-link';
+        a.href = `/api/download?name=${encodeURIComponent(output)}`;
+        a.textContent = `${t('task.download')} ${output}`;
+        card.appendChild(a);
+      }
+    }
+  } else if (error === '已取消' || error === 'Canceled') {
+    s.className = 'task-status canceled';
+    s.innerHTML = `<span class="dot gray"></span><span>${t('task.canceled')}</span>`;
+  } else {
+    s.className = 'task-status failed';
+    s.innerHTML = `<span class="dot red"></span><span>${escapeHtml(error || t('task.failed'))}</span>`;
+  }
+}
+
+function updateTaskCount() {
+  const n = document.querySelectorAll('.task-card').length;
+  $('taskCount').textContent = n;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
+  );
+}
+
+function fmtTime(sec) {
+  if (!sec) return '—';
+  const d = new Date(sec * 1000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/* ---------- 页面切换 ---------- */
+const PAGES = ['home', 'presets', 'history', 'settings'];
+
+function showPage(nav) {
+  PAGES.forEach(p => {
+    const el = $(`page-${p}`);
+    if (el) el.hidden = p !== nav;
+  });
+  document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.nav === nav));
+  $('pageTitle').textContent = t(`title.${nav}`);
+  $('pageTitle').dataset.i18n = `title.${nav}`;
+  $('pageSub').textContent = t(`sub.${nav}`);
+  $('pageSub').dataset.i18n = `sub.${nav}`;
+  if (nav === 'history') loadHistory();
+  if (nav === 'settings') loadSettings();
+  if (nav === 'presets') loadPresets();
+}
+
+document.querySelectorAll('.nav-item').forEach(btn => {
+  btn.addEventListener('click', () => showPage(btn.dataset.nav));
+});
+
+/* ---------- 转换历史 ---------- */
+async function loadHistory() {
+  const box = $('historyList');
+  box.innerHTML = `<p class="hint">${t('common.loading')}</p>`;
+  try {
+    const res = await fetch('/api/history?limit=100');
+    const data = await res.json();
+    const items = data.items || [];
+    if (!items.length) {
+      box.innerHTML = `<p class="hint">${t('history.empty')}</p>`;
+      return;
+    }
+    box.innerHTML = '';
+    for (const it of items) {
+      const row = document.createElement('div');
+      row.className = 'history-row';
+      const ok = it.status === 'done';
+      const action = ok && it.output
+        ? (it.is_dir
+          ? `<span class="hint">${escapeHtml(it.output)}</span>`
+          : `<a class="download-link" href="/api/download?name=${encodeURIComponent(it.output)}">${t('task.download')}</a>`)
+        : `<span class="hint">${escapeHtml(it.error || '—')}</span>`;
+      row.innerHTML = `
+        <div class="history-main">${escapeHtml(it.source)} → ${escapeHtml(it.target)}</div>
+        <div class="history-meta">${fmtTime(it.finished_at || it.created_at)}</div>
+        <div class="history-status ${ok ? 'ok' : 'bad'}">${ok ? t('task.done') : t('task.failed')}</div>
+        <div class="history-action">${action}</div>
+      `;
+      box.appendChild(row);
+    }
+  } catch (err) {
+    box.innerHTML = `<p class="hint">${t('common.error')}: ${escapeHtml(err.message)}</p>`;
+  }
+}
+$('historyRefresh').addEventListener('click', loadHistory);
+
+/* ---------- 格式预设 ---------- */
+async function loadPresets() {
+  const box = $('presetList');
+  try {
+    const res = await fetch('/api/presets');
+    const data = await res.json();
+    const presets = data.presets || [];
+    if (!presets.length) {
+      box.innerHTML = `<p class="hint">${t('presets.empty')}</p>`;
+      return;
+    }
+    box.innerHTML = '';
+    for (const p of presets) {
+      const row = document.createElement('div');
+      row.className = 'preset-row';
+      row.innerHTML = `
+        <div class="preset-name">${escapeHtml(p.name)}</div>
+        <div class="preset-meta">${escapeHtml(p.target)} · Q${p.quality} · ${escapeHtml(p.profile)}</div>
+        <button class="link-btn apply">${t('presets.apply')}</button>
+        <button class="link-btn delete">${t('presets.delete')}</button>
+      `;
+      row.querySelector('.apply').addEventListener('click', () => {
+        state.pendingPreset = { ...p };
+        showPage('home');
+        if (state.entries.length) renderTargets();
+      });
+      row.querySelector('.delete').addEventListener('click', async () => {
+        await fetch('/api/presets/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: p.name }),
+        });
+        loadPresets();
+      });
+      box.appendChild(row);
+    }
+  } catch (err) {
+    box.innerHTML = `<p class="hint">${t('common.error')}: ${escapeHtml(err.message)}</p>`;
+  }
+}
+
+$('presetSaveBtn').addEventListener('click', async () => {
+  const name = $('presetName').value.trim();
+  const target = $('presetTarget').value.trim().replace(/^\./, '').toLowerCase();
+  if (!name || !target) return;
+  const payload = {
+    name,
+    target,
+    quality: parseInt($('presetQuality').value, 10) || 85,
+    profile: $('presetProfile').value,
+  };
+  await fetch('/api/presets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  $('presetName').value = '';
+  $('presetTarget').value = '';
+  loadPresets();
+});
+
+/* ---------- 设置 ---------- */
+async function loadSettings() {
+  try {
+    const res = await fetch('/api/settings');
+    state.settings = await res.json();
+    const s = state.settings;
+    $('outputDir').value = s.output_dir || '';
+    $('outputHint').textContent = `${t('settings.outputHint')}${s.default_output_dir}`;
+    $('languageSelect').value = s.language || 'zh';
+    $('limitHint').textContent = `${t('settings.limit')}：${s.limits.max_upload_mb} MB`;
+    const list = $('engineList');
+    list.innerHTML = '';
+    (s.engines || []).forEach(e => {
+      const row = document.createElement('div');
+      row.className = 'engine-row';
+      row.innerHTML = `
+        <span class="dot ${e.ready ? 'teal' : 'red'}"></span>
+        <span class="engine-name">${escapeHtml(e.name)}</span>
+        <span class="engine-state">${e.ready ? t('settings.ready') : t('settings.missing')}</span>
+        <span class="engine-path">${escapeHtml(e.path || '—')}</span>
+      `;
+      list.appendChild(row);
+    });
+    const allReady = (s.engines || []).every(e => e.ready);
+    $('engineText').textContent = allReady ? t('engine.ready') : t('engine.partial');
+    $('engineText').dataset.i18n = allReady ? 'engine.ready' : 'engine.partial';
+    $('engineDot').className = `dot ${allReady ? 'teal' : 'amber'}`;
+  } catch (err) {
+    $('engineText').textContent = t('common.error');
+  }
+}
+
+$('saveOutputBtn').addEventListener('click', async () => {
+  const btn = $('saveOutputBtn');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ output_dir: $('outputDir').value.trim() }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      $('outputHint').textContent = data.error || t('common.error');
+    } else {
+      $('outputHint').textContent = `${t('settings.saved')}：${data.output_dir}`;
+      $('outputDir').value = data.output_dir;
+    }
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('languageSelect').addEventListener('change', async (e) => {
+  const lang = e.target.value;
+  try { localStorage.setItem('omniform.lang', lang); } catch (err) { /* 忽略隐私模式 */ }
+  await fetch('/api/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ language: lang }),
+  }).catch(() => {});
+  location.reload();
+});
+
+$('langBtn').addEventListener('click', () => {
+  const next = state.lang === 'en' ? 'zh' : 'en';
+  try { localStorage.setItem('omniform.lang', next); } catch (err) { /* 忽略 */ }
+  fetch('/api/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ language: next }),
+  }).catch(() => {}).finally(() => location.reload());
+});
+
+/* ---------- 快捷卡 ---------- */
+document.querySelectorAll('.quick-card').forEach(card => {
+  card.addEventListener('click', () => {
+    showPage('home');
+    dropzone.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    dropzone.classList.add('dragover');
+    setTimeout(() => dropzone.classList.remove('dragover'), 600);
+  });
+});
+
+/* ---------- 启动 ---------- */
+if (window.applyI18n) window.applyI18n();
+fetch('/api/settings').then(r => r.json()).then((s) => {
+  state.settings = s;
+  const allReady = (s.engines || []).every(e => e.ready);
+  $('engineText').textContent = allReady ? t('engine.ready') : t('engine.partial');
+  $('engineText').dataset.i18n = allReady ? 'engine.ready' : 'engine.partial';
+  $('engineDot').className = `dot ${allReady ? 'teal' : 'amber'}`;
+}).catch(() => {});

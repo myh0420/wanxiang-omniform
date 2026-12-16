@@ -1,0 +1,243 @@
+"""音视频引擎适配器：FFmpeg 编解码 + ffprobe 时长探测。
+
+要点（见架构文档第十二章）：
+- 容器与编码分离：目标扩展名只是外壳，编码预设由 preset["profile"] 决定
+  （compat 通用兼容 / compact 高清省空间 / web 网页优先 / fastcopy 极速换容器）。
+- 四套预设替代一堆参数；极速换容器使用 -c copy，不重编码、秒级完成。
+- 进度：ffmpeg -progress pipe:1 输出 key=value，按 ffprobe 时长换算百分比。
+- 取消：preset 传入 cancel_event（threading.Event），置位后终止进程。
+- 错误：把 ffmpeg stderr 转成可读中文原因，而不是把整段日志甩给用户。
+- 引擎位置：环境变量 FFMPEG_PATH / FFPROBE_PATH → 工程 tools/ffmpeg/ → PATH。
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from domain.model import Job, Result
+
+VIDEO_CONTAINERS = ("mp4", "mkv", "webm", "mov")
+
+# 编码预设（界面展示顺序即此顺序）
+PROFILES = {
+    "compat": "通用兼容（H.264 + AAC）",
+    "compact": "高清省空间（H.265 + AAC）",
+    "web": "网页优先（VP9 + Opus）",
+    "fastcopy": "极速换容器（不重编码）",
+}
+
+_PROGRESS_KEYS = {
+    "frame", "fps", "stream_0_0_q", "bitrate", "total_size", "out_time_us",
+    "out_time_ms", "out_time", "dup_frames", "drop_frames", "speed",
+    "progress",
+}
+
+
+def find_tool(name: str) -> str | None:
+    """定位 ffmpeg / ffprobe：环境变量 → 工程 tools/ffmpeg → PATH。"""
+    env = os.environ.get(f"{name.upper()}_PATH")
+    if env and Path(env).is_file():
+        return env
+    from paths import BASE_ROOT
+
+    root = BASE_ROOT
+    for cand in (
+        root / "tools" / "ffmpeg" / f"{name}.exe",
+        root / "tools" / "ffmpeg" / name,
+    ):
+        if cand.is_file():
+            return str(cand)
+    return shutil.which(name)
+
+
+class MediaEngine:
+    """音视频引擎：领域层不知道背后是 FFmpeg。"""
+
+    def __init__(self) -> None:
+        self.ffmpeg = find_tool("ffmpeg")
+        self.ffprobe = find_tool("ffprobe")
+
+    def available(self) -> bool:
+        return bool(self.ffmpeg)
+
+    # ---------------------------------------------------------------- 入口
+    def run(self, job: Job, preset: dict, output: Path) -> Result:
+        if not self.ffmpeg:
+            return Result.failure(
+                "未找到 FFmpeg，请把 ffmpeg 与 ffprobe 放入 tools/ffmpeg/ 或加入 PATH。"
+            )
+        src = job.primary_source
+        target = job.target_format.ext.lower()
+        profile = (preset.get("profile") or "compat").lower()
+        quality = int(preset.get("quality", 85) or 85)
+
+        codec_args, err = self._build_codec_args(target, profile, quality)
+        if err:
+            return Result.failure(err)
+
+        duration = self._probe_duration(src)
+        cancel = preset.get("cancel_event")
+
+        output.parent.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-y", "-i", str(src),
+            *codec_args,
+            "-map_metadata", "0",
+            "-progress", "pipe:1", "-nostats",
+            str(output),
+        ]
+
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                creationflags=creationflags,
+            )
+        except OSError as exc:
+            return Result.failure(f"无法启动 FFmpeg：{exc}")
+
+        err_lines: list[str] = []
+        try:
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                line = raw.strip()
+                if cancel is not None and cancel.is_set():
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                    output.unlink(missing_ok=True)
+                    return Result.failure("已取消")
+                if "=" in line:
+                    key, _, val = line.partition("=")
+                    if key in _PROGRESS_KEYS:
+                        if key == "out_time_us" and duration:
+                            try:
+                                us = int(val)
+                                job.progress = max(0.0, min(0.99, us / 1e6 / duration))
+                            except ValueError:
+                                pass
+                        continue
+                if line:
+                    err_lines.append(line)
+            proc.wait()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+        if proc.returncode != 0:
+            output.unlink(missing_ok=True)
+            return Result.failure(self._humanize_error(err_lines, profile))
+        if not output.exists() or output.stat().st_size == 0:
+            return Result.failure("FFmpeg 未产出有效文件，请检查源文件是否损坏。")
+
+        job.progress = 1.0
+        return Result.success(output)
+
+    # ---------------------------------------------------------------- 参数
+    @staticmethod
+    def _build_codec_args(target: str, profile: str,
+                          quality: int) -> tuple[list[str], str | None]:
+        """把「目标容器 + 预设」翻译成 FFmpeg 参数；不可行组合提前返回原因。"""
+        q = max(1, min(100, quality))
+
+        # 音频目标：从任意音视频源提取/转码
+        if target in ("mp3", "wav", "flac", "m4a", "ogg"):
+            if target == "mp3":
+                qa = max(0, min(9, round(6 - q * 0.05)))
+                return ["-vn", "-c:a", "libmp3lame", "-q:a", str(qa)], None
+            if target == "wav":
+                return ["-vn", "-c:a", "pcm_s16le"], None
+            if target == "flac":
+                return ["-vn", "-c:a", "flac"], None
+            if target == "m4a":
+                br = max(64, min(320, int(q * 2.4)))
+                return ["-vn", "-c:a", "aac", "-b:a", f"{br}k"], None
+            return ["-vn", "-c:a", "libvorbis", "-q:a", "5"], None
+
+        # 视频目标
+        if target not in VIDEO_CONTAINERS:
+            return [], f"不支持的音视频目标格式：{target}"
+
+        if profile == "fastcopy":
+            if target == "webm":
+                return [], "极速换容器不支持 WebM（编码不兼容），请改用「网页优先」预设。"
+            return ["-c", "copy"], None
+
+        if target == "webm":
+            # WebM 只能用 VP8/VP9 + Vorbis/Opus，任何非 copy 预设都落到 VP9 + Opus
+            return [
+                "-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0",
+                "-deadline", "realtime", "-cpu-used", "5",
+                "-c:a", "libopus", "-b:a", "96k",
+            ], None
+
+        extra: list[str] = []
+        if profile == "compact":
+            video = ["-c:v", "libx265", "-preset", "veryfast", "-crf", "28"]
+            if target == "mp4":
+                video += ["-tag:v", "hvc1"]
+        else:
+            video = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                     "-pix_fmt", "yuv420p"]
+        if target in ("mp4", "mov"):
+            extra = ["-movflags", "+faststart"]
+        return video + ["-c:a", "aac", "-b:a", "128k"] + extra, None
+
+    # ---------------------------------------------------------------- 探测
+    def _probe_duration(self, src: Path) -> float | None:
+        if not self.ffprobe:
+            return None
+        cmd = [
+            self.ffprobe, "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            str(src),
+        ]
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        try:
+            out = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=20,
+                creationflags=creationflags,
+            )
+            return float(out.stdout.strip())
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+
+    # ---------------------------------------------------------------- 错误
+    @staticmethod
+    def _humanize_error(lines: list[str], profile: str) -> str:
+        text = "\n".join(lines)
+        low = text.lower()
+        if profile == "fastcopy" and (
+            "could not find tag for codec" in low
+            or "not supported in container" in low
+            or "could not write header" in low
+            or "only VP8 or VP9" in low
+        ):
+            return "所选容器与源编码不兼容，极速换容器失败；请改用「通用兼容」预设重新编码。"
+        if "does not contain any stream" in low:
+            return "源文件不包含所需的内容流，请检查文件是否完整。"
+        if "invalid data found" in low or "moov atom not found" in low:
+            return "源文件已损坏或不是有效的音视频文件。"
+        if "unknown encoder" in low:
+            return "当前 FFmpeg 缺少所需编码器，请更换完整版本的 FFmpeg。"
+        if "permission denied" in low:
+            return "输出文件被占用或没有写入权限，请关闭相关程序后重试。"
+        # 兜底：取最后一条有效错误行
+        tail = [ln for ln in lines if ln.strip()][-1:] or ["未知错误"]
+        msg = tail[0]
+        if len(msg) > 160:
+            msg = msg[:157] + "…"
+        return f"音视频转换失败：{msg}"

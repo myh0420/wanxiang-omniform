@@ -1,0 +1,37 @@
+# 万象 OmniForm 运行依赖
+# 仅列项目代码直接 import 的第三方库；传递依赖由 pip 自动解析安装。
+# 以下版本已在本机 Python 3.14.2 验证通过（2026-12-16）。
+
+# 图片域：JPG / PNG / WebP / GIF / TIFF / BMP 互转（src/infrastructure/engines/pillow.py）
+Pillow==13.0.0
+
+# 桌面壳：复用系统 WebView2 渲染前端（src/interfaces/desktop.py）
+# Windows 下经 pythonnet / clr_loader 调用；macOS 用 Cocoa，Linux 用 GTK。
+pywebview==6.2.1
+
+# 文档域：PDF -> DOCX（src/infrastructure/engines/document.py）
+# 传递依赖较多：PyMuPDF、pymupdf_layout、numpy、opencv-python-headless、
+# fonttools、python-docx、lxml、fire、PyYAML、onnxruntime 等，约 130MB，首次安装较慢。
+pdf2docx==0.5.13
+
+# 数据表格域：CSV / TSV / JSON / JSONL / XLSX 互转（src/infrastructure/engines/tabular.py）
+# 仅 xlsx 读写用到；纯 Python，约 270KB（含 et-xmlfile）。CSV/TSV/JSON 用标准库。
+openpyxl==3.1.5
+
+# 压缩归档域：7Z 压缩/解压（src/infrastructure/engines/archive.py）
+# 传递依赖：brotli / pybcj / pyppmd / inflate64 / pycryptodomex / multivolumefile / texttable，
+# 合计约 2.3MB，均提供预编译 wheel。ZIP / TAR 系列仍用标准库，不依赖此包。
+py7zr==1.1.4
+
+# 压缩归档域：RAR 只读解压（rarfile，纯 Python，约 30KB）。
+# 解压实际由 UnRAR 后端完成：Windows 已内置 tools/unrar/UnRAR.exe；
+# macOS / Linux 需系统有 unrar 或 unar（rarfile 自动探测 PATH），也可用环境变量 UNRAR_PATH 指定。
+rarfile==4.5
+
+# rarfile 解析"头部加密"的 RAR 需要 AES 实现（头部未加密的普通/加密内容 RAR 不需要）；
+# 约 4MB wheel，顺带提供通用密码学原语。
+cryptography==51.0.1
+
+# 压缩归档域：AES 加密 ZIP 的解压（pyzipper，纯 Python，约 36KB）。
+# 标准库 zipfile 只能解 ZipCrypto；pyzipper 复用 py7zr 已带的 pycryptodomex。
+pyzipper==0.4.0

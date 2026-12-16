@@ -1,0 +1,110 @@
+"""任务队列：命令模式 + 并发调度 + 进度事件。"""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor, Future
+from threading import Lock
+import time
+
+from domain.model import ARCHIVE, MEDIA, Job, Result
+from domain.ports import Converter
+from .events import EventBus, Events
+
+# 按域分流并发：视频转码吃 CPU/GPU，文档转换要抢 LibreOffice 锁，
+# 统一 4 个 worker 会让它们互相拖慢。
+_DOMAIN_POOLS = {
+    MEDIA: 2,          # 同时最多 2 个 FFmpeg 进程
+    "document": 1,     # LibreOffice 已有跨进程锁，多开无益
+    ARCHIVE: 2,        # 压缩/解压是磁盘密集
+}
+
+
+class JobQueue:
+    def __init__(self, registry, bus: EventBus, detector, max_workers: int = 4,
+                 max_jobs: int = 0) -> None:
+        self.registry = registry
+        self.bus = bus
+        self.detector = detector
+        self.max_jobs = max_jobs        # 0 = 不限制（CLI 批量需要回查每个任务）
+        self._pools: dict[str, ThreadPoolExecutor] = {
+            category: ThreadPoolExecutor(max_workers=size,
+                                         thread_name_prefix=category[:4])
+            for category, size in _DOMAIN_POOLS.items()
+        }
+        self._default_pool = ThreadPoolExecutor(max_workers=max_workers)
+        self._futures: dict[str, Future] = {}
+        self._jobs: dict[str, Job] = {}
+        self._lock = Lock()
+        self._seq = 0
+
+    def submit(self, job: Job, converter: Converter) -> str:
+        pool = self._pools.get(converter.target_category(), self._default_pool)
+        with self._lock:
+            self._seq += 1
+            jid = f"job-{self._seq}"
+            self._jobs[jid] = job
+            self._prune_locked()
+        self.bus.emit(Events.QUEUED, job_id=jid, job=job)
+        future = pool.submit(self._run, jid, job, converter)
+        with self._lock:
+            self._futures[jid] = future
+        return jid
+
+    def _prune_locked(self) -> None:
+        """常驻服务里清理已结束的旧任务，避免任务表无限增长。
+
+        只删 done/failed 的条目；运行中的任务永远保留。
+        """
+        limit = self.max_jobs
+        if limit <= 0 or len(self._jobs) <= limit:
+            return
+        for jid in list(self._jobs.keys()):
+            if len(self._jobs) <= limit:
+                break
+            if self._jobs[jid].status in ("done", "failed"):
+                self._jobs.pop(jid, None)
+                self._futures.pop(jid, None)
+
+    def _run(self, jid: str, job: Job, converter: Converter) -> Result:
+        job.status = "running"
+        self.bus.emit(Events.PROGRESS, job_id=jid, job=job, percent=0.0)
+
+        try:
+            result = converter.convert(job)
+        except Exception as exc:            # 插件抛穿时也要落一个终态，不能永远 running
+            result = Result(output=None, ok=False,
+                            error=f"{type(exc).__name__}: {exc}")
+
+        # 转换引擎内部可能已更新进度，这里兜底到 100 或 0
+        percent = 100.0 if result.ok else job.progress
+        self.bus.emit(Events.PROGRESS, job_id=jid, job=job, percent=percent)
+
+        if result.ok:
+            job.status = "done"
+            job.output = result.output
+            self.bus.emit(Events.DONE, job_id=jid, job=job, result=result)
+        else:
+            job.status = "failed"
+            job.error = result.error
+            self.bus.emit(Events.FAILED, job_id=jid, job=job, error=result.error)
+        job.finished_at = time.time()
+        with self._lock:
+            self._prune_locked()      # 结束后再清一次，常驻服务不会拖着一堆旧任务
+        return result
+
+    def recent(self, limit: int = 50) -> list[tuple[str, Job]]:
+        """最近的已完成任务（含失败），新的在前，供转换历史页使用。"""
+        with self._lock:
+            items = [(jid, job) for jid, job in self._jobs.items()
+                     if job.status in ("done", "failed")]
+        items.sort(key=lambda kv: kv[1].created_at, reverse=True)
+        return items[:max(1, limit)]
+
+    def status(self, jid: str) -> Job | None:
+        with self._lock:
+            return self._jobs.get(jid)
+
+    def wait_all(self) -> None:
+        with self._lock:
+            futures = list(self._futures.values())
+        for f in futures:
+            f.result()

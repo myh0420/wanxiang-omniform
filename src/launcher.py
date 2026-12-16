@@ -1,0 +1,64 @@
+"""PyInstaller 打包入口。
+
+- 无参数 / 双击：桌面窗口模式
+- `OmniForm.exe --web [--port 8766] [--host 127.0.0.1]`：只跑 Web 服务
+- `OmniForm.exe --check-engines`：检查外部引擎是否就位
+
+打包后 data/、.runtime/、tools/ 都在 exe 同级目录，前端资源在 _internal/web。
+"""
+from __future__ import annotations
+
+import sys
+import threading
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+
+def _run_web(args: list[str]) -> None:
+    import argparse
+
+    from interfaces.web_api import run
+
+    parser = argparse.ArgumentParser(prog="OmniForm")
+    parser.add_argument("--web", action="store_true")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8766)
+    parsed, _ = parser.parse_known_args(args)
+    run(parsed.host, parsed.port)
+
+
+def _run_desktop() -> None:
+    import webview
+
+    from interfaces.web_api import create_server
+
+    server = create_server("127.0.0.1", 0)     # 端口 0：系统分配，避免 8766 被占时静默错配
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        webview.create_window("万象 OmniForm", f"http://127.0.0.1:{port}",
+                              width=1180, height=780, min_size=(900, 600))
+        webview.start()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    if "--check-engines" in args:
+        from interfaces.web_api import engine_status
+
+        for item in engine_status():
+            flag = "OK" if item["ready"] else "MISSING"
+            print(f"[{flag}] {item['name']}: {item['path'] or '未找到'}")
+        return
+    if "--web" in args:
+        _run_web(args)
+    else:
+        _run_desktop()
+
+
+if __name__ == "__main__":
+    main()

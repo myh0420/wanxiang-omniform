@@ -1,0 +1,799 @@
+"""Web 入口：原生 http.server + 单页前端，零第三方 Web 框架。
+
+API:
+  GET  /                         前端页面
+  GET  /app.js /app.css          前端资源
+  GET  /api/targets?ext=&count=  查询可转目标（来自注册表真实查询）
+  POST /api/convert              上传文件并入队，立即返回 job_id（不等转换完成）
+  GET  /api/job?id=              查询任务实时状态与进度（前端轮询）
+  POST /api/cancel?id=           请求取消运行中的任务（音视频转码有效）
+  GET  /api/download?name=       下载输出文件
+
+异步模型：/api/convert 只做「落盘上传 + 提交队列」就返回，转换在后台线程池执行；
+长任务（视频转码）不会阻塞 HTTP，前端轮询 /api/job 更新进度条与结果。
+整个进程共用一个 ConversionService，任务状态天然跨请求可见。
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from bootstrap import build_service, build_config, ROOT  # noqa: E402
+from paths import RESOURCE_ROOT  # noqa: E402
+from domain.model import ARCHIVE, MEDIA, Format, Formats  # noqa: E402
+from application.events import Events  # noqa: E402
+from infrastructure.archive_codec import safe_parts  # noqa: E402
+
+WEB_DIR = RESOURCE_ROOT / "web"        # 打包后前端在 _internal/web
+DEFAULT_OUTPUT_DIR = ROOT / "data" / "output"
+UPLOAD_ROOT = ROOT / ".runtime" / "temp" / "uploads"
+
+# 单个请求的上传体积上限（默认 4GB，可用环境变量调整）
+MAX_UPLOAD_MB = int(os.environ.get("OMNIFORM_MAX_UPLOAD_MB", "4096"))
+MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+
+# 设置与预设（JSON 落 data/config.json，与 CLI 共用同一个文件）
+_config_store = None
+_config_lock = threading.Lock()
+
+
+def get_config():
+    global _config_store
+    if _config_store is None:
+        with _config_lock:
+            if _config_store is None:
+                _config_store = build_config()
+    return _config_store
+
+
+def output_root() -> Path:
+    """当前输出目录：设置页可改，下载也按它解析，避免两处不一致。"""
+    svc = get_service()
+    storage = getattr(svc, "storage", None)
+    root = getattr(storage, "default_dir", None)
+    return Path(root) if root else DEFAULT_OUTPUT_DIR
+
+
+def engine_status() -> list[dict]:
+    """检查外部引擎是否就位（只看路径，不启动进程，避免设置页卡住）。"""
+    def probe(env_key: str, *candidates: Path, label: str) -> dict:
+        env = os.environ.get(env_key)
+        if env and Path(env).exists():
+            return {"name": label, "path": env, "ready": True, "source": env_key}
+        for cand in candidates:
+            if cand.exists():
+                return {"name": label, "path": str(cand), "ready": True, "source": "bundled"}
+        return {"name": label, "path": "", "ready": False, "source": "missing"}
+
+    return [
+        probe("FFMPEG_PATH", ROOT / "tools" / "ffmpeg" / "ffmpeg.exe",
+              ROOT / "tools" / "ffmpeg" / "ffmpeg", label="FFmpeg"),
+        probe("UNRAR_PATH", ROOT / "tools" / "unrar" / "UnRAR.exe",
+              ROOT / "tools" / "unrar" / "unrar", label="UnRAR"),
+        probe("SOFFICE_PATH", ROOT / "tools" / "libreoffice" / "program" / "soffice.exe",
+              ROOT / "tools" / "libreoffice" / "program" / "soffice", label="LibreOffice"),
+    ]
+
+
+def settings_view() -> dict:
+    cfg = get_config()
+    current = output_root()
+    return {
+        "output_dir": str(current),
+        "default_output_dir": str(DEFAULT_OUTPUT_DIR),
+        "language": cfg.get("language", "zh"),
+        "engines": engine_status(),
+        "limits": {"max_upload_mb": MAX_UPLOAD_MB},
+    }
+
+# 全进程共用一个服务实例（转换队列、任务表都在它里面）
+_service = None
+_service_lock = threading.Lock()
+
+
+def _cleanup_upload(job) -> None:
+    """任务结束（成功/失败/取消）后删除本次上传的临时副本。"""
+    raw = job.preset.get("upload_dir") if isinstance(job.preset, dict) else None
+    if not raw:
+        return
+    try:
+        target = Path(raw).resolve()
+        base = UPLOAD_ROOT.resolve()
+        if target != base and base in target.parents and target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def get_service():
+    """懒加载全局 ConversionService，并挂上全局清理订阅（只挂一次）。"""
+    global _service
+    if _service is None:
+        with _service_lock:
+            if _service is None:
+                svc = build_service(max_jobs=300)   # 常驻服务只保留最近任务，避免无限增长
+                svc.subscribe(Events.DONE, lambda job_id, job, result: _cleanup_upload(job))
+                svc.subscribe(Events.FAILED, lambda job_id, job, error: _cleanup_upload(job))
+                _service = svc
+    return _service
+
+
+def job_view(svc, job_id: str) -> dict | None:
+    """把内部 Job 转成接口视图：进度统一为 0-100 百分比，产物只暴露文件名。"""
+    job = svc.status(job_id)
+    if job is None:
+        return None
+    status = job.status
+    # 音视频引擎内部用 0..1 小数更新 job.progress，这里统一换算成百分比
+    raw = job.progress or 0.0
+    percent = raw * 100 if raw <= 1 else raw
+    if status == "done":
+        percent = 100.0
+    elif status == "pending":
+        percent = 0.0
+    out = job.output
+    return {
+        "job_id": job_id,
+        "status": status,
+        "progress": round(max(0.0, min(100.0, percent)), 1),
+        "output": out.name if out is not None else None,
+        "is_dir": bool(out is not None and out.is_dir()),
+        "error": job.error if status == "failed" else None,
+        "canceled": status == "failed" and job.error == "已取消",
+        # 只有音视频引擎接入了取消点；其他域任务通常秒级完成，界面不显示取消按钮
+        "cancelable": job.target_format.category == MEDIA,
+    }
+
+
+class _UploadTooLarge(Exception):
+    """上传体积超过上限。"""
+
+
+class _LimitedReader:
+    """按 Content-Length 限长读取：避免最后一次 read 等满缓冲区导致死锁。"""
+
+    def __init__(self, fh, length: int) -> None:
+        self._fh = fh
+        self._remaining = max(length, 0)
+
+    def read(self, size: int = -1) -> bytes:
+        if self._remaining <= 0:
+            return b""
+        if size is None or size < 0:
+            size = self._remaining
+        size = min(size, self._remaining)
+        data = self._fh.read(size)
+        self._remaining -= len(data)
+        return data
+
+
+class _MultipartReader:
+    """边读边写的 multipart 解析器。
+
+    内存里只保留一个 64KB 的 chunk 加上分隔符长度，不会把整个上传读进来；
+    文件内容直接写进目标文件，字段值才留在内存（有 64KB 上限）。
+    """
+
+    CHUNK = 64 * 1024
+
+    def __init__(self, fh, boundary: bytes, limit: int) -> None:
+        self._fh = fh
+        self._delim = b"--" + boundary
+        self._limit = limit
+        self._buf = b""
+        self._eof = False
+        self._read = 0
+
+    # ---- 缓冲 ----
+    def _fill(self) -> None:
+        data = self._fh.read(self.CHUNK)
+        if not data:
+            self._eof = True
+            return
+        self._read += len(data)
+        if self._read > self._limit:
+            raise _UploadTooLarge
+        self._buf += data
+
+    def peek(self, n: int) -> bytes:
+        while len(self._buf) < n and not self._eof:
+            self._fill()
+        return self._buf[:n]
+
+    def consume(self, n: int) -> None:
+        while len(self._buf) < n and not self._eof:
+            self._fill()
+        self._buf = self._buf[n:]
+
+    def _scan(self, marker: bytes, sink) -> bool:
+        """把 marker 之前的内容逐块交给 sink，并消费掉 marker。"""
+        keep = len(marker) - 1
+        while True:
+            idx = self._buf.find(marker)
+            if idx >= 0:
+                if sink is not None and idx:
+                    sink(self._buf[:idx])
+                self._buf = self._buf[idx + len(marker):]
+                return True
+            safe = len(self._buf) - keep
+            if safe > 0:
+                if sink is not None:
+                    sink(self._buf[:safe])
+                self._buf = self._buf[safe:]
+            if self._eof:
+                return False
+            self._fill()
+
+    # ---- 语义 ----
+    def skip_to_first_boundary(self) -> bool:
+        return self._scan(self._delim, None)
+
+    def read_headers(self, max_bytes: int = 64 * 1024) -> bytes:
+        marker = b"\r\n\r\n"
+        acc = bytearray()
+        while True:
+            idx = self._buf.find(marker)
+            if idx >= 0:
+                acc += self._buf[:idx]
+                self._buf = self._buf[idx + len(marker):]
+                return bytes(acc)
+            safe = len(self._buf) - (len(marker) - 1)
+            if safe > 0:
+                acc += self._buf[:safe]
+                self._buf = self._buf[safe:]
+            if len(acc) > max_bytes:
+                raise ValueError("请求头过大")
+            if self._eof:
+                raise ValueError("上传数据不完整")
+            self._fill()
+
+    def stream_to_file(self, path: Path) -> None:
+        with open(path, "wb") as fh:
+            ok = self._scan(b"\r\n" + self._delim, fh.write)
+        if not ok:
+            raise ValueError("上传数据不完整")
+
+    def read_field(self, max_bytes: int = 64 * 1024) -> bytes:
+        chunks: list[bytes] = []
+        size = 0
+
+        def sink(data: bytes) -> None:
+            nonlocal size
+            size += len(data)
+            if size > max_bytes:
+                raise ValueError("表单字段过大")
+            chunks.append(data)
+
+        if not self._scan(b"\r\n" + self._delim, sink):
+            raise ValueError("上传数据不完整")
+        return b"".join(chunks).rstrip(b"\r\n")
+
+
+class APIHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        # 静默访问日志，避免刷屏
+        pass
+
+    def _send(self, status: int, body: bytes, content_type: str,
+              extra_headers: dict | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for key, value in (extra_headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, status: int, data: dict) -> None:
+        self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"),
+                   "application/json; charset=utf-8")
+
+    def _serve_file(self, path: Path, content_type: str) -> None:
+        if not path.exists():
+            self._json(404, {"error": "not found"})
+            return
+        self._send(200, path.read_bytes(), content_type)
+
+    def do_GET(self) -> None:
+        if not self._same_origin():
+            self._json(403, {"error": "cross-origin request rejected"})
+            return
+        parsed = urlparse(self.path)
+        route = parsed.path
+
+        if route == "/":
+            self._serve_file(WEB_DIR / "index.html", "text/html; charset=utf-8")
+        elif route == "/favicon.ico":
+            self._send(204, b"", "image/x-icon")     # 占位图标，避免浏览器反复 404
+        elif route == "/app.css":
+            self._serve_file(WEB_DIR / "app.css", "text/css; charset=utf-8")
+        elif route == "/app.js":
+            self._serve_file(WEB_DIR / "app.js", "application/javascript; charset=utf-8")
+        elif route == "/i18n.js":
+            self._serve_file(WEB_DIR / "i18n.js", "application/javascript; charset=utf-8")
+        elif route == "/api/targets":
+            self._api_targets(parsed.query)
+        elif route == "/api/history":
+            self._api_history(parsed.query)
+        elif route == "/api/presets":
+            self._json(200, {"presets": get_config().get("presets", [])})
+        elif route == "/api/settings":
+            self._json(200, settings_view())
+        elif route == "/api/download":
+            self._api_download(parsed.query)
+        elif route == "/api/job":
+            self._api_job(parsed.query)
+        else:
+            self._json(404, {"error": "unknown route"})
+
+    def _api_targets(self, query: str) -> None:
+        """根据扩展名查询真实支持的目标格式（来自注册表，不硬编码）。
+
+        关键：只返回后端真正有转换器能处理的格式，绝不承诺没有的能力。
+        """
+        qs = parse_qs(query)
+        ext = qs.get("ext", [""])[0].lower().lstrip(".")
+        try:
+            count = int(qs.get("count", ["1"])[0] or 1)
+        except ValueError:
+            count = 1
+
+        svc = get_service()
+        # 文件夹（ext=dir）只能压缩：用非归档类别查询注册表，得到压缩域全部输出格式；
+        # 普通文件用探测器扩展名兜底表；多文件且首文件未知（如两个 .txt）也可压缩
+        is_folder = ext in ("dir", "folder")
+        if is_folder:
+            src = Format("dir", "folder")
+        else:
+            src = svc.detector.EXT_MAP.get(ext)
+            if src is None:
+                # 未知扩展名不等于"不支持"：压缩对任何文件都成立，
+                # 所以至少把压缩域的输出给出来（和 CLI targets 保持一致）
+                src = Format(ext or "file", "unknown")
+
+        # 真实查询注册表：这个源格式能转成什么
+        fmt_targets = svc.registry.targets_for(src)
+        # 单个普通文件不展示压缩选项（避免界面杂乱）；多文件/未知类型/文件夹场景才展示
+        if (count <= 1 and not is_folder
+                and src.category not in (ARCHIVE, "unknown")):
+            fmt_targets = [t for t in fmt_targets if t.category != ARCHIVE]
+        targets = [t.ext for t in fmt_targets]
+        self._json(200, {
+            "targets": sorted(set(targets)),
+            "category": "folder" if is_folder else src.category,
+            "reason": None if targets else "该格式暂不支持转换",
+        })
+
+    def _api_job(self, query: str) -> None:
+        """查询任务实时状态：直接读共享服务里的 Job，进度是活的。"""
+        qs = parse_qs(query)
+        jid = qs.get("id", [""])[0]
+        view = job_view(get_service(), jid) if jid else None
+        if view is None:
+            self._json(404, {"error": "unknown job"})
+        else:
+            self._json(200, view)
+
+    def _api_cancel(self, query: str) -> None:
+        """请求取消任务：置位 cancel_event，引擎读到后终止子进程并清理半成品。"""
+        qs = parse_qs(query)
+        jid = qs.get("id", [""])[0]
+        svc = get_service()
+        job = svc.status(jid) if jid else None
+        if job is None:
+            self._json(404, {"error": "unknown job"})
+            return
+        if job.status in ("done", "failed"):
+            self._json(200, {"job_id": jid, "canceled": False,
+                             "reason": "任务已结束"})
+            return
+        event = job.preset.get("cancel_event") if isinstance(job.preset, dict) else None
+        if event is None:
+            self._json(200, {"job_id": jid, "canceled": False,
+                             "reason": "该类型任务耗时很短，不支持中途取消"})
+            return
+        event.set()
+        self._json(200, {"job_id": jid, "canceled": True, "reason": "已请求取消"})
+
+    def _api_history(self, query: str) -> None:
+        """转换历史：只列已结束的任务（成功 + 失败），新的在前。"""
+        qs = parse_qs(query)
+        try:
+            limit = int(qs.get("limit", ["50"])[0] or 50)
+        except ValueError:
+            limit = 50
+        limit = max(1, min(200, limit))
+        items = []
+        for jid, job in get_service().history(limit):
+            out = job.output
+            items.append({
+                "job_id": jid,
+                "source": job.primary_source.name,
+                "target": job.target_format.ext,
+                "status": job.status,
+                "output": out.name if out is not None else None,
+                "is_dir": bool(out is not None and out.is_dir()),
+                "error": job.error if job.status == "failed" else None,
+                "created_at": job.created_at,
+                "finished_at": job.finished_at,
+            })
+        self._json(200, {"items": items})
+
+    def _read_json(self, limit: int = 64 * 1024) -> dict:
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        if length <= 0:
+            raise ValueError("空请求体")
+        if length > limit:
+            raise ValueError("请求体过大")
+        raw = self.rfile.read(length)
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        return data
+
+    def _api_save_settings(self) -> None:
+        """保存设置：输出目录、界面语言。目录必须真实可写，不做静默失败。"""
+        try:
+            data = self._read_json()
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._json(400, {"error": f"请求解析失败：{exc}"})
+            return
+
+        cfg = get_config()
+        if "output_dir" in data:
+            raw = str(data.get("output_dir") or "").strip()
+            target = Path(raw) if raw else DEFAULT_OUTPUT_DIR
+            try:
+                svc = get_service()
+                applied = svc.storage.set_default_dir(target)
+            except OSError as exc:
+                self._json(400, {"error": f"输出目录不可写：{exc}"})
+                return
+            cfg.set("output_dir", str(applied))
+        lang = str(data.get("language") or "").strip().lower()
+        if lang in ("zh", "en"):
+            cfg.set("language", lang)
+        self._json(200, settings_view())
+
+    def _api_save_preset(self) -> None:
+        """新增/覆盖预设：name 唯一，同名的直接替换。"""
+        try:
+            data = self._read_json()
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._json(400, {"error": f"请求解析失败：{exc}"})
+            return
+        name = str(data.get("name") or "").strip()[:40]
+        target = str(data.get("target") or "").strip().lower().lstrip(".")[:16]
+        if not name or not target:
+            self._json(400, {"error": "名称与目标格式都不能为空"})
+            return
+        try:
+            quality = int(data.get("quality", 85))
+        except (TypeError, ValueError):
+            quality = 85
+        quality = max(1, min(100, quality))
+        profile = str(data.get("profile") or "compat")
+        if profile not in ("compat", "compact", "web", "fastcopy"):
+            profile = "compat"
+
+        cfg = get_config()
+        presets = [p for p in cfg.get("presets", [])
+                   if isinstance(p, dict) and p.get("name") != name]
+        presets.insert(0, {"name": name, "target": target,
+                           "quality": quality, "profile": profile})
+        cfg.set("presets", presets[:50])
+        self._json(200, {"presets": cfg.get("presets", [])})
+
+    def _api_delete_preset(self) -> None:
+        try:
+            data = self._read_json()
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._json(400, {"error": f"请求解析失败：{exc}"})
+            return
+        name = str(data.get("name") or "").strip()
+        cfg = get_config()
+        presets = [p for p in cfg.get("presets", [])
+                   if isinstance(p, dict) and p.get("name") != name]
+        cfg.set("presets", presets)
+        self._json(200, {"presets": presets})
+
+    def _api_download(self, query: str) -> None:
+        qs = parse_qs(query)
+        name = qs.get("name", [""])[0]
+        # 安全检查：只允许文件名，不允许路径穿越
+        if not name or "/" in name or "\\" in name or ".." in name:
+            self._json(400, {"error": "invalid name"})
+            return
+        path = (output_root() / name).resolve()
+        root = output_root().resolve()
+        if root not in path.parents and path.parent != root:
+            self._json(400, {"error": "invalid name"})
+            return
+        if not path.exists():
+            self._json(404, {"error": "file not found"})
+            return
+        # 带上 Content-Disposition：否则浏览器只能按 URL 末段存成 "download"（无扩展名）
+        from urllib.parse import quote
+        ascii_name = name.encode("ascii", "ignore").decode().strip()
+        if not ascii_name:
+            ascii_name = "file" + path.suffix
+        disposition = (
+            f'attachment; filename="{ascii_name}"; '
+            f"filename*=UTF-8''{quote(name, safe='')}"
+        )
+        # 流式下载：大文件不再整块读进内存
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(path.stat().st_size))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Disposition", disposition)
+        self.end_headers()
+        with open(path, "rb") as fh:
+            while True:
+                chunk = fh.read(1 << 20)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+
+    def do_POST(self) -> None:
+        if not self._same_origin():
+            self._json(403, {"error": "cross-origin request rejected"})
+            return
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/cancel":
+            self._api_cancel(parsed.query)
+            return
+        if parsed.path == "/api/settings":
+            self._api_save_settings()
+            return
+        if parsed.path == "/api/presets":
+            self._api_save_preset()
+            return
+        if parsed.path == "/api/presets/delete":
+            self._api_delete_preset()
+            return
+        if parsed.path != "/api/convert":
+            self._json(404, {"error": "unknown route"})
+            return
+
+        content_type = self.headers.get("Content-Type", "")
+        if "multipart/form-data" not in content_type:
+            self._json(400, {"error": "expected multipart/form-data"})
+            return
+
+        boundary = ""
+        for part in content_type.split(";"):
+            part = part.strip()
+            if part.startswith("boundary="):
+                boundary = part[len("boundary="):].strip('"')
+        if not boundary:
+            self._json(400, {"error": "missing boundary"})
+            return
+
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        if length <= 0:
+            self._json(400, {"error": "empty body"})
+            return
+        if length > MAX_UPLOAD_BYTES:
+            self._json(413, {"error": f"上传体积超过上限 {MAX_UPLOAD_MB} MB"})
+            return
+
+        # 流式落盘：内存里只留一个 chunk，文件内容边读边写
+        import uuid
+        batch_dir = UPLOAD_ROOT / f"batch-{uuid.uuid4().hex[:8]}"
+        reader = _MultipartReader(_LimitedReader(self.rfile, length),
+                                  boundary.encode(), MAX_UPLOAD_BYTES)
+        try:
+            fields, sources, rel_map = self._receive_parts(reader, batch_dir)
+        except _UploadTooLarge:
+            shutil.rmtree(batch_dir, ignore_errors=True)
+            self._json(413, {"error": f"上传体积超过上限 {MAX_UPLOAD_MB} MB"})
+            return
+        except Exception as exc:
+            shutil.rmtree(batch_dir, ignore_errors=True)
+            self._json(400, {"error": f"上传解析失败：{exc}"})
+            return
+
+        if not sources:
+            shutil.rmtree(batch_dir, ignore_errors=True)
+            self._json(400, {"error": "no file uploaded"})
+            return
+
+        target_ext = fields.get("target", "webp").lower().lstrip(".")
+        try:
+            quality = int(fields.get("quality", "85") or 85)
+        except ValueError:
+            quality = 85
+
+        svc = get_service()
+        target = self._resolve_target(svc, target_ext)
+        if target is None:
+            shutil.rmtree(batch_dir, ignore_errors=True)
+            self._json(200, {
+                "job_id": None, "status": "failed", "progress": 0,
+                "output": None, "is_dir": False, "canceled": False,
+                "cancelable": False,
+                "error": f"暂不支持转换为 {target_ext.upper()} 格式",
+            })
+            return
+
+        preset: dict = {
+            "quality": quality,
+            "target_ext": target_ext,
+            "profile": fields.get("profile", "compat"),
+            "upload_dir": str(batch_dir),          # 任务结束后由全局订阅清理
+        }
+        password = fields.get("password") or ""
+        if password:
+            preset["password"] = password            # 加密压缩包解压密码（可留空）
+        if target.category == MEDIA:
+            preset["cancel_event"] = threading.Event()   # 供 /api/cancel 置位
+        if target.category == ARCHIVE:
+            if target.ext == "unzip":
+                job_sources = [sources[0]]   # 解压只处理第一个压缩包
+            else:
+                job_sources = sources
+                preset["relative_paths"] = rel_map
+                preset["output_name"] = self._archive_name(sources, rel_map)
+        else:
+            job_sources = [sources[0]]
+
+        # 只入队，不等转换完成：立即把 job_id 交还前端去轮询进度
+        try:
+            jid = svc.convert(job_sources, target, preset=preset)
+        except Exception as exc:
+            shutil.rmtree(batch_dir, ignore_errors=True)
+            self._json(500, {"error": f"任务创建失败：{type(exc).__name__}: {exc}"})
+            return
+        view = job_view(svc, jid) or {
+            "job_id": jid, "status": "pending", "progress": 0.0,
+            "output": None, "is_dir": False, "error": None,
+            "canceled": False, "cancelable": False,
+        }
+        self._json(200, view)
+
+    @staticmethod
+    def _archive_name(sources, rel_map) -> str | None:
+        """推断压缩包名：文件夹取顶层目录名，单文件去扩展名，多文件叫「压缩包」。"""
+        names = [rel_map.get(str(s), s.name).split("/")[0] for s in sources]
+        uniq = sorted(set(names))
+        if len(uniq) > 1:
+            return "压缩包"
+        top = uniq[0]
+        nested = any("/" in rel_map.get(str(s), s.name) for s in sources)
+        if not nested and "." in top:
+            return top.rsplit(".", 1)[0] or top
+        return top
+
+    def _resolve_target(self, svc, ext: str):
+        """按扩展名构造目标 Format（unzip 为压缩域专用伪目标）。"""
+        ext = ext.lower().lstrip(".")
+        if ext == "unzip":
+            return Formats.UNZIP
+        src = svc.detector.EXT_MAP.get(ext)
+        if src is None:
+            return None
+        return Format(ext, src.category)
+
+    def _same_origin(self) -> bool:
+        """挡掉跨站请求与 DNS rebinding。
+
+        浏览器跨源 POST 一定带 Origin；rebinding 场景下 Host 会是攻击者域名。
+        非浏览器客户端（curl / 测试）通常不带 Origin，按本地访问放行。
+        """
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host:
+            if host.startswith("["):
+                hostname = host.split("]")[0] + "]"
+            elif ":" in host:
+                hostname = host.rsplit(":", 1)[0]
+            else:
+                hostname = host
+            if hostname not in ("127.0.0.1", "localhost", "[::1]", "::1"):
+                return False
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if origin:
+            port = self.server.server_address[1]
+            allowed = {
+                f"http://127.0.0.1:{port}",
+                f"http://localhost:{port}",
+                f"http://[::1]:{port}",
+            }
+            if origin not in allowed:
+                return False
+        return True
+
+    def _receive_parts(self, reader: _MultipartReader, batch_dir: Path):
+        """把 multipart 各段落盘/取值，返回 (字段, 源文件列表, 相对路径映射)。"""
+        fields: dict[str, str] = {}
+        sources: list[Path] = []
+        rel_map: dict[str, str] = {}
+
+        if not reader.skip_to_first_boundary():
+            raise ValueError("缺少 multipart 分隔符")
+
+        while True:
+            if reader.peek(2) == b"--":
+                break
+            reader.consume(2)                 # 分隔符后的 CRLF
+            header = reader.read_headers()
+            name, filename = self._parse_disposition(header)
+            if not name:
+                raise ValueError("缺少字段名")
+            if filename is None:
+                fields[name] = reader.read_field().decode("utf-8", "ignore")
+                continue
+
+            seg = safe_parts(filename) or [f"file-{len(sources)}"]
+            dest = self._unique_dest(batch_dir.joinpath(*seg))
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            reader.stream_to_file(dest)
+            sources.append(dest)
+            rel_map[str(dest)] = "/".join(dest.relative_to(batch_dir).parts)
+        return fields, sources, rel_map
+
+    @staticmethod
+    def _parse_disposition(header: bytes):
+        """从 Content-Disposition 头里取字段名与文件名。"""
+        text = header.decode("utf-8", "ignore")
+        name = None
+        filename = None
+        for line in text.split("\r\n"):
+            if 'name="' in line:
+                name = line.split('name="', 1)[1].split('"', 1)[0]
+            if 'filename="' in line:
+                filename = line.split('filename="', 1)[1].split('"', 1)[0]
+        return name, filename
+
+    @staticmethod
+    def _unique_dest(path: Path) -> Path:
+        """同一批上传里的重名文件加 -1、-2，避免互相覆盖。"""
+        if not path.exists():
+            return path
+        stem, suffix = path.stem, path.suffix
+        i = 1
+        while True:
+            candidate = path.with_name(f"{stem}-{i}{suffix}")
+            if not candidate.exists():
+                return candidate
+            i += 1
+
+
+def create_server(host: str = "127.0.0.1", port: int = 8766) -> ThreadingHTTPServer:
+    """创建 HTTP 服务实例（port=0 由系统分配端口，测试与 run() 共用）。"""
+    return ThreadingHTTPServer((host, port), APIHandler)
+
+
+def run(host: str = "127.0.0.1", port: int = 8766) -> None:
+    try:
+        server = create_server(host, port)
+    except OSError as exc:
+        print(f"端口 {host}:{port} 已被占用，无法启动。", flush=True)
+        print(f"原因：{exc}", flush=True)
+        print("请关闭占用该端口的程序，或修改 web_api.py 中的默认端口。", flush=True)
+        raise SystemExit(1)
+    print(f"万象 OmniForm Web 服务已启动：http://{host}:{port}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n已停止。")
+        server.shutdown()
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="万象 OmniForm Web 服务")
+    parser.add_argument("--host", default="127.0.0.1", help="监听地址（默认仅本机）")
+    parser.add_argument("--port", type=int, default=8766, help="端口（默认 8766）")
+    args = parser.parse_args()
+    run(args.host, args.port)

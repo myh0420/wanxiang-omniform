@@ -1,0 +1,89 @@
+"""组装根（Composition Root）：唯一把各层具体实现拼起来的地方。
+
+三个入口都调这里，拿到的都是同一个 ConversionService。
+领域层依旧不知道具体引擎是谁。
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# 支持直接运行 src/ 下的脚本：把 src 加入 sys.path
+SRC = Path(__file__).resolve().parent
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+from domain.model import Formats  # noqa: E402
+from paths import BASE_ROOT  # noqa: E402
+from application.events import EventBus  # noqa: E402
+from application.facade import ConversionService  # noqa: E402
+from application.registry import ConverterRegistry  # noqa: E402
+from infrastructure.detector import HeaderDetector  # noqa: E402
+from infrastructure.storage import OutputStorage  # noqa: E402
+from infrastructure.config import ConfigStore  # noqa: E402
+from infrastructure.engines.pillow import PillowEngine  # noqa: E402
+from infrastructure.engines.document import DocumentEngine  # noqa: E402
+from infrastructure.engines.archive import ArchiveEngine  # noqa: E402
+from infrastructure.engines.ffmpeg import MediaEngine  # noqa: E402
+from infrastructure.engines.tabular import DataEngine  # noqa: E402
+from plugins.image import ImageConverter  # noqa: E402
+from plugins.document import DocumentConverter  # noqa: E402
+from plugins.archive import ArchiveConverter  # noqa: E402
+from plugins.media import MediaConverter  # noqa: E402
+from plugins.data import DataConverter  # noqa: E402
+
+ROOT = BASE_ROOT     # 打包后是 exe 同级目录；源码运行时是仓库根
+
+
+def build_service(max_jobs: int = 0) -> ConversionService:
+    """组装并返回 ConversionService。
+
+    max_jobs：任务表保留上限（0 = 不限）。Web/桌面常驻服务传小值避免无限增长，
+    CLI 保持默认，批量转换后仍能回查每个任务的结果。
+    输出目录优先读 data/config.json 的 output_dir（设置页写入），不可用时回落到 data/output。
+    """
+    detector = HeaderDetector()
+    storage = OutputStorage(_configured_output_dir())
+    bus = EventBus()
+    registry = ConverterRegistry()
+
+    # 图片域：引擎 + 策略 + 注册（加格式只需在这里注册一行）
+    pillow = PillowEngine()
+    registry.register(ImageConverter(detector, pillow, storage))
+
+    # 文档域：PDF → docx（pdf2docx）
+    doc_engine = DocumentEngine()
+    registry.register(DocumentConverter(detector, doc_engine, storage))
+
+    # 压缩归档域：ZIP/TAR 压缩与解压（标准库）
+    archive_engine = ArchiveEngine()
+    registry.register(ArchiveConverter(detector, archive_engine, storage))
+
+    # 音视频域：FFmpeg 转码 / 提取音轨（容器 + 编码预设）
+    media_engine = MediaEngine()
+    registry.register(MediaConverter(detector, media_engine, storage))
+
+    # 数据表格域：CSV/TSV/JSON/JSONL/XLSX 互转（标准库 + openpyxl）
+    data_engine = DataEngine()
+    registry.register(DataConverter(detector, data_engine, storage))
+
+    return ConversionService(detector, registry, bus, max_jobs=max_jobs,
+                             storage=storage)
+
+
+def build_config() -> ConfigStore:
+    return ConfigStore(ROOT / "data" / "config.json")
+
+
+def _configured_output_dir() -> Path:
+    """读取设置里的输出目录；不存在或不可写就回落默认目录，不让启动失败。"""
+    default = ROOT / "data" / "output"
+    try:
+        raw = build_config().get("output_dir")
+        if raw:
+            path = Path(str(raw)).expanduser()
+            path.mkdir(parents=True, exist_ok=True)
+            return path
+    except OSError:
+        pass
+    return default

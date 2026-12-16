@@ -1,0 +1,42 @@
+"""文档域插件：PDF → docx（pdf2docx）与 docx → PDF（LibreOffice）。
+
+与图片域同构：策略声明格式对，差异步骤只有调引擎 + 规划输出。
+"""
+from __future__ import annotations
+
+from domain.converter import BaseConverter
+from domain.model import Format, DOCUMENT, Job, Result
+from domain.ports import Engine
+
+
+class DocumentConverter(BaseConverter):
+    def __init__(self, detector, engine: Engine, storage) -> None:
+        super().__init__(detector, engine)
+        self.storage = storage
+
+    def target_category(self) -> str:
+        return DOCUMENT
+
+    def supported_targets(self, src: Format) -> list[Format]:
+        if src.category != DOCUMENT:
+            return []
+        # PDF ↔ Word 双向；其他文档格式按能力逐步开放
+        if src.ext == "pdf":
+            return [Format("docx", DOCUMENT)]
+        if src.ext == "docx":
+            return [Format("pdf", DOCUMENT)]
+        return []
+
+    def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
+        output = self.storage.plan_output(
+            job.primary_source, job.target_format.ext
+        )
+        result = engine.run(job, job.preset, output)
+        # 失败不残留半成品/空文件
+        if not result.ok:
+            try:
+                if output.is_file():
+                    output.unlink()
+            except OSError:
+                pass
+        return result

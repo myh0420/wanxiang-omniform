@@ -1,0 +1,248 @@
+# 万象 OmniForm
+
+万般格式，一键万象。
+
+跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含动图保帧、EXIF 方向转正）、音视频互转与提取音轨、文档 PDF ↔ docx 双向互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX）、跨平台压缩/解压（ZIP / 7Z / TAR 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 解压；加密包支持密码）。
+
+依赖：Pillow（图片）、pywebview（桌面壳）、pdf2docx（PDF→docx）、openpyxl（表格 xlsx）、py7zr（7Z）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP）、FFmpeg（音视频）、LibreOffice（docx→PDF）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。docx → PDF 用 LibreOffice 无头模式：Windows 版已内置便携版于 `tools/libreoffice/`（官方 26.8.3 解包，约 1.6GB，MPL-2.0），无需安装；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
+
+## 快速开始（Windows）
+
+1. 双击 `安装依赖.bat`（首次运行，按 `requirements.txt` 装全部依赖到工程内 `.venv`，并自动验证）。
+2. 三种用法任选：
+   - **网页版**：双击 `启动-网页版.bat`，浏览器打开 `http://127.0.0.1:8766`。
+   - **桌面版**：双击 `启动-桌面版.bat`，弹出原生窗口。
+   - **命令行**：
+     ```
+     .venv\Scripts\python.exe src\interfaces\cli.py convert 图片.jpg webp -q 85
+     .venv\Scripts\python.exe src\interfaces\cli.py targets 图片.jpg
+     ```
+
+输出默认在 `data/output/`，同名文件自动加 `-1`、`-2`，不覆盖原文件。
+
+网页/桌面版的任务是异步执行的：点「开始转换」后文件立刻入队并返回任务号，任务卡进度条实时更新（视频转码按已处理时长推进）；批量文件同时入队，由后端线程池并发转换。运行中的长任务（音视频转码）可点「取消任务」中止，半成品会被清理；上传的临时副本在任务结束后自动删除。服务接口：`POST /api/convert` 返回 `job_id`，`GET /api/job?id=` 查实时进度，`POST /api/cancel?id=` 取消。
+
+### 界面：主页 / 格式预设 / 转换历史 / 设置
+
+- **格式预设**：把常用的目标格式、质量、编码预设存成命名预设（落 `data/config.json`），下次在主页选好文件即可一键套用。
+- **转换历史**：列出最近完成与失败的任务（源文件、目标格式、时间、产物），成功的可直接下载；只保留已结束任务，不显示进行中的。
+- **设置**：改输出目录（会做真实写入校验，不可写直接报错并保留原目录）、切换中英文、查看 FFmpeg / UnRAR / LibreOffice 就位状态与单次上传上限。语言选择同时写入浏览器和 `data/config.json`。
+
+
+### 压缩与解压
+
+网页/桌面版：把**文件夹**直接拖进投放区（或点「选择文件夹」），选 `zip` / `7z` / `tar` / `tar.gz` / `tar.xz` 即可压缩；拖入 `.zip` / `.7z` / `.rar` / `.tar.gz` 等压缩包，选「解压到文件夹」。选中「解压到文件夹」后会出现「解压密码」输入框（未加密可留空）。解压产物在 `data/output/<压缩包名>/`。
+
+单文件的 `.gz` / `.xz` / `.bz2`（不是 tar 封装，比如日志的 `app.log.gz`）同样选「解压到文件夹」，会解成同名文件放进去。
+
+命令行：
+
+```
+# 压缩文件夹 → ZIP
+.venv\Scripts\python.exe src\interfaces\cli.py convert 素材文件夹 zip
+# 压缩文件夹 → 7z（压缩率更高）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 素材文件夹 7z
+# 压缩文件夹 → tar.gz
+.venv\Scripts\python.exe src\interfaces\cli.py convert 素材文件夹 tar.gz
+# 解压到文件夹（支持 ZIP / 7Z / RAR / TAR 系列）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 素材包.zip unzip
+.venv\Scripts\python.exe src\interfaces\cli.py convert 素材包.7z unzip
+.venv\Scripts\python.exe src\interfaces\cli.py convert 素材包.rar unzip
+# 解压加密压缩包（--password 仅 unzip 使用）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 加密包.zip unzip --password 123456
+.venv\Scripts\python.exe src\interfaces\cli.py convert 加密包.7z unzip --password 123456
+```
+
+跨平台互通：写 ZIP 统一 UTF-8 并置位标记（bit 11）；读老 Windows 的 GBK 无标记包自动探测编码，中文名不乱码；解压防路径穿越（Zip Slip）、默认剥离 `__MACOSX` / `._*` / `.DS_Store`；单顶层目录自动剥离避免双层嵌套。7Z 条目名原生 UTF-16，中文名三平台天然一致。RAR 仅支持**只读解压**（RAR 是专有格式，不提供压缩输出），与 ZIP/7Z 共用同一套安全规则与单顶层剥离；分卷 RAR 暂只支持单卷。加密包支持 ZIP（传统 ZipCrypto 与 AES）、7Z（内容加密 / 头部加密）、RAR（内容加密 / 头部加密）：缺密码或密码错误会给出明确中文原因；解压失败不会残留空目录或半成品，密码用后即从任务内存清除。
+
+### 音视频转换
+
+网页/桌面版：拖入视频或音频文件，选择目标格式；选视频容器（MP4 / MKV / WebM / MOV）时会出现「编码预设」下拉框：
+
+| 预设 | 编码 | 适用 |
+| --- | --- | --- |
+| 通用兼容 `compat` | H.264 + AAC | 手机、网页、老设备，默认 |
+| 高清省空间 `compact` | H.265 + AAC | 同画质体积更小，新设备 |
+| 网页优先 `web` | VP9 + Opus | WebM / 浏览器播放（选 WebM 自动切换） |
+| 极速换容器 `fastcopy` | `-c copy` 不重编码 | 只换外壳，秒级完成；容器须与源编码兼容（如 MP4 ↔ MKV ↔ MOV） |
+
+命令行：
+
+```
+# 视频提取音频
+.venv\Scripts\python.exe src\interfaces\cli.py convert 视频.mp4 mp3
+# 视频转 WebM（网页优先预设）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 视频.mp4 webm --profile web
+# 只换容器（不重编码）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 视频.mp4 mkv --profile fastcopy
+```
+
+- 视频容器输出：`mp4` / `mkv` / `webm` / `mov`；音频输出：`mp3` / `wav` / `flac` / `m4a` / `ogg`。
+- 输入兼容常见视频（mp4/mkv/webm/mov/avi/flv/wmv/m4v/ts/3gp/mpg/mpeg/m2ts）与音频（mp3/wav/flac/m4a/aac/ogg/opus/wma/aiff/mka/amr）。
+- 极速换容器与源编码不兼容时会明确报错并提示改用「通用兼容」重编码，不会静默失败。
+- macOS / Linux：FFmpeg 二进制需自备——系统安装（`brew install ffmpeg` / `apt install ffmpeg`），或把对应平台的 `ffmpeg`、`ffprobe` 放进 `tools/ffmpeg/`，也可用环境变量 `FFMPEG_PATH` / `FFPROBE_PATH` 指定。
+
+### 文档转换
+
+| 方向 | 引擎 | 说明 |
+| --- | --- | --- |
+| PDF → docx | pdf2docx | 保留段落、表格、图片排版 |
+| docx → PDF | LibreOffice 无头模式 | 中文、表格、分页按 Word 排版还原 |
+
+网页/桌面版：拖入 `.pdf` 选 `docx`，或拖入 `.docx` 选 `pdf`。
+
+命令行：
+
+```
+# PDF → Word
+.venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf docx
+# Word → PDF
+.venv\Scripts\python.exe src\interfaces\cli.py convert 报告.docx pdf
+```
+
+- 文件按魔数识别，不看扩展名（改名的 docx / PDF 也能正确判断真实格式）。
+- docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
+- 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。未找到时错误提示会给出配置方法。
+- macOS / Linux：需系统安装 LibreOffice（macOS：`brew install --cask libreoffice`；Ubuntu/Debian：`sudo apt install libreoffice-writer`）。
+
+### 数据表格转换
+
+支持五种格式互转，任意两种之间都能直转：
+
+| 格式 | 读 | 写 | 说明 |
+| --- | --- | --- | --- |
+| CSV | ✓ | ✓ | 自动识别逗号/分号/制表符/竖线分隔；GBK/Big5/UTF-8/UTF-16 编码自动探测 |
+| TSV | ✓ | ✓ | 制表符分隔 |
+| JSON | ✓ | ✓ | 对象数组（列取所有对象键的并集）、二维数组、键值对象均可读入 |
+| JSONL | ✓ | ✓ | 每行一个 JSON（`.ndjson` 同样识别为 JSONL） |
+| XLSX | ✓ | ✓ | 默认读活动工作表，可在 CLI 用 `--sheet` 指定；写出带表头配色、冻结首行、筛选、列宽自适应 |
+
+网页/桌面版：拖入表格文件，选择目标格式即可（如 `.csv` → `xlsx` / `json` / `tsv`）。
+
+命令行：
+
+```
+# CSV → Excel
+.venv\Scripts\python.exe src\interfaces\cli.py convert 名单.csv xlsx
+# Excel → JSON（指定工作表）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 报表.xlsx json --sheet 明细
+# JSON → CSV / JSONL
+.venv\Scripts\python.exe src\interfaces\cli.py convert 数据.json csv
+# TSV → CSV
+.venv\Scripts\python.exe src\interfaces\cli.py convert 导出.tsv csv
+```
+
+细节：CSV/TSV 输出带 UTF-8 BOM，Windows Excel 双击打开中文不乱码；纯数字文本转数字时保留 `0012` 这类前导零编号；嵌套对象/数组序列化为 JSON 文本写入单元格；写入 xlsx 时以 `=` 开头的文本强制按字符串保存，防止公式注入；空文件、坏 JSON、坏 JSONL（含出错行号）、不存在的工作表都给出中文原因。
+
+## 快速开始（macOS / Linux）
+
+1. 终端进入项目目录，运行 `bash install.sh`（自动找 `python3`、建 `.venv`、装齐依赖并验证；也可用 `PYTHON=python3.12 bash install.sh` 指定版本）。
+2. 三种用法任选：
+   - **网页版**：`bash 启动-网页版.sh`，浏览器打开 `http://127.0.0.1:8766`。
+   - **桌面版**：`bash 启动-桌面版.sh`，弹出原生窗口。
+   - **命令行**：
+     ```
+     .venv/bin/python src/interfaces/cli.py convert 图片.jpg webp -q 85
+     .venv/bin/python src/interfaces/cli.py targets 图片.jpg
+     ```
+   - 想要双击运行：先 `chmod +x install.sh 启动-网页版.sh 启动-桌面版.sh`。
+
+> Linux 桌面版依赖系统 WebKit（pywebview 用），若启动失败按 install.sh 结尾提示安装 `libwebkit2gtk-4.1-0` 等系统包；网页版与命令行无此要求。macOS 用系统自带 WebKit，无需额外安装。requirements.txt 为三平台通用，Pillow / PyMuPDF / opencv 等均有预编译 wheel。
+>
+> RAR 解压：Windows 已内置 `tools/unrar/UnRAR.exe`；macOS 可 `brew install unar`，Ubuntu/Debian 可 `sudo apt install unrar`（或安装 `unar`），也可以把对应平台的 `unrar` 可执行文件放进 `tools/unrar/`，或用环境变量 `UNRAR_PATH` 指定路径。ZIP / 7Z / TAR 系列解压无需任何外部工具。
+>
+> docx → PDF：Windows 已内置 `tools/libreoffice/`（约 1.6GB）；macOS 可 `brew install --cask libreoffice`，Ubuntu/Debian 可 `sudo apt install libreoffice-writer`，或设置 `SOFFICE_PATH` 指向 `soffice` 可执行文件。PDF → docx 不依赖 LibreOffice。
+
+## 当前支持
+
+| 域 | 支持 | 状态 |
+| --- | --- | --- |
+| 图片 | JPG / PNG / WebP / GIF / TIFF / BMP 互转，质量可调；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用 |
+| 音视频 | MP4 / MKV / WebM / MOV 互转；提取为 MP3 / WAV / FLAC / M4A / OGG；音频互转；四套编码预设 | 已可用（FFmpeg 7.1，见 `tools/ffmpeg/`） |
+| 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx）、docx → PDF（LibreOffice 无头模式） | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
+| 数据 | CSV / TSV / JSON / JSONL / XLSX 互转，编码探测、表头样式、多工作表 | 已可用（openpyxl） |
+| 压缩 | ZIP / 7Z / TAR / TAR.GZ / TAR.XZ 压缩与解压；单文件 GZ / XZ / BZ2 解压；RAR 只读解压；加密包密码（ZIP ZipCrypto/AES、7Z、RAR） | 已可用（跨平台中文名互通、Zip Slip/路径穿越防护、Mac 元数据剥离、失败不残留、压缩按条目真实进度） |
+
+## 设计
+
+架构与设计模式见 `docs/架构设计.md`。
+
+四层架构：入口层 / 应用服务层 / 领域层 / 基础设施层，依赖倒置。领域层纯业务规则，不 import 第三方库。七个设计模式各有明确痛点，不堆砌。
+
+## 测试
+
+```
+# 统一入口（推荐）：冒烟 + 七套真实引擎测试
+.venv\Scripts\python.exe -m pytest
+
+# 只跑快的
+.venv\Scripts\python.exe -m pytest tests\test_smoke.py
+
+# 逐套单跑
+.venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端（55 项）
+.venv\Scripts\python.exe tests\test_media.py     # 音视频域（25 项）
+.venv\Scripts\python.exe tests\test_data.py      # 数据表格域（60 项）
+.venv\Scripts\python.exe tests\test_document_pdf.py # 文档 docx→PDF 与回环（29 项）
+.venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
+.venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
+.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/流式上传/跨站防护/三页接口（74 项）
+```
+
+七套合计 334 项；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
+
+## 打包
+
+```
+.venv\Scripts\python.exe scripts\build_exe.py
+```
+
+产物在 `dist/OmniForm/`（onedir）。`data/`、`.runtime/`、`tools/` 不打进包，运行时在 exe 同级目录；前端资源在 `_internal/web`。双击 `OmniForm.exe` 开桌面版，或 `OmniForm.exe --web --port 8766` 只开网页服务。桌面壳用系统分配端口，8766 被占用时不会静默连到别人的服务。
+
+打包配置见 `packaging/omniform.spec`。pdf2docx 会带上 numpy / opencv，包体约 300–500MB；只做图片/数据/压缩可以自行删减依赖后再打包。
+
+## 外部引擎
+
+FFmpeg / UnRAR / LibreOffice 不随仓库分发（体积大），放到 `tools/` 下或用环境变量指定；获取渠道、许可证与缺失影响见 `tools/README.md`，就位状态可用 `python scripts/check_engines.py --versions` 或设置页查看。
+
+
+## 安全与资源上限
+
+Web 端默认只监听本机，并做同源校验：`Host` 必须是 `127.0.0.1` / `localhost` / `[::1]`，带 `Origin` 的请求必须与当前端口同源，否则返回 403（挡 DNS rebinding 与跨站表单提交）。
+
+| 上限 | 默认值 | 环境变量 |
+| --- | --- | --- |
+| 单次上传体积 | 4096 MB | `OMNIFORM_MAX_UPLOAD_MB` |
+| 解压后总体积 | 8192 MB | `OMNIFORM_MAX_EXTRACT_MB` |
+| 解压条目数 | 200000 | `OMNIFORM_MAX_EXTRACT_ENTRIES` |
+
+上传与下载都按 1MB 分块流式读写，不把整包读进内存；上传超限在读完请求头时就返回 413，解压超限按已写出字节实时中止（提示"疑似压缩炸弹"）。CSV/TSV/XLSX 输出对 `=`、`+`、`@`、制表符、回车开头的单元格加前置单引号，避免被 Excel 当公式执行；负数与普通文本不受影响。
+
+
+## 目录
+
+```
+src/domain/          领域层：模型、端口、模板方法基类
+src/application/     应用服务层：外观、注册表、队列、事件总线
+src/infrastructure/  基础设施层：引擎适配器、探测器、存储、配置
+src/plugins/         格式插件：每类格式一个策略
+src/interfaces/      入口层：CLI / Web / 桌面壳
+src/paths.py         路径约定（源码运行 vs 打包后的资源根/数据根）
+src/launcher.py      打包入口（桌面 / --web / --check-engines）
+web/                 三入口共用的前端界面（含 i18n.js）
+scripts/             引擎检查、打包脚本
+packaging/           PyInstaller 配置
+tools/ffmpeg/        内置 FFmpeg（ffmpeg.exe / ffprobe.exe，音视频域用）
+tools/unrar/         内置官方 UnRAR 7.30（RAR 只读解压用，附 license.txt）
+tools/libreoffice/   内置 LibreOffice 26.8.3 便携版（docx→PDF 用，约 1.6GB）
+data/output/         转换产物
+.runtime/            临时文件与缓存（零 C 盘落地）
+```
+
+## 硬约束
+
+- 所有产物、依赖、缓存只落工程目录内（Windows 开发机默认放在 E 盘）。
+- 启动脚本把 `TEMP`/`TMP` 重定向到 `.runtime/temp`。
+- 不改系统环境变量、不写注册表。
+- 端口 8766（避开常见服务占用的 8765）。
+
+> 分发给他人时：删除 `.venv/` 和 `.runtime/` 再打包，让对方运行安装脚本自建环境。venv 内部记录了本机 Python 路径，不应随包分发。若想减小分发体积，可删除 `tools/libreoffice/`（约 1.6GB，仅影响 docx → PDF，缺失时界面会提示如何配置，其余功能不受影响）。

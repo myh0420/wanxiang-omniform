@@ -1,0 +1,126 @@
+"""CLI 入口：argparse。
+
+用法：
+  python cli.py convert <文件/文件夹...> <目标格式> [-q 质量]
+  python cli.py targets <文件/文件夹>
+
+目标格式示例：webp / png / docx / zip / 7z / tar.gz / tar.xz / unzip
+  - 压缩：convert 文件夹或文件... zip
+  - 解压：convert 压缩包.zip unzip
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from bootstrap import build_service  # noqa: E402
+from domain.model import ARCHIVE, Format, Formats  # noqa: E402
+from application.events import Events  # noqa: E402
+
+
+def cmd_targets(args) -> None:
+    svc = build_service()
+    src = Path(args.file)
+    if not src.exists():
+        print(f"文件不存在：{src}")
+        return
+    targets = svc.targets_for(src)
+    # 与 Web 端一致：单个普通文件不展示压缩选项（未知类型除外，压缩始终成立）
+    if src.is_file():
+        try:
+            real = svc.detector.detect(src)
+        except Exception:
+            real = None
+        if real is not None and real.category not in (ARCHIVE, "unknown"):
+            targets = [t for t in targets if t.category != ARCHIVE]
+    print(f"{src.name} 可转换为：")
+    for f in targets:
+        print(f"  - {f.ext}")
+
+
+def cmd_convert(args) -> None:
+    svc = build_service()
+    sources = [Path(p) for p in args.files]
+
+    missing = [str(p) for p in sources if not p.exists()]
+    if missing:
+        print("文件不存在：" + ", ".join(missing))
+        sys.exit(1)
+
+    ext = args.target.lower().lstrip(".")
+    if ext == "unzip":
+        target = Formats.UNZIP
+    else:
+        known = svc.detector.EXT_MAP.get(ext)
+        target = Format(ext, known.category) if known else Format(ext, "image")
+
+    # 订阅进度事件
+    svc.subscribe(Events.DONE,
+                  lambda job_id, job, result: print(f"[完成] {result.output}"))
+    svc.subscribe(Events.FAILED,
+                  lambda job_id, job, error: print(f"[失败] {error}"))
+
+    preset = {"quality": args.quality, "profile": getattr(args, "profile", "compat")}
+    if getattr(args, "sheet", None):
+        preset["sheet"] = args.sheet
+    if getattr(args, "password", None):
+        preset["password"] = args.password
+    if target.category == ARCHIVE:
+        # 压缩：多源合成一个包；解压：取第一个压缩包
+        job_ids = [svc.convert(
+            sources if ext != "unzip" else [sources[0]], target, preset=preset
+        )]
+    else:
+        # 普通转换：每个源文件一个任务（批量）
+        job_ids = [svc.convert([src], target, preset=preset) for src in sources]
+    svc.wait_all()
+
+    failed = any(
+        (job := svc.status(jid)) is not None and job.status == "failed"
+        for jid in job_ids
+    )
+    if failed:
+        sys.exit(1)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        prog="万象 OmniForm", description="跨平台文件格式转换器"
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    p_targets = sub.add_parser("targets", help="查看文件可转换的目标格式")
+    p_targets.add_argument("file", help="源文件路径")
+    p_targets.set_defaults(func=cmd_targets)
+
+    p_conv = sub.add_parser("convert", help="转换文件")
+    p_conv.add_argument("files", nargs="+", help="源文件（可多个）")
+    p_conv.add_argument("target", help="目标格式，如 webp")
+    p_conv.add_argument("-q", "--quality", type=int, default=85, help="质量 1-100")
+    p_conv.add_argument(
+        "--profile", default="compat",
+        choices=["compat", "compact", "web", "fastcopy"],
+        help="音视频编码预设：compat 兼容 / compact 省空间 / web 网页 / fastcopy 换容器",
+    )
+    p_conv.add_argument(
+        "--sheet", default=None,
+        help="xlsx 源文件要读取的工作表名（默认活动工作表）",
+    )
+    p_conv.add_argument(
+        "--password", default=None,
+        help="加密压缩包（ZIP / 7Z / RAR）的解压密码，仅 unzip 使用",
+    )
+    p_conv.set_defaults(func=cmd_convert)
+
+    args = parser.parse_args()
+    if hasattr(args, "func"):
+        args.func(args)
+    else:
+        parser.print_help()
+
+
+if __name__ == "__main__":
+    main()
