@@ -86,6 +86,17 @@ def mean_volume(path: Path, start: float, span: float) -> float | None:
     return float(match.group(1)) if match else None
 
 
+def max_volume(path: Path) -> float | None:
+    """整段峰值，用来验证限幅器有没有把波峰压到上限。"""
+    out = subprocess.run(
+        [FF, "-hide_banner", "-nostdin", "-i", str(path),
+         "-af", "volumedetect", "-f", "null", "-"],
+        capture_output=True, text=True,
+    )
+    match = re.search(r"max_volume:\s*(-?[\d.]+) dB", out.stderr or "")
+    return float(match.group(1)) if match else None
+
+
 def convert(svc, src: Path, target_ext: str, profile: str = "compat") -> tuple[str, str, Path | None]:
     jid = svc.convert([src], Format(target_ext, MEDIA),
                       preset={"profile": profile, "quality": 85})
@@ -467,10 +478,107 @@ def main() -> int:
           and "必须是数字" in (bad_str.error or ""),
           str(bad_str.error if bad_str else ""))
 
+    print("\n=== 18. 音量增益与峰值限制 ===")
+    gain_src = TMP / "gainsrc.wav"
+    run_ff(["-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+            "-af", "volume=1.6", "-c:a", "pcm_s16le", str(gain_src)])
+    base_mean = mean_volume(gain_src, 0.0, 1.5)
+
+    jid = svc.convert([gain_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85, "gain": 6})
+    svc.wait_all()
+    gain_job = svc.status(jid)
+    gain_out = gain_job.output if gain_job and gain_job.status == "done" else None
+    check("音量增益转换完成",
+          gain_out is not None and gain_out.is_file(),
+          f"{gain_job.status if gain_job else 'no job'} | "
+          f"{gain_job.error if gain_job else ''}")
+    if gain_out and gain_out.is_file():
+        boosted = mean_volume(gain_out, 0.0, 1.5)
+        check("+6 dB 增益实测约抬高 6 dB",
+              base_mean is not None and boosted is not None
+              and 5.0 <= boosted - base_mean <= 7.0,
+              f"base={base_mean} boosted={boosted}")
+
+    jid = svc.convert([gain_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85, "gain": 50})
+    svc.wait_all()
+    bad_gain = svc.status(jid)
+    check("增益超出 +30 dB 被拒绝",
+          bad_gain is not None and bad_gain.status == "failed"
+          and "30" in (bad_gain.error or ""),
+          str(bad_gain.error if bad_gain else ""))
+    jid = svc.convert([gain_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85, "gain": "abc"})
+    svc.wait_all()
+    bad_gain_str = svc.status(jid)
+    check("非数字增益被拒绝",
+          bad_gain_str is not None and bad_gain_str.status == "failed"
+          and "必须是数字" in (bad_gain_str.error or ""),
+          str(bad_gain_str.error if bad_gain_str else ""))
+
+    limit_src = TMP / "limitsrc.wav"
+    run_ff(["-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+            "-af", "volume=7.2", "-c:a", "pcm_s16le", str(limit_src)])
+    jid = svc.convert([limit_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85,
+                              "gain": 20, "limit": -1})
+    svc.wait_all()
+    limit_job = svc.status(jid)
+    limit_out = limit_job.output if limit_job and limit_job.status == "done" else None
+    check("增益 + 峰值限制转换完成",
+          limit_out is not None and limit_out.is_file(),
+          f"{limit_job.status if limit_job else 'no job'} | "
+          f"{limit_job.error if limit_job else ''}")
+    if limit_out and limit_out.is_file():
+        peak = max_volume(limit_out)
+        check("峰值被压到 -1 dB 附近",
+              peak is not None and -2.0 <= peak <= -0.4, str(peak))
+
+    jid = svc.convert([limit_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85, "limit": 5})
+    svc.wait_all()
+    bad_limit = svc.status(jid)
+    check("峰值限制高于 0 dB 被拒绝",
+          bad_limit is not None and bad_limit.status == "failed"
+          and "0 dB" in (bad_limit.error or ""),
+          str(bad_limit.error if bad_limit else ""))
+    jid = svc.convert([limit_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85, "limit": "abc"})
+    svc.wait_all()
+    bad_limit_str = svc.status(jid)
+    check("非数字峰值限制被拒绝",
+          bad_limit_str is not None and bad_limit_str.status == "failed"
+          and "必须是数字" in (bad_limit_str.error or ""),
+          str(bad_limit_str.error if bad_limit_str else ""))
+
+    jid = svc.convert([limit_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85,
+                              "gain": 6, "limit": -1, "fade": 0.3})
+    svc.wait_all()
+    combo_job = svc.status(jid)
+    combo_out = combo_job.output if combo_job and combo_job.status == "done" else None
+    check("增益 + 限幅 + 淡入淡出可组合",
+          combo_out is not None and combo_out.is_file(),
+          f"{combo_job.status if combo_job else 'no job'} | "
+          f"{combo_job.error if combo_job else ''}")
+    if combo_out and combo_out.is_file():
+        peak = max_volume(combo_out)
+        head = mean_volume(combo_out, 0.0, 0.1)
+        mid = mean_volume(combo_out, 0.9, 0.1)
+        check("组合后峰值仍受 -1 dB 限制",
+              peak is not None and -2.0 <= peak <= -0.4, str(peak))
+        check("组合后淡入仍生效",
+              head is not None and mid is not None and head < mid - 8,
+              f"head={head} mid={mid}")
+
     # 清理测试产物（data/output 里以 mediasrc / probe 开头的文件）
     for p in list(OUTPUT.glob("mediasrc*")) + list(OUTPUT.glob("probe*")) \
             + list(OUTPUT.glob("multi*")) + list(OUTPUT.glob("quiet*")) \
-            + list(OUTPUT.glob("fadesrc*")):
+            + list(OUTPUT.glob("fadesrc*")) + list(OUTPUT.glob("gainsrc*")) \
+            + list(OUTPUT.glob("limitsrc*")):
         if p.is_file():
             p.unlink()
     shutil.rmtree(TMP, ignore_errors=True)

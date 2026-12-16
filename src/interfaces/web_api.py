@@ -645,6 +645,10 @@ class APIHandler(BaseHTTPRequestHandler):
         fade = (fields.get("fade") or "").strip()
         if fade:
             preset["fade"] = fade                    # 音频目标：淡入淡出秒数
+        for key in ("gain", "limit"):
+            raw = (fields.get(key) or "").strip()
+            if raw:
+                preset[key] = raw                    # 音频目标：增益 / 峰值限制（dB）
         for key in ("trim_start", "trim_end"):
             raw = (fields.get(key) or "").strip()
             if raw:

@@ -68,7 +68,7 @@
 | 网页优先 `web` | VP9 + Opus | WebM / 浏览器播放（选 WebM 自动切换） |
 | 极速换容器 `fastcopy` | `-c copy` 不重编码 | 只换外壳，秒级完成；容器须与源编码兼容（如 MP4 ↔ MKV ↔ MOV） |
 
-选音频目标（MP3 / WAV / FLAC / M4A / OGG）时会出现「音量标准化（-16 LUFS）」勾选框：先测量整段响度，再用实测值做第二遍线性标准化，适合播客、短视频口播统一音量。同一区域还有「淡入淡出（秒）」输入：填 0.5 就是开头 0.5 秒渐入、结尾 0.5 秒渐出；留空关闭。音视频与 GIF 目标还会出现「截取片段」起止秒输入，留空即整段。
+选音频目标（MP3 / WAV / FLAC / M4A / OGG）时会出现「音量标准化（-16 LUFS）」勾选框：先测量整段响度，再用实测值做第二遍线性标准化，适合播客、短视频口播统一音量。同一区域还有「淡入淡出（秒）」「音量增益（dB）」「峰值限制（dB）」：填 0.5 就是开头 0.5 秒渐入、结尾 0.5 秒渐出；增益填 3 表示整体 +3 dB、填 -6 表示整体 -6 dB；峰值限制填 -1 会把波峰压到 -1 dB，配合增益防止削波。三项留空即关闭。音视频与 GIF 目标还会出现「截取片段」起止秒输入，留空即整段。
 
 命令行：
 
@@ -89,6 +89,8 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 视频.mp4 mkv --start 12.5 --end 28
 # 音频开头/结尾各 0.5 秒淡入淡出（可与 --normalize、--start/--end 同用）
 .venv\Scripts\python.exe src\interfaces\cli.py convert 录音.wav flac --fade 0.5
+# 整体 +3 dB，并把峰值压到 -1 dB 防削波
+.venv\Scripts\python.exe src\interfaces\cli.py convert 录音.wav mp3 --gain 3 --limit -1
 ```
 
 - 视频容器输出：`mp4` / `mkv` / `webm` / `mov`；音频输出：`mp3` / `wav` / `flac` / `m4a` / `ogg`；视频还可导出 `gif` 或动图 `webp`（宽 480、12 fps、无声；GIF 用调色板两遍法，WebP 用 `libwebp_anim`，体积通常更小）。
@@ -97,6 +99,7 @@
 - 响度标准化只作用于音频目标：`loudnorm` 两遍（先测量、再 linear 应用），目标 -16 LUFS / 峰值 -1.5 dBTP；未勾选则原样转码。
 - 截取片段（`--start` / `--end`，单位秒）对视频、音频与 GIF 都生效；用输出侧 `-ss` 逐帧定位，切点准到帧，进度按片段时长计算。终点省略即到片尾，超出源时长会钳到片尾，起点越界或终点不大于起点会直接给出中文原因。
 - 淡入淡出（`--fade`，单位秒）只作用于音频目标：0.5 表示首尾各 0.5 秒；要求大于 0、不超过 30 秒，且首尾合计不超过音频总时长的一半，否则给出中文原因。与响度标准化共用一条 `-af` 滤镜链，和截取片段组合时按片段首尾计算。
+- 音量增益（`--gain`，单位 dB，-30 到 +30）与峰值限制（`--limit`，单位 dB，-20 到 0）也只作用于音频目标；限制用 `alimiter` 只削峰、不自动拉回整体音量，适合先增益再防削波。它们与响度、淡入淡出一起合成单条滤镜链，顺序是响度 → 增益 → 限幅 → 淡入淡出。
 - 多音轨与字幕：转换视频容器时**保留全部音轨**（双语音轨不再只剩一条）；MKV 目标保留字幕（mov_text 自动转 SRT），MP4 / MOV 把文本字幕转成 mov_text，WebM 不携带字幕。位图字幕（PGS / DVD）只能进 MKV，转 MP4 时会被丢弃。
 - macOS / Linux：FFmpeg 二进制需自备——系统安装（`brew install ffmpeg` / `apt install ffmpeg`），或把对应平台的 `ffmpeg`、`ffprobe` 放进 `tools/ffmpeg/`，也可用环境变量 `FFMPEG_PATH` / `FFPROBE_PATH` 指定。
 
@@ -201,7 +204,7 @@
 | 域 | 支持 | 状态 |
 | --- | --- | --- |
 | 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF 互转，可输出多尺寸 ICO 图标；质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif） |
-| 音视频 | MP4 / MKV / WebM / MOV 互转；视频转 GIF / 动图 WebP；提取为 MP3 / WAV / FLAC / M4A / OGG；音频互转；四套编码预设；多音轨与字幕保留；音频响度标准化（-16 LUFS）；音频淡入淡出；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；GIF/WebP 为 480px/12fps 无声） |
+| 音视频 | MP4 / MKV / WebM / MOV 互转；视频转 GIF / 动图 WebP；提取为 MP3 / WAV / FLAC / M4A / OGG；音频互转；四套编码预设；多音轨与字幕保留；音频响度标准化（-16 LUFS）；音频淡入淡出；音量增益与峰值限制；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；GIF/WebP 为 480px/12fps 无声） |
 | 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取 / 提取内嵌图片 / 整页旋转；多份 PDF 合并；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
 | 数据 | CSV / TSV / JSON / JSONL / XLSX 互转，也可导出 Markdown 表格；编码探测、表头样式、多工作表 | 已可用（openpyxl） |
 | 压缩 | ZIP / 7Z / TAR / TAR.GZ / TAR.XZ 压缩与解压；单文件 GZ / XZ / BZ2 解压；RAR 只读解压；加密包密码（ZIP ZipCrypto/AES、7Z、RAR） | 已可用（跨平台中文名互通、Zip Slip/路径穿越防护、Mac 元数据剥离、失败不残留、压缩按条目真实进度） |
@@ -223,7 +226,7 @@
 
 # 逐套单跑
 .venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端、HEIC/AVIF、合成 PDF、长边缩放、ICO（85 项）
-.venv\Scripts\python.exe tests\test_media.py     # 音视频域含多轨字幕、GIF/WebP、响度、淡入淡出与截取（70 项）
+.venv\Scripts\python.exe tests\test_media.py     # 音视频域含多轨字幕、GIF/WebP、响度、淡入淡出、增益/限幅与截取（81 项）
 .venv\Scripts\python.exe tests\test_data.py      # 数据表格域（67 项）
 .venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码/图片/旋转（88 项）
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
@@ -231,7 +234,7 @@
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转、ICO（133 项）
 ```
 
-七套合计 534 项（另加 3 项冒烟，共 537）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
+七套合计 535 项（另加 3 项冒烟，共 538）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
 
 ## 打包
 

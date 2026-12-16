@@ -99,6 +99,10 @@ class MediaEngine:
             if filt:
                 filters.append(filt)
         if target in AUDIO_TARGETS:
+            level, level_err = self._level_filters(preset)
+            if level_err:
+                return Result.failure(level_err)
+            filters.extend(level)
             fade_start = 0.0
             raw_start = preset.get("trim_start")
             if raw_start not in (None, ""):
@@ -251,6 +255,41 @@ class MediaEngine:
             f"afade=t=in:st={start:.2f}:d={seconds:.2f},"
             f"afade=t=out:st={start + duration - seconds:.2f}:d={seconds:.2f}"
         ), None
+
+    @staticmethod
+    def _level_filters(preset: dict):
+        """解析音量增益与峰值限制，返回 (滤镜列表, 错误)。
+
+        增益用 `volume` 直接乘；限制用 `alimiter`，`level=false` 表示只削峰、
+        不把整体音量再自动拉回来，否则增益会被抵消。
+        """
+        filters: list[str] = []
+        raw_gain = preset.get("gain")
+        if raw_gain not in (None, ""):
+            try:
+                gain = float(raw_gain)
+            except (TypeError, ValueError):
+                return [], "音量增益必须是数字（单位：dB）。"
+            if not math.isfinite(gain):
+                return [], "音量增益必须是有限数字（单位：dB）。"
+            if not -30 <= gain <= 30:
+                return [], "音量增益请在 -30 到 +30 dB 之间。"
+            if gain:
+                filters.append(f"volume={gain:.1f}dB")
+
+        raw_limit = preset.get("limit")
+        if raw_limit not in (None, ""):
+            try:
+                limit = float(raw_limit)
+            except (TypeError, ValueError):
+                return [], "峰值限制必须是数字（单位：dB）。"
+            if not math.isfinite(limit):
+                return [], "峰值限制必须是有限数字（单位：dB）。"
+            if not -20 <= limit <= 0:
+                return [], "峰值限制请在 -20 到 0 dB 之间。"
+            linear = 10 ** (limit / 20)
+            filters.append(f"alimiter=limit={linear:.6f}:level=false")
+        return filters, None
 
     def _loudnorm_filter(self, src: Path, trim_args: list[str] | None = None) -> str:
         """两遍响度标准化：先测量，再把实测值喂给第二遍。

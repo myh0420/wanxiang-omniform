@@ -93,6 +93,10 @@ def cmd_convert(args) -> None:
         preset["loudnorm"] = True
     if getattr(args, "fade", None) is not None:
         preset["fade"] = args.fade
+    if getattr(args, "gain", None) is not None:
+        preset["gain"] = args.gain
+    if getattr(args, "limit", None) is not None:
+        preset["limit"] = args.limit
     if getattr(args, "start", None) is not None:
         preset["trim_start"] = args.start
     if getattr(args, "end", None) is not None:
@@ -179,6 +183,14 @@ def main() -> None:
     p_conv.add_argument(
         "--fade", type=float, default=None,
         help="音频目标：首尾各淡入淡出指定秒数，如 1.5",
+    )
+    p_conv.add_argument(
+        "--gain", type=float, default=None,
+        help="音频目标：整体音量增益，单位 dB，如 3 或 -6",
+    )
+    p_conv.add_argument(
+        "--limit", type=float, default=None,
+        help="音频目标：峰值限制上限，单位 dB，如 -1（防止削波）",
     )
     p_conv.add_argument(
         "--sheet", default=None,

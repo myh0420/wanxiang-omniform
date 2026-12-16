@@ -126,6 +126,14 @@
               <label data-i18n="label.fade">淡入淡出</label>
               <input type="number" id="fade" class="text-input" min="0.1" max="30" step="0.1" data-i18n-placeholder="placeholder.fade" placeholder="首尾各几秒，如 1.5">
             </div>
+            <div class="quality-row" id="gainRow" hidden>
+              <label data-i18n="label.gain">音量增益（dB）</label>
+              <input type="number" id="gain" class="text-input" min="-30" max="30" step="0.1" data-i18n-placeholder="placeholder.gain" placeholder="整体加减音量，如 3 或 -6">
+            </div>
+            <div class="quality-row" id="limitRow" hidden>
+              <label data-i18n="label.limit">峰值限制（dB）</label>
+              <input type="number" id="limit" class="text-input" min="-20" max="0" step="0.1" data-i18n-placeholder="placeholder.limit" placeholder="上限，如 -1，防止削波">
+            </div>
             <div class="quality-row" id="passwordRow" hidden>
               <label for="password" data-i18n="label.password">解压密码</label>
               <input type="password" id="password" class="text-input" data-i18n-placeholder="placeholder.password" placeholder="加密压缩包才需要，可留空" autocomplete="off">

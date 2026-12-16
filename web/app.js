@@ -173,6 +173,12 @@ function selectTarget(target) {
   $('loudnormRow').hidden = !AUDIO_TARGETS.includes(target);
   $('fadeRow').hidden = !AUDIO_TARGETS.includes(target);
   if (!AUDIO_TARGETS.includes(target)) $('fade').value = '';
+  $('gainRow').hidden = !AUDIO_TARGETS.includes(target);
+  $('limitRow').hidden = !AUDIO_TARGETS.includes(target);
+  if (!AUDIO_TARGETS.includes(target)) {
+    $('gain').value = '';
+    $('limit').value = '';
+  }
   $('trimRow').hidden = !MEDIA_TARGETS.includes(target);
   $('pageRangeRow').hidden = target !== 'pdf-range';
   if (target !== 'pdf-range') $('pageRange').value = '';
@@ -197,6 +203,8 @@ function renderTargets() {
   $('profileRow').hidden = true;
   $('loudnormRow').hidden = true;
   $('fadeRow').hidden = true;
+  $('gainRow').hidden = true;
+  $('limitRow').hidden = true;
   $('trimRow').hidden = true;
   $('pageRangeRow').hidden = true;
   $('rotateRow').hidden = true;
@@ -282,6 +290,10 @@ async function submitJob(tid, entries, target) {
   form.append('loudnorm', $('loudnorm') && $('loudnorm').checked ? '1' : '0');
   const fade = $('fade') && $('fade').value.trim();
   if (fade) form.append('fade', fade);
+  const gain = $('gain') && $('gain').value.trim();
+  if (gain) form.append('gain', gain);
+  const limit = $('limit') && $('limit').value.trim();
+  if (limit) form.append('limit', limit);
   const trimStart = $('trimStart') && $('trimStart').value.trim();
   const trimEnd = $('trimEnd') && $('trimEnd').value.trim();
   if (trimStart) form.append('trim_start', trimStart);
