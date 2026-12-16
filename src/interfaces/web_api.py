@@ -642,6 +642,9 @@ class APIHandler(BaseHTTPRequestHandler):
             preset["password"] = password            # 加密压缩包解压密码（可留空）
         if fields.get("loudnorm") in ("1", "true", "on"):
             preset["loudnorm"] = True                # 音频目标：两遍响度标准化
+        fade = (fields.get("fade") or "").strip()
+        if fade:
+            preset["fade"] = fade                    # 音频目标：淡入淡出秒数
         for key in ("trim_start", "trim_end"):
             raw = (fields.get(key) or "").strip()
             if raw:

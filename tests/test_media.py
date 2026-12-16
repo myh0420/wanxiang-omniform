@@ -61,6 +61,31 @@ def kinds(path: Path) -> dict[str, str]:
     return {s["codec_type"]: s.get("codec_name", "") for s in probe(path)}
 
 
+def duration_of(path: Path) -> float | None:
+    out = subprocess.run(
+        [FP, "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+        capture_output=True, text=True,
+    )
+    try:
+        return float(out.stdout.strip())
+    except ValueError:
+        return None
+
+
+def mean_volume(path: Path, start: float, span: float) -> float | None:
+    """截取一小段测平均音量，用来验证淡入淡出真的生效。"""
+    out = subprocess.run(
+        [FF, "-hide_banner", "-nostdin",
+         "-ss", f"{start:.2f}", "-t", f"{span:.2f}",
+         "-i", str(path),
+         "-af", "volumedetect", "-f", "null", "-"],
+        capture_output=True, text=True,
+    )
+    match = re.search(r"mean_volume:\s*(-?[\d.]+) dB", out.stderr or "")
+    return float(match.group(1)) if match else None
+
+
 def convert(svc, src: Path, target_ext: str, profile: str = "compat") -> tuple[str, str, Path | None]:
     jid = svc.convert([src], Format(target_ext, MEDIA),
                       preset={"profile": profile, "quality": 85})
@@ -353,9 +378,99 @@ def main() -> int:
     err = _states.get(jid, {}).get("error", "")
     check("WebP 动图不支持极速换容器", status == "failed" and "重新编码" in err, err)
 
+    print("\n=== 17. 音频淡入淡出 ===")
+    fade_src = TMP / "fadesrc.wav"
+    run_ff(["-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+            "-c:a", "pcm_s16le", str(fade_src)])
+
+    jid = svc.convert([fade_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85, "fade": 0.5})
+    svc.wait_all()
+    fade_job = svc.status(jid)
+    fade_out = fade_job.output if fade_job and fade_job.status == "done" else None
+    check("淡入淡出转换完成",
+          fade_out is not None and fade_out.is_file(),
+          f"{fade_job.status if fade_job else 'no job'} | "
+          f"{fade_job.error if fade_job else ''}")
+    if fade_out and fade_out.is_file():
+        dur = duration_of(fade_out)
+        check("淡入淡出不改变时长（约 3 秒）",
+              dur is not None and 2.8 <= dur <= 3.2, str(dur))
+        mid = mean_volume(fade_out, 1.4, 0.1)
+        head = mean_volume(fade_out, 0.0, 0.1)
+        tail = mean_volume(fade_out, 2.9, 0.1)
+        check("开头明显变轻（淡入生效）",
+              mid is not None and head is not None and head < mid - 8,
+              f"head={head} mid={mid}")
+        check("结尾明显变轻（淡出生效）",
+              mid is not None and tail is not None and tail < mid - 8,
+              f"tail={tail} mid={mid}")
+
+    jid = svc.convert([fade_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85,
+                              "trim_start": 0.5, "trim_end": 2.5, "fade": 0.3})
+    svc.wait_all()
+    trim_fade_job = svc.status(jid)
+    trim_fade_out = (trim_fade_job.output
+                     if trim_fade_job and trim_fade_job.status == "done" else None)
+    check("截取 + 淡入淡出可组合",
+          trim_fade_out is not None and trim_fade_out.is_file(),
+          f"{trim_fade_job.status if trim_fade_job else 'no job'} | "
+          f"{trim_fade_job.error if trim_fade_job else ''}")
+    if trim_fade_out and trim_fade_out.is_file():
+        dur = duration_of(trim_fade_out)
+        head = mean_volume(trim_fade_out, 0.0, 0.1)
+        mid = mean_volume(trim_fade_out, 0.9, 0.1)
+        check("组合后时长为片段长度（约 2 秒）",
+              dur is not None and 1.8 <= dur <= 2.2, str(dur))
+        check("组合后淡入仍作用在片段开头",
+              mid is not None and head is not None and head < mid - 8,
+              f"head={head} mid={mid}")
+
+    jid = svc.convert([fade_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85,
+                              "loudnorm": True, "fade": 0.4})
+    svc.wait_all()
+    both_job = svc.status(jid)
+    both_out = both_job.output if both_job and both_job.status == "done" else None
+    check("响度标准化 + 淡入淡出可组合（单条 -af）",
+          both_out is not None and both_out.is_file(),
+          f"{both_job.status if both_job else 'no job'} | "
+          f"{both_job.error if both_job else ''}")
+    if both_out and both_out.is_file():
+        dur = duration_of(both_out)
+        check("组合后时长保持", dur is not None and 2.8 <= dur <= 3.2, str(dur))
+
+    jid = svc.convert([fade_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85, "fade": 0})
+    svc.wait_all()
+    bad_fade = svc.status(jid)
+    check("0 秒淡入淡出被拒绝",
+          bad_fade is not None and bad_fade.status == "failed"
+          and "大于 0" in (bad_fade.error or ""),
+          str(bad_fade.error if bad_fade else ""))
+    jid = svc.convert([fade_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85, "fade": 5})
+    svc.wait_all()
+    long_fade = svc.status(jid)
+    check("超过总时长一半被拒绝",
+          long_fade is not None and long_fade.status == "failed"
+          and "超过音频总时长" in (long_fade.error or ""),
+          str(long_fade.error if long_fade else ""))
+    jid = svc.convert([fade_src], Format("flac", MEDIA),
+                      preset={"profile": "compat", "quality": 85, "fade": "abc"})
+    svc.wait_all()
+    bad_str = svc.status(jid)
+    check("非数字淡入淡出被拒绝",
+          bad_str is not None and bad_str.status == "failed"
+          and "必须是数字" in (bad_str.error or ""),
+          str(bad_str.error if bad_str else ""))
+
     # 清理测试产物（data/output 里以 mediasrc / probe 开头的文件）
     for p in list(OUTPUT.glob("mediasrc*")) + list(OUTPUT.glob("probe*")) \
-            + list(OUTPUT.glob("multi*")) + list(OUTPUT.glob("quiet*")):
+            + list(OUTPUT.glob("multi*")) + list(OUTPUT.glob("quiet*")) \
+            + list(OUTPUT.glob("fadesrc*")):
         if p.is_file():
             p.unlink()
     shutil.rmtree(TMP, ignore_errors=True)

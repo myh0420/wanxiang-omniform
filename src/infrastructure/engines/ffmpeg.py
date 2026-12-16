@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -92,10 +93,25 @@ class MediaEngine:
             # 截取片段时进度分母用片段时长，否则进度条永远到不了 100%
             duration = clip_duration or duration
 
+        filters: list[str] = []
         if preset.get("loudnorm") and target in AUDIO_TARGETS:
             filt = self._loudnorm_filter(src, trim_args)
             if filt:
-                codec_args = ["-af", filt, *codec_args]
+                filters.append(filt)
+        if target in AUDIO_TARGETS:
+            fade_start = 0.0
+            raw_start = preset.get("trim_start")
+            if raw_start not in (None, ""):
+                # 此时 _trim_span 已校验过，能安全转 float
+                fade_start = float(raw_start)
+            fade, fade_err = self._fade_filter(preset, duration, fade_start)
+            if fade_err:
+                return Result.failure(fade_err)
+            if fade:
+                filters.append(fade)
+        if filters:
+            # 响度与淡入淡出共用一条 -af，避免后一个 -af 覆盖前一个
+            codec_args = ["-af", ",".join(filters), *codec_args]
 
         streams = self._probe_streams(src)
         cancel = preset.get("cancel_event")
@@ -202,6 +218,39 @@ class MediaEngine:
         elif duration:
             clip = max(0.0, duration - start)
         return args, clip, None
+
+    @staticmethod
+    def _fade_filter(preset: dict, duration: float | None, start: float = 0.0):
+        """解析淡入淡出秒数，返回 (滤镜, 错误)。
+
+        淡出起点依赖有效时长（截取后用片段时长），无法探测时不猜。
+        `-ss` 是输出侧参数，滤镜看到的是源时间轴，所以截取时淡入要从
+        `start` 开始，否则淡入会被 `-ss` 丢掉、只剩后半段淡出。
+        """
+        raw = preset.get("fade")
+        if raw in (None, ""):
+            return None, None
+        try:
+            seconds = float(raw)
+        except (TypeError, ValueError):
+            return None, "淡入淡出时长必须是数字（单位：秒）。"
+        if not math.isfinite(seconds):
+            return None, "淡入淡出时长必须是有限数字（单位：秒）。"
+        if seconds <= 0:
+            return None, "淡入淡出时长必须大于 0 秒。"
+        if seconds > 30:
+            return None, "淡入淡出时长过长，请控制在 30 秒以内。"
+        if not duration:
+            return None, "无法读取音频时长，暂不能添加淡入淡出。"
+        if seconds * 2 > duration:
+            return None, (
+                f"淡入淡出各 {seconds:.1f} 秒，超过音频总时长 "
+                f"{duration:.1f} 秒的一半。"
+            )
+        return (
+            f"afade=t=in:st={start:.2f}:d={seconds:.2f},"
+            f"afade=t=out:st={start + duration - seconds:.2f}:d={seconds:.2f}"
+        ), None
 
     def _loudnorm_filter(self, src: Path, trim_args: list[str] | None = None) -> str:
         """两遍响度标准化：先测量，再把实测值喂给第二遍。
