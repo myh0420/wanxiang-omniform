@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -246,9 +247,50 @@ def main() -> int:
     err = _states.get(jid, {}).get("error", "")
     check("GIF 不支持极速换容器", status == "failed" and "重新编码" in err, err)
 
+    print("\n=== 14. 音频响度标准化（-16 LUFS）===")
+    quiet = TMP / "quiet.wav"
+    run_ff(["-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+            "-af", "volume=0.08", "-c:a", "pcm_s16le", str(quiet)])
+
+    def lufs(path: Path) -> float:
+        """用 loudnorm 的测量模式读整段积分响度。"""
+        r = subprocess.run(
+            [FF, "-hide_banner", "-nostdin", "-i", str(path), "-map", "0:a:0",
+             "-af", "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",
+             "-f", "null", "-"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        blocks = re.findall(r"\{[^{}]*\}", r.stderr or "")
+        return float(json.loads(blocks[-1])["input_i"])
+
+    before = lufs(quiet)
+    check("测试源本身偏轻（低于 -30 LUFS）", before < -30, str(before))
+
+    jid = svc.convert([quiet], Format("m4a", MEDIA),
+                      preset={"loudnorm": True, "quality": 85, "profile": "compat"})
+    svc.wait_all()
+    norm_job = svc.status(jid)
+    check("标准化转换成功", norm_job is not None and norm_job.status == "done"
+          and norm_job.output is not None and norm_job.output.exists(),
+          str(norm_job.status if norm_job else "?"))
+    if norm_job and norm_job.status == "done" and norm_job.output:
+        after = lufs(norm_job.output)
+        check("输出响度贴近 -16 LUFS（±1.5）", abs(after + 16) <= 1.5,
+              f"{after}")
+        check("产物体积有效", norm_job.output.stat().st_size > 1000,
+              str(norm_job.output.stat().st_size))
+
+    jid = svc.convert([quiet], Format("m4a", MEDIA), preset={"quality": 85})
+    svc.wait_all()
+    plain_job = svc.status(jid)
+    if plain_job and plain_job.status == "done" and plain_job.output:
+        check("未勾选时保持原响度", abs(lufs(plain_job.output) - before) <= 1.0,
+              str(lufs(plain_job.output)))
+
     # 清理测试产物（data/output 里以 mediasrc / probe 开头的文件）
     for p in list(OUTPUT.glob("mediasrc*")) + list(OUTPUT.glob("probe*")) \
-            + list(OUTPUT.glob("multi*")):
+            + list(OUTPUT.glob("multi*")) + list(OUTPUT.glob("quiet*")):
         if p.is_file():
             p.unlink()
     shutil.rmtree(TMP, ignore_errors=True)

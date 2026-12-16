@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,10 @@ from pathlib import Path
 from domain.model import Job, Result
 
 VIDEO_CONTAINERS = ("mp4", "mkv", "webm", "mov")
+AUDIO_TARGETS = ("mp3", "wav", "flac", "m4a", "ogg")
+
+# 响度标准化目标：-16 LUFS 是播客/短视频平台的通用取值
+LOUDNORM_TARGET = "loudnorm=I=-16:TP=-1.5:LRA=11"
 
 # 编码预设（界面展示顺序即此顺序）
 PROFILES = {
@@ -78,6 +83,10 @@ class MediaEngine:
         codec_args, err = self._build_codec_args(target, profile, quality)
         if err:
             return Result.failure(err)
+        if preset.get("loudnorm") and target in AUDIO_TARGETS:
+            filt = self._loudnorm_filter(src)
+            if filt:
+                codec_args = ["-af", filt, *codec_args]
 
         duration = self._probe_duration(src)
         streams = self._probe_streams(src)
@@ -149,6 +158,60 @@ class MediaEngine:
         return Result.success(output)
 
     # ---------------------------------------------------------------- 参数
+    def _loudnorm_filter(self, src: Path) -> str:
+        """两遍响度标准化：先测量，再把实测值喂给第二遍。
+
+        只做一遍 dynamic 也能压到目标附近，但会随素材起伏；两遍用
+        measured_* + linear=true 才真正把整段拉到同一响度。
+        """
+        measured = self._measure_loudness(src)
+        if not measured:
+            return LOUDNORM_TARGET
+        return (
+            f"{LOUDNORM_TARGET}"
+            f":measured_I={measured['input_i']}"
+            f":measured_TP={measured['input_tp']}"
+            f":measured_LRA={measured['input_lra']}"
+            f":measured_thresh={measured['input_thresh']}"
+            f":offset={measured['target_offset']}"
+            ":linear=true"
+        )
+
+    def _measure_loudness(self, src: Path) -> dict | None:
+        """跑一遍空输出，从 stderr 末尾的 JSON 取实测响度；失败则退回单遍。"""
+        if not self.ffmpeg:
+            return None
+        cmd = [
+            self.ffmpeg, "-hide_banner", "-nostdin", "-i", str(src),
+            "-map", "0:a:0", "-af", f"{LOUDNORM_TARGET}:print_format=json",
+            "-f", "null", "-",
+        ]
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        try:
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=180, creationflags=creationflags,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        blocks = re.findall(r"\{[^{}]*\}", proc.stderr or "")
+        for block in reversed(blocks):
+            try:
+                data = json.loads(block)
+            except ValueError:
+                continue
+            if "input_i" not in data:
+                continue
+            try:
+                return {
+                    key: str(float(data[key]))
+                    for key in ("input_i", "input_tp", "input_lra",
+                                "input_thresh", "target_offset")
+                }
+            except (KeyError, ValueError):
+                return None
+        return None
+
     @staticmethod
     def _build_codec_args(target: str, profile: str,
                           quality: int) -> tuple[list[str], str | None]:

@@ -664,6 +664,52 @@ if r.returncode == 0:
         check("Web GIF 多帧且宽 480", frames >= 15 and size[0] == 480,
               f"{frames} {size}")
 
+print("\n=== 14. 音频响度标准化 ===")
+code, page = 0, ""
+try:
+    conn = _conn()
+    conn.request("GET", "/")
+    resp = conn.getresponse()
+    page = resp.read().decode("utf-8", "replace")
+    code = resp.status
+finally:
+    conn.close()
+check("设置区含音量标准化开关", code == 200 and 'id="loudnorm"' in page, str(code))
+check("开关有中文标签", "音量标准化" in page, "")
+
+quiet_mp3 = TMP / f"{PREFIX}_quiet.mp3"
+r = subprocess.run([
+    str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
+    "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+    "-af", "volume=0.08", "-c:a", "libmp3lame", str(quiet_mp3),
+], capture_output=True, text=True, timeout=120,
+   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+check("生成偏轻测试音频", r.returncode == 0 and quiet_mp3.is_file(), r.stderr[:120])
+
+code, data, _ = post_convert(f"{PREFIX}_quiet.mp3", quiet_mp3.read_bytes(),
+                             "m4a", extra_fields={"loudnorm": "1"})
+view = wait_job(data.get("job_id")) if data.get("job_id") else None
+check("Web 音频标准化完成",
+      code == 200 and bool(view) and view.get("status") == "done",
+      str(view or data)[:160])
+if view and view.get("status") == "done":
+    out = OUT / view["output"]
+    r = subprocess.run([
+        str(FFMPEG), "-hide_banner", "-nostdin", "-i", str(out),
+        "-map", "0:a:0",
+        "-af", "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",
+        "-f", "null", "-",
+    ], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    blocks = [b for b in (r.stderr or "").split("{") if '"input_i"' in b]
+    lufs = None
+    if blocks:
+        try:
+            lufs = float(json.loads("{" + blocks[-1].split("}")[0] + "}")["input_i"])
+        except (ValueError, KeyError):
+            lufs = None
+    check("Web 产物响度贴近 -16 LUFS",
+          lufs is not None and abs(lufs + 16) <= 1.5, str(lufs))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

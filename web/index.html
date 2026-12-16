@@ -91,6 +91,12 @@
                 <option value="fastcopy" data-i18n="opt.fastcopy">极速换容器（不重编码）</option>
               </select>
             </div>
+            <div class="quality-row" id="loudnormRow" hidden>
+              <label class="check-label">
+                <input type="checkbox" id="loudnorm">
+                <span data-i18n="label.loudnorm">音量标准化（-16 LUFS）</span>
+              </label>
+            </div>
             <div class="quality-row" id="passwordRow" hidden>
               <label for="password" data-i18n="label.password">解压密码</label>
               <input type="password" id="password" class="text-input" data-i18n-placeholder="placeholder.password" placeholder="加密压缩包才需要，可留空" autocomplete="off">

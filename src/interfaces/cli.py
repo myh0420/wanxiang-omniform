@@ -74,6 +74,8 @@ def cmd_convert(args) -> None:
                   lambda job_id, job, error: print(f"[失败] {error}"))
 
     preset = {"quality": args.quality, "profile": getattr(args, "profile", "compat")}
+    if getattr(args, "normalize", False):
+        preset["loudnorm"] = True
     if getattr(args, "sheet", None):
         preset["sheet"] = args.sheet
     if getattr(args, "password", None):
@@ -122,6 +124,10 @@ def main() -> None:
         "--profile", default="compat",
         choices=["compat", "compact", "web", "fastcopy"],
         help="音视频编码预设：compat 兼容 / compact 省空间 / web 网页 / fastcopy 换容器",
+    )
+    p_conv.add_argument(
+        "--normalize", action="store_true",
+        help="音频目标：两遍响度标准化到 -16 LUFS（播客/短视频通用）",
     )
     p_conv.add_argument(
         "--sheet", default=None,
