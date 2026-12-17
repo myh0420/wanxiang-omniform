@@ -3,7 +3,7 @@
 ; 默认按用户安装到 %LOCALAPPDATA%\Programs\OmniForm，不要求管理员权限。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.0"
+  #define MyAppVersion "1.1.1"
 #endif
 
 #define MyAppName "万象 OmniForm"

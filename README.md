@@ -199,7 +199,7 @@
 - PDF 拆分/逐页转图/页码提取/合并/提取文本/提取图片/旋转用 PyMuPDF（pdf2docx 已带），逐页处理并推进进度；加密 PDF 会提示先解除密码，失败不残留半成品目录；旋转会在页面原有 `rotation` 上累加，旋转后文字与链接仍在；压缩为无损重写，只清理未引用对象、子集化字体并压缩内容流，不改变页面内容与图片分辨率，体积未必每次都变小；提取图片按页面对象去重，同一张图在多页复用只导出一次，小于 16×16 的遮罩碎片会跳过；页码提取支持中英文逗号、顿号与空格分隔，区间倒序、0、越界都会给中文提示，重复页只取一次；扫描件没有文本层时提示需要 OCR，不产出空文件。docx 提取文本按段落顺序，表格逐行用 Tab 分隔；docx 转 Markdown 会按正文顺序输出标题、列表、粗斜体与管道表格，表格内的 `|` 会转义。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
-- 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。未找到时错误提示会给出配置方法。
+- 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。
 - macOS / Linux：需系统安装 LibreOffice（macOS：`brew install --cask libreoffice`；Ubuntu/Debian：`sudo apt install libreoffice-writer`）。
 
 ### 数据表格转换
@@ -287,7 +287,7 @@
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（137 项）
 ```
 
-七套合计 570 项（另加 20 项冒烟，共 590）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 11 项、`tests/test_signature.py` 2 项和 `tests/test_update_api.py` 4 项，总计 608 项。文档与 Web 套件里有 8 项 `docx→PDF` 用例依赖本机 LibreOffice；LibreOffice 启动异常时这 8 项会失败，其余用例不受影响。
+七套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 11 项、`tests/test_signature.py` 2 项和 `tests/test_update_api.py` 4 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；引擎缺失或启动异常时这些用例仍会失败，但不影响其他格式。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
 
 ## 打包
 
@@ -296,7 +296,7 @@
 .venv\Scripts\python.exe scripts\build_installer.py
 ```
 
-产物在 `dist/OmniForm/`（onedir）和 `dist/OmniForm-Setup-1.1.0.exe`（Windows 安装器）。安装器默认按当前用户装到 `%LOCALAPPDATA%\Programs\OmniForm`，带开始菜单、可选桌面快捷方式和卸载程序；静默安装可用 `/VERYSILENT /DIR=...`。安装器构建依赖 Inno Setup 6/7 的 `ISCC.exe`，脚本会依次找 `.tools/InnoSetup/ISCC.exe`、`INNO_SETUP_ISCC` 和常见安装目录；`.tools/` 不入库。
+产物在 `dist/OmniForm/`（onedir）和 `dist/OmniForm-Setup-1.1.1.exe`（Windows 安装器）。安装器默认按当前用户装到 `%LOCALAPPDATA%\Programs\OmniForm`，带开始菜单、可选桌面快捷方式和卸载程序；静默安装可用 `/VERYSILENT /DIR=...`。安装器构建依赖 Inno Setup 6/7 的 `ISCC.exe`，脚本会依次找 `.tools/InnoSetup/ISCC.exe`、`INNO_SETUP_ISCC` 和常见安装目录；`.tools/` 不入库。
 
 更新和发布分三步：签名 → 生成清单 → 上传 GitHub Releases。
 
@@ -313,11 +313,11 @@ rem 2. 构建安装器；检测到 Azure 变量会自动签名，并复验 Authe
 rem 3. 生成清单并发布到公开的资产仓库
 set GITHUB_TOKEN=...
 .venv\Scripts\python.exe scripts\make_update_manifest.py ^
-  --installer dist\OmniForm-Setup-1.1.0.exe ^
-  --base-url https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.1.0/ ^
+  --installer dist\OmniForm-Setup-1.1.1.exe ^
+  --base-url https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.1.1/ ^
   --notes "修复若干问题"
 .venv\Scripts\python.exe scripts\publish_release.py ^
-  --repo myh0420/wanxiang-omniform-releases --version 1.1.0
+  --repo myh0420/wanxiang-omniform-releases --version 1.1.1
 ```
 
 发布仓库必须公开，否则更新器不能匿名下载；源码仓库可以保持私有。首次建仓用 `scripts/create_release_repo.py --repo myh0420/wanxiang-omniform-releases`，空仓库会由 `publish_release.py` 自动写 README 建初始提交。打包版默认清单地址是 `https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json`；也可在 `data/config.json` 写 `update_manifest_url`，或设置 `OMNIFORM_UPDATE_MANIFEST` 覆盖。清单/安装包必须是 HTTPS，只有本机回环地址允许 HTTP 做测试；清单上限 256KB，安装包上限 2GB。

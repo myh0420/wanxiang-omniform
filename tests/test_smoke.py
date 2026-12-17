@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
@@ -62,6 +63,20 @@ def test_engine_manager_finds_bundled_soffice(tmp_path):
     assert status["ready"] is True
     assert status["source"] == "bundled"
     assert status["progress"] == 100
+
+
+def test_find_soffice_prefers_console_launcher_on_windows(tmp_path, monkeypatch):
+    """Windows 的 soffice.exe 会立即返回，必须优先用会等待转换完成的 soffice.com。"""
+    if os.name != "nt":
+        return
+    monkeypatch.delenv("SOFFICE_PATH", raising=False)
+    program = tmp_path / "tools" / "libreoffice" / "program"
+    program.mkdir(parents=True)
+    com = program / "soffice.com"
+    exe = program / "soffice.exe"
+    com.write_bytes(b"stub-com")
+    exe.write_bytes(b"stub-exe")
+    assert find_soffice(tmp_path) == com
 
 
 def test_engine_manager_sha256(tmp_path):
