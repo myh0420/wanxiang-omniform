@@ -4,7 +4,7 @@
 
 跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段、视频转动图）、文档 PDF ↔ docx 双向互转、PDF 拆分/逐页转图/合并、PDF 与 docx 提取纯文本、PDF 内嵌图片与整页旋转、PDF 无损压缩、数据表格互转（CSV / TSV / JSON / JSONL / XLSX，可导出 Markdown 表格）、跨平台压缩/解压（ZIP / 7Z / TAR 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 解压；加密包支持密码）。
 
-依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pywebview（桌面壳）、pdf2docx（PDF→docx）、openpyxl（表格 xlsx）、py7zr（7Z）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP）、FFmpeg（音视频）、LibreOffice（docx→PDF）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。docx → PDF 用 LibreOffice 无头模式：Windows 版已内置便携版于 `tools/libreoffice/`（官方 26.8.3 解包，约 1.6GB，MPL-2.0），无需安装；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
+依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pywebview（桌面壳）、pdf2docx（PDF→docx）、openpyxl（表格 xlsx）、py7zr（7Z）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP）、FFmpeg（音视频）、LibreOffice（docx→PDF）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。docx → PDF 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
 
 ## 快速开始（Windows）
 
@@ -28,7 +28,7 @@
 
 - **格式预设**：把常用的目标格式、质量、编码预设存成命名预设（落 `data/config.json`），下次在主页选好文件即可一键套用。
 - **转换历史**：列出最近完成与失败的任务（源文件、目标格式、时间、产物），成功的可直接下载；只保留已结束任务，不显示进行中的。
-- **设置**：改输出目录（会做真实写入校验，不可写直接报错并保留原目录）、切换中英文、查看 FFmpeg / UnRAR / LibreOffice 就位状态与单次上传上限。语言选择同时写入浏览器和 `data/config.json`。
+- **设置**：改输出目录（会做真实写入校验，不可写直接报错并保留原目录）、切换中英文、查看 FFmpeg / UnRAR / LibreOffice 就位状态、按需下载安装 LibreOffice、查看单次上传上限。语言选择同时写入浏览器和 `data/config.json`。
 
 
 ### 压缩与解压
@@ -201,7 +201,7 @@
 >
 > RAR 解压：Windows 已内置 `tools/unrar/UnRAR.exe`；macOS 可 `brew install unar`，Ubuntu/Debian 可 `sudo apt install unrar`（或安装 `unar`），也可以把对应平台的 `unrar` 可执行文件放进 `tools/unrar/`，或用环境变量 `UNRAR_PATH` 指定路径。ZIP / 7Z / TAR 系列解压无需任何外部工具。
 >
-> docx → PDF：Windows 已内置 `tools/libreoffice/`（约 1.6GB）；macOS 可 `brew install --cask libreoffice`，Ubuntu/Debian 可 `sudo apt install libreoffice-writer`，或设置 `SOFFICE_PATH` 指向 `soffice` 可执行文件。PDF → docx 不依赖 LibreOffice。
+> docx → PDF：Windows 不内置 LibreOffice，第一次使用前到「设置 → 引擎状态」点「下载安装」（官方 26.8.3 MSI，约 359MB，SHA-256 校验）；也可手动放到 `tools/libreoffice/`。macOS 可 `brew install --cask libreoffice`，Ubuntu/Debian 可 `sudo apt install libreoffice-writer`，或设置 `SOFFICE_PATH` 指向 `soffice` 可执行文件。PDF → docx 不依赖 LibreOffice。
 
 ## 当前支持
 
@@ -238,7 +238,7 @@
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（138 项）
 ```
 
-七套合计 574 项（另加 3 项冒烟，共 577）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
+七套合计 576 项（另加 6 项冒烟，共 582）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
 
 ## 打包
 
@@ -248,11 +248,11 @@
 
 产物在 `dist/OmniForm/`（onedir）。`data/`、`.runtime/`、`tools/` 不打进包，运行时在 exe 同级目录；前端资源在 `_internal/web`。双击 `OmniForm.exe` 开桌面版，或 `OmniForm.exe --web --port 8766` 只开网页服务。桌面壳用系统分配端口，8766 被占用时不会静默连到别人的服务。
 
-打包配置见 `packaging/omniform.spec`。pdf2docx 会带上 numpy / opencv，包体约 300–500MB；只做图片/数据/压缩可以自行删减依赖后再打包。
+打包配置见 `packaging/omniform.spec`。打包脚本只复制 FFmpeg / UnRAR，不再把 LibreOffice 打进产物；pdf2docx 会带上 numpy / opencv，包体约 400–500MB；LibreOffice 由设置页按需下载。
 
 ## 外部引擎
 
-FFmpeg / UnRAR / LibreOffice 不随仓库分发（体积大），放到 `tools/` 下或用环境变量指定；获取渠道、许可证与缺失影响见 `tools/README.md`，就位状态可用 `python scripts/check_engines.py --versions` 或设置页查看。
+FFmpeg / UnRAR 不随仓库分发（体积大），放到 `tools/` 下或用环境变量指定；LibreOffice 在 Windows 可由设置页按需下载，macOS / Linux 用系统安装包。获取渠道、许可证与缺失影响见 `tools/README.md`，就位状态可用 `python scripts/check_engines.py --versions` 或设置页查看。
 
 
 ## 安全与资源上限
@@ -283,7 +283,7 @@ scripts/             引擎检查、打包脚本
 packaging/           PyInstaller 配置
 tools/ffmpeg/        内置 FFmpeg（ffmpeg.exe / ffprobe.exe，音视频域用）
 tools/unrar/         内置官方 UnRAR 7.30（RAR 只读解压用，附 license.txt）
-tools/libreoffice/   内置 LibreOffice 26.8.3 便携版（docx→PDF 用，约 1.6GB）
+tools/libreoffice/   可选 LibreOffice 26.8.3（设置页下载后生成，docx→PDF 用）
 data/output/         转换产物
 .runtime/            临时文件与缓存（零 C 盘落地）
 ```
@@ -295,4 +295,4 @@ data/output/         转换产物
 - 不改系统环境变量、不写注册表。
 - 端口 8766（避开常见服务占用的 8765）。
 
-> 分发给他人时：删除 `.venv/` 和 `.runtime/` 再打包，让对方运行安装脚本自建环境。venv 内部记录了本机 Python 路径，不应随包分发。若想减小分发体积，可删除 `tools/libreoffice/`（约 1.6GB，仅影响 docx → PDF，缺失时界面会提示如何配置，其余功能不受影响）。
+> 分发给他人时：删除 `.venv/` 和 `.runtime/` 再打包，让对方运行安装脚本自建环境。venv 内部记录了本机 Python 路径，不应随包分发。打包脚本默认不复制 `tools/libreoffice/`；本机已有的 LibreOffice 不会被删除，只影响产物是否带它。

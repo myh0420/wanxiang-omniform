@@ -19,6 +19,7 @@ import zipfile
 from pathlib import Path
 
 from domain.model import Job, Result
+from .manager import find_soffice as _find_soffice
 
 # 进程内串行 + 跨进程（Web 服务/CLI/tests）串行：共享同一个 LibreOffice 用户配置目录，
 # 避免多实例同时启动时互相抢配置锁导致"无产物"或卡死
@@ -129,44 +130,6 @@ def _soffice_run_lock(root: Path):
                 yield
             finally:
                 _unlock_file(fh)
-
-
-def _find_soffice() -> Path | None:
-    """按优先级定位 LibreOffice 可执行文件。
-
-    顺序：SOFFICE_PATH 环境变量 → 工程 tools/libreoffice/ → 系统 PATH
-    （macOS 额外检查 /Applications/LibreOffice.app）。
-    """
-    names = ("soffice.exe", "soffice.com") if os.name == "nt" else ("soffice", "libreoffice")
-    candidates: list[Path] = []
-
-    env_path = os.environ.get("SOFFICE_PATH")
-    if env_path:
-        p = Path(env_path)
-        if p.is_dir():
-            candidates.extend(p / n for n in names)
-        else:
-            candidates.append(p)
-
-    from paths import BASE_ROOT
-
-    root = BASE_ROOT
-    lo_dir = root / "tools" / "libreoffice"
-    if os.name == "nt":
-        candidates.append(lo_dir / "program" / "soffice.exe")
-        candidates.append(lo_dir / "program" / "soffice.com")
-        candidates.append(lo_dir / "soffice.exe")
-    else:
-        candidates.append(lo_dir / "program" / "soffice")
-        candidates.append(lo_dir / "soffice")
-        candidates.append(Path("/Applications/LibreOffice.app/Contents/MacOS/soffice"))
-
-    for name in ("soffice", "libreoffice", "soffice.exe", "soffice.com"):
-        found = shutil.which(name)
-        if found:
-            candidates.append(Path(found))
-
-    return next((c for c in candidates if c.is_file()), None)
 
 
 def _is_real_docx(src: Path) -> bool:

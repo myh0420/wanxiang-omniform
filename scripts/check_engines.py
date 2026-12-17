@@ -63,7 +63,8 @@ def main() -> int:
         missing = [i["name"] for i in items if not i["ready"]]
         if missing:
             print(f"\n缺失：{', '.join(missing)}")
-            print("Windows 预置包请把对应目录放到 tools/ 下；其他平台见 README「外部引擎」。")
+            print("Windows 版可在网页/桌面版「设置 → 引擎状态」按需下载 LibreOffice；"
+                  "FFmpeg / UnRAR 也可放到 tools/ 下，其它平台见 README「外部引擎」。")
         else:
             print("\n全部就位。")
 

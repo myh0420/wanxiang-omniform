@@ -263,13 +263,14 @@ body {
 
 .preset-row { grid-template-columns: 1fr 1.2fr auto auto; }
 .history-row { grid-template-columns: 1.4fr 1fr 80px auto; }
-.engine-row { grid-template-columns: 12px 120px 70px 1fr; }
+.engine-row { grid-template-columns: 12px 120px 95px 1fr auto; }
 
 .preset-name, .history-main, .engine-name { color: var(--ink); font-weight: 500; }
 .preset-meta, .history-meta, .engine-path { color: var(--ink-3); font-size: 12px; word-break: break-all; }
 .history-status.ok { color: var(--teal-600); }
 .history-status.bad { color: var(--red); }
 .engine-state { color: var(--ink-2); font-size: 12px; }
+.engine-install { white-space: nowrap; }
 
 .lang-btn {
   margin-left: auto;

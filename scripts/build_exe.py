@@ -1,8 +1,7 @@
 """一键打包：python scripts/build_exe.py
 
-产物在 dist/OmniForm/。打包完成后需要手动把 tools/ 里用到的大件放到
-dist/OmniForm/tools/ 下（FFmpeg / UnRAR / LibreOffice），否则对应域不可用，
-设置页会显示缺失。
+产物在 dist/OmniForm/。打包会复制 FFmpeg / UnRAR 到 dist/OmniForm/tools/；
+LibreOffice 不随包分发，首次 docx → PDF 时在设置页按需下载。
 """
 from __future__ import annotations
 
@@ -34,7 +33,20 @@ def main() -> int:
         if not src.exists():
             continue
         dest = DIST / name
-        if src.is_dir():
+        if name == "tools":
+            # LibreOffice 约 1.6GB，不再随包分发；首次使用时由设置页按需下载
+            if dest.exists():
+                shutil.rmtree(dest)
+            dest.mkdir(parents=True, exist_ok=True)
+            for child in src.iterdir():
+                if child.name == "libreoffice" or child.name.startswith(".libreoffice-"):
+                    continue
+                target = dest / child.name
+                if child.is_dir():
+                    shutil.copytree(child, target)
+                else:
+                    shutil.copy2(child, target)
+        elif src.is_dir():
             if dest.exists():
                 shutil.rmtree(dest)
             shutil.copytree(src, dest)
@@ -43,6 +55,7 @@ def main() -> int:
     (DIST / "data" / "output").mkdir(parents=True, exist_ok=True)
     print(f"\n完成：{DIST}")
     print("双击 OmniForm.exe 开桌面版；或用 OmniForm.exe --web --port 8766 开网页版。")
+    print("LibreOffice 不随包分发，首次 docx → PDF 时在设置页按需下载。")
     return 0
 
 

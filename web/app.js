@@ -607,6 +607,70 @@ $('presetSaveBtn').addEventListener('click', async () => {
 });
 
 /* ---------- 设置 ---------- */
+let enginePoll = null;
+
+function renderEngines(engines) {
+  const list = $('engineList');
+  list.innerHTML = '';
+  (engines || []).forEach(e => {
+    const busy = ['downloading', 'verifying', 'extracting'].includes(e.state);
+    const failed = e.state === 'failed';
+    const row = document.createElement('div');
+    row.className = 'engine-row';
+    let stateText = e.ready ? t('settings.ready') : t('settings.missing');
+    if (busy) stateText = `${e.progress || 0}%`;
+    else if (failed) stateText = t('settings.installFailed');
+    const detail = busy || failed ? (e.message || '') : (e.path || e.message || '—');
+    row.innerHTML = `
+      <span class="dot ${e.ready ? 'teal' : (busy ? 'amber' : 'red')}"></span>
+      <span class="engine-name">${escapeHtml(e.name)}</span>
+      <span class="engine-state">${escapeHtml(stateText)}</span>
+      <span class="engine-path" title="${escapeHtml(detail)}">${escapeHtml(detail)}</span>
+    `;
+    if (e.installable && !e.ready && !busy) {
+      const btn = document.createElement('button');
+      btn.className = 'link-btn engine-install';
+      btn.textContent = t('settings.install');
+      btn.addEventListener('click', () => installEngine(btn));
+      row.appendChild(btn);
+    }
+    list.appendChild(row);
+  });
+  const allReady = (engines || []).every(e => e.ready);
+  $('engineText').textContent = allReady ? t('engine.ready') : t('engine.partial');
+  $('engineText').dataset.i18n = allReady ? 'engine.ready' : 'engine.partial';
+  $('engineDot').className = `dot ${allReady ? 'teal' : 'amber'}`;
+}
+
+async function installEngine(btn) {
+  btn.disabled = true;
+  btn.textContent = t('settings.installing');
+  try {
+    const res = await fetch('/api/engines/install', { method: 'POST' });
+    if (!res.ok) throw new Error('install request failed');
+    await loadSettings();
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = t('settings.install');
+  }
+}
+
+function startEnginePolling() {
+  if (enginePoll) clearInterval(enginePoll);
+  enginePoll = setInterval(async () => {
+    try {
+      const s = await fetch('/api/settings').then(r => r.json());
+      renderEngines(s.engines || []);
+      const busy = (s.engines || []).some(e =>
+        ['downloading', 'verifying', 'extracting'].includes(e.state));
+      if (!busy) {
+        clearInterval(enginePoll);
+        enginePoll = null;
+      }
+    } catch (err) { /* 下次轮询再试 */ }
+  }, 1500);
+}
+
 async function loadSettings() {
   try {
     const res = await fetch('/api/settings');
@@ -616,23 +680,11 @@ async function loadSettings() {
     $('outputHint').textContent = `${t('settings.outputHint')}${s.default_output_dir}`;
     $('languageSelect').value = s.language || 'zh';
     $('limitHint').textContent = `${t('settings.limit')}：${s.limits.max_upload_mb} MB`;
-    const list = $('engineList');
-    list.innerHTML = '';
-    (s.engines || []).forEach(e => {
-      const row = document.createElement('div');
-      row.className = 'engine-row';
-      row.innerHTML = `
-        <span class="dot ${e.ready ? 'teal' : 'red'}"></span>
-        <span class="engine-name">${escapeHtml(e.name)}</span>
-        <span class="engine-state">${e.ready ? t('settings.ready') : t('settings.missing')}</span>
-        <span class="engine-path">${escapeHtml(e.path || '—')}</span>
-      `;
-      list.appendChild(row);
-    });
-    const allReady = (s.engines || []).every(e => e.ready);
-    $('engineText').textContent = allReady ? t('engine.ready') : t('engine.partial');
-    $('engineText').dataset.i18n = allReady ? 'engine.ready' : 'engine.partial';
-    $('engineDot').className = `dot ${allReady ? 'teal' : 'amber'}`;
+    renderEngines(s.engines || []);
+    if ((s.engines || []).some(e =>
+      ['downloading', 'verifying', 'extracting'].includes(e.state))) {
+      startEnginePolling();
+    }
   } catch (err) {
     $('engineText').textContent = t('common.error');
   }

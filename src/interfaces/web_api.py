@@ -31,6 +31,7 @@ from paths import RESOURCE_ROOT  # noqa: E402
 from domain.model import ARCHIVE, MEDIA, Format, Formats  # noqa: E402
 from application.events import Events  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
+from infrastructure.engines.manager import EngineManager  # noqa: E402
 
 WEB_DIR = RESOURCE_ROOT / "web"        # 打包后前端在 _internal/web
 DEFAULT_OUTPUT_DIR = ROOT / "data" / "output"
@@ -39,6 +40,9 @@ UPLOAD_ROOT = ROOT / ".runtime" / "temp" / "uploads"
 # 单个请求的上传体积上限（默认 4GB，可用环境变量调整）
 MAX_UPLOAD_MB = int(os.environ.get("OMNIFORM_MAX_UPLOAD_MB", "4096"))
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+
+# 可选引擎：Web 进程内共用一个安装器，安装状态跨请求可见
+ENGINE_MANAGER = EngineManager(ROOT)
 
 # 设置与预设（JSON 落 data/config.json，与 CLI 共用同一个文件）
 _config_store = None
@@ -78,8 +82,7 @@ def engine_status() -> list[dict]:
               ROOT / "tools" / "ffmpeg" / "ffmpeg", label="FFmpeg"),
         probe("UNRAR_PATH", ROOT / "tools" / "unrar" / "UnRAR.exe",
               ROOT / "tools" / "unrar" / "unrar", label="UnRAR"),
-        probe("SOFFICE_PATH", ROOT / "tools" / "libreoffice" / "program" / "soffice.exe",
-              ROOT / "tools" / "libreoffice" / "program" / "soffice", label="LibreOffice"),
+        ENGINE_MANAGER.status(),
     ]
 
 
@@ -328,6 +331,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._json(200, {"presets": get_config().get("presets", [])})
         elif route == "/api/settings":
             self._json(200, settings_view())
+        elif route == "/api/engines/install":
+            self._json(200, ENGINE_MANAGER.status())
         elif route == "/api/download":
             self._api_download(parsed.query)
         elif route == "/api/job":
@@ -549,6 +554,9 @@ class APIHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "cross-origin request rejected"})
             return
         parsed = urlparse(self.path)
+        if parsed.path == "/api/engines/install":
+            self._json(200, ENGINE_MANAGER.start_install())
+            return
         if parsed.path == "/api/cancel":
             self._api_cancel(parsed.query)
             return

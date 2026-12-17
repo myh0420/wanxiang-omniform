@@ -571,6 +571,16 @@ code, settings = get_json("/api/settings")
 check("设置接口给出输出目录与三个引擎",
       code == 200 and settings.get("output_dir")
       and len(settings.get("engines", [])) == 3, str(settings)[:200])
+lo = next((e for e in settings.get("engines", []) if e.get("id") == "libreoffice"), {})
+check("LibreOffice 状态含按需安装元数据",
+      lo.get("version") and "installable" in lo and "download_mb" in lo
+      and "progress" in lo, str(lo)[:200])
+code, install_state = get_json("/api/engines/install")
+check("引擎安装状态接口可查询",
+      code == 200 and install_state.get("id") == "libreoffice"
+      and install_state.get("state") in ("idle", "done", "failed",
+                                         "downloading", "verifying", "extracting"),
+      str(install_state)[:200])
 code, updated = post_json_body("/api/settings", {"language": "zh"})
 check("设置可写回语言", code == 200 and updated.get("language") == "zh", str(updated)[:120])
 

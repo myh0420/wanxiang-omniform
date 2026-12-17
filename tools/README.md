@@ -7,13 +7,13 @@
 | --- | --- | --- | --- |
 | `tools/ffmpeg/ffmpeg.exe`、`ffprobe.exe` | 音视频转码与探测 | ≈160MB | 音视频域不可用 |
 | `tools/unrar/UnRAR.exe` | RAR 只读解压 | ≈0.5MB | RAR 解压不可用（ZIP/7Z/TAR 不受影响） |
-| `tools/libreoffice/program/soffice.exe` | docx → PDF | ≈1.5GB | 文档转 PDF 不可用（PDF→docx 不受影响） |
+| `tools/libreoffice/program/soffice.exe` | docx → PDF | ≈1.5GB | 文档转 PDF 不可用（PDF→docx 不受影响）；Windows 可在设置页按需下载 |
 
 ## 获取方式（官方渠道）
 
 - **FFmpeg**：<https://ffmpeg.org/download.html>；Windows 可用 gyan.dev 的 essentials 构建，解压后把 `ffmpeg.exe`、`ffprobe.exe` 放到 `tools/ffmpeg/`。许可证为 GPLv3，随包分发需附 LICENSE。
 - **UnRAR**：<https://www.rarlab.com/rar_add.htm>；取官方 `unrar` 命令行版本，Windows 把 `UnRAR.exe` 放到 `tools/unrar/`。freeware 许可允许随软件分发，但禁止用其重建 RAR 压缩算法。
-- **LibreOffice**：<https://www.libreoffice.org/download/>；Windows 安装包可用 7-Zip 解包，把 `program/`、`share/` 等目录整体放到 `tools/libreoffice/`（保持 `program/soffice.exe` 这一层）。许可证 MPL-2.0。
+- **LibreOffice**：<https://www.libreoffice.org/download/>；Windows 可直接在「设置 → 引擎状态 → 下载安装」完成，程序会下载官方 MSI、校验 SHA-256、用 `msiexec /a` 解包到 `tools/libreoffice/`。手动安装时保持 `program/soffice.exe` 这一层。许可证 MPL-2.0。
 
 ## 也可以不放在 tools/ 下
 
@@ -30,4 +30,4 @@ macOS / Linux 装到系统 PATH（`brew install ffmpeg unrar`、系统包管理�
 ## 分发建议
 
 - 只发图片/数据/压缩功能：不带 `tools/` 也能跑，设置页会显示缺失项，不误导。
-- 需要全功能：把 `tools/` 一起打包，或在 `dist/OmniForm/` 旁边放一份（`scripts/build_exe.py` 会自动复制已存在的 `tools/`）。
+- 需要全功能：FFmpeg / UnRAR 会随 `scripts/build_exe.py` 复制到 `dist/OmniForm/tools/`；LibreOffice 默认不复制，由设置页按需下载，也可手动放到产物旁的 `tools/libreoffice/`。
