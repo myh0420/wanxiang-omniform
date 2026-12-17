@@ -15,6 +15,13 @@ ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT / "packaging" / "omniform.spec"
 DIST = ROOT / "dist" / "OmniForm"
 
+# Windows CI 控制台可能是 cp1252，中文进度会直接抛 UnicodeEncodeError。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 
 def main() -> int:
     try:

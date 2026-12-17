@@ -24,6 +24,13 @@ DIST = ROOT / "dist" / "OmniForm"
 ISS = ROOT / "packaging" / "omniform.iss"
 LOG = ROOT / "data" / "output" / "installer-build.log"
 
+# Windows CI 控制台可能是 cp1252，中文进度会直接抛 UnicodeEncodeError。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 
 def project_version() -> str:
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
