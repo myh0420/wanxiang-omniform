@@ -293,9 +293,12 @@
 
 ```
 .venv\Scripts\python.exe scripts\build_exe.py
+.venv\Scripts\python.exe scripts\build_installer.py
 ```
 
-产物在 `dist/OmniForm/`（onedir）。`data/`、`.runtime/` 不塞进 `_internal`，运行时在 exe 同级目录；`tools/` 由构建脚本把 FFmpeg、UnRAR 复制到同级目录（LibreOffice 除外）。前端资源在 `_internal/web`。双击 `OmniForm.exe` 开桌面版，或 `OmniForm.exe --web --port 8766` 只开网页服务；命令行用 **`OmniForm-cli.exe`**（有真实控制台），支持 `convert`、`targets`、`watch`，例如 `OmniForm-cli.exe watch D:\inbox --target jpg`。桌面壳用系统分配端口，8766 被占用时不会静默连到别人的服务。
+产物在 `dist/OmniForm/`（onedir）和 `dist/OmniForm-Setup-1.0.0.exe`（Windows 安装器）。安装器默认按当前用户装到 `%LOCALAPPDATA%\Programs\OmniForm`，带开始菜单、可选桌面快捷方式和卸载程序；静默安装可用 `/VERYSILENT /DIR=...`。安装器构建依赖 Inno Setup 6/7 的 `ISCC.exe`，脚本会依次找 `.tools/InnoSetup/ISCC.exe`、`INNO_SETUP_ISCC` 和常见安装目录；`.tools/` 不入库。
+
+`data/`、`.runtime/` 不塞进 `_internal`，运行时在 exe 同级目录；`tools/` 由构建脚本把 FFmpeg、UnRAR 复制到同级目录（LibreOffice 除外）。前端资源在 `_internal/web`。双击 `OmniForm.exe` 开桌面版，或 `OmniForm.exe --web --port 8766` 只开网页服务；命令行用 **`OmniForm-cli.exe`**（有真实控制台），支持 `convert`、`targets`、`watch`，例如 `OmniForm-cli.exe watch D:\inbox --target jpg`。桌面壳用系统分配端口，8766 被占用时不会静默连到别人的服务。
 
 打包配置见 `packaging/omniform.spec`。打包脚本只复制 FFmpeg / UnRAR，不再把 LibreOffice 打进产物；pdf2docx 会带上 numpy / opencv，本机实测包体 511MB（含 GUI 与 CLI 两个 exe）；LibreOffice 由设置页按需下载。FFmpeg 的 GPLv3 全文和 `THIRD_PARTY_NOTICES.md` 会随包复制，不要再删。
 
@@ -329,8 +332,8 @@ src/paths.py         路径约定（源码运行 vs 打包后的资源根/数据
 src/launcher.py      打包入口（桌面 / --web / --check-engines / CLI 参数透传）
 src/cli_launcher.py  打包版命令行入口（console，生成 OmniForm-cli.exe）
 web/                 三入口共用的前端界面（含 i18n.js）
-scripts/             引擎检查、打包脚本
-packaging/           PyInstaller 配置
+scripts/             引擎检查、PyInstaller 打包、Inno Setup 安装器构建
+packaging/           PyInstaller 配置与 Inno Setup 安装脚本
 tools/ffmpeg/        内置 FFmpeg（ffmpeg.exe / ffprobe.exe，音视频域用）
 tools/unrar/         内置官方 UnRAR 7.30（RAR 只读解压用，附 license.txt）
 tools/libreoffice/   可选 LibreOffice 26.8.3（设置页下载后生成，docx→PDF 用）
