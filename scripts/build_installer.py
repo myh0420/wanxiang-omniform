@@ -49,6 +49,52 @@ def find_iscc() -> Path | None:
     return None
 
 
+def find_signtool() -> Path | None:
+    env = os.environ.get("SIGNTOOL_PATH")
+    candidates = [Path(env) if env else None, Path(shutil.which("signtool.exe") or "")]
+    kits = Path(r"C:\Program Files (x86)\Windows Kits\10\bin")
+    if kits.is_dir():
+        candidates.extend(sorted(kits.glob(r"*\x64\signtool.exe"), reverse=True))
+    for candidate in candidates:
+        if candidate and candidate.is_file():
+            return candidate
+    return None
+
+
+def sign_installer(output: Path) -> int:
+    """有证书环境变量时签名；没有证书就明确保持未签名，不伪造签名状态。"""
+    cert = os.environ.get("OMNIFORM_SIGN_CERT", "").strip()
+    if not cert:
+        print("提示：当前未签名。设置 OMNIFORM_SIGN_CERT（.pfx）和可选的 "
+              "OMNIFORM_SIGN_PASSWORD 后，脚本会调用 signtool 签名。")
+        return 0
+    cert_path = Path(cert)
+    if not cert_path.is_file():
+        print(f"签名失败：证书不存在：{cert_path}")
+        return 4
+    signtool = find_signtool()
+    if signtool is None:
+        print("签名失败：找不到 signtool.exe，可设置 SIGNTOOL_PATH。")
+        return 4
+    cmd = [str(signtool), "sign", "/fd", "sha256", "/f", str(cert_path)]
+    password = os.environ.get("OMNIFORM_SIGN_PASSWORD", "")
+    if password:
+        cmd += ["/p", password]
+    timestamp = os.environ.get("OMNIFORM_SIGN_TIMESTAMP",
+                               "http://timestamp.digicert.com").strip()
+    if timestamp:
+        cmd += ["/tr", timestamp, "/td", "sha256"]
+    cmd.append(str(output))
+    proc = subprocess.run(cmd, text=True, encoding="utf-8", errors="replace",
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    print(proc.stdout or "")
+    if proc.returncode != 0:
+        print(f"签名失败，signtool 返回码 {proc.returncode}")
+        return proc.returncode
+    print("已签名：", output)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="构建万象 OmniForm Windows 安装器")
     parser.add_argument("--version", default=project_version(), help="安装器版本号")
@@ -100,8 +146,7 @@ def main() -> int:
         print("安装器是空文件，构建失败")
         return 3
 
-    print("提示：当前未签名。要签名可设置 OMNIFORM_SIGN_CERT / OMNIFORM_SIGN_PASSWORD 后用 signtool 处理。")
-    return 0
+    return sign_installer(output)
 
 
 if __name__ == "__main__":
