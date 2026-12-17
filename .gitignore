@@ -12,6 +12,7 @@ data/config.json
 data/presets.json
 data/temp/
 data/downloads/
+data/watch-state.json
 
 # 内置二进制引擎：体积大、可按需获取，不入库
 tools/ffmpeg/

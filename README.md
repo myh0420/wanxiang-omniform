@@ -30,6 +30,51 @@
 - **转换历史**：列出最近完成与失败的任务（源文件、目标格式、时间、产物），成功的可直接下载；只保留已结束任务，不显示进行中的。
 - **设置**：改输出目录（会做真实写入校验，不可写直接报错并保留原目录）、切换中英文、查看 FFmpeg / UnRAR / LibreOffice 就位状态、按需下载安装 LibreOffice、查看单次上传上限。语言选择同时写入浏览器和 `data/config.json`。
 
+### 监听文件夹（自动转换）
+
+把文件丢进监听目录就自动转换，不用每次打开网页手动选目标格式。命令行启动：
+
+```
+# 所有新图片转 JPG，输出保留子目录结构
+.venv\Scripts\python.exe src\interfaces\cli.py watch D:\inbox --target jpg --output D:\out
+
+# 按扩展名分别处理：PNG→WebP，docx→PDF，其余不动
+.venv\Scripts\python.exe src\interfaces\cli.py watch D:\inbox ^
+  --rule png=webp --rule docx=pdf --output D:\out
+
+# 只扫一轮后退出（适合 Windows 计划任务）
+.venv\Scripts\python.exe src\interfaces\cli.py watch D:\inbox --target jpg --once --include-existing
+
+# 只看计划，不实际转换
+.venv\Scripts\python.exe src\interfaces\cli.py watch D:\inbox --rule png=webp --dry-run --once
+```
+
+固定配置可写成 JSON，适合长期运行：
+
+```json
+{
+  "interval": 2,
+  "settle": 2,
+  "watch": [
+    { "dir": "D:/inbox", "output": "D:/out", "rules": { "png": "webp", "docx": "pdf" } },
+    { "dir": "D:/photos", "target": "jpg", "output": "D:/out/photos", "recursive": false }
+  ]
+}
+```
+
+```
+.venv\Scripts\python.exe src\interfaces\cli.py watch --config D:\watch.json
+```
+
+行为约定：
+
+- 文件连续两次扫描的修改时间和大小一致（默认静置 2 秒）才处理，避免抓到正在复制的半个文件；`.part` / `.tmp` / `.crdownload` / 隐藏文件自动跳过。
+- 默认只处理启动后新增或改动的文件，已处理记录落在 `data/watch-state.json`，重启不会把旧文件再转一遍；要补转历史文件加 `--include-existing`。
+- 输出默认放源文件旁边；给了 `--output` 就保留相对子目录，`--flatten` 可全部平铺到输出根目录。同名文件仍自动加 `-1`、`-2`，不覆盖。
+- 输出目录在监听目录内时会自动排除，不会出现“转完又被监听”的循环；输出到源目录时会记录产物指纹，同样不会反复转。
+- 单个文件失败只打印原因并记为已见，不中断监听；`Ctrl+C` 停止。
+
+
 
 ### 压缩与解压
 
@@ -238,7 +283,7 @@
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（138 项）
 ```
 
-七套合计 576 项（另加 6 项冒烟，共 582）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
+七套合计 576 项（另加 9 项冒烟，共 585）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
 
 ## 打包
 
@@ -248,7 +293,7 @@
 
 产物在 `dist/OmniForm/`（onedir）。`data/`、`.runtime/`、`tools/` 不打进包，运行时在 exe 同级目录；前端资源在 `_internal/web`。双击 `OmniForm.exe` 开桌面版，或 `OmniForm.exe --web --port 8766` 只开网页服务。桌面壳用系统分配端口，8766 被占用时不会静默连到别人的服务。
 
-打包配置见 `packaging/omniform.spec`。打包脚本只复制 FFmpeg / UnRAR，不再把 LibreOffice 打进产物；pdf2docx 会带上 numpy / opencv，包体约 400–500MB；LibreOffice 由设置页按需下载。
+打包配置见 `packaging/omniform.spec`。打包脚本只复制 FFmpeg / UnRAR，不再把 LibreOffice 打进产物；pdf2docx 会带上 numpy / opencv，本机实测包体 499MB；LibreOffice 由设置页按需下载。
 
 ## 外部引擎
 

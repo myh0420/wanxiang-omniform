@@ -7,6 +7,7 @@ from __future__ import annotations
 from bootstrap import build_service
 from domain.model import DATA, IMAGE, Format
 from infrastructure.engines.manager import EngineManager, EngineSpec, find_soffice, sha256_file
+from application.watcher import FolderWatcher
 
 
 def test_data_domain_targets():
@@ -55,3 +56,56 @@ def test_engine_manager_sha256(tmp_path):
     p = tmp_path / "x.bin"
     p.write_bytes(b"omniform")
     assert sha256_file(p) == "3e67c59b2a37fe0248a772deea321c4fa1b9277420665fbaa92bc8409a87ec8b"
+
+
+def test_folder_watcher_skips_existing_and_settles(tmp_path):
+    root = tmp_path / "in"
+    root.mkdir()
+    old = root / "old.png"
+    old.write_bytes(b"old")
+    watcher = FolderWatcher(root, settle=0, state_path=tmp_path / "state.json")
+    assert watcher.poll() == []
+
+    new = root / "new.png"
+    new.write_bytes(b"new")
+    assert watcher.poll() == []          # 第一轮只登记，等下一轮确认稳定
+    assert watcher.poll() == [new]
+    watcher.mark_processed(new)
+    assert watcher.poll() == []          # 已处理，不重复
+    assert (tmp_path / "state.json").is_file()
+
+
+def test_folder_watcher_state_survives_restart(tmp_path):
+    root = tmp_path / "in"
+    root.mkdir()
+    state = tmp_path / "state.json"
+    first = FolderWatcher(root, settle=0, include_existing=True, state_path=state)
+    assert first.poll() == []
+    assert first.poll() == []            # 目录为空
+    old = root / "a.png"
+    old.write_bytes(b"a")
+    assert first.poll() == []
+    assert first.poll() == [old]
+    first.mark_processed(old)
+
+    second = FolderWatcher(root, settle=0, state_path=state)
+    assert second.poll() == []           # 状态文件记住了 a.png
+    new = root / "b.png"
+    new.write_bytes(b"b")
+    assert second.poll() == []
+    assert second.poll() == [new]
+    second.mark_processed(new)
+
+
+def test_folder_watcher_non_recursive(tmp_path):
+    root = tmp_path / "in"
+    sub = root / "sub"
+    sub.mkdir(parents=True)
+    deep = sub / "deep.png"
+    deep.write_bytes(b"x")
+    watcher = FolderWatcher(
+        root, recursive=False, settle=0, include_existing=True,
+        state_path=tmp_path / "state.json",
+    )
+    assert watcher.poll() == []
+    assert watcher.poll() == []

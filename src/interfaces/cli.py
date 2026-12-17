@@ -3,22 +3,283 @@
 用法：
   python cli.py convert <文件/文件夹...> <目标格式> [-q 质量]
   python cli.py targets <文件/文件夹>
+  python cli.py watch <目录...> --rule png=webp [--output 输出目录] [--once]
 
 目标格式示例：webp / png / docx / zip / 7z / tar.gz / tar.xz / unzip
   - 压缩：convert 文件夹或文件... zip
   - 解压：convert 压缩包.zip unzip
+  - 自动：watch 目录 --target jpg，新增文件按规则自动转换
 """
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from bootstrap import build_service  # noqa: E402
+from paths import BASE_ROOT  # noqa: E402
 from domain.model import ARCHIVE, Format, Formats  # noqa: E402
 from application.events import Events  # noqa: E402
+from application.watcher import FolderWatcher  # noqa: E402
+
+_PSEUDO_CATEGORY = {
+    "pdf-merge": "document",
+    "pdf-pages": "document",
+    "pdf-rotate": "document",
+    "pdf-compress": "document",
+    "pdf-images": "document",
+    "unzip": "archive",
+}
+
+
+def resolve_target(svc, ext: str, sources: list[Path]) -> Format:
+    """把目标扩展名解析成带域分类的 Format（CLI 与 watch 共用）。"""
+    ext = ext.lower().lstrip(".")
+    if ext == "unzip":
+        return Formats.UNZIP
+    if ext == "gif" and all(
+        svc.detector.detect(s).category == "media" for s in sources
+    ):
+        # 视频转 GIF：gif 默认是图片格式，源为音视频时按 MEDIA 目标处理
+        return Format("gif", "media")
+    if ext == "webp" and all(
+        svc.detector.detect(s).category == "media" for s in sources
+    ):
+        # 视频转动图 WebP：同上，避免被图片插件接手
+        return Format("webp", "media")
+    if ext == "txt" and all(
+        svc.detector.detect(s).category == "document" for s in sources
+    ):
+        # PDF / docx 提取文本
+        return Format("txt", "document")
+    if ext == "md" and all(
+        svc.detector.detect(s).category == "document" for s in sources
+    ):
+        # docx 转 Markdown
+        return Format("md", "document")
+    if ext == "md" and all(
+        svc.detector.detect(s).category == "data" for s in sources
+    ):
+        # 表格导出 Markdown
+        return Format("md", "data")
+    if ext in _PSEUDO_CATEGORY:
+        return Format(ext, _PSEUDO_CATEGORY[ext])
+    known = svc.detector.EXT_MAP.get(ext)
+    return Format(ext, known.category) if known else Format(ext, "image")
+
+
+def _source_ext(path: Path) -> str:
+    """规则匹配用扩展名；复合压缩包按 tar.gz 这种整体匹配。"""
+    lower = path.name.lower()
+    for suffix in (".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".txz"):
+        if lower.endswith(suffix):
+            return suffix.lstrip(".")
+    return path.suffix.lower().lstrip(".")
+
+
+def _parse_rules(items: list[str] | None) -> dict[str, str]:
+    rules: dict[str, str] = {}
+    for raw in items or []:
+        if "=" not in raw:
+            raise SystemExit(f"规则格式应为 源扩展名=目标格式：{raw}")
+        src, target = raw.split("=", 1)
+        src = src.strip().lower().lstrip(".")
+        target = target.strip().lower().lstrip(".")
+        if not src or not target:
+            raise SystemExit(f"规则格式应为 源扩展名=目标格式：{raw}")
+        rules[src] = target
+    return rules
+
+
+def _load_watch_file(path: Path) -> tuple[list[dict], float | None, float | None]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"读取监听配置失败：{exc}") from exc
+    if isinstance(data, list):
+        items = data
+        interval = settle = None
+    else:
+        items = data.get("watch") or data.get("roots") or []
+        interval = data.get("interval")
+        settle = data.get("settle")
+    if not isinstance(items, list):
+        raise SystemExit("监听配置的 watch 必须是数组")
+    return items, interval, settle
+
+
+def _watch_specs(args) -> tuple[list[dict], float, float]:
+    specs: list[dict] = []
+    config_interval = config_settle = None
+    if getattr(args, "config", None):
+        cfg_path = Path(args.config).expanduser()
+        items, config_interval, config_settle = _load_watch_file(cfg_path)
+        base = cfg_path.parent
+        for item in items:
+            if not isinstance(item, dict) or not item.get("dir"):
+                raise SystemExit("监听配置项缺少 dir")
+            root = Path(str(item["dir"])).expanduser()
+            if not root.is_absolute():
+                root = (base / root).resolve()
+            else:
+                root = root.resolve()
+            output = item.get("output")
+            if output:
+                output = Path(str(output)).expanduser()
+                if not output.is_absolute():
+                    output = (base / output).resolve()
+                else:
+                    output = output.resolve()
+            rules = item.get("rules") or {}
+            if not isinstance(rules, dict):
+                raise SystemExit("监听配置的 rules 必须是对象")
+            specs.append({
+                "root": root,
+                "output": output,
+                "rules": {str(k).lower().lstrip("."): str(v).lower().lstrip(".")
+                          for k, v in rules.items()},
+                "target": (str(item["target"]).lower().lstrip(".") if item.get("target") else None),
+                "recursive": bool(item.get("recursive", True)),
+                "flatten": bool(item.get("flatten", False)),
+            })
+
+    cli_rules = _parse_rules(args.rule)
+    for raw in args.dirs:
+        specs.append({
+            "root": Path(raw).expanduser().resolve(),
+            "output": Path(args.output).expanduser().resolve() if args.output else None,
+            "rules": dict(cli_rules),
+            "target": (args.target.lower().lstrip(".") if args.target else None),
+            "recursive": not args.no_recursive,
+            "flatten": args.flatten,
+        })
+    if not specs:
+        raise SystemExit("请给出监听目录，或用 --config 指定监听配置")
+
+    interval = args.interval if args.interval is not None else (config_interval or 2.0)
+    settle = args.settle if args.settle is not None else (config_settle or 2.0)
+    for spec in specs:
+        if not spec["rules"] and not spec["target"]:
+            raise SystemExit(f"监听目录缺少规则或 --target：{spec['root']}")
+        if not spec["root"].is_dir():
+            raise SystemExit(f"监听目录不存在：{spec['root']}")
+    return specs, float(interval), float(settle)
+
+
+def _relative_dest(root: Path, source: Path, output: Path | None,
+                   flatten: bool) -> Path:
+    if output is None:
+        return source.parent
+    if flatten:
+        return output
+    try:
+        rel = source.relative_to(root).parent
+    except ValueError:
+        rel = Path(".")
+    return output / rel
+
+
+def _mark_output(watcher: FolderWatcher, output: Path | None) -> None:
+    if output is None:
+        return
+    try:
+        if output.is_dir():
+            for child in output.rglob("*"):
+                if child.is_file():
+                    watcher.mark_processed(child)
+        elif output.is_file():
+            watcher.mark_processed(output)
+    except OSError:
+        pass
+
+
+def cmd_watch(args) -> None:
+    specs, interval, settle = _watch_specs(args)
+    svc = build_service()
+    state_path = None if args.dry_run else (
+        Path(args.state).expanduser() if args.state else BASE_ROOT / "data" / "watch-state.json"
+    )
+    watchers: list[tuple[FolderWatcher, dict]] = []
+    for spec in specs:
+        ignore: tuple[Path, ...] = ()
+        output = spec["output"]
+        if output is not None and output != spec["root"]:
+            try:
+                output.relative_to(spec["root"])
+                ignore = (output,)
+            except ValueError:
+                pass
+        watcher = FolderWatcher(
+            spec["root"], recursive=spec["recursive"], settle=settle,
+            include_existing=args.include_existing, state_path=state_path,
+            ignore_dirs=ignore,
+        )
+        watchers.append((watcher, spec))
+        print(f"监听：{spec['root']}" + (f" → {output}" if output else "（输出到源目录）"))
+
+    svc.subscribe(Events.DONE,
+                  lambda job_id, job, result: print(f"  [完成] {result.output}"))
+    svc.subscribe(Events.FAILED,
+                  lambda job_id, job, error: print(f"  [失败] {error}"))
+    print("规则：" + "; ".join(
+        f"{w['root']}: " + (", ".join(f"{k}→{v}" for k, v in w["rules"].items())
+                            or f"*→{w['target']}")
+        for _, w in watchers
+    ))
+    print("按 Ctrl+C 停止。")
+
+    previewed: set[Path] = set()
+
+    def handle_ready(watcher: FolderWatcher, spec: dict) -> None:
+        for source in watcher.poll():
+            ext = _source_ext(source)
+            target_ext = spec["rules"].get(ext) or spec["target"]
+            if not target_ext:
+                continue
+            if args.dry_run:
+                if source in previewed:
+                    continue
+                previewed.add(source)
+            dest_dir = _relative_dest(spec["root"], source, spec["output"],
+                                      spec["flatten"])
+            if args.dry_run:
+                print(f"[计划] {source} → {target_ext} → {dest_dir}")
+                continue
+            try:
+                target = resolve_target(svc, target_ext, [source])
+                svc.storage.set_default_dir(dest_dir)
+                jid = svc.convert_one(source, target, preset={})
+                svc.wait_all()
+                job = svc.status(jid)
+                output = getattr(job, "output", None) if job else None
+                if job is not None and job.status == "done":
+                    _mark_output(watcher, output)
+                else:
+                    watcher.mark_processed(source)
+            except Exception as exc:  # 单个文件失败不能中断监听
+                watcher.mark_processed(source)
+                print(f"  [失败] {source.name}：{exc}")
+
+    if args.once:
+        # 两轮扫描 + settle：第一轮登记指纹，等待写入稳定，第二轮才处理。
+        for watcher, _ in watchers:
+            watcher.poll()
+        time.sleep(settle)
+        for watcher, spec in watchers:
+            handle_ready(watcher, spec)
+        return
+
+    try:
+        while True:
+            for watcher, spec in watchers:
+                handle_ready(watcher, spec)
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        print("\n已停止监听。")
 
 
 def cmd_targets(args) -> None:
@@ -51,36 +312,7 @@ def cmd_convert(args) -> None:
         sys.exit(1)
 
     ext = args.target.lower().lstrip(".")
-    if ext == "unzip":
-        target = Formats.UNZIP
-    elif ext == "gif" and all(
-        svc.detector.detect(s).category == "media" for s in sources
-    ):
-        # 视频转 GIF：gif 默认是图片格式，源为音视频时按 MEDIA 目标处理
-        target = Format("gif", "media")
-    elif ext == "webp" and all(
-        svc.detector.detect(s).category == "media" for s in sources
-    ):
-        # 视频转动图 WebP：同上，避免被图片插件接手
-        target = Format("webp", "media")
-    elif ext == "txt" and all(
-        svc.detector.detect(s).category == "document" for s in sources
-    ):
-        # PDF / docx 提取文本
-        target = Format("txt", "document")
-    elif ext == "md" and all(
-        svc.detector.detect(s).category == "document" for s in sources
-    ):
-        # docx 转 Markdown
-        target = Format("md", "document")
-    elif ext == "md" and all(
-        svc.detector.detect(s).category == "data" for s in sources
-    ):
-        # 表格导出 Markdown
-        target = Format("md", "data")
-    else:
-        known = svc.detector.EXT_MAP.get(ext)
-        target = Format(ext, known.category) if known else Format(ext, "image")
+    target = resolve_target(svc, ext, sources)
 
     # 订阅进度事件
     svc.subscribe(Events.DONE,
@@ -201,6 +433,37 @@ def main() -> None:
         help="加密压缩包（ZIP / 7Z / RAR）的解压密码，仅 unzip 使用",
     )
     p_conv.set_defaults(func=cmd_convert)
+
+    p_watch = sub.add_parser(
+        "watch", help="监听文件夹，新增文件按规则自动转换",
+        description="轮询监听目录；文件写完（连续两次指纹一致）后自动转换。",
+    )
+    p_watch.add_argument("dirs", nargs="*", help="要监听的目录（可多个）")
+    p_watch.add_argument("--config", default=None,
+                         help="监听配置 JSON（含 watch 数组，可替代命令行规则）")
+    p_watch.add_argument("--rule", action="append", default=None,
+                         help="扩展名规则，如 png=jpg；可重复")
+    p_watch.add_argument("--target", default=None,
+                         help="未命中规则时的默认目标格式")
+    p_watch.add_argument("--output", default=None,
+                         help="输出根目录；默认输出到源文件所在目录")
+    p_watch.add_argument("--no-recursive", action="store_true",
+                         help="不递归子目录")
+    p_watch.add_argument("--flatten", action="store_true",
+                         help="输出不保留源目录层级，全部落到输出根目录")
+    p_watch.add_argument("--include-existing", action="store_true",
+                         help="启动时把已存在文件也处理一遍（默认只处理新增/改动）")
+    p_watch.add_argument("--once", action="store_true",
+                         help="扫描一轮后退出，适合计划任务")
+    p_watch.add_argument("--dry-run", action="store_true",
+                         help="只打印计划，不实际转换")
+    p_watch.add_argument("--interval", type=float, default=None,
+                         help="轮询间隔秒数，默认 2")
+    p_watch.add_argument("--settle", type=float, default=None,
+                         help="文件稳定等待秒数，默认 2")
+    p_watch.add_argument("--state", default=None,
+                         help="监听状态文件，默认 data/watch-state.json")
+    p_watch.set_defaults(func=cmd_watch)
 
     args = parser.parse_args()
     if hasattr(args, "func"):
