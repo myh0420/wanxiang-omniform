@@ -800,6 +800,10 @@ async function loadSettings() {
     $('languageSelect').value = s.language || 'zh';
     $('limitHint').textContent = `${t('settings.limit')}：${s.limits.max_upload_mb} MB`;
     $('updateVersion').textContent = `${t('settings.updateCurrent')}：${s.version || '—'}`;
+    $('allowUnsigned').checked = !!s.allow_unsigned_updates;
+    $('allowUnsignedHint').textContent = s.allow_unsigned_updates
+      ? t('settings.allowUnsignedOn')
+      : t('settings.allowUnsignedHint');
     if (!s.update_configured) {
       $('updateHint').textContent = t('settings.updateNotConfigured');
     }
@@ -958,6 +962,37 @@ $('updateRollbackBtn').addEventListener('click', async () => {
   } catch (err) {
     status.textContent = `${t('settings.updateInstallBlocked')}：${err.message}`;
     btn.disabled = false;
+  }
+});
+
+$('allowUnsigned').addEventListener('change', async (e) => {
+  const box = e.target;
+  const enabled = box.checked;
+  if (enabled && !window.confirm(t('settings.allowUnsignedConfirm'))) {
+    box.checked = false;
+    return;
+  }
+  box.disabled = true;
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        allow_unsigned_updates: enabled,
+        confirm_unsigned: enabled,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || t('common.error'));
+    state.settings = data;
+    $('allowUnsignedHint').textContent = data.allow_unsigned_updates
+      ? t('settings.allowUnsignedOn')
+      : t('settings.allowUnsignedHint');
+  } catch (err) {
+    box.checked = !enabled;
+    $('allowUnsignedHint').textContent = err.message;
+  } finally {
+    box.disabled = false;
   }
 });
 

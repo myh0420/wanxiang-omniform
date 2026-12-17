@@ -9,7 +9,7 @@
 默认读取 dist/OmniForm-Setup-<版本>.exe，生成并上传 update.json。
 未通过 Authenticode 校验的安装包会被拒绝；清单默认用 Ed25519 私钥签名，
 私钥取 --signing-key、OMNIFORM_UPDATE_SIGNING_KEY 或 .secrets/update-signing-key.pem。
-仅本地演练时可加 --allow-unsigned --dry-run。
+仅在没有代码签名证书时加 --allow-unsigned 发布手动安装版；自动更新默认仍拒绝未签名包。
 """
 from __future__ import annotations
 
@@ -196,10 +196,11 @@ def main() -> int:
         return 3
     if not sig.valid and not args.allow_unsigned:
         print(f"安装包未通过签名校验（{sig.status}），拒绝发布。")
-        print("先运行 scripts/sign_windows.py；仅本地演练可加 --allow-unsigned --dry-run。")
+        print("先运行 scripts/sign_windows.py；没有证书时可加 --allow-unsigned 发布手动安装版。")
         return 4
     if not sig.valid:
-        print(f"警告：安装包未签名（{sig.status}），仅允许本地演练。")
+        print(f"警告：安装包未签名（{sig.status}）；发布后只能手动安装，"
+              "自动更新默认会被拒绝。")
 
     publisher = args.publisher.strip()
     thumbprint = ""
@@ -223,7 +224,7 @@ def main() -> int:
         print("缺少更新清单签名私钥。")
         print("先运行 scripts/generate_update_key.py，或设置 "
               "OMNIFORM_UPDATE_SIGNING_KEY。")
-        print("仅本地演练可加 --allow-unsigned。")
+        print("仅发布手动安装版时可加 --allow-unsigned。")
         return 4
 
     base_url = f"https://github.com/{args.repo}/releases/download/{tag}/"

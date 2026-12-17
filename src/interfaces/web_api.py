@@ -50,6 +50,7 @@ from infrastructure.updater import (  # noqa: E402
     find_previous_installer,
     is_installed_build,
     read_update_status,
+    sha256_file,
     spawn_update_helper,
 )
 from paths import RESOURCE_ROOT  # noqa: E402
@@ -123,6 +124,7 @@ def settings_view() -> dict:
         "version": __version__,
         "update_configured": bool(manifest_url(cfg)),
         "auto_install_supported": os.name == "nt" and is_installed_build(),
+        "allow_unsigned_updates": unsigned_updates_allowed(cfg),
         "update_status": read_update_status(),
         "update_previous": previous.name if previous else "",
         "engines": engine_status(),
@@ -151,6 +153,12 @@ def manifest_url(cfg: dict | None = None) -> str:
     if env:
         return env
     return BUILTIN_UPDATE_MANIFEST if getattr(sys, "frozen", False) else ""
+
+
+def unsigned_updates_allowed(cfg: dict | None = None) -> bool:
+    """未签名通道默认关闭；开启后只接受 NotSigned，不接受坏签名/不受信证书。"""
+    cfg = cfg if cfg is not None else get_config()
+    return cfg.get("allow_unsigned_updates") is True
 
 
 def _exit_process() -> None:
@@ -655,6 +663,12 @@ class APIHandler(BaseHTTPRequestHandler):
         lang = str(data.get("language") or "").strip().lower()
         if lang in ("zh", "en"):
             cfg.set("language", lang)
+        if "allow_unsigned_updates" in data:
+            enabled = data.get("allow_unsigned_updates") is True
+            if enabled and data.get("confirm_unsigned") is not True:
+                self._json(400, {"error": "开启未签名更新通道需要明确确认"})
+                return
+            cfg.set("allow_unsigned_updates", enabled)
         self._json(200, settings_view())
 
     def _api_save_preset(self) -> None:
@@ -779,11 +793,17 @@ class APIHandler(BaseHTTPRequestHandler):
         except (UpdateError, SignatureError, OSError) as exc:
             self._json(400, {"error": str(exc)})
             return
-        if not signature.valid:
-            detail = f"（{signature.status} {signature.detail}）" if signature.detail else ""
-            self._json(400, {"error": f"安装包未通过签名校验，已拒绝自动安装{detail}"})
-            return
-        if info.publisher or info.signer_thumbprint:
+        unsigned = not signature.valid
+        if unsigned:
+            if not (unsigned_updates_allowed() and signature.status == "NotSigned"):
+                detail = f"（{signature.status} {signature.detail}）" if signature.detail else ""
+                self._json(400, {"error": f"安装包未通过签名校验，已拒绝自动安装{detail}"})
+                return
+            if info.publisher or info.signer_thumbprint:
+                self._json(400, {"error": "更新清单声明了发布者，但安装包未签名，"
+                                          "已拒绝自动安装"})
+                return
+        elif info.publisher or info.signer_thumbprint:
             try:
                 identity = inspect_signer(installer)
                 require_expected_signer(identity, info.publisher,
@@ -796,13 +816,14 @@ class APIHandler(BaseHTTPRequestHandler):
         try:
             spawn_update_helper(installer, Path(sys.executable),
                                 list(sys.argv[1:]), os.getpid(),
-                                version=info.latest_version)
+                                version=info.latest_version,
+                                expected_sha256=info.sha256)
         except (UpdateError, OSError) as exc:
             _installing = False
             self._json(500, {"error": f"启动安装助手失败：{exc}"})
             return
         self._json(202, {"ok": True, "restarting": True,
-                         "version": info.latest_version})
+                         "version": info.latest_version, "unsigned": unsigned})
         self.wfile.flush()
         threading.Timer(2.0, _exit_process).start()
 
@@ -836,20 +857,23 @@ class APIHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": f"旧版安装包签名校验失败：{exc}"})
             return
         if not signature.valid:
-            detail = f"（{signature.status} {signature.detail}）" if signature.detail else ""
-            self._json(400, {"error": f"旧版安装包未通过签名校验，已拒绝回滚{detail}"})
-            return
+            if not (unsigned_updates_allowed() and signature.status == "NotSigned"):
+                detail = f"（{signature.status} {signature.detail}）" if signature.detail else ""
+                self._json(400, {"error": f"旧版安装包未通过签名校验，已拒绝回滚{detail}"})
+                return
         _installing = True
         try:
             spawn_update_helper(previous, Path(sys.executable),
                                 list(sys.argv[1:]), os.getpid(),
-                                version=previous.stem.removeprefix("OmniForm-Setup-"))
+                                version=previous.stem.removeprefix("OmniForm-Setup-"),
+                                expected_sha256=sha256_file(previous))
         except (UpdateError, OSError) as exc:
             _installing = False
             self._json(500, {"error": f"启动回滚助手失败：{exc}"})
             return
         self._json(202, {"ok": True, "restarting": True,
-                         "version": previous.stem.removeprefix("OmniForm-Setup-")})
+                         "version": previous.stem.removeprefix("OmniForm-Setup-"),
+                         "unsigned": not signature.valid})
         self.wfile.flush()
         threading.Timer(2.0, _exit_process).start()
 

@@ -188,7 +188,8 @@ def test_spawn_update_helper_writes_wait_install_restart(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(updater.subprocess, "Popen", lambda *a, **k: calls.append((a, k)))
 
-    script = spawn_update_helper(installer, app, ["--web", "--port", "8786"], 1234)
+    script = spawn_update_helper(installer, app, ["--web", "--port", "8786"], 1234,
+                                 expected_sha256="A" * 64)
     try:
         text = script.read_text(encoding="utf-8-sig")
         assert "while (Get-Process -Id $parentPid" in text
@@ -196,6 +197,14 @@ def test_spawn_update_helper_writes_wait_install_restart(tmp_path, monkeypatch):
         assert "'/CURRENTUSER', '/SP-', '/CLOSEAPPLICATIONS'" in text
         assert "$proc.WaitForExit(300000)" in text
         assert "$started.HasExited" in text
+        assert "$expectedSha256 = 'aaaaaaaa" in text
+        assert "Get-FileHash" in text
+        assert "omniform-setup-" in text
+        assert "[string[]]$appArgs" in text
+        assert "DETACHED_PROCESS" not in text
+        assert "CREATE_NO_WINDOW" not in text
+        assert calls[0][1]["stdin"] is not None
+        assert calls[0][1]["stdout"] is not None
         assert '"--web", "--port", "8786"' in text
         assert str(app).replace("'", "''") in text
         assert calls

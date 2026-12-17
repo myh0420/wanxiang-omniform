@@ -335,6 +335,11 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def sha256_file(path: Path) -> str:
+    """对外暴露文件哈希，供安装/回滚前二次校验。"""
+    return _sha256(Path(path))
+
+
 def make_manifest(version: str, installer: Path, base_url: str,
                   notes: str = "", platform: str = "windows-x64",
                   signer_thumbprint: str = "", publisher: str = "",
@@ -402,20 +407,25 @@ def _ps_quote(value: str) -> str:
 
 def spawn_update_helper(installer: Path, app_exe: Path,
                         app_args: list[str], parent_pid: int,
-                        version: str = "") -> Path:
+                        version: str = "", expected_sha256: str = "") -> Path:
     """启动脱离当前进程的 PowerShell 助手：等本进程退出→静默安装→重启。
 
     助手把过程写入 <app>/data/logs/update.log，把结果写入
     <app>/data/updates/status.json；失败时保留日志和安装包，便于回滚。
+    expected_sha256 非空时，助手会在安装前再次校验，并复制到随机临时文件，
+    防止校验后安装包被替换（未签名通道尤其需要）。
     """
-    installer = Path(installer)
-    app_exe = Path(app_exe)
+    installer = Path(installer).resolve()
+    app_exe = Path(app_exe).resolve()
     if not installer.is_file():
         raise UpdateError(f"安装包不存在：{installer}")
     if not app_exe.is_file():
         raise UpdateError(f"程序不存在：{app_exe}")
     if os.name != "nt":
         raise UpdateError("自动安装只支持 Windows")
+    expected_sha256 = (expected_sha256 or "").strip().lower()
+    if expected_sha256 and not SHA256_RE.fullmatch(expected_sha256):
+        raise UpdateError("安装包 SHA-256 必须是 64 位十六进制")
 
     args_json = json.dumps([str(a) for a in app_args], ensure_ascii=False)
     script = "\n".join([
@@ -425,7 +435,10 @@ def spawn_update_helper(installer: Path, app_exe: Path,
         f"$installer = {_ps_quote(str(installer))}",
         f"$app = {_ps_quote(str(app_exe))}",
         f"$version = {_ps_quote(version)}",
-        f"$appArgs = @({_ps_quote(args_json)} | ConvertFrom-Json)",
+        f"$expectedSha256 = {_ps_quote(expected_sha256)}",
+        f"[string[]]$appArgs = @({_ps_quote(args_json)} | ConvertFrom-Json)",
+        "$runInstaller = $installer",
+        "$tempInstaller = ''",
         "$appDir = Split-Path -Parent $app",
         "$updateDir = Join-Path $appDir 'data\\updates'",
         "$logDir = Join-Path $appDir 'data\\logs'",
@@ -445,13 +458,30 @@ def spawn_update_helper(installer: Path, app_exe: Path,
         "  }",
         "  $payload | ConvertTo-Json -Compress | Set-Content -LiteralPath $statusPath -Encoding UTF8",
         "}",
+        "function Get-Sha256([string]$path) {",
+        "  (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()",
+        "}",
         "try {",
         "  Write-Status 'installing' '安装器已启动，等待旧进程退出' 0",
         "  while (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) {",
         "    Start-Sleep -Milliseconds 500",
         "  }",
         "  Write-Log '旧进程已退出，开始静默安装'",
-        "  $proc = Start-Process -FilePath $installer -PassThru -ArgumentList @(",
+        "  if ($expectedSha256 -ne '') {",
+        "    $actual = Get-Sha256 $installer",
+        "    if ($actual -ne $expectedSha256) {",
+        "      Write-Status 'failed' ('安装包哈希不符：' + $actual) 1",
+        "      exit 1",
+        "    }",
+        "    $tempInstaller = Join-Path ([IO.Path]::GetTempPath()) ('omniform-setup-' + [guid]::NewGuid().ToString('N') + '.exe')",
+        "    Copy-Item -LiteralPath $installer -Destination $tempInstaller -Force",
+        "    if ((Get-Sha256 $tempInstaller) -ne $expectedSha256) {",
+        "      Write-Status 'failed' '安装包复制后哈希不符' 1",
+        "      exit 1",
+        "    }",
+        "    $runInstaller = $tempInstaller",
+        "  }",
+        "  $proc = Start-Process -FilePath $runInstaller -PassThru -ArgumentList @(",
         "    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',",
         "    '/CURRENTUSER', '/SP-', '/CLOSEAPPLICATIONS'",
         "  )",
@@ -489,21 +519,38 @@ def spawn_update_helper(installer: Path, app_exe: Path,
         "  exit 1",
         "} finally {",
         "  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
+        "  if ($tempInstaller) {",
+        "    Remove-Item -LiteralPath $tempInstaller -Force -ErrorAction SilentlyContinue",
+        "  }",
         "}",
         "",
     ])
     path = Path(tempfile.gettempdir()) / f"omniform-update-{uuid.uuid4().hex}.ps1"
     path.write_text(script, encoding="utf-8-sig")
 
-    powershell = shutil.which("powershell.exe") or "powershell.exe"
-    flags = 0
-    for name in ("DETACHED_PROCESS", "CREATE_NO_WINDOW"):
-        flags |= int(getattr(subprocess, name, 0))
-    subprocess.Popen(
-        [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-         "-WindowStyle", "Hidden", "-File", str(path)],
-        close_fds=True,
-        creationflags=flags,
-        env=powershell_env(),
-    )
+    powershell = shutil.which("powershell.exe")
+    if not powershell:
+        raise UpdateError("找不到 Windows PowerShell，无法启动安装助手")
+    log_dir = app_exe.parent / "data" / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    startupinfo = None
+    if os.name == "nt":
+        startupinfo = subprocess.STARTUPINFO()
+        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startupinfo.wShowWindow = subprocess.SW_HIDE
+    # 不要用 DETACHED_PROCESS/CREATE_NO_WINDOW：Windows PowerShell 5.1 在
+    # 没有控制台时会直接以 0xFFFD0000 退出，助手永远不会执行。保留
+    # -WindowStyle Hidden，并给它有效的标准句柄，父进程退出后它能独立跑完。
+    with open(log_dir / "update-host.log", "ab") as host_log:
+        subprocess.Popen(
+            [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+             "-WindowStyle", "Hidden", "-File", str(path)],
+            cwd=str(app_exe.parent),
+            stdin=subprocess.DEVNULL,
+            stdout=host_log,
+            stderr=subprocess.STDOUT,
+            close_fds=True,
+            startupinfo=startupinfo,
+            env=powershell_env(),
+        )
     return path

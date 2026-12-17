@@ -160,6 +160,114 @@ def test_update_install_requires_confirmation_and_signature(tmp_path, monkeypatc
         srv.server_close()
 
 
+def test_update_install_unsigned_allowed_only_when_opted_in(tmp_path, monkeypatch):
+    info = _info(tmp_path)
+    installer = tmp_path / "OmniForm-Setup-1.2.0.exe"
+    calls = []
+    cfg = {"update_manifest_url": "https://example.com/update.json",
+           "allow_unsigned_updates": True}
+    monkeypatch.setattr(wa, "get_config", lambda: cfg)
+    monkeypatch.setattr(wa, "check_update", lambda *a, **k: info)
+    monkeypatch.setattr(wa, "download_update", lambda inf, dest: installer)
+    monkeypatch.setattr(wa, "is_installed_build", lambda: True)
+    monkeypatch.setattr(wa, "spawn_update_helper",
+                        lambda *a, **k: calls.append((a, k)))
+    monkeypatch.setattr(wa, "_exit_process", lambda: None)
+    monkeypatch.setattr(wa, "verify_authenticode",
+                        lambda path: SignatureInfo("NotSigned", "0x800B0100"))
+    wa._installing = False
+
+    srv = wa.create_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    try:
+        body = json.dumps({"confirm": True, "version": "1.2.0"}).encode()
+        conn.request("POST", "/api/update/install", body=body,
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        payload = json.loads(resp.read())
+        assert resp.status == 202 and payload["unsigned"] is True
+        assert calls and calls[0][1]["expected_sha256"] == "a" * 64
+    finally:
+        wa._installing = False
+        conn.close()
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_update_install_unsigned_rejects_bad_signature_and_publisher(tmp_path, monkeypatch):
+    info = _info(tmp_path)
+    installer = tmp_path / "OmniForm-Setup-1.2.0.exe"
+    calls = []
+    cfg = {"update_manifest_url": "https://example.com/update.json",
+           "allow_unsigned_updates": True}
+    monkeypatch.setattr(wa, "get_config", lambda: cfg)
+    monkeypatch.setattr(wa, "check_update", lambda *a, **k: info)
+    monkeypatch.setattr(wa, "download_update", lambda inf, dest: installer)
+    monkeypatch.setattr(wa, "is_installed_build", lambda: True)
+    monkeypatch.setattr(wa, "spawn_update_helper",
+                        lambda *a, **k: calls.append((a, k)))
+    monkeypatch.setattr(wa, "_exit_process", lambda: None)
+    wa._installing = False
+
+    srv = wa.create_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    try:
+        body = json.dumps({"confirm": True, "version": "1.2.0"}).encode()
+        monkeypatch.setattr(wa, "verify_authenticode",
+                            lambda path: SignatureInfo("BadDigest", "0x80096010"))
+        conn.request("POST", "/api/update/install", body=body,
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        assert resp.status == 400 and not calls
+
+        monkeypatch.setattr(wa, "verify_authenticode",
+                            lambda path: SignatureInfo("NotSigned", "0x800B0100"))
+        claimed = type(info)(**{**info.__dict__, "publisher": "CN=Claimed"})
+        monkeypatch.setattr(wa, "check_update", lambda *a, **k: claimed)
+        conn.request("POST", "/api/update/install", body=body,
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        assert resp.status == 400 and not calls
+    finally:
+        wa._installing = False
+        conn.close()
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_settings_unsigned_toggle_requires_confirmation(tmp_path, monkeypatch):
+    from infrastructure.config import ConfigStore
+
+    cfg = ConfigStore(tmp_path / "config.json")
+    cfg.set("allow_unsigned_updates", False)
+    monkeypatch.setattr(wa, "get_config", lambda: cfg)
+    wa._installing = False
+
+    srv = wa.create_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    try:
+        body = json.dumps({"allow_unsigned_updates": True}).encode()
+        conn.request("POST", "/api/settings", body=body,
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        assert resp.status == 400 and "确认" in json.loads(resp.read())["error"]
+
+        body = json.dumps({"allow_unsigned_updates": True,
+                           "confirm_unsigned": True}).encode()
+        conn.request("POST", "/api/settings", body=body,
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        payload = json.loads(resp.read())
+        assert resp.status == 200 and payload["allow_unsigned_updates"] is True
+    finally:
+        conn.close()
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_update_api_reports_missing_source(tmp_path, monkeypatch):
     monkeypatch.setattr(wa, "get_config", lambda: {})
     monkeypatch.delenv("OMNIFORM_UPDATE_MANIFEST", raising=False)

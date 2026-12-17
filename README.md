@@ -287,7 +287,7 @@
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（140 项）
 ```
 
-七套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 16 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 6 项和 `tests/test_update_signing.py` 6 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；引擎缺失或启动异常时这些用例仍会失败，但不影响其他格式。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
+七套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 16 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 57 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；引擎缺失或启动异常时这些用例仍会失败，但不影响其他格式。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
 
 `.github/workflows/ci.yml` 在 Windows 上跑 Python 3.12/3.14：ruff、更新/签名/API 冒烟测试、全量编译，并额外构建一次 onedir 产物确认两个 exe 都在。
 
@@ -298,7 +298,7 @@
 .venv\Scripts\python.exe scripts\build_installer.py
 ```
 
-产物在 `dist/OmniForm/`（onedir）和 `dist/OmniForm-Setup-1.2.0.exe`（Windows 安装器）。安装器默认按当前用户装到 `%LOCALAPPDATA%\Programs\OmniForm`，带开始菜单、可选桌面快捷方式和卸载程序；静默安装可用 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /SP- /DIR=...`；`/CURRENTUSER` 是必须的，否则在受管 Windows 上可能卡在权限选择而不落盘。安装器构建依赖 Inno Setup 6/7 的 `ISCC.exe`，脚本会依次找 `.tools/InnoSetup/ISCC.exe`、`INNO_SETUP_ISCC` 和常见安装目录；`.tools/` 不入库。
+产物在 `dist/OmniForm/`（onedir）和 `dist/OmniForm-Setup-1.2.1.exe`（Windows 安装器）。安装器默认按当前用户装到 `%LOCALAPPDATA%\Programs\OmniForm`，带开始菜单、可选桌面快捷方式和卸载程序；静默安装可用 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /SP- /DIR=...`；`/CURRENTUSER` 是必须的，否则在受管 Windows 上可能卡在权限选择而不落盘。安装器构建依赖 Inno Setup 6/7 的 `ISCC.exe`，脚本会依次找 `.tools/InnoSetup/ISCC.exe`、`INNO_SETUP_ISCC` 和常见安装目录；`.tools/` 不入库。
 
 更新和发布分三步：签名 → 生成并签名清单 → 上传 GitHub Releases。
 
@@ -318,7 +318,7 @@ rem 2. 构建安装器；检测到 Azure 变量会自动签名，并复验 Authe
 rem 3. 生成带签名的清单并发布到公开资产仓库
 set GITHUB_TOKEN=...
 .venv\Scripts\python.exe scripts\publish_release.py ^
-  --repo myh0420/wanxiang-omniform-releases --version 1.2.0 ^
+  --repo myh0420/wanxiang-omniform-releases --version 1.2.1 ^
   --notes "更新清单签名、断点续传与回滚"
 ```
 
@@ -327,6 +327,17 @@ set GITHUB_TOKEN=...
 设置页会检查更新、下载并校验 SHA-256；安装版还会校验 Authenticode，并在清单声明了 `publisher` / `signer_thumbprint` 时校验证书主体和指纹。用户确认后退出程序、静默安装并自动重启；安装助手最多等安装器 300 秒，并在新版本启动后观察 8 秒，启动即退出会标记失败。过程写入 `data/logs/update.log`，结果写入 `data/updates/status.json`，设置页会显示上次失败原因，并可在 `data/updates` 保留旧安装包时回滚上一版。下载支持 `.part` 断点续传。便携版和源码运行不自动替换，只提供下载链接。
 
 清单本身用 Ed25519 签名，公钥随程序打包；生产 HTTPS 默认强制验签，未签名或内容被篡改的清单会被拒绝。私钥取 `--signing-key`、`OMNIFORM_UPDATE_SIGNING_KEY` 或 `.secrets/update-signing-key.pem`；公钥在 `src/resources/update-public-key.pem`。本机回环测试可用未签名清单，设置 `OMNIFORM_ALLOW_UNSIGNED_UPDATE=1` 也能临时放行，但不要用于正式发布。
+
+没有代码签名证书时，可以发布未签名安装包，但默认只能手动安装：设置页仍能检查更新和下载，安装接口会以 `NotSigned 0x800B0100` 拒绝自动替换。设置页另有默认关闭的 **允许安装未签名版本（Beta）** 开关；开启后只接受 `NotSigned`，坏签名、证书过期、根证书不受信仍拒绝，并继续强制清单 Ed25519 签名与安装包 SHA-256。安装助手在启动安装器前会重算哈希，把安装包复制到随机临时文件后再校验一次，降低“校验后被替换”的窗口。发布未签名版本用：
+
+```
+.venv\Scripts\python.exe scripts\publish_release.py ^
+  --repo myh0420/wanxiang-omniform-releases --version 1.2.1 ^
+  --notes "未签名版本：默认只能手动安装，自动更新需在设置页开启 Beta 通道" ^
+  --allow-unsigned
+```
+
+正式签名后不要再用 `--allow-unsigned`；稳定通道应始终只接受 Authenticode 有效的安装包。
 
 `data/`、`.runtime/` 不塞进 `_internal`，运行时在 exe 同级目录；`tools/` 由构建脚本把 FFmpeg、UnRAR 复制到同级目录（LibreOffice 除外）。前端资源在 `_internal/web`。双击 `OmniForm.exe` 开桌面版，或 `OmniForm.exe --web --port 8766` 只开网页服务；命令行用 **`OmniForm-cli.exe`**（有真实控制台），支持 `convert`、`targets`、`watch`，例如 `OmniForm-cli.exe watch D:\inbox --target jpg`。桌面壳用系统分配端口，8766 被占用时不会静默连到别人的服务。
 
