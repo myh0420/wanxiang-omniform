@@ -65,15 +65,22 @@ def _make_macos_app() -> Path:
     app = ROOT / "dist" / "OmniForm.app"
     contents = app / "Contents"
     macos = contents / "MacOS"
+    frameworks = contents / "Frameworks"
     resources = contents / "Resources"
     if app.exists():
         shutil.rmtree(app)
     macos.mkdir(parents=True, exist_ok=True)
+    frameworks.mkdir(parents=True, exist_ok=True)
     resources.mkdir(parents=True, exist_ok=True)
-    # 把 onedir 的内容直接摊到 Contents/MacOS，保证可执行文件就在这一层，
-    # 而不是变成 Contents/MacOS/OmniForm/OmniForm。
+    # PyInstaller 的 macOS 引导器从 Contents/Frameworks 找 Python 与 _MEIPASS；
+    # 可执行文件和随包 tools 留在 Contents/MacOS。
     for child in DIST.iterdir():
-        shutil.move(str(child), str(macos / child.name))
+        if child.name == "_internal":
+            for sub in child.iterdir():
+                shutil.move(str(sub), str(frameworks / sub.name))
+            child.rmdir()
+        else:
+            shutil.move(str(child), str(macos / child.name))
     DIST.rmdir()
     _copy_docs(resources)
     plist = f"""<?xml version="1.0" encoding="UTF-8"?>
