@@ -1,18 +1,54 @@
-"""路径约定：源码运行与 PyInstaller 打包后的根目录不同，这里统一。
+"""路径约定：源码运行、PyInstaller onedir 与 macOS `.app` 的根目录不同，这里统一。
 
-- RESOURCE_ROOT：只读资源（web/ 前端、内置说明），打包后在 _MEIPASS。
-- BASE_ROOT：可写数据与外部引擎（data/、.runtime/、tools/），始终在 exe 旁边。
+- RESOURCE_ROOT：只读资源（web/ 前端、内置说明），打包后在 `_MEIPASS`。
+- BASE_ROOT：可写数据（data/、.runtime/），Windows/Linux 便携包在可执行文件旁边；
+  macOS `.app` 放到 `~/Library/Application Support/OmniForm`，避免写只读的应用包。
+- BUNDLE_ROOT：可执行文件所在目录；macOS `.app` 里是 `Contents/MacOS`，用来找随包
+  携带的 `tools/`（FFmpeg / UnRAR）。
+- tool_roots()：按优先级返回所有可能放 `tools/` 的根，引擎逐个查找。
+
+可用 `OMNIFORM_HOME` 覆盖可写根，便于测试或把数据放到指定目录。
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 FROZEN = bool(getattr(sys, "frozen", False))
 
+
+def _mac_app_bundle(exe: Path) -> bool:
+    return sys.platform == "darwin" and ".app/Contents/MacOS/" in exe.as_posix()
+
+
+def _writable_root(exe: Path) -> Path:
+    override = os.environ.get("OMNIFORM_HOME")
+    if override:
+        return Path(override).expanduser().resolve()
+    if _mac_app_bundle(exe):
+        return Path.home() / "Library" / "Application Support" / "OmniForm"
+    # Linux AppImage 挂载点只读；有 APPIMAGE 环境变量时用 XDG 数据目录。
+    if sys.platform.startswith("linux") and os.environ.get("APPIMAGE"):
+        base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+        return Path(base).expanduser() / "OmniForm"
+    return exe.resolve().parent
+
+
 if FROZEN:
     RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
-    BASE_ROOT = Path(sys.executable).resolve().parent
+    BUNDLE_ROOT = Path(sys.executable).resolve().parent
+    BASE_ROOT = _writable_root(BUNDLE_ROOT)
 else:
     BASE_ROOT = Path(__file__).resolve().parent.parent
     RESOURCE_ROOT = BASE_ROOT
+    BUNDLE_ROOT = BASE_ROOT
+
+
+def tool_roots() -> list[Path]:
+    """返回可能包含 `tools/` 的根，按“可写覆盖包内”的顺序去重。"""
+    roots: list[Path] = []
+    for root in (BASE_ROOT, BUNDLE_ROOT, RESOURCE_ROOT):
+        if root not in roots:
+            roots.append(root)
+    return roots

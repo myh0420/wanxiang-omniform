@@ -8,10 +8,24 @@
   包体较大（约 300–500MB），这是文档域能力的代价。
 """
 from pathlib import Path
+import sys
 
 from PyInstaller.utils.hooks import collect_dynamic_libs
 
 ROOT = Path(SPECPATH).parent
+
+# 只收集当前平台真正可用的桌面后端；Linux 没装 GTK 时仍可构建 Web/CLI 包。
+_WEBVIEW_PLATFORMS = {
+    "win32": ["webview.platforms.winforms", "webview.platforms.edgechromium"],
+    "darwin": ["webview.platforms.cocoa"],
+}
+PLATFORM_HIDDEN = list(_WEBVIEW_PLATFORMS.get(sys.platform, []))
+if sys.platform.startswith("linux"):
+    try:
+        import gi  # noqa: F401
+        PLATFORM_HIDDEN += ["webview.platforms.gtk"]
+    except ImportError:
+        pass
 
 a = Analysis(
     [str(ROOT / "src" / "launcher.py")],
@@ -20,8 +34,7 @@ a = Analysis(
     datas=[(str(ROOT / "web"), "web"),
            (str(ROOT / "src" / "resources"), "resources")],
     hiddenimports=[
-        "webview.platforms.winforms",
-        "webview.platforms.edgechromium",
+        *PLATFORM_HIDDEN,
         "pillow_heif",
     ],
     hookspath=[],

@@ -68,3 +68,49 @@ jobs:
         run: |
           if (!(Test-Path "dist/OmniForm/OmniForm.exe")) { throw "OmniForm.exe missing" }
           if (!(Test-Path "dist/OmniForm/OmniForm-cli.exe")) { throw "OmniForm-cli.exe missing" }
+
+  unix-package:
+    name: ${{ matrix.os }} portable package
+    runs-on: ${{ matrix.os }}
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Build onedir
+        run: python scripts/build_exe.py
+
+      - name: Smoke check engines
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            ./dist/OmniForm.app/Contents/MacOS/OmniForm --check-engines
+          else
+            ./dist/OmniForm/OmniForm --check-engines
+          fi
+
+      - name: Package portable archive
+        run: python scripts/package_portable.py
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: omniform-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            dist/OmniForm-*.zip
+            dist/OmniForm-*.tar.gz
+            dist/OmniForm-*.sha256
+          if-no-files-found: error

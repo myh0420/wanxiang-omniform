@@ -289,7 +289,7 @@
 
 七套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 59 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；引擎缺失或启动异常时这些用例仍会失败，但不影响其他格式。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
 
-`.github/workflows/ci.yml` 在 Windows 上跑 Python 3.12/3.14：ruff、更新/签名/API 冒烟测试、全量编译，并额外构建一次 onedir 产物确认两个 exe 都在。
+`.github/workflows/ci.yml` 在 Windows 上跑 Python 3.12/3.14：ruff、更新/签名/API 冒烟测试、全量编译，并额外构建一次 onedir 产物确认两个 exe 都在；另在 Ubuntu/macOS 上构建便携包、跑 `--check-engines` 并上传 zip/tar.gz 工件。
 
 ## 打包
 
@@ -299,6 +299,21 @@
 ```
 
 产物在 `dist/OmniForm/`（onedir）和 `dist/OmniForm-Setup-1.2.1.exe`（Windows 安装器）。安装器默认按当前用户装到 `%LOCALAPPDATA%\Programs\OmniForm`，带开始菜单、可选桌面快捷方式和卸载程序；静默安装可用 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /SP- /DIR=...`；`/CURRENTUSER` 是必须的，否则在受管 Windows 上可能卡在权限选择而不落盘。安装器构建依赖 Inno Setup 6/7 的 `ISCC.exe`，脚本会依次找 `.tools/InnoSetup/ISCC.exe`、`INNO_SETUP_ISCC` 和常见安装目录；`.tools/` 不入库。
+
+macOS / Linux 用同一套 onedir 构建，再打成便携包：
+
+```
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -e ".[dev]"
+python scripts/build_exe.py
+python scripts/package_portable.py
+```
+
+- macOS 产物是 `dist/OmniForm.app` 和 `dist/OmniForm-1.2.1-macos-<arch>.zip`；双击 `.app` 启动，用户数据写到 `~/Library/Application Support/OmniForm`。
+- Linux 产物是 `dist/OmniForm/` 和 `dist/OmniForm-1.2.1-linux-<arch>.tar.gz`；解压后运行 `OmniForm`（桌面）或 `OmniForm --web --port 8766`（浏览器）。
+- 两个平台都会生成同名 `.sha256`。Linux 桌面壳依赖系统 GTK/WebKit；没装时用 `--web` 或 `OmniForm-cli` 仍可完成全部转换。
+- macOS `.app` 和 Linux 包目前都未签名；macOS 首次打开需右键“打开”，不能绕过 Gatekeeper 的企业策略仍需正式签名。
 
 更新和发布分三步：签名 → 生成并签名清单 → 上传 GitHub Releases。
 

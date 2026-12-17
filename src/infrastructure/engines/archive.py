@@ -60,16 +60,17 @@ def _py7zr():
 
 
 def _find_unrar() -> Path | None:
-    """定位 UnRAR 可执行文件：环境变量 > 工程内置 > PATH。"""
+    """定位 UnRAR 可执行文件：环境变量 > 可写根/包内 tools > PATH。"""
     candidates: list[Path] = []
     env_path = os.environ.get("UNRAR_PATH")
     if env_path:
         candidates.append(Path(env_path))
-    from paths import BASE_ROOT
+    from paths import tool_roots
 
-    tools_dir = BASE_ROOT / "tools" / "unrar"
     names = ("UnRAR.exe", "unrar.exe", "unrar") if os.name == "nt" else ("unrar", "UnRAR")
-    candidates.extend(tools_dir / name for name in names)
+    for root in tool_roots():
+        tools_dir = root / "tools" / "unrar"
+        candidates.extend(tools_dir / name for name in names)
     for name in ("unrar", "UnRAR", "UnRAR.exe"):
         found = shutil.which(name)
         if found:

@@ -43,19 +43,19 @@ _PROGRESS_KEYS = {
 
 
 def find_tool(name: str) -> str | None:
-    """定位 ffmpeg / ffprobe：环境变量 → 工程 tools/ffmpeg → PATH。"""
+    """定位 ffmpeg / ffprobe：环境变量 → 可写根/包内 tools/ffmpeg → PATH。"""
     env = os.environ.get(f"{name.upper()}_PATH")
     if env and Path(env).is_file():
         return env
-    from paths import BASE_ROOT
+    from paths import tool_roots
 
-    root = BASE_ROOT
-    for cand in (
-        root / "tools" / "ffmpeg" / f"{name}.exe",
-        root / "tools" / "ffmpeg" / name,
-    ):
-        if cand.is_file():
-            return str(cand)
+    for root in tool_roots():
+        for cand in (
+            root / "tools" / "ffmpeg" / f"{name}.exe",
+            root / "tools" / "ffmpeg" / name,
+        ):
+            if cand.is_file():
+                return str(cand)
     return shutil.which(name)
 
 

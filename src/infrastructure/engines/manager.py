@@ -56,14 +56,16 @@ _ACTIVE = {"downloading", "verifying", "extracting"}
 def find_soffice(root: Path | None = None) -> Path | None:
     """按优先级定位 LibreOffice 可执行文件。
 
-    顺序：SOFFICE_PATH 环境变量 → 工程 tools/libreoffice/ → 系统 PATH
+    顺序：SOFFICE_PATH 环境变量 → 可写根/包内 tools/libreoffice/ → 系统 PATH
     （macOS 额外检查 /Applications/LibreOffice.app）。
 
     Windows 上优先 ``soffice.com``：它是控制台启动器，会等 ``soffice.bin``
     真正转换完再退出；``soffice.exe`` 只负责拉起后台进程就立即返回，Python
     的 ``subprocess.run`` 会误以为转换结束，随后在输出目录里找不到 PDF。
     """
-    base = Path(root) if root is not None else BASE_ROOT
+    from paths import tool_roots
+
+    bases = [Path(root)] if root is not None else tool_roots()
     names = ("soffice.com", "soffice.exe") if os.name == "nt" else ("soffice", "libreoffice")
     candidates: list[Path] = []
 
@@ -75,15 +77,17 @@ def find_soffice(root: Path | None = None) -> Path | None:
         else:
             candidates.append(p)
 
-    lo_dir = base / "tools" / "libreoffice"
-    if os.name == "nt":
-        candidates.append(lo_dir / "program" / "soffice.com")
-        candidates.append(lo_dir / "program" / "soffice.exe")
-        candidates.append(lo_dir / "soffice.com")
-        candidates.append(lo_dir / "soffice.exe")
-    else:
-        candidates.append(lo_dir / "program" / "soffice")
-        candidates.append(lo_dir / "soffice")
+    for base in bases:
+        lo_dir = base / "tools" / "libreoffice"
+        if os.name == "nt":
+            candidates.append(lo_dir / "program" / "soffice.com")
+            candidates.append(lo_dir / "program" / "soffice.exe")
+            candidates.append(lo_dir / "soffice.com")
+            candidates.append(lo_dir / "soffice.exe")
+        else:
+            candidates.append(lo_dir / "program" / "soffice")
+            candidates.append(lo_dir / "soffice")
+    if sys.platform == "darwin":
         candidates.append(Path("/Applications/LibreOffice.app/Contents/MacOS/soffice"))
 
     for name in ("soffice.com", "soffice.exe", "soffice", "libreoffice"):

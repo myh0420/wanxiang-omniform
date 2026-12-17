@@ -42,6 +42,16 @@ def test_archive_folder_targets():
     assert {"zip", "7z", "tar", "tar.gz", "tar.xz"} <= exts
 
 
+def test_paths_home_override_and_tool_roots(tmp_path, monkeypatch):
+    import paths
+
+    monkeypatch.setenv("OMNIFORM_HOME", str(tmp_path))
+    assert paths._writable_root(Path("ignored")) == tmp_path.resolve()
+    roots = paths.tool_roots()
+    assert roots[0] == paths.BASE_ROOT
+    assert len(roots) == len(set(roots))
+
+
 def test_engine_manager_missing_and_metadata(tmp_path):
     spec = EngineSpec("libreoffice", "LibreOffice", "test", "https://example.invalid/x.msi",
                       "0" * 64, "x.msi", 1)

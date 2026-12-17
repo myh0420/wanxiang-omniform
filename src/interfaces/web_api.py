@@ -95,6 +95,8 @@ def output_root() -> Path:
 
 def engine_status() -> list[dict]:
     """检查外部引擎是否就位（只看路径，不启动进程，避免设置页卡住）。"""
+    from paths import tool_roots
+
     def probe(env_key: str, *candidates: Path, label: str) -> dict:
         env = os.environ.get(env_key)
         if env and Path(env).exists():
@@ -104,11 +106,14 @@ def engine_status() -> list[dict]:
                 return {"name": label, "path": str(cand), "ready": True, "source": "bundled"}
         return {"name": label, "path": "", "ready": False, "source": "missing"}
 
+    roots = tool_roots()
+    ffmpeg = [root / "tools" / "ffmpeg" / "ffmpeg.exe" for root in roots]
+    ffmpeg += [root / "tools" / "ffmpeg" / "ffmpeg" for root in roots]
+    unrar = [root / "tools" / "unrar" / "UnRAR.exe" for root in roots]
+    unrar += [root / "tools" / "unrar" / "unrar" for root in roots]
     return [
-        probe("FFMPEG_PATH", ROOT / "tools" / "ffmpeg" / "ffmpeg.exe",
-              ROOT / "tools" / "ffmpeg" / "ffmpeg", label="FFmpeg"),
-        probe("UNRAR_PATH", ROOT / "tools" / "unrar" / "UnRAR.exe",
-              ROOT / "tools" / "unrar" / "unrar", label="UnRAR"),
+        probe("FFMPEG_PATH", *ffmpeg, label="FFmpeg"),
+        probe("UNRAR_PATH", *unrar, label="UnRAR"),
         ENGINE_MANAGER.status(),
     ]
 

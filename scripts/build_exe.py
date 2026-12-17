@@ -14,6 +14,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT / "packaging" / "omniform.spec"
 DIST = ROOT / "dist" / "OmniForm"
+EXE = "OmniForm.exe" if os.name == "nt" else "OmniForm"
+CLI_EXE = "OmniForm-cli.exe" if os.name == "nt" else "OmniForm-cli"
+
+sys.path.insert(0, str(ROOT / "src"))
+from version import __version__  # noqa: E402
 
 # Windows CI 控制台可能是 cp1252，中文进度会直接抛 UnicodeEncodeError。
 for _stream in (sys.stdout, sys.stderr):
@@ -21,6 +26,73 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
     except (AttributeError, ValueError):
         pass
+
+
+def _copy_tools(dest_root: Path) -> None:
+    """复制 tools/，跳过按需下载的 LibreOffice 大件。"""
+    src = ROOT / "tools"
+    if not src.exists():
+        return
+    dest = dest_root / "tools"
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    for child in src.iterdir():
+        if (child.name == "libreoffice"
+                or child.name.startswith(".libreoffice-")
+                or child.name.startswith("lo-broken")):
+            continue
+        target = dest / child.name
+        if child.is_dir():
+            shutil.copytree(child, target)
+        else:
+            shutil.copy2(child, target)
+
+
+def _copy_docs(dest_root: Path) -> None:
+    for name in ("README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+        src = ROOT / name
+        if src.exists():
+            shutil.copy2(src, dest_root / name)
+
+
+def _make_macos_app() -> Path:
+    """把 onedir 目录包成最小可用的 `.app`，不依赖 PyInstaller BUNDLE。
+
+    `Contents/MacOS` 里保留可执行文件、_internal 与 tools；`paths.py` 会把
+    可写数据放到 ~/Library/Application Support/OmniForm，避免写应用包。
+    """
+    app = ROOT / "dist" / "OmniForm.app"
+    contents = app / "Contents"
+    macos = contents / "MacOS"
+    resources = contents / "Resources"
+    if app.exists():
+        shutil.rmtree(app)
+    macos.mkdir(parents=True, exist_ok=True)
+    resources.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(DIST), str(macos))
+    _copy_docs(resources)
+    plist = f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" \
+"http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+  <key>CFBundleDisplayName</key><string>万象 OmniForm</string>
+  <key>CFBundleExecutable</key><string>OmniForm</string>
+  <key>CFBundleIdentifier</key><string>com.myh0420.omniform</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>OmniForm</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>{__version__}</string>
+  <key>CFBundleVersion</key><string>{__version__}</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+"""
+    (contents / "Info.plist").write_text(plist, encoding="utf-8")
+    return app
 
 
 def main() -> int:
@@ -55,20 +127,7 @@ def main() -> int:
             continue
         dest = DIST / name
         if name == "tools":
-            # LibreOffice 约 1.6GB，不再随包分发；首次使用时由设置页按需下载
-            if dest.exists():
-                shutil.rmtree(dest)
-            dest.mkdir(parents=True, exist_ok=True)
-            for child in src.iterdir():
-                if (child.name == "libreoffice"
-                        or child.name.startswith(".libreoffice-")
-                        or child.name.startswith("lo-broken")):
-                    continue
-                target = dest / child.name
-                if child.is_dir():
-                    shutil.copytree(child, target)
-                else:
-                    shutil.copy2(child, target)
+            _copy_tools(DIST)
         elif src.is_dir():
             if dest.exists():
                 shutil.rmtree(dest)
@@ -76,9 +135,18 @@ def main() -> int:
         else:
             shutil.copy2(src, dest)
     (DIST / "data" / "output").mkdir(parents=True, exist_ok=True)
+
+    if sys.platform == "darwin":
+        app = _make_macos_app()
+        print(f"\n完成：{app}")
+        print("双击 OmniForm.app 开桌面版；也可运行 Contents/MacOS/OmniForm --web")
+        print(f"命令行使用 Contents/MacOS/{CLI_EXE}（convert / targets / watch）。")
+        print("用户数据写在 ~/Library/Application Support/OmniForm。")
+        return 0
+
     print(f"\n完成：{DIST}")
-    print("双击 OmniForm.exe 开桌面版；或用 OmniForm.exe --web --port 8766 开网页版。")
-    print("命令行使用 OmniForm-cli.exe（convert / targets / watch）。")
+    print(f"运行 {EXE} 开桌面版；或用 {EXE} --web --port 8766 开网页版。")
+    print(f"命令行使用 {CLI_EXE}（convert / targets / watch）。")
     print("LibreOffice 不随包分发，首次 docx → PDF 时在设置页按需下载。")
     return 0
 
