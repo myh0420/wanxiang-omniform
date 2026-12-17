@@ -62,11 +62,24 @@ def find_signtool() -> Path | None:
 
 
 def sign_installer(output: Path) -> int:
-    """有证书环境变量时签名；没有证书就明确保持未签名，不伪造签名状态。"""
+    """优先用 Azure Trusted Signing；没有配置就明确保持未签名。"""
+    azure = any(os.environ.get(name, "").strip() for name in (
+        "AZURE_TRUSTED_SIGNING_ENDPOINT",
+        "AZURE_TRUSTED_SIGNING_ACCOUNT",
+        "AZURE_TRUSTED_SIGNING_PROFILE",
+        "AZURE_TRUSTED_SIGNING_DLIB",
+    ))
+    if azure:
+        cmd = [sys.executable, str(ROOT / "scripts" / "sign_windows.py"),
+               "--installer", str(output)]
+        proc = subprocess.run(cmd, text=True, encoding="utf-8",
+                              errors="replace")
+        return proc.returncode
+
     cert = os.environ.get("OMNIFORM_SIGN_CERT", "").strip()
     if not cert:
-        print("提示：当前未签名。设置 OMNIFORM_SIGN_CERT（.pfx）和可选的 "
-              "OMNIFORM_SIGN_PASSWORD 后，脚本会调用 signtool 签名。")
+        print("提示：当前未签名。配置 Azure Trusted Signing 环境变量，或设置 "
+              "OMNIFORM_SIGN_CERT（.pfx），才会调用签名。")
         return 0
     cert_path = Path(cert)
     if not cert_path.is_file():

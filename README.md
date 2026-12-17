@@ -287,7 +287,7 @@
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（137 项）
 ```
 
-七套合计 570 项（另加 20 项冒烟，共 590）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新通道另有 `tests/test_updater.py` 7 项和 `tests/test_update_api.py` 3 项，总计 601 项。文档与 Web 套件里有 8 项 `docx→PDF` 用例依赖本机 LibreOffice；LibreOffice 启动异常时这 8 项会失败，其余用例不受影响。
+七套合计 570 项（另加 20 项冒烟，共 590）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 11 项、`tests/test_signature.py` 2 项和 `tests/test_update_api.py` 4 项，总计 608 项。文档与 Web 套件里有 8 项 `docx→PDF` 用例依赖本机 LibreOffice；LibreOffice 启动异常时这 8 项会失败，其余用例不受影响。
 
 ## 打包
 
@@ -296,17 +296,33 @@
 .venv\Scripts\python.exe scripts\build_installer.py
 ```
 
-产物在 `dist/OmniForm/`（onedir）和 `dist/OmniForm-Setup-1.0.0.exe`（Windows 安装器）。安装器默认按当前用户装到 `%LOCALAPPDATA%\Programs\OmniForm`，带开始菜单、可选桌面快捷方式和卸载程序；静默安装可用 `/VERYSILENT /DIR=...`。安装器构建依赖 Inno Setup 6/7 的 `ISCC.exe`，脚本会依次找 `.tools/InnoSetup/ISCC.exe`、`INNO_SETUP_ISCC` 和常见安装目录；`.tools/` 不入库。
+产物在 `dist/OmniForm/`（onedir）和 `dist/OmniForm-Setup-1.1.0.exe`（Windows 安装器）。安装器默认按当前用户装到 `%LOCALAPPDATA%\Programs\OmniForm`，带开始菜单、可选桌面快捷方式和卸载程序；静默安装可用 `/VERYSILENT /DIR=...`。安装器构建依赖 Inno Setup 6/7 的 `ISCC.exe`，脚本会依次找 `.tools/InnoSetup/ISCC.exe`、`INNO_SETUP_ISCC` 和常见安装目录；`.tools/` 不入库。
 
-更新清单由安装器生成，不上传、不执行安装器：
+更新和发布分三步：签名 → 生成清单 → 上传 GitHub Releases。
 
 ```
+rem 1. 先登录 Azure 并设置 Trusted Signing 参数（四项都必需）
+set AZURE_TRUSTED_SIGNING_ENDPOINT=https://xxx.codesigning.azure.net/
+set AZURE_TRUSTED_SIGNING_ACCOUNT=your-account
+set AZURE_TRUSTED_SIGNING_PROFILE=your-profile
+set AZURE_TRUSTED_SIGNING_DLIB=C:\path\Azure.CodeSigning.Dlib.dll
+
+rem 2. 构建安装器；检测到 Azure 变量会自动签名，并复验 Authenticode
+.venv\Scripts\python.exe scripts\build_installer.py
+
+rem 3. 生成清单并发布到公开的资产仓库
+set GITHUB_TOKEN=...
 .venv\Scripts\python.exe scripts\make_update_manifest.py ^
-  --installer dist\OmniForm-Setup-1.0.0.exe ^
-  --base-url https://example.com/omniform/ --notes "修复若干问题"
+  --installer dist\OmniForm-Setup-1.1.0.exe ^
+  --base-url https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.1.0/ ^
+  --notes "修复若干问题"
+.venv\Scripts\python.exe scripts\publish_release.py ^
+  --repo myh0420/wanxiang-omniform-releases --version 1.1.0
 ```
 
-输出 `dist/update.json`。把安装器和清单放到同一个 HTTPS 目录后，在 `data/config.json` 写 `"update_manifest_url": "https://example.com/omniform/update.json"`，或设置 `OMNIFORM_UPDATE_MANIFEST`；设置页会显示当前版本、检查更新并下载校验安装包。通道只做“检查 + 下载 + SHA-256 校验”，不会静默替换程序或自动运行安装器，下载后由用户双击安装。清单/安装包必须是 HTTPS，只有本机回环地址允许 HTTP 做测试；清单上限 256KB，安装包上限 2GB。
+发布仓库必须公开，否则更新器不能匿名下载；源码仓库可以保持私有。首次建仓用 `scripts/create_release_repo.py --repo myh0420/wanxiang-omniform-releases`，空仓库会由 `publish_release.py` 自动写 README 建初始提交。打包版默认清单地址是 `https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json`；也可在 `data/config.json` 写 `update_manifest_url`，或设置 `OMNIFORM_UPDATE_MANIFEST` 覆盖。清单/安装包必须是 HTTPS，只有本机回环地址允许 HTTP 做测试；清单上限 256KB，安装包上限 2GB。
+
+设置页会检查更新、下载并校验 SHA-256；安装版还会校验 Authenticode，用户确认后退出程序、静默安装并自动重启。便携版和源码运行不自动替换，只提供下载链接。当前仓库尚未配置 Azure Trusted Signing 凭据，也没有已签名安装包，因此“退出→静默安装→重启”还没有在真实签名包上跑通，不能对外宣称自动升级已上线。清单里的 `signer_thumbprint` 是审计字段，安装接口目前只验系统信任链，没有做证书指纹 pinning。
 
 `data/`、`.runtime/` 不塞进 `_internal`，运行时在 exe 同级目录；`tools/` 由构建脚本把 FFmpeg、UnRAR 复制到同级目录（LibreOffice 除外）。前端资源在 `_internal/web`。双击 `OmniForm.exe` 开桌面版，或 `OmniForm.exe --web --port 8766` 只开网页服务；命令行用 **`OmniForm-cli.exe`**（有真实控制台），支持 `convert`、`targets`、`watch`，例如 `OmniForm-cli.exe watch D:\inbox --target jpg`。桌面壳用系统分配端口，8766 被占用时不会静默连到别人的服务。
 

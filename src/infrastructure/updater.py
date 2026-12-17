@@ -12,8 +12,13 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import time
 import urllib.request
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -22,6 +27,7 @@ MAX_MANIFEST_BYTES = 256 * 1024
 MAX_INSTALLER_BYTES = 2 * 1024 * 1024 * 1024
 VERSION_RE = re.compile(r"^\d+(?:\.\d+){0,3}$")
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+THUMBPRINT_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -40,6 +46,7 @@ class UpdateInfo:
     size: int
     published_at: str
     platform: str
+    signer_thumbprint: str = ""
 
 
 def version_key(value: str) -> tuple[int, int, int, int]:
@@ -102,6 +109,9 @@ def check_update(manifest_url: str, current_version: str,
     digest = str(entry.get("sha256", "")).strip().lower()
     if not SHA256_RE.fullmatch(digest):
         raise UpdateError("更新清单的 sha256 必须是 64 位十六进制")
+    thumbprint = str(entry.get("signer_thumbprint", "")).strip().upper()
+    if thumbprint and not THUMBPRINT_RE.fullmatch(thumbprint):
+        raise UpdateError("更新清单的 signer_thumbprint 必须是 40 位十六进制")
     _validate_url(url, "安装包地址")
     try:
         size = int(entry.get("size"))
@@ -122,6 +132,7 @@ def check_update(manifest_url: str, current_version: str,
         size=size,
         published_at=str(data.get("published_at", "") or ""),
         platform=platform,
+        signer_thumbprint=thumbprint,
     )
 
 
@@ -192,7 +203,8 @@ def _sha256(path: Path) -> str:
 
 
 def make_manifest(version: str, installer: Path, base_url: str,
-                  notes: str = "", platform: str = "windows-x64") -> dict:
+                  notes: str = "", platform: str = "windows-x64",
+                  signer_thumbprint: str = "") -> dict:
     """构建发布清单；base_url 是安装包所在目录的公开前缀。"""
     version_key(version)
     installer = Path(installer)
@@ -201,15 +213,96 @@ def make_manifest(version: str, installer: Path, base_url: str,
     if not base_url.endswith("/"):
         base_url += "/"
     _validate_url(base_url, "发布地址")
+    thumbprint = (signer_thumbprint or "").strip().upper()
+    if thumbprint and not THUMBPRINT_RE.fullmatch(thumbprint):
+        raise UpdateError("签名证书指纹必须是 40 位十六进制")
+    entry = {
+        "url": base_url + installer.name,
+        "sha256": _sha256(installer),
+        "size": installer.stat().st_size,
+    }
+    if thumbprint:
+        entry["signer_thumbprint"] = thumbprint
     return {
         "version": version,
         "published_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "notes": notes,
-        "platforms": {
-            platform: {
-                "url": base_url + installer.name,
-                "sha256": _sha256(installer),
-                "size": installer.stat().st_size,
-            }
-        },
+        "platforms": {platform: entry},
     }
+
+
+def is_installed_build(executable: Path | None = None,
+                       frozen: bool | None = None) -> bool:
+    """只有安装版才能自动替换自身；便携版/源码运行一律不允许。"""
+    if os.name != "nt":
+        return False
+    if frozen is None:
+        frozen = bool(getattr(sys, "frozen", False))
+    if not frozen:
+        return False
+    exe = Path(executable or sys.executable)
+    return (exe.parent / "unins000.exe").is_file()
+
+
+def _ps_quote(value: str) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def spawn_update_helper(installer: Path, app_exe: Path,
+                        app_args: list[str], parent_pid: int) -> Path:
+    """启动一个脱离当前进程的 PowerShell 助手：等本进程退出→静默安装→重启。
+
+    助手脚本放系统临时目录，执行完自删。返回脚本路径，便于日志/测试。
+    """
+    installer = Path(installer)
+    app_exe = Path(app_exe)
+    if not installer.is_file():
+        raise UpdateError(f"安装包不存在：{installer}")
+    if not app_exe.is_file():
+        raise UpdateError(f"程序不存在：{app_exe}")
+    if os.name != "nt":
+        raise UpdateError("自动安装只支持 Windows")
+
+    args_json = json.dumps([str(a) for a in app_args], ensure_ascii=False)
+    script = "\n".join([
+        "$ErrorActionPreference = 'SilentlyContinue'",
+        f"$parentPid = {int(parent_pid)}",
+        "while (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) {",
+        "  Start-Sleep -Milliseconds 500",
+        "}",
+        f"$installer = {_ps_quote(str(installer))}",
+        f"$app = {_ps_quote(str(app_exe))}",
+        f"$appArgs = @({_ps_quote(args_json)} | ConvertFrom-Json)",
+        "$appDir = Split-Path -Parent $app",
+        "$log = Join-Path $env:TEMP 'omniform-update.log'",
+        "$proc = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList @(",
+        "  '/VERYSILENT', '/NORESTART', '/CLOSEAPPLICATIONS'",
+        ")",
+        "\"installer exit=$($proc.ExitCode)\" | Out-File -LiteralPath $log -Append -Encoding utf8",
+        "Start-Sleep -Milliseconds 800",
+        "if ($proc.ExitCode -ne 0) {",
+        "  Remove-Item -LiteralPath $PSCommandPath -Force",
+        "  exit $proc.ExitCode",
+        "}",
+        "if ($appArgs.Count -gt 0) {",
+        "  Start-Process -FilePath $app -ArgumentList $appArgs -WorkingDirectory $appDir",
+        "} else {",
+        "  Start-Process -FilePath $app -WorkingDirectory $appDir",
+        "}",
+        "Remove-Item -LiteralPath $PSCommandPath -Force",
+        "",
+    ])
+    path = Path(tempfile.gettempdir()) / f"omniform-update-{uuid.uuid4().hex}.ps1"
+    path.write_text(script, encoding="utf-8-sig")
+
+    powershell = shutil.which("powershell.exe") or "powershell.exe"
+    flags = 0
+    for name in ("DETACHED_PROCESS", "CREATE_NO_WINDOW"):
+        flags |= int(getattr(subprocess, name, 0))
+    subprocess.Popen(
+        [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+         "-WindowStyle", "Hidden", "-File", str(path)],
+        close_fds=True,
+        creationflags=flags,
+    )
+    return path

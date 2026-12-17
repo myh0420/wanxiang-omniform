@@ -36,8 +36,10 @@ from application.events import Events  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.engines.manager import EngineManager  # noqa: E402
 from infrastructure.updater import (  # noqa: E402
-    UpdateError, check_update, download_update,
+    UpdateError, check_update, download_update, is_installed_build,
+    spawn_update_helper,
 )
+from infrastructure.signature import SignatureError, verify_authenticode  # noqa: E402
 from version import __version__  # noqa: E402
 
 WEB_DIR = RESOURCE_ROOT / "web"        # 打包后前端在 _internal/web
@@ -105,10 +107,8 @@ def settings_view() -> dict:
         "default_output_dir": str(DEFAULT_OUTPUT_DIR),
         "language": cfg.get("language", "zh"),
         "version": __version__,
-        "update_configured": bool(
-            str(cfg.get("update_manifest_url", "")).strip()
-            or os.environ.get("OMNIFORM_UPDATE_MANIFEST", "").strip()
-        ),
+        "update_configured": bool(manifest_url(cfg)),
+        "auto_install_supported": os.name == "nt" and is_installed_build(),
         "engines": engine_status(),
         "limits": {"max_upload_mb": MAX_UPLOAD_MB},
     }
@@ -117,6 +117,29 @@ def settings_view() -> dict:
 _service = None
 _service_lock = threading.Lock()
 _update_lock = threading.Lock()
+_installing = False
+
+# 打包版默认从公开 Release 仓库检查更新；源码运行不写死，避免误触发。
+BUILTIN_UPDATE_MANIFEST = (
+    "https://github.com/myh0420/wanxiang-omniform-releases/"
+    "releases/latest/download/update.json"
+)
+
+
+def manifest_url(cfg: dict | None = None) -> str:
+    cfg = cfg if cfg is not None else get_config()
+    explicit = str(cfg.get("update_manifest_url", "")).strip()
+    if explicit:
+        return explicit
+    env = os.environ.get("OMNIFORM_UPDATE_MANIFEST", "").strip()
+    if env:
+        return env
+    return BUILTIN_UPDATE_MANIFEST if getattr(sys, "frozen", False) else ""
+
+
+def _exit_process() -> None:
+    """安装助手已接管；硬退出，避免桌面壳或后台线程拖住旧进程。"""
+    os._exit(0)
 
 
 def _safe_rmtree(raw, roots) -> None:
@@ -659,9 +682,7 @@ class APIHandler(BaseHTTPRequestHandler):
         self._json(200, {"presets": presets})
 
     def _update_info(self):
-        cfg = get_config()
-        url = str(cfg.get("update_manifest_url", "")
-                  or os.environ.get("OMNIFORM_UPDATE_MANIFEST", "")).strip()
+        url = manifest_url()
         if not url:
             raise UpdateError("未配置更新源：请在 data/config.json 设置 "
                               "update_manifest_url，或设置 OMNIFORM_UPDATE_MANIFEST")
@@ -704,6 +725,57 @@ class APIHandler(BaseHTTPRequestHandler):
             "size": path.stat().st_size,
             "sha256": info.sha256,
         })
+
+    def _api_update_install(self) -> None:
+        """确认后静默安装并重启；只允许安装版 + 已签名安装包。"""
+        global _installing
+        try:
+            data = self._read_json()
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._json(400, {"error": f"请求解析失败：{exc}"})
+            return
+        if data.get("confirm") is not True:
+            self._json(400, {"error": "需要明确确认后才能安装更新"})
+            return
+        if not is_installed_build():
+            self._json(409, {"error": "当前是便携版或源码运行，不能自动替换；"
+                                      "请手动运行下载好的安装包"})
+            return
+        if _installing:
+            self._json(409, {"error": "已有安装任务在进行中"})
+            return
+        try:
+            info = self._update_info()
+            requested = str(data.get("version") or "").strip()
+            if requested and requested != info.latest_version:
+                self._json(409, {"error": "更新清单已变化，请重新检查更新"})
+                return
+            if not info.available:
+                self._json(409, {"error": "当前已是最新版本"})
+                return
+            with _update_lock:
+                installer = download_update(info, UPDATE_ROOT)
+            signature = verify_authenticode(installer)
+        except (UpdateError, SignatureError, OSError) as exc:
+            self._json(400, {"error": str(exc)})
+            return
+        if not signature.valid:
+            detail = f"（{signature.status} {signature.detail}）" if signature.detail else ""
+            self._json(400, {"error": f"安装包未通过签名校验，已拒绝自动安装{detail}"})
+            return
+
+        _installing = True
+        try:
+            spawn_update_helper(installer, Path(sys.executable),
+                                list(sys.argv[1:]), os.getpid())
+        except (UpdateError, OSError) as exc:
+            _installing = False
+            self._json(500, {"error": f"启动安装助手失败：{exc}"})
+            return
+        self._json(202, {"ok": True, "restarting": True,
+                         "version": info.latest_version})
+        self.wfile.flush()
+        threading.Timer(2.0, _exit_process).start()
 
     def _api_update_file(self, query: str) -> None:
         name = parse_qs(query).get("name", [""])[0]
@@ -779,6 +851,9 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/update/download":
             self._api_update_download()
+            return
+        if parsed.path == "/api/update/install":
+            self._api_update_install()
             return
         if parsed.path == "/api/cancel":
             self._api_cancel(parsed.query)

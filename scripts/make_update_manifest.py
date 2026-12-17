@@ -30,12 +30,15 @@ def main() -> int:
     parser.add_argument("--version", default=__version__)
     parser.add_argument("--notes", default="")
     parser.add_argument("--platform", default="windows-x64")
+    parser.add_argument("--signer-thumbprint", default="",
+                        help="可选：签名证书 SHA-1 指纹，写入清单供审计")
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / "update.json")
     args = parser.parse_args()
 
     try:
         manifest = make_manifest(args.version, args.installer, args.base_url,
-                                 notes=args.notes, platform=args.platform)
+                                 notes=args.notes, platform=args.platform,
+                                 signer_thumbprint=args.signer_thumbprint)
     except UpdateError as exc:
         print(f"生成失败：{exc}")
         return 1

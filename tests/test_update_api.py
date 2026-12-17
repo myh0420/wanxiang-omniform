@@ -7,6 +7,7 @@ import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import interfaces.web_api as wa
+from infrastructure.signature import SignatureInfo
 from infrastructure.updater import UpdateInfo, make_manifest
 
 
@@ -20,7 +21,7 @@ def _info(tmp_path, available=True):
     installer = tmp_path / "OmniForm-Setup-1.2.0.exe"
     installer.write_bytes(b"new-installer")
     return UpdateInfo(
-        current_version="1.0.0", latest_version="1.2.0", available=available,
+        current_version=wa.__version__, latest_version="1.2.0", available=available,
         notes="更新说明", url="https://example.com/OmniForm-Setup-1.2.0.exe",
         sha256="a" * 64, size=installer.stat().st_size,
         published_at="2026-12-17T00:00:00Z", platform="windows-x64",
@@ -110,6 +111,53 @@ def test_update_api_with_real_manifest(tmp_path, monkeypatch):
         srv.server_close()
         static.shutdown()
         static.server_close()
+
+
+def test_update_install_requires_confirmation_and_signature(tmp_path, monkeypatch):
+    info = _info(tmp_path)
+    installer = tmp_path / "OmniForm-Setup-1.2.0.exe"
+    calls = []
+    monkeypatch.setattr(wa, "get_config",
+                        lambda: {"update_manifest_url": "https://example.com/update.json"})
+    monkeypatch.setattr(wa, "check_update", lambda *a, **k: info)
+    monkeypatch.setattr(wa, "download_update", lambda inf, dest: installer)
+    monkeypatch.setattr(wa, "is_installed_build", lambda: True)
+    monkeypatch.setattr(wa, "spawn_update_helper",
+                        lambda *a, **k: calls.append((a, k)))
+    monkeypatch.setattr(wa, "_exit_process", lambda: None)
+    monkeypatch.setattr(wa, "verify_authenticode",
+                        lambda path: SignatureInfo("NotSigned", "0x800B0100"))
+    wa._installing = False
+
+    srv = wa.create_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    try:
+        body = json.dumps({"confirm": True, "version": "1.2.0"}).encode()
+        conn.request("POST", "/api/update/install", body=body,
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        assert resp.status == 400
+        assert "签名" in json.loads(resp.read())["error"]
+        assert not calls
+
+        conn.request("POST", "/api/update/install", body=b"{}",
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        assert resp.status == 400 and "确认" in json.loads(resp.read())["error"]
+
+        monkeypatch.setattr(wa, "verify_authenticode",
+                            lambda path: SignatureInfo("Valid"))
+        conn.request("POST", "/api/update/install", body=body,
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        assert resp.status == 202 and json.loads(resp.read())["restarting"]
+        assert calls
+    finally:
+        wa._installing = False
+        conn.close()
+        srv.shutdown()
+        srv.server_close()
 
 
 def test_update_api_reports_missing_source(tmp_path, monkeypatch):

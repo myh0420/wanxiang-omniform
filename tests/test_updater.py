@@ -8,8 +8,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from infrastructure import updater
 from infrastructure.updater import (
-    UpdateError, check_update, download_update, make_manifest, version_key,
+    UpdateError, check_update, download_update, is_installed_build,
+    make_manifest, spawn_update_helper, version_key,
 )
 
 
@@ -111,3 +113,52 @@ def test_download_rejects_declared_size_mismatch(update_server, tmp_path):
 
     with pytest.raises(UpdateError, match="大小"):
         download_update(too_small, tmp_path / "downloads")
+
+
+def test_manifest_carries_signer_thumbprint(update_server):
+    root, base_url = update_server
+    installer = root / "OmniForm-Setup-1.2.0.exe"
+    installer.write_bytes(b"installer-bytes")
+    thumb = "A" * 40
+    manifest = make_manifest("1.2.0", installer, base_url,
+                             signer_thumbprint=thumb)
+    assert manifest["platforms"]["windows-x64"]["signer_thumbprint"] == thumb
+    (root / "update.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert check_update(base_url + "update.json", "1.0.0").signer_thumbprint == thumb
+
+
+def test_manifest_rejects_bad_signer_thumbprint(update_server):
+    root, base_url = update_server
+    installer = root / "OmniForm-Setup-1.2.0.exe"
+    installer.write_bytes(b"installer-bytes")
+    with pytest.raises(UpdateError, match="指纹"):
+        make_manifest("1.2.0", installer, base_url, signer_thumbprint="xyz")
+
+
+def test_is_installed_build_requires_uninstaller(tmp_path):
+    exe = tmp_path / "OmniForm.exe"
+    exe.write_bytes(b"exe")
+    assert not is_installed_build(exe, frozen=True)
+    (tmp_path / "unins000.exe").write_bytes(b"unins")
+    assert is_installed_build(exe, frozen=True)
+    assert not is_installed_build(exe, frozen=False)
+
+
+def test_spawn_update_helper_writes_wait_install_restart(tmp_path, monkeypatch):
+    installer = tmp_path / "OmniForm-Setup-1.2.0.exe"
+    app = tmp_path / "OmniForm.exe"
+    installer.write_bytes(b"installer")
+    app.write_bytes(b"app")
+    calls = []
+    monkeypatch.setattr(updater.subprocess, "Popen", lambda *a, **k: calls.append((a, k)))
+
+    script = spawn_update_helper(installer, app, ["--web", "--port", "8786"], 1234)
+    try:
+        text = script.read_text(encoding="utf-8-sig")
+        assert "while (Get-Process -Id $parentPid" in text
+        assert "'/VERYSILENT', '/NORESTART', '/CLOSEAPPLICATIONS'" in text
+        assert '"--web", "--port", "8786"' in text
+        assert str(app).replace("'", "''") in text
+        assert calls
+    finally:
+        script.unlink(missing_ok=True)

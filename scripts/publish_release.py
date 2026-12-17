@@ -1,0 +1,218 @@
+"""把已签名安装器和 update.json 发布到 GitHub Releases。
+
+发布仓库必须公开，否则更新器无法匿名下载。源码仓库可以保持私有。
+
+用法：
+    set GITHUB_TOKEN=...
+    python scripts/publish_release.py --repo myh0420/wanxiang-omniform-releases
+
+默认读取 dist/OmniForm-Setup-<版本>.exe，生成并上传 update.json。
+未通过 Authenticode 校验的安装包会被拒绝；仅本地演练时可加 --allow-unsigned --dry-run。
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import http.client
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from infrastructure.signature import SignatureError, verify_authenticode  # noqa: E402
+from infrastructure.updater import make_manifest  # noqa: E402
+from version import __version__  # noqa: E402
+
+API = "https://api.github.com"
+UA = "OmniForm-Release/1.0"
+
+
+class ReleaseError(RuntimeError):
+    pass
+
+
+def _request(method: str, url: str, token: str, data: bytes | None = None,
+             content_type: str = "application/json") -> dict:
+    headers = {
+        "Authorization": f"token {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": UA,
+    }
+    if data is not None:
+        headers["Content-Type"] = content_type
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", "replace")[:500]
+        raise ReleaseError(f"GitHub API {exc.code}：{body}") from exc
+    except Exception as exc:
+        raise ReleaseError(f"请求 GitHub 失败：{exc}") from exc
+    return json.loads(raw) if raw else {}
+
+
+def _upload(url: str, token: str, path: Path,
+            content_type: str = "application/octet-stream") -> dict:
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname:
+        raise ReleaseError(f"上传地址必须是 HTTPS：{url}")
+    target = parts.path + (f"?{parts.query}" if parts.query else "")
+    size = path.stat().st_size
+    conn = http.client.HTTPSConnection(parts.hostname, parts.port, timeout=600)
+    try:
+        conn.putrequest("POST", target)
+        for key, value in {
+            "Authorization": f"token {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": UA,
+            "Content-Type": content_type,
+            "Content-Length": str(size),
+        }.items():
+            conn.putheader(key, value)
+        conn.endheaders()
+        with path.open("rb") as src:
+            while True:
+                chunk = src.read(1024 * 1024)
+                if not chunk:
+                    break
+                conn.send(chunk)
+        resp = conn.getresponse()
+        raw = resp.read()
+        if resp.status >= 400:
+            raise ReleaseError(
+                f"上传 {path.name} 失败（{resp.status}）："
+                f"{raw.decode('utf-8', 'replace')[:500]}")
+        return json.loads(raw or b"{}")
+    except (OSError, http.client.HTTPException) as exc:
+        raise ReleaseError(f"上传 {path.name} 失败：{exc}") from exc
+    finally:
+        conn.close()
+
+
+def _release_by_tag(repo: str, tag: str, token: str) -> dict | None:
+    try:
+        return _request("GET", f"{API}/repos/{repo}/releases/tags/{tag}", token)
+    except ReleaseError:
+        return None
+
+
+def _ensure_readme(repo: str, token: str) -> None:
+    """空仓库没有默认分支，Release 会创建失败；先写一个 README 建初始提交。"""
+    try:
+        _request("GET", f"{API}/repos/{repo}/contents/README.md", token)
+        return
+    except ReleaseError:
+        pass
+    text = "# 万象 OmniForm 发布仓库\n\n这里只存放安装包与 update.json，源码在私有仓库。\n"
+    payload = json.dumps({
+        "message": "chore: 初始化发布仓库",
+        "content": base64.b64encode(text.encode("utf-8")).decode("ascii"),
+    }).encode("utf-8")
+    _request("PUT", f"{API}/repos/{repo}/contents/README.md", token, payload)
+    print("已初始化发布仓库 README")
+
+
+def _delete_asset(repo: str, release: dict, name: str, token: str) -> None:
+    for asset in release.get("assets", []):
+        if asset.get("name") == name:
+            _request("DELETE", f"{API}/repos/{repo}/releases/assets/{asset['id']}", token)
+
+
+def publish(repo: str, tag: str, installer: Path, manifest: Path,
+            notes: str, token: str) -> dict:
+    _ensure_readme(repo, token)
+    release = _release_by_tag(repo, tag, token)
+    if release is None:
+        payload = json.dumps({
+            "tag_name": tag,
+            "name": f"万象 OmniForm {tag.lstrip('v')}",
+            "body": notes,
+            "draft": False,
+            "prerelease": False,
+        }).encode("utf-8")
+        release = _request("POST", f"{API}/repos/{repo}/releases", token, payload)
+    else:
+        print(f"复用已有 Release：{tag}")
+
+    upload_url = release["upload_url"].split("{", 1)[0]
+    for path, ctype in ((installer, "application/octet-stream"),
+                        (manifest, "application/json")):
+        _delete_asset(repo, release, path.name, token)
+        _upload(f"{upload_url}?name={urllib.parse.quote(path.name)}",
+                token, path, ctype)
+        print(f"已上传：{path.name}")
+
+    time.sleep(0.5)
+    return release
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="发布到 GitHub Releases")
+    parser.add_argument("--repo", default="myh0420/wanxiang-omniform-releases")
+    parser.add_argument("--version", default=__version__)
+    parser.add_argument("--tag", default="")
+    parser.add_argument("--installer", type=Path, default=None)
+    parser.add_argument("--notes", default="")
+    parser.add_argument("--output", type=Path, default=ROOT / "dist" / "update.json")
+    parser.add_argument("--allow-unsigned", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+
+    version = args.version
+    tag = args.tag or f"v{version}"
+    installer = args.installer or (ROOT / "dist" / f"OmniForm-Setup-{version}.exe")
+    if not installer.is_file():
+        print(f"安装包不存在：{installer}")
+        return 2
+
+    try:
+        sig = verify_authenticode(installer)
+    except SignatureError as exc:
+        print(f"签名校验失败：{exc}")
+        return 3
+    if not sig.valid and not args.allow_unsigned:
+        print(f"安装包未通过签名校验（{sig.status}），拒绝发布。")
+        print("先运行 scripts/sign_windows.py；仅本地演练可加 --allow-unsigned --dry-run。")
+        return 4
+    if not sig.valid:
+        print(f"警告：安装包未签名（{sig.status}），仅允许本地演练。")
+
+    base_url = f"https://github.com/{args.repo}/releases/download/{tag}/"
+    manifest = make_manifest(version, installer, base_url, notes=args.notes,
+                             platform="windows-x64")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(manifest, ensure_ascii=False, indent=2),
+                           encoding="utf-8")
+    print(f"清单已生成：{args.output}")
+    print(f"清单地址：https://github.com/{args.repo}/releases/latest/download/update.json")
+
+    if args.dry_run:
+        print("dry-run：不创建 Release，不上传文件。")
+        return 0
+
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not token:
+        print("缺少 GITHUB_TOKEN；需要 release 仓库的 Contents: Read and write 权限。")
+        return 2
+    try:
+        release = publish(args.repo, tag, installer, args.output,
+                          args.notes or f"万象 OmniForm {version}", token)
+    except ReleaseError as exc:
+        print(str(exc))
+        return 5
+    print(f"发布完成：{release.get('html_url', '')}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
