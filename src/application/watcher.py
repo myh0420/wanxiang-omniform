@@ -39,7 +39,7 @@ class FolderWatcher:
         self._known: dict[Path, tuple[int, int]] = {}
         self._pending: dict[Path, tuple[tuple[int, int], float]] = {}
 
-        saved = self._load_state()
+        saved = {} if include_existing else self._load_state()
         if saved:
             self._known = saved
         elif not include_existing:

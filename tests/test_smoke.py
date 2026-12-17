@@ -97,6 +97,21 @@ def test_folder_watcher_state_survives_restart(tmp_path):
     second.mark_processed(new)
 
 
+def test_folder_watcher_include_existing_ignores_state(tmp_path):
+    root = tmp_path / "in"
+    root.mkdir()
+    old = root / "old.png"
+    old.write_bytes(b"old")
+    state = tmp_path / "state.json"
+    first = FolderWatcher(root, settle=0, state_path=state)
+    assert first.poll() == []
+    first.mark_processed(old)
+
+    again = FolderWatcher(root, settle=0, include_existing=True, state_path=state)
+    assert again.poll() == []
+    assert again.poll() == [old]
+
+
 def test_folder_watcher_non_recursive(tmp_path):
     root = tmp_path / "in"
     sub = root / "sub"
