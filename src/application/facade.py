@@ -22,13 +22,16 @@ class ConversionService:
 
     def __init__(self, detector: Detector, registry: ConverterRegistry,
                  bus: EventBus, max_workers: int = 4,
-                 max_jobs: int = 0, storage=None) -> None:
+                 max_jobs: int = 0, storage=None, max_hops: int = 3,
+                 job_retries: int = 1, retry_delay: float = 0.5) -> None:
         self.detector = detector
         self.registry = registry
         self.bus = bus
         self.storage = storage          # 输出目录的持有者，设置页改目录时直接改它
-        self.queue = JobQueue(registry, bus, detector, max_workers, max_jobs)
-        self.planner = RoutePlanner(registry)
+        self.queue = JobQueue(registry, bus, detector, max_workers, max_jobs,
+                              retry_attempts=job_retries,
+                              retry_delay=retry_delay)
+        self.planner = RoutePlanner(registry, max_hops=min(8, max(1, int(max_hops))))
         self._rejected: dict[str, Job] = {}
 
     # 统一转换入口：普通格式 sources 一项，压缩多项/目录

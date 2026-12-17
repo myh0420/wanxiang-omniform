@@ -151,6 +151,10 @@ def job_view(svc, job_id: str) -> dict | None:
         "is_dir": bool(out is not None and out.is_dir()),
         "error": job.error if status == "failed" else None,
         "canceled": status == "failed" and job.error == "已取消",
+        # 服务端自动重试：attempt 为当前第几次执行，retrying 只在重试等待/执行中为 True
+        "attempt": job.attempt,
+        "max_attempts": job.max_attempts,
+        "retrying": status == "running" and (job.attempt > 1 or bool(job.error)),
         # 只有音视频引擎接入了取消点；其他域任务通常秒级完成，界面不显示取消按钮
         "cancelable": job.target_format.category == MEDIA,
     }

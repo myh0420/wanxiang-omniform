@@ -18,13 +18,36 @@ _DOMAIN_POOLS = {
 }
 
 
+# 只自动重试“换一次就可能好”的错误：引擎锁、临时占用、超时。
+# 文件损坏、密码错误、格式不支持等确定性失败重试只会拖慢终态。
+_TRANSIENT_ERRORS = (
+    "正被其他任务占用",
+    "资源忙",
+    "另一个程序",
+    "文件被占用",
+    "拒绝访问",
+    "permission denied",
+    "being used",
+    "temporarily",
+    "timeout",
+    "timed out",
+    "超时",
+    "稍后重试",
+    "锁定",
+)
+
+
 class JobQueue:
     def __init__(self, registry, bus: EventBus, detector, max_workers: int = 4,
-                 max_jobs: int = 0) -> None:
+                 max_jobs: int = 0, retry_attempts: int = 1,
+                 retry_delay: float = 0.5, retry_max_delay: float = 4.0) -> None:
         self.registry = registry
         self.bus = bus
         self.detector = detector
         self.max_jobs = max_jobs        # 0 = 不限制（CLI 批量需要回查每个任务）
+        self.retry_attempts = max(0, int(retry_attempts))
+        self.retry_delay = max(0.0, float(retry_delay))
+        self.retry_max_delay = max(self.retry_delay, float(retry_max_delay))
         self._pools: dict[str, ThreadPoolExecutor] = {
             category: ThreadPoolExecutor(max_workers=size,
                                          thread_name_prefix=category[:4])
@@ -41,6 +64,7 @@ class JobQueue:
         with self._lock:
             self._seq += 1
             jid = f"job-{self._seq}"
+            job.max_attempts = 1 + self.retry_attempts
             self._jobs[jid] = job
             self._prune_locked()
         self.bus.emit(Events.QUEUED, job_id=jid, job=job)
@@ -48,6 +72,16 @@ class JobQueue:
         with self._lock:
             self._futures[jid] = future
         return jid
+
+    @staticmethod
+    def _is_transient(error: str | None) -> bool:
+        text = (error or "").casefold()
+        return any(marker.casefold() in text for marker in _TRANSIENT_ERRORS)
+
+    def _retry_delay_for(self, attempt: int) -> float:
+        # attempt 是刚失败的那一次（1 基）：第 1 次失败后等 base，之后指数退避
+        return min(self.retry_max_delay,
+                   self.retry_delay * (2 ** max(0, attempt - 1)))
 
     def _prune_locked(self) -> None:
         """常驻服务里清理已结束的旧任务，避免任务表无限增长。
@@ -68,11 +102,27 @@ class JobQueue:
         job.status = "running"
         self.bus.emit(Events.PROGRESS, job_id=jid, job=job, percent=0.0)
 
-        try:
-            result = converter.convert(job)
-        except Exception as exc:            # 插件抛穿时也要落一个终态，不能永远 running
-            result = Result(output=None, ok=False,
-                            error=f"{type(exc).__name__}: {exc}")
+        result: Result
+        max_attempts = max(1, job.max_attempts)
+        for attempt in range(1, max_attempts + 1):
+            job.attempt = attempt
+            try:
+                result = converter.convert(job)
+            except Exception as exc:            # 插件抛穿时也要落一个终态，不能永远 running
+                result = Result(output=None, ok=False,
+                                error=f"{type(exc).__name__}: {exc}")
+            if result.ok or attempt >= max_attempts:
+                break
+            if not self._is_transient(result.error):
+                break
+
+            delay = self._retry_delay_for(attempt)
+            job.error = result.error
+            self.bus.emit(Events.RETRY, job_id=jid, job=job,
+                          attempt=attempt, max_attempts=max_attempts,
+                          delay=delay, error=result.error)
+            if delay:
+                time.sleep(delay)
 
         # 转换引擎内部可能已更新进度，这里兜底到 100 或 0
         percent = 100.0 if result.ok else job.progress
@@ -81,6 +131,7 @@ class JobQueue:
         if result.ok:
             job.status = "done"
             job.output = result.output
+            job.error = None
             self.bus.emit(Events.DONE, job_id=jid, job=job, result=result)
         else:
             job.status = "failed"

@@ -2,7 +2,7 @@
 
 背景：插件只声明"我能把 A 转成 B"这一条边，真实需求里经常需要
 A → B → C（例如 PDF → docx → Markdown）。这里用宽度优先搜索找最短
-路径，最多 3 跳；直连永远优先，找不到直连才考虑中转。
+路径，默认最多 3 跳（可由配置/CLI 调整 1–8）；直连永远优先，找不到直连才考虑中转。
 """
 from __future__ import annotations
 
@@ -145,7 +145,12 @@ class RoutePlanner:
 
     def extra_targets(self, src: Format,
                       direct: list[Format]) -> list[Format]:
-        """列出"需要中转、但终点与源同域"的目标，避免把界面塞满怪路由。"""
+        """列出"需要中转、但终点与源同域"的目标，避免把界面塞满怪路由。
+
+        界面只展示两跳目标；max_hops=1 时连两跳也不展示。
+        """
+        if self.max_hops < 2:
+            return []
         seen = {_key(f) for f in direct}
         seen.add(_key(src))
         out: list[Format] = []

@@ -9,7 +9,6 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-import time
 
 
 # 五类格式域
@@ -53,6 +52,8 @@ class Job:
     progress: float = 0.0
     output: Path | None = None
     error: str | None = None
+    attempt: int = 0              # 当前第几次执行（1 基；服务端自动重试用）
+    max_attempts: int = 1
     created_at: float = field(default_factory=time.time)
     finished_at: float | None = None
 

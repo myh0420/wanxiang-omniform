@@ -45,3 +45,4 @@ class Events:
     DONE = "job.done"
     FAILED = "job.failed"
     QUEUED = "job.queued"
+    RETRY = "job.retry"

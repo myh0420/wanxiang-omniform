@@ -197,9 +197,17 @@ def _mark_output(watcher: FolderWatcher, output: Path | None) -> None:
         pass
 
 
+def _service_from_args(args):
+    """CLI 统一组装入口：允许临时覆盖配置里的重试次数和路由跳数。"""
+    return build_service(
+        job_retries=getattr(args, "job_retries", None),
+        max_hops=getattr(args, "max_hops", None),
+    )
+
+
 def cmd_watch(args) -> None:
     specs, interval, settle = _watch_specs(args)
-    svc = build_service()
+    svc = _service_from_args(args)
     state_path = None if args.dry_run else (
         Path(args.state).expanduser() if args.state else BASE_ROOT / "data" / "watch-state.json"
     )
@@ -302,7 +310,7 @@ def cmd_watch(args) -> None:
 
 
 def cmd_targets(args) -> None:
-    svc = build_service()
+    svc = _service_from_args(args)
     src = Path(args.file)
     if not src.exists():
         print(f"文件不存在：{src}")
@@ -322,7 +330,7 @@ def cmd_targets(args) -> None:
 
 
 def cmd_convert(args) -> None:
-    svc = build_service()
+    svc = _service_from_args(args)
     sources = [Path(p) for p in args.files]
 
     missing = [str(p) for p in sources if not p.exists()]
@@ -396,11 +404,17 @@ def main() -> None:
 
     p_targets = sub.add_parser("targets", help="查看文件可转换的目标格式")
     p_targets.add_argument("file", help="源文件路径")
+    p_targets.add_argument("--max-hops", type=int, default=None,
+                           help="路由最多几跳（默认读配置，缺省 3）")
     p_targets.set_defaults(func=cmd_targets)
 
     p_conv = sub.add_parser("convert", help="转换文件")
     p_conv.add_argument("files", nargs="+", help="源文件（可多个）")
     p_conv.add_argument("target", help="目标格式，如 webp")
+    p_conv.add_argument("--max-hops", type=int, default=None,
+                        help="路由最多几跳（默认读配置，缺省 3）")
+    p_conv.add_argument("--job-retries", type=int, default=None,
+                        help="瞬时失败自动重试次数（默认读配置，缺省 1）")
     p_conv.add_argument("-q", "--quality", type=int, default=85, help="质量 1-100")
     p_conv.add_argument(
         "--profile", default="compat",
@@ -482,6 +496,10 @@ def main() -> None:
                          help="文件稳定等待秒数，默认 2")
     p_watch.add_argument("--state", default=None,
                          help="监听状态文件，默认 data/watch-state.json")
+    p_watch.add_argument("--max-hops", type=int, default=None,
+                         help="路由最多几跳（默认读配置，缺省 3）")
+    p_watch.add_argument("--job-retries", type=int, default=None,
+                         help="单个任务瞬时失败自动重试次数（默认读配置，缺省 1）")
     p_watch.add_argument("--retries", type=int, default=3,
                          help="单个文件失败后的最大重试次数，默认 3")
     p_watch.add_argument("--retry-delay", type=float, default=5.0,

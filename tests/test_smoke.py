@@ -13,7 +13,9 @@ from pathlib import Path
 from PIL import Image
 
 from bootstrap import build_service
-from domain.model import DATA, IMAGE, Format
+from domain.model import DATA, IMAGE, Format, Job, Result
+from application.events import EventBus
+from application.queue import JobQueue
 from infrastructure.engines.manager import EngineManager, EngineSpec, find_soffice, sha256_file
 from infrastructure.storage import OutputStorage
 from application.watcher import FolderWatcher
@@ -228,3 +230,79 @@ def test_output_storage_reserves_names_for_concurrent_jobs(tmp_path):
     p = storage.plan_output(src, "jpg")
     storage.release_reservation(p)
     assert storage.plan_output(src, "jpg").name == p.name
+
+
+def test_output_storage_os_lock_across_storage_instances(tmp_path):
+    """两个 Storage 实例模拟两个进程：OS 锁必须挡住同名输出。"""
+    src = tmp_path / "photo.jpg"
+    src.write_bytes(b"x")
+    first = OutputStorage(tmp_path / "out")
+    second = OutputStorage(tmp_path / "out")
+    p1 = first.plan_output(src, "webp")
+    p2 = second.plan_output(src, "webp")
+    assert p1.name == "photo.webp"
+    assert p2.name == "photo-1.webp"
+    first.release_reservation(p1)
+    second.release_reservation(p2)
+
+
+class _FlakyConverter:
+    """第一次返回瞬时错误，第二次成功；用于验证队列自动重试。"""
+
+    def __init__(self, output: Path, error: str = "LibreOffice 正被其他任务占用，等待超时") -> None:
+        self.output = output
+        self.error = error
+        self.calls = 0
+
+    def target_category(self) -> str:
+        return IMAGE
+
+    def supports(self, src, dst) -> bool:
+        return True
+
+    def convert(self, job):
+        self.calls += 1
+        if self.calls == 1:
+            return Result.failure(self.error)
+        self.output.write_bytes(b"ok")
+        return Result.success(self.output)
+
+
+def test_job_queue_retries_transient_failure(tmp_path):
+    flaky = _FlakyConverter(tmp_path / "retried.jpg")
+    queue = JobQueue(None, EventBus(), None, retry_attempts=1, retry_delay=0.0)
+    job = Job(sources=[tmp_path / "src.jpg"], target_format=Format("jpg", IMAGE))
+    jid = queue.submit(job, flaky)
+    queue.wait_all()
+
+    assert queue.status(jid).status == "done"
+    assert queue.status(jid).attempt == 2
+    assert queue.status(jid).max_attempts == 2
+    assert flaky.calls == 2
+
+
+def test_job_queue_does_not_retry_deterministic_failure(tmp_path):
+    flaky = _FlakyConverter(tmp_path / "not-retried.jpg", error="压缩包密码错误")
+    queue = JobQueue(None, EventBus(), None, retry_attempts=3, retry_delay=0.0)
+    job = Job(sources=[tmp_path / "src.jpg"], target_format=Format("jpg", IMAGE))
+    jid = queue.submit(job, flaky)
+    queue.wait_all()
+
+    assert queue.status(jid).status == "failed"
+    assert queue.status(jid).attempt == 1
+    assert flaky.calls == 1
+
+
+def test_route_planner_max_hops_is_configurable():
+    one_hop = build_service(max_hops=1)
+    assert one_hop.planner.plan(Format("pdf", "document"),
+                                Format("md", "document")) is None
+    assert "md" not in {t.ext for t in one_hop.targets_for_format(
+        Format("pdf", "document"))}
+    multi_hop = build_service(max_hops=3)
+    route = multi_hop.planner.plan(Format("pdf", "document"),
+                                   Format("md", "document"))
+    assert route is not None
+    assert len(route) == 2
+    assert "md" in {t.ext for t in multi_hop.targets_for_format(
+        Format("pdf", "document"))}

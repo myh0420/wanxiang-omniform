@@ -285,7 +285,8 @@ async function pollJob(tid, jid) {
       updateTaskCard(tid, 'failed', null, data.error || t('task.failed'));
       return;
     }
-    updateTaskProgress(tid, data.progress || 0, data.status);
+    updateTaskProgress(tid, data.progress || 0, data.status,
+                       data.attempt, data.max_attempts, data.retrying);
     await sleep(POLL_MS);
   }
 }
@@ -355,7 +356,8 @@ async function submitJob(tid, entries, target, savedPayload) {
       updateTaskCard(tid, 'failed', null, data.error || t('task.failed'));
       return;
     }
-    updateTaskProgress(tid, data.progress || 0, data.status);
+    updateTaskProgress(tid, data.progress || 0, data.status,
+                       data.attempt, data.max_attempts, data.retrying);
     await pollJob(tid, data.job_id);
   } catch (err) {
     updateTaskCard(tid, 'failed', null, 'Network error: ' + err.message);
@@ -445,7 +447,7 @@ function addTaskCard(id, filename, target) {
 }
 
 /* 更新进度条宽度与状态文字（status: pending / running） */
-function updateTaskProgress(id, percent, status) {
+function updateTaskProgress(id, percent, status, attempt, maxAttempts, retrying) {
   const card = $(`task-${id}`);
   const s = $(`status-${id}`);
   if (!card || !s) return;
@@ -454,10 +456,15 @@ function updateTaskProgress(id, percent, status) {
   if (fill) fill.style.width = pct + '%';
   const label = s.querySelector('span:last-child');
   if (label && s.classList.contains('running')) {
-    if (status === 'pending') label.textContent = t('task.pending');
-    else label.textContent = pct >= 1
-      ? `${t('task.running')} ${Math.round(pct)}%`
-      : t('task.running');
+    if (status === 'pending') {
+      label.textContent = t('task.pending');
+    } else if (retrying) {
+      label.textContent = `${t('task.retrying')} ${attempt || 1}/${maxAttempts || attempt || 1}`;
+    } else {
+      label.textContent = pct >= 1
+        ? `${t('task.running')} ${Math.round(pct)}%`
+        : t('task.running');
+    }
   }
 }
 

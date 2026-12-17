@@ -35,13 +35,20 @@ from plugins.data import DataConverter  # noqa: E402
 ROOT = BASE_ROOT     # 打包后是 exe 同级目录；源码运行时是仓库根
 
 
-def build_service(max_jobs: int = 0) -> ConversionService:
+def build_service(max_jobs: int = 0, job_retries: int | None = None,
+                  max_hops: int | None = None) -> ConversionService:
     """组装并返回 ConversionService。
 
     max_jobs：任务表保留上限（0 = 不限）。Web/桌面常驻服务传小值避免无限增长，
     CLI 保持默认，批量转换后仍能回查每个任务的结果。
     输出目录优先读 data/config.json 的 output_dir（设置页写入），不可用时回落到 data/output。
+    job_retries / max_hops 未显式传入时读同一个配置文件的 job_retries、max_hops。
     """
+    cfg = build_config()
+    if job_retries is None:
+        job_retries = _config_int(cfg, "job_retries", 1, 0, 5)
+    if max_hops is None:
+        max_hops = _config_int(cfg, "max_hops", 3, 1, 8)
     detector = HeaderDetector()
     storage = OutputStorage(_configured_output_dir())
     bus = EventBus()
@@ -68,7 +75,18 @@ def build_service(max_jobs: int = 0) -> ConversionService:
     registry.register(DataConverter(detector, data_engine, storage))
 
     return ConversionService(detector, registry, bus, max_jobs=max_jobs,
-                             storage=storage)
+                             storage=storage, max_hops=max_hops,
+                             job_retries=job_retries)
+
+
+def _config_int(cfg: ConfigStore, key: str, default: int,
+                low: int, high: int) -> int:
+    """读取整数配置并夹到安全范围；坏值回落默认值，不让启动失败。"""
+    try:
+        value = int(cfg.get(key, default))
+    except (TypeError, ValueError):
+        value = default
+    return min(high, max(low, value))
 
 
 def build_config() -> ConfigStore:
