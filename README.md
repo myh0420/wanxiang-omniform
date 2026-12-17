@@ -313,6 +313,7 @@ python scripts/package_portable.py
 - macOS 产物是 `dist/OmniForm.app` 和 `dist/OmniForm-1.2.1-macos-<arch>.zip`；双击 `.app` 启动，用户数据写到 `~/Library/Application Support/OmniForm`。
 - Linux 产物是 `dist/OmniForm/` 和 `dist/OmniForm-1.2.1-linux-<arch>.tar.gz`；解压后运行 `OmniForm`（桌面）或 `OmniForm --web --port 8766`（浏览器）。
 - 两个平台都会生成同名 `.sha256`。Linux 桌面壳依赖系统 GTK/WebKit；没装时用 `--web` 或 `OmniForm-cli` 仍可完成全部转换。
+- 仓库不包含 `tools/ffmpeg`、`tools/unrar` 等大件，CI 工件只验证包结构；正式分发前要在构建机放好对应平台的二进制，`build_exe.py` 会把它们复制进包。
 - macOS `.app` 和 Linux 包目前都未签名；macOS 首次打开需右键“打开”，不能绕过 Gatekeeper 的企业策略仍需正式签名。
 
 更新和发布分三步：签名 → 生成并签名清单 → 上传 GitHub Releases。
