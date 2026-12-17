@@ -20,6 +20,16 @@ _PSEUDO = {
     "pdf-range", "pdf-rotate", "pdf-images", "pdf-compress",
 }
 _ALIASES = {"jpeg": "jpg", "heif": "heic", "tif": "tiff"}
+_PSEUDO_LABELS = {
+    "unzip": "解压到文件夹",
+    "pdf-split": "每页拆分 PDF",
+    "pdf-pages": "每页转 PNG",
+    "pdf-merge": "合并 PDF",
+    "pdf-range": "提取页码范围",
+    "pdf-rotate": "旋转 PDF",
+    "pdf-images": "提取内嵌图片",
+    "pdf-compress": "压缩 PDF",
+}
 
 
 def _canon(ext: str) -> str:
@@ -67,14 +77,13 @@ class RoutePlanner:
     def _usable(self, fmt: Format) -> bool:
         return fmt.category != ARCHIVE and fmt.ext.lower() not in _PSEUDO
 
-    def plan(self, src: Format, target: Format,
-             max_hops: int | None = None) -> Route | None:
-        """返回从 src 到 target 的最短路由；直连优先。"""
+    def _search(self, src: Format, target: Format,
+                limit: int) -> Route | None:
+        """直连优先；否则在 limit 跳内做 BFS。"""
         direct = self.registry.find(src, target)
         if direct is not None:
             return Route((RouteStep(direct, src, target),))
 
-        limit = max_hops or self.max_hops
         if limit < 2 or _key(src) == _key(target):
             return None
 
@@ -99,6 +108,40 @@ class RoutePlanner:
                         best[_key(dst)] = len(new_path)
                         queue.append((dst, new_path))
         return None
+
+    def plan(self, src: Format, target: Format,
+             max_hops: int | None = None) -> Route | None:
+        """返回从 src 到 target 的最短路由；直连优先。"""
+        return self._search(src, target, max_hops or self.max_hops)
+
+    def explain(self, src: Format, target: Format,
+                max_hops: int | None = None) -> str:
+        """目标不可达时给出可执行的中文原因，而不是只报一句“不支持”。"""
+        limit = max_hops or self.max_hops
+        prefix = f"不支持 {src.ext} → {target.ext}："
+
+        direct = self.registry.find(src, target)
+        if direct is not None:
+            return f"{src.ext} → {target.ext} 可直接转换"
+
+        if _key(src) == _key(target):
+            return prefix + "源格式与目标格式相同，无需转换。"
+
+        if target.ext.lower() in _PSEUDO:
+            label = _PSEUDO_LABELS.get(target.ext.lower(), target.ext)
+            return (prefix + f"「{label}」需要特定源格式或额外参数，"
+                    "不能作为当前文件的普通转换目标。")
+
+        longer = self._search(src, target, max(limit + 3, 6))
+        if longer is not None:
+            path = longer.describe()
+            first = longer.steps[0].dst.ext
+            return (prefix + f"至少需要 {len(longer)} 跳（{path}），"
+                    f"超过当前最多 {limit} 跳；请先转换为 {first}，再继续转换为 "
+                    f"{target.ext}。")
+
+        return (prefix + f"没有可用转换路径（已检查最多 {limit} 跳）；"
+                "当前转换图缺少可串联的中间格式，或目标格式还没有对应转换器。")
 
     def extra_targets(self, src: Format,
                       direct: list[Format]) -> list[Format]:

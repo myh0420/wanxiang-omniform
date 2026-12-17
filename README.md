@@ -148,6 +148,7 @@
 
 - 文件按魔数识别，不看扩展名（改名的 docx / PDF 也能正确判断真实格式）。
 - PDF 拆分/逐页转图/页码提取/合并/提取文本/提取图片/旋转用 PyMuPDF（pdf2docx 已带），逐页处理并推进进度；加密 PDF 会提示先解除密码，失败不残留半成品目录；旋转会在页面原有 `rotation` 上累加，旋转后文字与链接仍在；压缩为无损重写，只清理未引用对象、子集化字体并压缩内容流，不改变页面内容与图片分辨率，体积未必每次都变小；提取图片按页面对象去重，同一张图在多页复用只导出一次，小于 16×16 的遮罩碎片会跳过；页码提取支持中英文逗号、顿号与空格分隔，区间倒序、0、越界都会给中文提示，重复页只取一次；扫描件没有文本层时提示需要 OCR，不产出空文件。docx 提取文本按段落顺序，表格逐行用 Tab 分隔；docx 转 Markdown 会按正文顺序输出标题、列表、粗斜体与管道表格，表格内的 `|` 会转义。
+- 多跳路由优先直连，最多 3 跳；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。未找到时错误提示会给出配置方法。
 - macOS / Linux：需系统安装 LibreOffice（macOS：`brew install --cask libreoffice`；Ubuntu/Debian：`sudo apt install libreoffice-writer`）。
@@ -231,13 +232,13 @@
 .venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端、HEIC/AVIF、合成 PDF、长边缩放、ICO（85 项）
 .venv\Scripts\python.exe tests\test_media.py     # 音视频域含多轨字幕、GIF/WebP、响度、淡入淡出、增益/限幅与截取（81 项）
 .venv\Scripts\python.exe tests\test_data.py      # 数据表格域（67 项）
-.venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码/图片/旋转/压缩、多跳路由、标题回填（108 项）
+.venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码/图片/旋转/压缩、多跳路由、标题回填、不可达原因（112 项）
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
-.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO（136 项）
+.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（138 项）
 ```
 
-七套合计 568 项（另加 3 项冒烟，共 571）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
+七套合计 574 项（另加 3 项冒烟，共 577）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
 
 ## 打包
 

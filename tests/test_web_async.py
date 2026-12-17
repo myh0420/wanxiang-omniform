@@ -981,6 +981,18 @@ if pdf_blobs:
               comp_path.name == f"{PREFIX}_压缩-压缩.pdf" and pages == 1,
               f"{comp_path.name} {pages}")
 
+print("\n=== 24. 目标不可达的中文原因 ===")
+if pdf_blobs:
+    code, data, _ = post_convert(f"{PREFIX}_不可达.pdf", pdf_blobs[0], "ico")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 不可达目标返回可读失败",
+          bool(view) and view.get("status") == "failed"
+          and "没有可用转换路径" in view.get("error", ""),
+          str(view or data)[:200])
+    check("Web 原因带当前跳数上限",
+          bool(view) and "已检查最多 3 跳" in view.get("error", ""),
+          str(view or data)[:200])
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

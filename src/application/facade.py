@@ -43,7 +43,7 @@ class ConversionService:
             return self._reject(job, f"无法识别源文件：{exc}")
         route = self.planner.plan(src, target)
         if route is None:
-            return self._reject(job, f"不支持 {src.ext} → {target.ext} 的转换")
+            return self._reject(job, self.planner.explain(src, target))
         if len(route) == 1:
             converter = route.steps[0].converter
         else:

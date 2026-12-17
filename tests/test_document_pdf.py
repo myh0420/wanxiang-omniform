@@ -573,6 +573,41 @@ if compressed and compressed.is_file():
     pages, text = pdf_text(compressed)
     check("压缩后页数与文字保留", pages == 3 and "Page 3" in text, f"{pages} | {text[:80]}")
 
+print("\n=== 18. 目标不可达的中文原因 ===")
+if pdf_out and pdf_out.is_file():
+    no_path = run_convert([pdf_out], Format("ico", "image"))
+    check("无路径时说明缺少可串联转换器",
+          no_path is not None and no_path.status == "failed"
+          and "没有可用转换路径" in (no_path.error or "")
+          and "已检查最多 3 跳" in (no_path.error or ""),
+          str(no_path.error if no_path else ""))
+
+    old_max = svc.planner.max_hops
+    try:
+        svc.planner.max_hops = 1
+        too_far = run_convert([pdf_out], Format("md", DOCUMENT))
+        check("超过跳数上限时给出实际跳数与路径",
+              too_far is not None and too_far.status == "failed"
+              and "至少需要 2 跳" in (too_far.error or "")
+              and "pdf → docx → md" in (too_far.error or "")
+              and "超过当前最多 1 跳" in (too_far.error or ""),
+              str(too_far.error if too_far else ""))
+    finally:
+        svc.planner.max_hops = old_max
+
+    same = run_convert([pdf_out], Format("pdf", DOCUMENT))
+    check("同格式目标说明无需转换",
+          same is not None and same.status == "failed"
+          and "无需转换" in (same.error or ""),
+          str(same.error if same else ""))
+
+pseudo = run_convert([docx_path], Format("pdf-pages", DOCUMENT))
+check("伪目标说明需要特定源格式或额外参数",
+      pseudo is not None and pseudo.status == "failed"
+      and "每页转 PNG" in (pseudo.error or "")
+      and "额外参数" in (pseudo.error or ""),
+      str(pseudo.error if pseudo else ""))
+
 # 只清理本测试创建的产物
 for p in OUT.glob(f"{PREFIX}*"):
     if p.is_dir():
