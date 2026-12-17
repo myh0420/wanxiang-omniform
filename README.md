@@ -287,7 +287,7 @@
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（137 项）
 ```
 
-七套合计 570 项（另加 20 项冒烟，共 590）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”。文档与 Web 套件里有 8 项 `docx→PDF` 用例依赖本机 LibreOffice；LibreOffice 启动异常时这 8 项会失败，其余用例不受影响。
+七套合计 570 项（另加 20 项冒烟，共 590）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新通道另有 `tests/test_updater.py` 7 项和 `tests/test_update_api.py` 3 项，总计 601 项。文档与 Web 套件里有 8 项 `docx→PDF` 用例依赖本机 LibreOffice；LibreOffice 启动异常时这 8 项会失败，其余用例不受影响。
 
 ## 打包
 
@@ -297,6 +297,16 @@
 ```
 
 产物在 `dist/OmniForm/`（onedir）和 `dist/OmniForm-Setup-1.0.0.exe`（Windows 安装器）。安装器默认按当前用户装到 `%LOCALAPPDATA%\Programs\OmniForm`，带开始菜单、可选桌面快捷方式和卸载程序；静默安装可用 `/VERYSILENT /DIR=...`。安装器构建依赖 Inno Setup 6/7 的 `ISCC.exe`，脚本会依次找 `.tools/InnoSetup/ISCC.exe`、`INNO_SETUP_ISCC` 和常见安装目录；`.tools/` 不入库。
+
+更新清单由安装器生成，不上传、不执行安装器：
+
+```
+.venv\Scripts\python.exe scripts\make_update_manifest.py ^
+  --installer dist\OmniForm-Setup-1.0.0.exe ^
+  --base-url https://example.com/omniform/ --notes "修复若干问题"
+```
+
+输出 `dist/update.json`。把安装器和清单放到同一个 HTTPS 目录后，在 `data/config.json` 写 `"update_manifest_url": "https://example.com/omniform/update.json"`，或设置 `OMNIFORM_UPDATE_MANIFEST`；设置页会显示当前版本、检查更新并下载校验安装包。通道只做“检查 + 下载 + SHA-256 校验”，不会静默替换程序或自动运行安装器，下载后由用户双击安装。清单/安装包必须是 HTTPS，只有本机回环地址允许 HTTP 做测试；清单上限 256KB，安装包上限 2GB。
 
 `data/`、`.runtime/` 不塞进 `_internal`，运行时在 exe 同级目录；`tools/` 由构建脚本把 FFmpeg、UnRAR 复制到同级目录（LibreOffice 除外）。前端资源在 `_internal/web`。双击 `OmniForm.exe` 开桌面版，或 `OmniForm.exe --web --port 8766` 只开网页服务；命令行用 **`OmniForm-cli.exe`**（有真实控制台），支持 `convert`、`targets`、`watch`，例如 `OmniForm-cli.exe watch D:\inbox --target jpg`。桌面壳用系统分配端口，8766 被占用时不会静默连到别人的服务。
 

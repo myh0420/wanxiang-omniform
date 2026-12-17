@@ -1,0 +1,129 @@
+"""更新 API：检查、下载、产物下载，全部走真实 HTTP + 本地假更新源。"""
+from __future__ import annotations
+
+import http.client
+import json
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+import interfaces.web_api as wa
+from infrastructure.updater import UpdateInfo, make_manifest
+
+
+def _get(conn, path):
+    conn.request("GET", path)
+    resp = conn.getresponse()
+    return resp.status, resp.read(), dict(resp.getheaders())
+
+
+def _info(tmp_path, available=True):
+    installer = tmp_path / "OmniForm-Setup-1.2.0.exe"
+    installer.write_bytes(b"new-installer")
+    return UpdateInfo(
+        current_version="1.0.0", latest_version="1.2.0", available=available,
+        notes="更新说明", url="https://example.com/OmniForm-Setup-1.2.0.exe",
+        sha256="a" * 64, size=installer.stat().st_size,
+        published_at="2026-12-17T00:00:00Z", platform="windows-x64",
+    )
+
+
+def test_update_api_check_download_and_file(tmp_path, monkeypatch):
+    info = _info(tmp_path)
+    cfg = {"update_manifest_url": "https://example.com/update.json"}
+    monkeypatch.setattr(wa, "get_config", lambda: cfg)
+    monkeypatch.setattr(wa, "check_update", lambda *a, **k: info)
+    monkeypatch.setattr(wa, "UPDATE_ROOT", tmp_path)
+    monkeypatch.setattr(wa, "download_update", lambda inf, dest: inf_path)
+    inf_path = tmp_path / "OmniForm-Setup-1.2.0.exe"
+
+    srv = wa.create_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    try:
+        code, raw, _ = _get(conn, "/api/update/check")
+        assert code == 200
+        data = json.loads(raw)
+        assert data["available"] and data["latest"] == "1.2.0"
+        assert data["current"] == wa.__version__
+
+        conn.request("POST", "/api/update/download", body=b"")
+        resp = conn.getresponse()
+        assert resp.status == 200
+        data = json.loads(resp.read())
+        assert data["filename"] == "OmniForm-Setup-1.2.0.exe"
+        assert data["size"] == len(b"new-installer")
+
+        code, raw, headers = _get(
+            conn, "/api/update/file?name=OmniForm-Setup-1.2.0.exe")
+        assert code == 200 and raw == b"new-installer"
+        assert "attachment" in headers["Content-Disposition"]
+
+        code, _, _ = _get(conn, "/api/update/file?name=..%2Fsecret.exe")
+        assert code == 400
+    finally:
+        conn.close()
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_update_api_with_real_manifest(tmp_path, monkeypatch):
+    """不 mock updater：真实读取清单、真实下载并校验 SHA-256。"""
+    served = tmp_path / "served"
+    served.mkdir()
+    installer = served / "OmniForm-Setup-1.2.0.exe"
+    installer.write_bytes(b"real-update-payload")
+
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(served), **kwargs)
+
+        def log_message(self, *args):
+            pass
+
+    static = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=static.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{static.server_address[1]}/"
+    (served / "update.json").write_text(
+        json.dumps(make_manifest("1.2.0", installer, base)), encoding="utf-8")
+
+    monkeypatch.setenv("OMNIFORM_UPDATE_MANIFEST", base + "update.json")
+    monkeypatch.setattr(wa, "get_config", lambda: {})
+    monkeypatch.setattr(wa, "UPDATE_ROOT", tmp_path / "updates")
+
+    srv = wa.create_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=20)
+    try:
+        code, raw, _ = _get(conn, "/api/update/check")
+        assert code == 200 and json.loads(raw)["available"]
+
+        conn.request("POST", "/api/update/download", body=b"")
+        resp = conn.getresponse()
+        assert resp.status == 200 and json.loads(resp.read())["size"] == 19
+
+        code, raw, _ = _get(
+            conn, "/api/update/file?name=OmniForm-Setup-1.2.0.exe")
+        assert code == 200 and raw == b"real-update-payload"
+    finally:
+        conn.close()
+        srv.shutdown()
+        srv.server_close()
+        static.shutdown()
+        static.server_close()
+
+
+def test_update_api_reports_missing_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(wa, "get_config", lambda: {})
+    monkeypatch.delenv("OMNIFORM_UPDATE_MANIFEST", raising=False)
+
+    srv = wa.create_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    try:
+        code, raw, _ = _get(conn, "/api/update/check")
+        assert code == 400
+        assert "update_manifest_url" in json.loads(raw)["error"]
+    finally:
+        conn.close()
+        srv.shutdown()
+        srv.server_close()

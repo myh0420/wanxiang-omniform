@@ -8,6 +8,9 @@ API:
   GET  /api/job?id=              查询任务实时状态与进度（前端轮询）
   POST /api/cancel?id=           请求取消运行中的任务（音视频转码有效）
   GET  /api/download?name=       下载输出文件
+  GET  /api/update/check         检查更新清单（不下载）
+  POST /api/update/download      下载并校验安装包到 data/updates
+  GET  /api/update/file?name=    下载已校验的安装包
 
 异步模型：/api/convert 只做「落盘上传 + 提交队列」就返回，转换在后台线程池执行；
 长任务（视频转码）不会阻塞 HTTP，前端轮询 /api/job 更新进度条与结果。
@@ -32,12 +35,17 @@ from domain.model import ARCHIVE, MEDIA, Format, Formats  # noqa: E402
 from application.events import Events  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.engines.manager import EngineManager  # noqa: E402
+from infrastructure.updater import (  # noqa: E402
+    UpdateError, check_update, download_update,
+)
+from version import __version__  # noqa: E402
 
 WEB_DIR = RESOURCE_ROOT / "web"        # 打包后前端在 _internal/web
 DEFAULT_OUTPUT_DIR = ROOT / "data" / "output"
 UPLOAD_ROOT = ROOT / ".runtime" / "temp" / "uploads"
 # 失败任务的上传副本先移到这里，页面刷新后仍可点“重试”；超过 TTL 自动清理
 RETRY_ROOT = ROOT / ".runtime" / "temp" / "retry"
+UPDATE_ROOT = ROOT / "data" / "updates"
 RETRY_TTL_SECONDS = int(os.environ.get("OMNIFORM_RETRY_TTL", "3600"))
 
 # 单个请求的上传体积上限（默认 4GB，可用环境变量调整）
@@ -96,6 +104,11 @@ def settings_view() -> dict:
         "output_dir": str(current),
         "default_output_dir": str(DEFAULT_OUTPUT_DIR),
         "language": cfg.get("language", "zh"),
+        "version": __version__,
+        "update_configured": bool(
+            str(cfg.get("update_manifest_url", "")).strip()
+            or os.environ.get("OMNIFORM_UPDATE_MANIFEST", "").strip()
+        ),
         "engines": engine_status(),
         "limits": {"max_upload_mb": MAX_UPLOAD_MB},
     }
@@ -103,6 +116,7 @@ def settings_view() -> dict:
 # 全进程共用一个服务实例（转换队列、任务表都在它里面）
 _service = None
 _service_lock = threading.Lock()
+_update_lock = threading.Lock()
 
 
 def _safe_rmtree(raw, roots) -> None:
@@ -433,6 +447,10 @@ class APIHandler(BaseHTTPRequestHandler):
             self._json(200, settings_view())
         elif route == "/api/engines/install":
             self._json(200, ENGINE_MANAGER.status())
+        elif route == "/api/update/check":
+            self._api_update_check()
+        elif route == "/api/update/file":
+            self._api_update_file(parsed.query)
         elif route == "/api/download":
             self._api_download(parsed.query)
         elif route == "/api/job":
@@ -640,6 +658,79 @@ class APIHandler(BaseHTTPRequestHandler):
         cfg.set("presets", presets)
         self._json(200, {"presets": presets})
 
+    def _update_info(self):
+        cfg = get_config()
+        url = str(cfg.get("update_manifest_url", "")
+                  or os.environ.get("OMNIFORM_UPDATE_MANIFEST", "")).strip()
+        if not url:
+            raise UpdateError("未配置更新源：请在 data/config.json 设置 "
+                              "update_manifest_url，或设置 OMNIFORM_UPDATE_MANIFEST")
+        return check_update(url, __version__, platform="windows-x64")
+
+    def _api_update_check(self) -> None:
+        try:
+            info = self._update_info()
+        except UpdateError as exc:
+            self._json(400, {"error": str(exc), "current": __version__})
+            return
+        self._json(200, {
+            "configured": True,
+            "current": info.current_version,
+            "latest": info.latest_version,
+            "available": info.available,
+            "notes": info.notes,
+            "size": info.size,
+            "published_at": info.published_at,
+            "platform": info.platform,
+        })
+
+    def _api_update_download(self) -> None:
+        try:
+            info = self._update_info()
+            if not info.available:
+                self._json(409, {"error": "当前已是最新版本"})
+                return
+            with _update_lock:
+                path = download_update(info, UPDATE_ROOT)
+        except UpdateError as exc:
+            self._json(400, {"error": str(exc)})
+            return
+        except OSError as exc:
+            self._json(500, {"error": f"写入更新文件失败：{exc}"})
+            return
+        self._json(200, {
+            "version": info.latest_version,
+            "filename": path.name,
+            "size": path.stat().st_size,
+            "sha256": info.sha256,
+        })
+
+    def _api_update_file(self, query: str) -> None:
+        name = parse_qs(query).get("name", [""])[0]
+        if not name or not name.startswith("OmniForm-Setup-") or not name.endswith(".exe"):
+            self._json(400, {"error": "invalid name"})
+            return
+        path = (UPDATE_ROOT / name).resolve()
+        root = UPDATE_ROOT.resolve()
+        if not (root in path.parents or path.parent == root) or not path.is_file():
+            self._json(404, {"error": "file not found"})
+            return
+        from urllib.parse import quote
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(path.stat().st_size))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Disposition",
+                         f"attachment; filename=\"{name}\"; "
+                         f"filename*=UTF-8''{quote(name, safe='')}")
+        self.end_headers()
+        with open(path, "rb") as fh:
+            while True:
+                chunk = fh.read(1 << 20)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+
     def _api_download(self, query: str) -> None:
         qs = parse_qs(query)
         name = qs.get("name", [""])[0]
@@ -685,6 +776,9 @@ class APIHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/api/engines/install":
             self._json(200, ENGINE_MANAGER.start_install())
+            return
+        if parsed.path == "/api/update/download":
+            self._api_update_download()
             return
         if parsed.path == "/api/cancel":
             self._api_cancel(parsed.query)

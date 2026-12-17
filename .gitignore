@@ -12,6 +12,7 @@ data/config.json
 data/presets.json
 data/temp/
 data/downloads/
+data/updates/
 data/watch-state.json
 .omniform-locks/
 

@@ -799,6 +799,10 @@ async function loadSettings() {
     $('outputHint').textContent = `${t('settings.outputHint')}${s.default_output_dir}`;
     $('languageSelect').value = s.language || 'zh';
     $('limitHint').textContent = `${t('settings.limit')}：${s.limits.max_upload_mb} MB`;
+    $('updateVersion').textContent = `${t('settings.updateCurrent')}：${s.version || '—'}`;
+    if (!s.update_configured) {
+      $('updateHint').textContent = t('settings.updateNotConfigured');
+    }
     renderEngines(s.engines || []);
     if ((s.engines || []).some(e =>
       ['downloading', 'verifying', 'extracting'].includes(e.state))) {
@@ -808,6 +812,61 @@ async function loadSettings() {
     $('engineText').textContent = t('common.error');
   }
 }
+
+let updateAction = 'check';
+
+$('updateBtn').addEventListener('click', async () => {
+  const btn = $('updateBtn');
+  const status = $('updateStatus');
+  if (updateAction === 'download') {
+    btn.disabled = true;
+    btn.textContent = t('settings.updateDownloading');
+    try {
+      const res = await fetch('/api/update/download', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || t('settings.updateError'));
+      status.textContent = `${t('settings.updateDownloaded')} ${(data.size / 1048576).toFixed(1)} MB`;
+      const link = document.createElement('a');
+      link.className = 'download-link';
+      link.href = `/api/update/file?name=${encodeURIComponent(data.filename)}`;
+      link.textContent = data.filename;
+      status.appendChild(document.createTextNode(' '));
+      status.appendChild(link);
+      btn.textContent = t('settings.updateDownload');
+    } catch (err) {
+      status.textContent = `${t('settings.updateError')}：${err.message}`;
+      btn.textContent = t('settings.updateDownload');
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = t('settings.updateChecking');
+  status.textContent = '';
+  try {
+    const res = await fetch('/api/update/check');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || t('settings.updateError'));
+    if (data.available) {
+      status.textContent = `${t('settings.updateAvailable')}：${data.latest}`;
+      $('updateHint').textContent = data.notes || '';
+      updateAction = 'download';
+      btn.textContent = t('settings.updateDownload');
+    } else {
+      status.textContent = t('settings.updateLatest');
+      btn.textContent = t('settings.updateCheck');
+      updateAction = 'check';
+    }
+  } catch (err) {
+    status.textContent = `${t('settings.updateError')}：${err.message}`;
+    btn.textContent = t('settings.updateCheck');
+    updateAction = 'check';
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 $('saveOutputBtn').addEventListener('click', async () => {
   const btn = $('saveOutputBtn');
