@@ -194,6 +194,8 @@ def test_spawn_update_helper_writes_wait_install_restart(tmp_path, monkeypatch):
         assert "while (Get-Process -Id $parentPid" in text
         assert "'/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'," in text
         assert "'/CURRENTUSER', '/SP-', '/CLOSEAPPLICATIONS'" in text
+        assert "$proc.WaitForExit(300000)" in text
+        assert "$started.HasExited" in text
         assert '"--web", "--port", "8786"' in text
         assert str(app).replace("'", "''") in text
         assert calls

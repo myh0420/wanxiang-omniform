@@ -324,7 +324,7 @@ set GITHUB_TOKEN=...
 
 发布仓库必须公开，否则更新器不能匿名下载；源码仓库可以保持私有。首次建仓用 `scripts/create_release_repo.py --repo myh0420/wanxiang-omniform-releases`，空仓库会由 `publish_release.py` 自动写 README 建初始提交。打包版默认清单地址是 `https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json`；也可在 `data/config.json` 写 `update_manifest_url`，或设置 `OMNIFORM_UPDATE_MANIFEST` 覆盖。清单/安装包必须是 HTTPS，只有本机回环地址允许 HTTP 做测试；清单上限 256KB，安装包上限 2GB。
 
-设置页会检查更新、下载并校验 SHA-256；安装版还会校验 Authenticode，并在清单声明了 `publisher` / `signer_thumbprint` 时校验证书主体和指纹。用户确认后退出程序、静默安装并自动重启；安装助手把过程写入 `data/logs/update.log`，结果写入 `data/updates/status.json`，设置页会显示上次失败原因，并可在 `data/updates` 保留旧安装包时回滚上一版。下载支持 `.part` 断点续传。便携版和源码运行不自动替换，只提供下载链接。
+设置页会检查更新、下载并校验 SHA-256；安装版还会校验 Authenticode，并在清单声明了 `publisher` / `signer_thumbprint` 时校验证书主体和指纹。用户确认后退出程序、静默安装并自动重启；安装助手最多等安装器 300 秒，并在新版本启动后观察 8 秒，启动即退出会标记失败。过程写入 `data/logs/update.log`，结果写入 `data/updates/status.json`，设置页会显示上次失败原因，并可在 `data/updates` 保留旧安装包时回滚上一版。下载支持 `.part` 断点续传。便携版和源码运行不自动替换，只提供下载链接。
 
 清单本身用 Ed25519 签名，公钥随程序打包；生产 HTTPS 默认强制验签，未签名或内容被篡改的清单会被拒绝。私钥取 `--signing-key`、`OMNIFORM_UPDATE_SIGNING_KEY` 或 `.secrets/update-signing-key.pem`；公钥在 `src/resources/update-public-key.pem`。本机回环测试可用未签名清单，设置 `OMNIFORM_ALLOW_UNSIGNED_UPDATE=1` 也能临时放行，但不要用于正式发布。
 
