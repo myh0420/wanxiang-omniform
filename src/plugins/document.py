@@ -67,15 +67,18 @@ class DocumentConverter(BaseConverter):
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext
             )
-        result = engine.run(job, job.preset, output)
-        # 失败不残留半成品/空文件
-        if not result.ok:
-            try:
-                if output.is_dir():
-                    import shutil
-                    shutil.rmtree(output, ignore_errors=True)
-                elif output.is_file():
-                    output.unlink()
-            except OSError:
-                pass
-        return result
+        try:
+            result = engine.run(job, job.preset, output)
+            # 失败不残留半成品/空文件
+            if not result.ok:
+                try:
+                    if output.is_dir():
+                        import shutil
+                        shutil.rmtree(output, ignore_errors=True)
+                    elif output.is_file():
+                        output.unlink()
+                except OSError:
+                    pass
+            return result
+        finally:
+            self.storage.release_reservation(output)

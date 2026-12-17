@@ -42,17 +42,20 @@ class ArchiveConverter(BaseConverter):
                 job.primary_source, job.target_format.ext,
                 name=job.preset.get("output_name"),
             )
-        result = engine.run(job, job.preset, output)
-        # 密码用后即清，不长期留在任务对象内存里
-        if job.preset:
-            job.preset.pop("password", None)
-        # 失败时清掉本次尝试创建的产物/空目录，避免污染输出区或占住名字导致下次 -1
-        if not result.ok:
-            try:
-                if output.is_dir():
-                    shutil.rmtree(output, ignore_errors=True)
-                elif output.exists():
-                    output.unlink()
-            except OSError:
-                pass
-        return result
+        try:
+            result = engine.run(job, job.preset, output)
+            # 密码用后即清，不长期留在任务对象内存里
+            if job.preset:
+                job.preset.pop("password", None)
+            # 失败时清掉本次尝试创建的产物/空目录，避免污染输出区或占住名字导致下次 -1
+            if not result.ok:
+                try:
+                    if output.is_dir():
+                        shutil.rmtree(output, ignore_errors=True)
+                    elif output.exists():
+                        output.unlink()
+                except OSError:
+                    pass
+            return result
+        finally:
+            self.storage.release_reservation(output)

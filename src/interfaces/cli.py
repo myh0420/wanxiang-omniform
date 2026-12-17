@@ -258,11 +258,30 @@ def cmd_watch(args) -> None:
                 output = getattr(job, "output", None) if job else None
                 if job is not None and job.status == "done":
                     _mark_output(watcher, output)
-                else:
                     watcher.mark_processed(source)
+                else:
+                    delay = watcher.mark_failed(
+                        source,
+                        max_retries=args.retries,
+                        base_delay=args.retry_delay,
+                        max_delay=args.retry_max_delay,
+                    )
+                    if delay < 0:
+                        print(f"  [放弃] {source.name}：已达重试上限，不再尝试")
+                    else:
+                        print(f"  [重试] {source.name}：{delay:g} 秒后重试")
             except Exception as exc:  # 单个文件失败不能中断监听
-                watcher.mark_processed(source)
+                delay = watcher.mark_failed(
+                    source,
+                    max_retries=args.retries,
+                    base_delay=args.retry_delay,
+                    max_delay=args.retry_max_delay,
+                )
                 print(f"  [失败] {source.name}：{exc}")
+                if delay < 0:
+                    print(f"  [放弃] {source.name}：已达重试上限，不再尝试")
+                elif delay > 0:
+                    print(f"  [重试] {source.name}：{delay:g} 秒后重试")
 
     if args.once:
         # 两轮扫描 + settle：第一轮登记指纹，等待写入稳定，第二轮才处理。
@@ -463,6 +482,12 @@ def main() -> None:
                          help="文件稳定等待秒数，默认 2")
     p_watch.add_argument("--state", default=None,
                          help="监听状态文件，默认 data/watch-state.json")
+    p_watch.add_argument("--retries", type=int, default=3,
+                         help="单个文件失败后的最大重试次数，默认 3")
+    p_watch.add_argument("--retry-delay", type=float, default=5.0,
+                         help="首次重试等待秒数，默认 5（之后指数退避）")
+    p_watch.add_argument("--retry-max-delay", type=float, default=300.0,
+                         help="重试最大等待秒数，默认 300")
     p_watch.set_defaults(func=cmd_watch)
 
     args = parser.parse_args()

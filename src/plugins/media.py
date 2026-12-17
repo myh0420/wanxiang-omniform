@@ -37,15 +37,28 @@ class MediaConverter(BaseConverter):
         ext = src.ext.lower()
         if ext in VIDEO_INPUTS:
             outs = list(VIDEO_OUTPUTS) + list(AUDIO_OUTPUTS) + ["gif", "webp"]
+            if ext in VIDEO_OUTPUTS:
+                outs.insert(0, ext)      # 同容器重新编码（压缩/截取/换预设）
         elif ext in AUDIO_INPUTS:
             outs = list(AUDIO_OUTPUTS)
+            if ext in AUDIO_OUTPUTS:
+                outs.insert(0, ext)      # 同格式重新编码（响度/增益/淡入淡出）
         else:
             return []
-        # 同扩展名互转没有意义，不展示
-        return [Format(x, MEDIA) for x in outs if x != ext]
+        # 去重但保留自身：同扩展名不再被无条件排除
+        out: list[Format] = []
+        seen: set[str] = set()
+        for x in outs:
+            if x not in seen:
+                seen.add(x)
+                out.append(Format(x, MEDIA))
+        return out
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
         output = self.storage.plan_output(
             job.primary_source, job.target_format.ext
         )
-        return engine.run(job, job.preset, output)
+        try:
+            return engine.run(job, job.preset, output)
+        finally:
+            self.storage.release_reservation(output)

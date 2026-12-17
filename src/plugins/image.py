@@ -34,7 +34,9 @@ class ImageConverter(BaseConverter):
                          Formats.GIF, Formats.TIFF, Formats.BMP,
                          Formats.HEIC, Formats.AVIF,
                          Format("ico", IMAGE)]   # 网站图标：多尺寸单文件
-        targets = [f for f in image_formats if _canon(f.ext) != _canon(src.ext)]
+        # 同格式也保留：质量、长边缩放、EXIF 转正都需要重新编码，
+        # 不能因为扩展名相同就一律判成“无需转换”。
+        targets = list(image_formats)
         # 多张图片可合成一个多页 PDF（单张也成立，产物是单页 PDF）
         targets.append(Format("pdf", DOCUMENT))
         return targets
@@ -47,10 +49,10 @@ class ImageConverter(BaseConverter):
         if dst.category != IMAGE:
             return False
         same_format = _canon(dst.ext) == _canon(src.ext)
-        if same_format and dst.ext.lower() == src.ext.lower():
-            return False   # 真正的同格式同扩展名，没有意义
         if same_format:
-            return True    # jpg → jpeg 这类换扩展名，产物仍是同一格式，允许
+            # jpg → jpeg 是换扩展名；jpg → jpg 是重新压缩/缩放。
+            # 两者都允许，真正无参数的同格式转换由调用方自行决定是否提交。
+            return True
         return any(_canon(f.ext) == _canon(dst.ext)
                    for f in self.supported_targets(src))
 
@@ -60,4 +62,8 @@ class ImageConverter(BaseConverter):
             job.primary_source, job.target_format.ext
         )
         # 引擎适配器执行；图片引擎不涉及进度回调，进度由队列兜底
-        return engine.run(job, job.preset, output)
+        try:
+            return engine.run(job, job.preset, output)
+        finally:
+            # 预约只覆盖本次转换，成功后文件名已存在，失败时允许下次复用
+            self.storage.release_reservation(output)

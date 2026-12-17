@@ -51,8 +51,19 @@ svc = build_service()
 targets = svc.targets_for(real)
 exts = [t.ext for t in targets]
 check("jpg 可转 webp", "webp" in exts, str(exts))
-check("jpg 不返回自身", "jpg" not in exts, str(exts))
+check("jpg 同格式可重新压缩", "jpg" in exts, str(exts))
 check("图片域不混入音视频", not any(e in ("mp4", "mp3") for e in exts), str(exts))
+
+# 同格式也能真正执行：长边缩放到 16px，产物仍是 JPG
+same_jid = svc.convert_one(real, Formats.JPG, preset={"quality": 80, "max_edge": 16})
+svc.wait_all()
+same_job = svc.status(same_jid)
+check("JPG → JPG 同格式转换完成",
+      same_job is not None and same_job.status == "done",
+      same_job.error if same_job else "no job")
+if same_job and same_job.output and same_job.output.exists():
+    with Image.open(same_job.output) as img:
+        check("同格式缩放生效（长边 16）", max(img.size) == 16, str(img.size))
 
 print("\n=== 3. 核心转换：JPG → WebP ===")
 events_done = []
@@ -518,7 +529,7 @@ check("ICO 魔数探测（改名 .dat 仍识别）",
 
 if ico_out and ico_out.is_file():
     ico_targets2 = [t.ext for t in svc.targets_for(ico_out)]
-    check("ICO 可作为源再转其他图片", "png" in ico_targets2 and "ico" not in ico_targets2,
+    check("ICO 可作为源再转其他图片", "png" in ico_targets2 and "ico" in ico_targets2,
           str(ico_targets2))
     jid = svc.convert_one(ico_out, Formats.PNG)
     svc.wait_all()

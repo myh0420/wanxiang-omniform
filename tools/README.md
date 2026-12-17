@@ -11,7 +11,7 @@
 
 ## 获取方式（官方渠道）
 
-- **FFmpeg**：<https://ffmpeg.org/download.html>；Windows 可用 gyan.dev 的 essentials 构建，解压后把 `ffmpeg.exe`、`ffprobe.exe` 放到 `tools/ffmpeg/`。许可证为 GPLv3，随包分发需附 LICENSE。
+- **FFmpeg**：<https://ffmpeg.org/download.html>；Windows 可用 gyan.dev 的 essentials 构建，解压后把 `ffmpeg.exe`、`ffprobe.exe` 放到 `tools/ffmpeg/`。许可证为 GPLv3，随包分发需附 `tools/ffmpeg/LICENSE`（本仓库已补官方 GPLv3 全文）和根目录 `THIRD_PARTY_NOTICES.md`。
 - **UnRAR**：<https://www.rarlab.com/rar_add.htm>；取官方 `unrar` 命令行版本，Windows 把 `UnRAR.exe` 放到 `tools/unrar/`。freeware 许可允许随软件分发，但禁止用其重建 RAR 压缩算法。
 - **LibreOffice**：<https://www.libreoffice.org/download/>；Windows 可直接在「设置 → 引擎状态 → 下载安装」完成，程序会下载官方 MSI、校验 SHA-256、用 `msiexec /a` 解包到 `tools/libreoffice/`。手动安装时保持 `program/soffice.exe` 这一层。许可证 MPL-2.0。
 

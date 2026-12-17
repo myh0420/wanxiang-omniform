@@ -4,10 +4,20 @@
 """
 from __future__ import annotations
 
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from PIL import Image
+
 from bootstrap import build_service
 from domain.model import DATA, IMAGE, Format
 from infrastructure.engines.manager import EngineManager, EngineSpec, find_soffice, sha256_file
+from infrastructure.storage import OutputStorage
 from application.watcher import FolderWatcher
+from launcher import is_cli_command
 
 
 def test_data_domain_targets():
@@ -124,3 +134,97 @@ def test_folder_watcher_non_recursive(tmp_path):
     )
     assert watcher.poll() == []
     assert watcher.poll() == []
+
+
+def test_launcher_routes_cli_commands():
+    assert is_cli_command(["convert", "in.png", "jpg"])
+    assert is_cli_command(["targets", "in.png"])
+    assert is_cli_command(["watch", "D:/inbox", "--target", "jpg"])
+    assert not is_cli_command([])
+    assert not is_cli_command(["--web", "--port", "8766"])
+
+
+def test_watch_cli_once_does_not_reconvert(tmp_path):
+    root = tmp_path / "in"
+    root.mkdir()
+    Image.new("RGB", (8, 8), (10, 20, 30)).save(root / "a.png")
+    state = tmp_path / "state.json"
+    cli = Path(__file__).resolve().parents[1] / "src" / "interfaces" / "cli.py"
+    cmd = [sys.executable, str(cli), "watch", str(root), "--rule", "png=jpg",
+           "--once", "--settle", "0", "--include-existing", "--state", str(state)]
+    first = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert (root / "a.jpg").is_file()
+    cmd2 = [sys.executable, str(cli), "watch", str(root), "--rule", "png=jpg",
+            "--once", "--settle", "0", "--state", str(state)]
+    second = subprocess.run(cmd2, capture_output=True, text=True, timeout=60)
+    assert second.returncode == 0, second.stdout + second.stderr
+    # 成功文件必须记入状态；否则第二轮会生成 a-1.jpg
+    assert not (root / "a-1.jpg").exists()
+    assert state.is_file()
+
+
+def test_folder_watcher_retries_failed_file(tmp_path):
+    root = tmp_path / "in"
+    root.mkdir()
+    state = tmp_path / "state.json"
+    watcher = FolderWatcher(root, settle=0, include_existing=True, state_path=state)
+    src = root / "a.png"
+    src.write_bytes(b"a")
+    assert watcher.poll() == []          # 登记
+    assert watcher.poll() == [src]       # 稳定
+
+    delay = watcher.mark_failed(src, max_retries=2, base_delay=0.15, max_delay=0.15)
+    assert delay > 0
+    assert watcher.poll() == []          # 退避期内不返回
+    time.sleep(0.2)
+    assert watcher.poll() == [src]       # 到点后重试
+
+    assert watcher.mark_failed(src, max_retries=2, base_delay=0.15, max_delay=0.15) > 0
+    time.sleep(0.2)
+    assert watcher.poll() == [src]
+    # 第 3 次失败超过 max_retries=2，放弃并记为已见
+    assert watcher.mark_failed(src, max_retries=2, base_delay=0.15, max_delay=0.15) < 0
+    assert watcher.poll() == []
+    assert "__failed__" not in state.read_text(encoding="utf-8")
+
+
+def test_folder_watcher_failed_state_survives_restart(tmp_path):
+    root = tmp_path / "in"
+    root.mkdir()
+    state = tmp_path / "state.json"
+    watcher = FolderWatcher(root, settle=0, include_existing=True, state_path=state)
+    src = root / "b.png"
+    src.write_bytes(b"b")
+    watcher.poll()
+    watcher.poll()
+    watcher.mark_failed(src, max_retries=3, base_delay=60, max_delay=60)
+    assert "__failed__" in state.read_text(encoding="utf-8")
+
+    again = FolderWatcher(root, settle=0, state_path=state)
+    assert again.poll() == []            # 退避还没到，重启也不能立刻重试
+    assert again._retry                  # 失败记录确实从状态文件恢复
+
+
+def test_output_storage_reserves_names_for_concurrent_jobs(tmp_path):
+    storage = OutputStorage(tmp_path / "out")
+    src = tmp_path / "photo.jpg"
+    src.write_bytes(b"x")
+    barrier = threading.Barrier(2)
+    names: list[str] = []
+
+    def plan():
+        barrier.wait()
+        names.append(storage.plan_output(src, "webp").name)
+
+    threads = [threading.Thread(target=plan) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(names) == ["photo-1.webp", "photo.webp"]
+
+    # 失败/结束后释放预约，名字可以重新使用
+    p = storage.plan_output(src, "jpg")
+    storage.release_reservation(p)
+    assert storage.plan_output(src, "jpg").name == p.name

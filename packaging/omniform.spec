@@ -39,6 +39,37 @@ a = Analysis(
 
 pyz = PYZ(a.pure)
 
+# 命令行版单独分析：它不加载桌面壳，但需要所有转换插件。
+# 这样 GUI 入口可以保持 console=False，CLI 产物仍有真实 stdout/stderr。
+a_cli = Analysis(
+    [str(ROOT / "src" / "cli_launcher.py")],
+    pathex=[str(ROOT / "src")],
+    binaries=[],
+    datas=[(str(ROOT / "web"), "web")],
+    hiddenimports=[
+        "pillow_heif",
+        "pdf2docx",
+        "fitz",
+        "openpyxl",
+        "py7zr",
+        "rarfile",
+        "pyzipper",
+    ],
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[
+        "tkinter",
+        "matplotlib",
+        "pytest",
+        "PyInstaller",
+        "IPython",
+        "notebook",
+    ],
+    noarchive=False,
+)
+pyz_cli = PYZ(a_cli.pure)
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -53,8 +84,25 @@ exe = EXE(
     disable_windowed_traceback=False,
 )
 
+exe_cli = EXE(
+    pyz_cli,
+    a_cli.scripts,
+    a.binaries,
+    a.datas,
+    [],
+    exclude_binaries=True,
+    name="OmniForm-cli",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=True,
+    disable_windowed_traceback=False,
+)
+
 coll = COLLECT(
     exe,
+    exe_cli,
     a.binaries,
     a.datas,
     strip=False,

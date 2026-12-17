@@ -28,7 +28,7 @@ def main() -> int:
     if proc.returncode != 0:
         return proc.returncode
 
-    for name in ("tools", "README.md", "LICENSE"):
+    for name in ("tools", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
         src = ROOT / name
         if not src.exists():
             continue
@@ -39,7 +39,9 @@ def main() -> int:
                 shutil.rmtree(dest)
             dest.mkdir(parents=True, exist_ok=True)
             for child in src.iterdir():
-                if child.name == "libreoffice" or child.name.startswith(".libreoffice-"):
+                if (child.name == "libreoffice"
+                        or child.name.startswith(".libreoffice-")
+                        or child.name.startswith("lo-broken")):
                     continue
                 target = dest / child.name
                 if child.is_dir():
@@ -55,6 +57,7 @@ def main() -> int:
     (DIST / "data" / "output").mkdir(parents=True, exist_ok=True)
     print(f"\n完成：{DIST}")
     print("双击 OmniForm.exe 开桌面版；或用 OmniForm.exe --web --port 8766 开网页版。")
+    print("命令行使用 OmniForm-cli.exe（convert / targets / watch）。")
     print("LibreOffice 不随包分发，首次 docx → PDF 时在设置页按需下载。")
     return 0
 

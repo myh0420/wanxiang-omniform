@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import tempfile
+import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -30,6 +31,14 @@ class OutputStorage:
     def __init__(self, default_dir: Path) -> None:
         self.default_dir = default_dir
         self.default_dir.mkdir(parents=True, exist_ok=True)
+        # 同一进程里的并发任务（Web 线程池）必须原子地“占住”输出名：
+        # 只靠 exists() 检查会出现两个线程同时选中同一个文件名的竞态。
+        self._reserve_lock = threading.Lock()
+        self._reserved: set[Path] = set()
+
+    @staticmethod
+    def _reserve_key(path: Path) -> Path:
+        return Path(path).expanduser().absolute()
 
     def set_default_dir(self, path: Path) -> Path:
         """切换输出目录（设置页用）：先建目录验证可写，失败抛 OSError。"""
@@ -71,15 +80,30 @@ class OutputStorage:
             stem = _archive_stem(source.name) or source.stem
         else:
             stem = source.stem
-        candidate = directory / f"{stem}.{target_ext}"
-        if not candidate.exists():
-            return candidate
-        i = 1
-        while True:
-            candidate = directory / f"{stem}-{i}.{target_ext}"
-            if not candidate.exists():
+        with self._reserve_lock:
+            candidate = directory / f"{stem}.{target_ext}"
+            if self._available_locked(candidate):
+                self._reserved.add(self._reserve_key(candidate))
                 return candidate
-            i += 1
+            i = 1
+            while True:
+                candidate = directory / f"{stem}-{i}.{target_ext}"
+                if self._available_locked(candidate):
+                    self._reserved.add(self._reserve_key(candidate))
+                    return candidate
+                i += 1
+
+    def _available_locked(self, candidate: Path) -> bool:
+        """锁内调用：磁盘不存在，且没有被同进程的其它任务预约。"""
+        return (not candidate.exists()
+                and self._reserve_key(candidate) not in self._reserved)
+
+    def release_reservation(self, path: Path | None) -> None:
+        """转换结束（成功或失败）后释放输出名，允许后续任务复用。"""
+        if path is None:
+            return
+        with self._reserve_lock:
+            self._reserved.discard(self._reserve_key(path))
 
     def plan_output_dir(self, source: Path,
                         out_dir: Path | None = None,
@@ -91,12 +115,15 @@ class OutputStorage:
         directory = out_dir or _OUTPUT_DIR_OVERRIDE.get() or self.default_dir
         directory.mkdir(parents=True, exist_ok=True)
         stem = _archive_stem(source.name) + suffix
-        candidate = directory / stem
-        if not candidate.exists():
-            return candidate
-        i = 1
-        while True:
-            candidate = directory / f"{stem}-{i}"
-            if not candidate.exists():
+        with self._reserve_lock:
+            candidate = directory / stem
+            if self._available_locked(candidate):
+                self._reserved.add(self._reserve_key(candidate))
                 return candidate
-            i += 1
+            i = 1
+            while True:
+                candidate = directory / f"{stem}-{i}"
+                if self._available_locked(candidate):
+                    self._reserved.add(self._reserve_key(candidate))
+                    return candidate
+                i += 1

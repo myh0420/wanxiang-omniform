@@ -144,9 +144,11 @@ def main() -> int:
     targets = {t.ext for t in svc.targets_for(src_mp4)}
     check("视频源含视频容器", {"mkv", "webm", "mov"} <= targets, str(targets))
     check("视频源含音频目标", {"mp3", "wav", "flac", "m4a", "ogg"} <= targets, str(targets))
-    check("排除自身 mp4", "mp4" not in targets, str(targets))
+    check("排除自身 mp4 但保留同容器重编码",
+          "mp4" in targets and {"mkv", "webm", "mov"} <= targets, str(targets))
     audio_targets = {t.ext for t in svc.targets_for(mp3_probe_src) if t.category == MEDIA}
-    check("音频源只有音频目标", audio_targets == {"wav", "flac", "m4a", "ogg"}, str(audio_targets))
+    check("音频源只有音频目标（含自身）",
+          audio_targets == {"mp3", "wav", "flac", "m4a", "ogg"}, str(audio_targets))
 
     print("=== 3. MP4 → MKV（通用兼容） ===")
     _, status, out = convert(svc, src_mp4, "mkv")

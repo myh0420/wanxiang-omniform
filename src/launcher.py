@@ -14,6 +14,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+_CLI_COMMANDS = {"convert", "targets", "watch"}
+
+
+def is_cli_command(args: list[str]) -> bool:
+    """打包入口也接受 CLI 子命令；真正的控制台版是 OmniForm-cli.exe。"""
+    return bool(args) and args[0] in _CLI_COMMANDS
+
 
 def _run_web(args: list[str]) -> None:
     import argparse
@@ -47,6 +54,19 @@ def _run_desktop() -> None:
 
 def main() -> None:
     args = sys.argv[1:]
+    if is_cli_command(args):
+        try:
+            if sys.platform == "win32":
+                import ctypes
+                ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+            for stream in (sys.stdout, sys.stderr):
+                if hasattr(stream, "reconfigure"):
+                    stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError):
+            pass
+        from interfaces.cli import main as cli_main
+        cli_main()
+        return
     if "--check-engines" in args:
         from interfaces.web_api import engine_status
 

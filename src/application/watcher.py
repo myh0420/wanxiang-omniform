@@ -38,10 +38,17 @@ class FolderWatcher:
         self.ignore_dirs = tuple(Path(p).resolve() for p in ignore_dirs)
         self._known: dict[Path, tuple[int, int]] = {}
         self._pending: dict[Path, tuple[tuple[int, int], float]] = {}
+        # 失败重试：路径 -> (指纹, 已失败次数, 下次可尝试的 epoch 秒)
+        # 不把失败写进 _known，避免一次临时失败就永久跳过。
+        self._retry: dict[Path, tuple[tuple[int, int], int, float]] = {}
 
         saved = {} if include_existing else self._load_state()
         if saved:
             self._known = saved
+        elif self._retry:
+            # 状态文件里只有失败重试记录：这些文件还没处理成功，
+            # 不能走“首次运行把现有文件记为已处理”的分支。
+            pass
         elif not include_existing:
             # 第一次运行且没有状态文件：把现有文件记为已处理，避免启动即全量重转。
             for path in self._iter_files():
@@ -96,9 +103,20 @@ class FolderWatcher:
             data = json.loads(self.state_path.read_text(encoding="utf-8"))
             raw = data.get(self._state_key(), {})
             out: dict[Path, tuple[int, int]] = {}
+            failed = raw.get("__failed__", {}) if isinstance(raw, dict) else {}
             for rel, value in raw.items():
+                if rel == "__failed__":
+                    continue
                 if isinstance(value, list) and len(value) == 2:
                     out[(self.root / rel).resolve()] = (int(value[0]), int(value[1]))
+            if isinstance(failed, dict):
+                for rel, value in failed.items():
+                    if isinstance(value, list) and len(value) == 4:
+                        self._retry[(self.root / rel).resolve()] = (
+                            (int(value[0]), int(value[1])),
+                            int(value[2]),
+                            float(value[3]),
+                        )
             return out
         except (OSError, ValueError, TypeError):
             return {}
@@ -118,6 +136,16 @@ class FolderWatcher:
                 rel[str(path.relative_to(self.root))] = [fp[0], fp[1]]
             except ValueError:
                 continue
+        failed = {}
+        for path, (fp, attempts, next_at) in self._retry.items():
+            try:
+                failed[str(path.relative_to(self.root))] = [
+                    fp[0], fp[1], attempts, next_at,
+                ]
+            except ValueError:
+                continue
+        if failed:
+            rel["__failed__"] = failed
         data[self._state_key()] = rel
         try:
             self.state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -141,6 +169,7 @@ class FolderWatcher:
         for path, fp in current.items():
             if self._known.get(path) == fp:
                 self._pending.pop(path, None)
+                self._retry.pop(path, None)
                 continue
             previous = self._pending.get(path)
             if previous is not None and previous[0] == fp:
@@ -148,15 +177,58 @@ class FolderWatcher:
                     ready.append(path)
             else:
                 self._pending[path] = (fp, now)
+                # 文件被改动后，旧的失败计数不再适用
+                retry = self._retry.get(path)
+                if retry is not None and retry[0] != fp:
+                    self._retry.pop(path, None)
         for path in list(self._pending):
             if path not in current:
                 self._pending.pop(path, None)
+        for path in list(self._retry):
+            if path not in current:
+                self._retry.pop(path, None)
 
-        return sorted(ready)
+        # 退避期内不返回；到点后重新交给调用方尝试
+        now_epoch = time.time()
+        due: list[Path] = []
+        for path in sorted(ready):
+            retry = self._retry.get(path)
+            if retry is not None and retry[0] == current[path] and now_epoch < retry[2]:
+                continue
+            due.append(path)
+        return due
 
     def mark_processed(self, path: Path) -> None:
-        """处理成功/失败后都记为已见，避免失败文件每轮反复重试。"""
-        fp = self._fingerprint(path)
+        """转换成功（或确认无需再处理）后记为已见，清掉失败重试记录。"""
+        p = Path(path).resolve()
+        fp = self._fingerprint(p)
         if fp is not None:
-            self._known[Path(path).resolve()] = fp
+            self._known[p] = fp
+            self._retry.pop(p, None)
             self._save_state()
+
+    def mark_failed(self, path: Path, *, max_retries: int = 3,
+                    base_delay: float = 5.0,
+                    max_delay: float = 300.0) -> float:
+        """记录一次失败并安排指数退避重试。
+
+        返回下次重试等待秒数；返回 -1 表示达到上限，已放弃并记为已见。
+        文件指纹变化会重新计数，失败状态写入状态文件，重启后仍然有效。
+        """
+        p = Path(path).resolve()
+        fp = self._fingerprint(p)
+        if fp is None:
+            self._retry.pop(p, None)
+            return 0.0
+        previous = self._retry.get(p)
+        attempts = previous[1] + 1 if previous and previous[0] == fp else 1
+        if attempts > max(0, int(max_retries)):
+            self._known[p] = fp
+            self._retry.pop(p, None)
+            self._save_state()
+            return -1.0
+        delay = min(max(0.0, float(max_delay)),
+                    max(0.0, float(base_delay)) * (2 ** (attempts - 1)))
+        self._retry[p] = (fp, attempts, time.time() + delay)
+        self._save_state()
+        return delay

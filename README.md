@@ -22,7 +22,9 @@
 
 图片目标可加 `--max-edge 1920`（界面「长边像素」同效）：按长边等比缩放，比目标小则保持原尺寸，动图逐帧处理。选 `ico` 会生成含 16/32/48/256 多尺寸的网站图标，原图小于某档时不放大；`.ico` 也能作为源再转 PNG/JPG 等格式。
 
-网页/桌面版的任务是异步执行的：点「开始转换」后文件立刻入队并返回任务号，任务卡进度条实时更新（视频转码按已处理时长推进）；批量文件同时入队，由后端线程池并发转换。运行中的长任务（音视频转码）可点「取消任务」中止，半成品会被清理；上传的临时副本在任务结束后自动删除。服务接口：`POST /api/convert` 返回 `job_id`，`GET /api/job?id=` 查实时进度，`POST /api/cancel?id=` 取消。
+同格式也可以重新处理：`convert a.jpg jpg --max-edge 1280` 会重新压缩并缩放，`convert a.mp3 mp3 --gain 3` 会重新编码并调整音量；网页端目标列表会把当前格式标成「JPG（重新压缩）」「MP4（重新编码）」。这不绕开扩展名检查，只是把质量、缩放、响度、增益、截取等参数应用到同容器/同格式产物。
+
+网页/桌面版的任务是异步执行的：点「开始转换」后文件立刻入队并返回任务号，任务卡进度条实时更新（视频转码按已处理时长推进）；批量文件同时入队，由后端线程池并发转换。运行中的长任务（音视频转码）可点「取消任务」中止，半成品会被清理；失败的任务卡会保留原始文件和参数，可点「重试」重新提交。上传的临时副本在任务结束后自动删除。服务接口：`POST /api/convert` 返回 `job_id`，`GET /api/job?id=` 查实时进度，`POST /api/cancel?id=` 取消。
 
 ### 界面：主页 / 格式预设 / 转换历史 / 设置
 
@@ -72,7 +74,7 @@
 - 默认只处理启动后新增或改动的文件，已处理记录落在 `data/watch-state.json`，重启不会把旧文件再转一遍；要补转历史文件加 `--include-existing`。
 - 输出默认放源文件旁边；给了 `--output` 就保留相对子目录，`--flatten` 可全部平铺到输出根目录。同名文件仍自动加 `-1`、`-2`，不覆盖。
 - 输出目录在监听目录内时会自动排除，不会出现“转完又被监听”的循环；输出到源目录时会记录产物指纹，同样不会反复转。
-- 单个文件失败只打印原因并记为已见，不中断监听；`Ctrl+C` 停止。
+- 单个文件失败不会中断监听；默认最多重试 3 次，按 5/10/20… 秒指数退避（可用 `--retries`、`--retry-delay`、`--retry-max-delay` 调整），超过上限才记为已见。重试记录写入状态文件，重启后继续生效；`Ctrl+C` 停止。
 
 
 
@@ -252,8 +254,8 @@
 
 | 域 | 支持 | 状态 |
 | --- | --- | --- |
-| 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF 互转，可输出多尺寸 ICO 图标；质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif） |
-| 音视频 | MP4 / MKV / WebM / MOV 互转；视频转 GIF / 动图 WebP；提取为 MP3 / WAV / FLAC / M4A / OGG；音频互转；四套编码预设；多音轨与字幕保留；音频响度标准化（-16 LUFS）；音频淡入淡出；音量增益与峰值限制；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；GIF/WebP 为 480px/12fps 无声） |
+| 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF 互转，同格式可重新压缩/缩放；可输出多尺寸 ICO 图标；质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif） |
+| 音视频 | MP4 / MKV / WebM / MOV 互转；同容器/同格式可重新编码；视频转 GIF / 动图 WebP；提取为 MP3 / WAV / FLAC / M4A / OGG；音频互转；四套编码预设；多音轨与字幕保留；音频响度标准化（-16 LUFS）；音频淡入淡出；音量增益与峰值限制；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；GIF/WebP 为 480px/12fps 无声） |
 | 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx，按 PDF 书签回填 Heading 1–6 标题样式）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取 / 提取内嵌图片 / 整页旋转 / 无损压缩；多份 PDF 合并；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown；PDF 经 docx 中转导出 Markdown（多跳路由） | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
 | 数据 | CSV / TSV / JSON / JSONL / XLSX 互转，也可导出 Markdown 表格；编码探测、表头样式、多工作表 | 已可用（openpyxl） |
 | 压缩 | ZIP / 7Z / TAR / TAR.GZ / TAR.XZ 压缩与解压；单文件 GZ / XZ / BZ2 解压；RAR 只读解压；加密包密码（ZIP ZipCrypto/AES、7Z、RAR） | 已可用（跨平台中文名互通、Zip Slip/路径穿越防护、Mac 元数据剥离、失败不残留、压缩按条目真实进度） |
@@ -274,16 +276,16 @@
 .venv\Scripts\python.exe -m pytest tests\test_smoke.py
 
 # 逐套单跑
-.venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端、HEIC/AVIF、合成 PDF、长边缩放、ICO（85 项）
+.venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端、HEIC/AVIF、合成 PDF、长边缩放、ICO（87 项）
 .venv\Scripts\python.exe tests\test_media.py     # 音视频域含多轨字幕、GIF/WebP、响度、淡入淡出、增益/限幅与截取（81 项）
 .venv\Scripts\python.exe tests\test_data.py      # 数据表格域（67 项）
-.venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码/图片/旋转/压缩、多跳路由、标题回填、不可达原因（112 项）
+.venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码/图片/旋转/压缩、多跳路由、标题回填、不可达原因（107 项）
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
-.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（140 项）
+.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（137 项）
 ```
 
-七套合计 576 项（另加 10 项冒烟，共 586）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
+七套合计 570 项（另加 15 项冒烟，共 585）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。文档与 Web 套件里有 8 项 `docx→PDF` 用例依赖本机 LibreOffice；LibreOffice 启动异常时这 8 项会失败，其余用例不受影响。
 
 ## 打包
 
@@ -291,9 +293,9 @@
 .venv\Scripts\python.exe scripts\build_exe.py
 ```
 
-产物在 `dist/OmniForm/`（onedir）。`data/`、`.runtime/`、`tools/` 不打进包，运行时在 exe 同级目录；前端资源在 `_internal/web`。双击 `OmniForm.exe` 开桌面版，或 `OmniForm.exe --web --port 8766` 只开网页服务。桌面壳用系统分配端口，8766 被占用时不会静默连到别人的服务。
+产物在 `dist/OmniForm/`（onedir）。`data/`、`.runtime/` 不塞进 `_internal`，运行时在 exe 同级目录；`tools/` 由构建脚本把 FFmpeg、UnRAR 复制到同级目录（LibreOffice 除外）。前端资源在 `_internal/web`。双击 `OmniForm.exe` 开桌面版，或 `OmniForm.exe --web --port 8766` 只开网页服务；命令行用 **`OmniForm-cli.exe`**（有真实控制台），支持 `convert`、`targets`、`watch`，例如 `OmniForm-cli.exe watch D:\inbox --target jpg`。桌面壳用系统分配端口，8766 被占用时不会静默连到别人的服务。
 
-打包配置见 `packaging/omniform.spec`。打包脚本只复制 FFmpeg / UnRAR，不再把 LibreOffice 打进产物；pdf2docx 会带上 numpy / opencv，本机实测包体 499MB；LibreOffice 由设置页按需下载。
+打包配置见 `packaging/omniform.spec`。打包脚本只复制 FFmpeg / UnRAR，不再把 LibreOffice 打进产物；pdf2docx 会带上 numpy / opencv，本机实测包体 511MB（含 GUI 与 CLI 两个 exe）；LibreOffice 由设置页按需下载。FFmpeg 的 GPLv3 全文和 `THIRD_PARTY_NOTICES.md` 会随包复制，不要再删。
 
 ## 外部引擎
 
@@ -322,7 +324,8 @@ src/infrastructure/  基础设施层：引擎适配器、探测器、存储、�
 src/plugins/         格式插件：每类格式一个策略
 src/interfaces/      入口层：CLI / Web / 桌面壳
 src/paths.py         路径约定（源码运行 vs 打包后的资源根/数据根）
-src/launcher.py      打包入口（桌面 / --web / --check-engines）
+src/launcher.py      打包入口（桌面 / --web / --check-engines / CLI 参数透传）
+src/cli_launcher.py  打包版命令行入口（console，生成 OmniForm-cli.exe）
 web/                 三入口共用的前端界面（含 i18n.js）
 scripts/             引擎检查、打包脚本
 packaging/           PyInstaller 配置

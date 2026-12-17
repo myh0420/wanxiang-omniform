@@ -38,4 +38,7 @@ class DataConverter(BaseConverter):
         )
         # 把探测到的源格式交给引擎，避免引擎再按后缀猜（.ndjson 等别名已归一）
         preset = {**job.preset, "src_ext": src.ext.lower()}
-        return engine.run(job, preset, output)
+        try:
+            return engine.run(job, preset, output)
+        finally:
+            self.storage.release_reservation(output)

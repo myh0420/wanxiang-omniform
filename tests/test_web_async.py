@@ -889,7 +889,7 @@ if view and view.get("status") == "done":
     code, data = get_json("/api/targets?ext=ico&count=1")
     check("ICO 可作为源转其他图片",
           code == 200 and "png" in data.get("targets", [])
-          and "ico" not in data.get("targets", []), str(data)[:160])
+          and "ico" in data.get("targets", []), str(data)[:160])
 
 print("\n=== 20. PDF 提取内嵌图片 ===")
 code, data = get_json("/api/targets?ext=pdf&count=1")

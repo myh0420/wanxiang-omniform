@@ -1,0 +1,31 @@
+# 第三方组件与许可证
+
+万象 OmniForm 本体的代码使用 MIT 许可证（见 `LICENSE`）。分发包内可能包含以下独立可执行程序，它们不是本项目代码的一部分，各自保留原许可证。
+
+## FFmpeg
+
+- 组件：`tools/ffmpeg/ffmpeg.exe`、`tools/ffmpeg/ffprobe.exe`
+- 版本：`7.1-essentials_build-www.gyan.dev`（Windows x86-64）
+- 构建：gyan.dev essentials build，启用 `--enable-gpl --enable-version3`
+- 许可证：GNU General Public License v3.0（GPLv3），全文见 `tools/ffmpeg/LICENSE`
+- 项目主页：<https://ffmpeg.org/>
+- 对应源码：<https://ffmpeg.org/download.html>、<https://github.com/FFmpeg/FFmpeg>
+- 说明：本项目仅通过命令行调用 FFmpeg，不与其静态链接。再分发时请保留本说明、GPLv3 全文，并按 GPLv3 提供对应源码或有效的源码获取方式。
+
+## UnRAR
+
+- 组件：`tools/unrar/UnRAR.exe`
+- 版本：官方 UnRAR 7.30（Windows）
+- 许可证：UnRAR freeware 许可，全文见 `tools/unrar/license.txt`
+- 说明：仅用于 RAR 只读解压，不用于重建 RAR 压缩算法；允许随软件分发。
+
+## LibreOffice
+
+- 组件：`tools/libreoffice/`（默认不随包分发，由设置页按需下载）
+- 版本：26.8.3（Windows x86-64）
+- 许可证：Mozilla Public License 2.0（MPL-2.0），全文见 `tools/libreoffice/LICENSE.html`
+- 项目主页：<https://www.libreoffice.org/>
+
+## Python 依赖
+
+Pillow、pillow-heif、pdf2docx、openpyxl、py7zr、rarfile、cryptography、pyzipper、pywebview 等 Python 包由各自 wheel 携带许可证，安装目录中保留原始 `*.dist-info` 许可证文件。

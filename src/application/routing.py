@@ -198,6 +198,9 @@ class RouteConverter:
                 # 每一步都落在临时目录，最后由 RouteConverter 统一搬到输出目录
                 with self.storage.use_output_dir(work):
                     result = step.converter.convert(sub)
+                    # 中转产物马上会被下一步消费，释放名字不影响后续任务
+                    if result.output is not None:
+                        self.storage.release_reservation(result.output)
                 if not result.ok or result.output is None:
                     return Result.failure(
                         f"第 {index} 步 {step.src.ext} → {step.dst.ext} 失败："
@@ -209,8 +212,11 @@ class RouteConverter:
             final = self.storage.plan_output(
                 job.primary_source, job.target_format.ext
             )
-            final.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(current), str(final))
+            try:
+                final.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(current), str(final))
+            finally:
+                self.storage.release_reservation(final)
             job.progress = 1.0
             return Result.success(final)
         except Exception as exc:

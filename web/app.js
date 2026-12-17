@@ -2,7 +2,9 @@ const state = {
   entries: [],          // { file, rel }，rel 为相对路径（文件夹保留目录结构）
   targets: [],
   selectedTarget: null,
+  sourceExt: null,      // 第一个文件的扩展名，用于标注“同格式重新编码”
   jobs: new Map(),
+  jobPayloads: new Map(),   // taskId -> 失败重试所需的原始文件与参数
   lang: window.OMNI_LANG || 'zh',
   settings: null,
   pendingPreset: null,  // 从预设页套用后，等文件选好再自动选中目标
@@ -129,6 +131,7 @@ async function addEntries(newEntries) {
 
   // 智能过滤：文件夹固定走压缩域；普通文件用第一个文件后缀 + 文件数向后端查询真实可用目标
   const ext = folder ? 'dir' : first.file.name.split('.').pop().toLowerCase();
+  state.sourceExt = folder ? null : ext;
   try {
     const res = await fetch(`/api/targets?ext=${encodeURIComponent(ext)}&count=${state.entries.length}`);
     const data = await res.json();
@@ -218,7 +221,14 @@ function renderTargets() {
   state.targets.forEach(target => {
     const chip = document.createElement('button');
     chip.className = 'chip';
-    chip.textContent = TARGET_LABELS[target] ? TARGET_LABELS[target][state.lang] : target;
+    let label = TARGET_LABELS[target] ? TARGET_LABELS[target][state.lang] : target;
+    if (target === state.sourceExt && !TARGET_LABELS[target]) {
+      const suffix = IMAGE_TARGETS.includes(target)
+        ? (state.lang === 'en' ? ' (re-encode)' : '（重新压缩）')
+        : (state.lang === 'en' ? ' (re-encode)' : '（重新编码）');
+      label = String(target).toUpperCase() + suffix;
+    }
+    chip.textContent = label;
     chip.dataset.target = target;
     chip.addEventListener('click', () => selectTarget(target));
     box.appendChild(chip);
@@ -240,6 +250,7 @@ $('clearBtn').addEventListener('click', () => {
   state.entries = [];
   state.targets = [];
   state.selectedTarget = null;
+  state.sourceExt = null;
   $('convertPanel').hidden = true;
   $('passwordRow').hidden = true;
   $('password').value = '';
@@ -279,34 +290,50 @@ async function pollJob(tid, jid) {
   }
 }
 
+/* 记录一次提交的原始参数：失败后重试必须复用同一批 File，而不是重新读表单 */
+function capturePayload(entries, target) {
+  return {
+    entries,
+    target,
+    fields: {
+      quality: String(parseInt($('quality').value, 10)),
+      profile: ($('profile') && $('profile').value) || 'compat',
+      loudnorm: $('loudnorm') && $('loudnorm').checked ? '1' : '0',
+      fade: $('fade') && $('fade').value.trim(),
+      gain: $('gain') && $('gain').value.trim(),
+      limit: $('limit') && $('limit').value.trim(),
+      trimStart: $('trimStart') && $('trimStart').value.trim(),
+      trimEnd: $('trimEnd') && $('trimEnd').value.trim(),
+      maxEdge: $('maxEdge') && $('maxEdge').value.trim(),
+      pages: $('pageRange') && $('pageRange').value.trim(),
+      rotate: target === 'pdf-rotate'
+        ? ($('rotateAngle').value || '90') : '',
+      password: ($('password') && $('password').value) || '',
+    },
+  };
+}
+
 /* 上传并入队：/api/convert 立即返回 job_id，不再等转换完成 */
-async function submitJob(tid, entries, target) {
+async function submitJob(tid, entries, target, savedPayload) {
   const card = $(`task-${tid}`);
+  const payload = savedPayload || capturePayload(entries, target);
+  state.jobPayloads.set(tid, payload);
   try {
     const form = new FormData();
-    for (const e of entries) form.append('file', e.file, e.rel);
-    form.append('target', target);
-    form.append('quality', String(parseInt($('quality').value, 10)));
-    form.append('profile', ($('profile') && $('profile').value) || 'compat');
-  form.append('loudnorm', $('loudnorm') && $('loudnorm').checked ? '1' : '0');
-  const fade = $('fade') && $('fade').value.trim();
-  if (fade) form.append('fade', fade);
-  const gain = $('gain') && $('gain').value.trim();
-  if (gain) form.append('gain', gain);
-  const limit = $('limit') && $('limit').value.trim();
-  if (limit) form.append('limit', limit);
-  const trimStart = $('trimStart') && $('trimStart').value.trim();
-  const trimEnd = $('trimEnd') && $('trimEnd').value.trim();
-  if (trimStart) form.append('trim_start', trimStart);
-  if (trimEnd) form.append('trim_end', trimEnd);
-  const maxEdge = $('maxEdge') && $('maxEdge').value.trim();
-  if (maxEdge) form.append('max_edge', maxEdge);
-  const pages = $('pageRange') && $('pageRange').value.trim();
-  if (pages) form.append('pages', pages);
-  if (state.selectedTarget === 'pdf-rotate') {
-    form.append('rotate', $('rotateAngle').value || '90');
-  }
-    form.append('password', ($('password') && $('password').value) || '');
+    for (const e of payload.entries) form.append('file', e.file, e.rel);
+    form.append('target', payload.target);
+    form.append('quality', payload.fields.quality);
+    form.append('profile', payload.fields.profile);
+    form.append('loudnorm', payload.fields.loudnorm);
+    if (payload.fields.fade) form.append('fade', payload.fields.fade);
+    if (payload.fields.gain) form.append('gain', payload.fields.gain);
+    if (payload.fields.limit) form.append('limit', payload.fields.limit);
+    if (payload.fields.trimStart) form.append('trim_start', payload.fields.trimStart);
+    if (payload.fields.trimEnd) form.append('trim_end', payload.fields.trimEnd);
+    if (payload.fields.maxEdge) form.append('max_edge', payload.fields.maxEdge);
+    if (payload.fields.pages) form.append('pages', payload.fields.pages);
+    if (payload.fields.rotate) form.append('rotate', payload.fields.rotate);
+    form.append('password', payload.fields.password);
     const res = await fetch('/api/convert', { method: 'POST', body: form });
     const data = await res.json();
     if (!data.job_id) {
@@ -434,6 +461,23 @@ function updateTaskProgress(id, percent, status) {
   }
 }
 
+function resetTaskCard(id) {
+  const card = $(`task-${id}`);
+  const s = $(`status-${id}`);
+  if (!card || !s) return;
+  s.className = 'task-status running';
+  s.innerHTML = `<span class="dot amber"></span><span>${t('task.pending')}</span>`;
+  const track = card.querySelector('.progress-track');
+  if (track) {
+    track.style.display = '';
+    const fill = card.querySelector('.progress-fill');
+    if (fill) fill.style.width = '0%';
+  }
+  card.querySelectorAll('.download-link, .retry-btn').forEach(el => el.remove());
+  const cancel = card.querySelector('.cancel-btn');
+  if (cancel) cancel.hidden = true;
+}
+
 function updateTaskCard(id, status, output, error, isDir) {
   const s = $(`status-${id}`);
   const card = $(`task-${id}`);
@@ -442,8 +486,10 @@ function updateTaskCard(id, status, output, error, isDir) {
   if (track) track.style.display = 'none';
   const cancelBtn = card.querySelector('.cancel-btn');
   if (cancelBtn) cancelBtn.hidden = true;
+  card.querySelectorAll('.retry-btn').forEach(el => el.remove());
 
   if (status === 'done') {
+    state.jobPayloads.delete(id);
     s.className = 'task-status done';
     s.innerHTML = `<span class="dot teal"></span><span>${t('task.done')}</span>`;
     if (output) {
@@ -461,11 +507,25 @@ function updateTaskCard(id, status, output, error, isDir) {
       }
     }
   } else if (error === '已取消' || error === 'Canceled') {
+    state.jobPayloads.delete(id);
     s.className = 'task-status canceled';
     s.innerHTML = `<span class="dot gray"></span><span>${t('task.canceled')}</span>`;
   } else {
     s.className = 'task-status failed';
     s.innerHTML = `<span class="dot red"></span><span>${escapeHtml(error || t('task.failed'))}</span>`;
+    if (state.jobPayloads.has(id)) {
+      const retry = document.createElement('button');
+      retry.className = 'retry-btn';
+      retry.type = 'button';
+      retry.textContent = t('task.retry');
+      retry.addEventListener('click', async () => {
+        const payload = state.jobPayloads.get(id);
+        if (!payload) return;
+        resetTaskCard(id);
+        await submitJob(id, payload.entries, payload.target, payload);
+      });
+      card.appendChild(retry);
+    }
   }
 }
 
