@@ -36,6 +36,9 @@ from infrastructure.engines.manager import EngineManager  # noqa: E402
 WEB_DIR = RESOURCE_ROOT / "web"        # 打包后前端在 _internal/web
 DEFAULT_OUTPUT_DIR = ROOT / "data" / "output"
 UPLOAD_ROOT = ROOT / ".runtime" / "temp" / "uploads"
+# 失败任务的上传副本先移到这里，页面刷新后仍可点“重试”；超过 TTL 自动清理
+RETRY_ROOT = ROOT / ".runtime" / "temp" / "retry"
+RETRY_TTL_SECONDS = int(os.environ.get("OMNIFORM_RETRY_TTL", "3600"))
 
 # 单个请求的上传体积上限（默认 4GB，可用环境变量调整）
 MAX_UPLOAD_MB = int(os.environ.get("OMNIFORM_MAX_UPLOAD_MB", "4096"))
@@ -102,18 +105,110 @@ _service = None
 _service_lock = threading.Lock()
 
 
-def _cleanup_upload(job) -> None:
-    """任务结束（成功/失败/取消）后删除本次上传的临时副本。"""
-    raw = job.preset.get("upload_dir") if isinstance(job.preset, dict) else None
+def _safe_rmtree(raw, roots) -> None:
+    """只删除指定根目录下的临时目录，避免被 preset 里的任意路径利用。"""
     if not raw:
         return
     try:
         target = Path(raw).resolve()
-        base = UPLOAD_ROOT.resolve()
-        if target != base and base in target.parents and target.is_dir():
-            shutil.rmtree(target, ignore_errors=True)
+        for root in roots:
+            base = root.resolve()
+            if target != base and base in target.parents and target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
+                return
     except OSError:
         pass
+
+
+def _cleanup_upload(job) -> None:
+    """任务成功/取消后删除本次上传的临时副本（含重试缓存）。"""
+    raw = job.preset.get("upload_dir") if isinstance(job.preset, dict) else None
+    _cancel_retry_timer(raw)
+    _safe_rmtree(raw, (UPLOAD_ROOT, RETRY_ROOT))
+
+
+_retry_timers: dict[str, threading.Timer] = {}
+_retry_lock = threading.Lock()
+
+
+def _cancel_retry_timer(raw) -> None:
+    if not raw:
+        return
+    try:
+        key = str(Path(raw).resolve())
+    except OSError:
+        return
+    with _retry_lock:
+        timer = _retry_timers.pop(key, None)
+    if timer is not None:
+        timer.cancel()
+
+
+def _schedule_retry_cleanup(raw) -> None:
+    _cancel_retry_timer(raw)
+    try:
+        key = str(Path(raw).resolve())
+    except OSError:
+        return
+
+    def _purge() -> None:
+        with _retry_lock:
+            _retry_timers.pop(key, None)
+        _safe_rmtree(key, (RETRY_ROOT,))
+
+    timer = threading.Timer(RETRY_TTL_SECONDS, _purge)
+    timer.daemon = True
+    with _retry_lock:
+        _retry_timers[key] = timer
+    timer.start()
+
+
+def _retain_failed_upload(job_id: str, job) -> None:
+    """把失败任务的上传目录移到重试缓存；原上传目录仍会被清空。"""
+    raw = job.preset.get("upload_dir") if isinstance(job.preset, dict) else None
+    if not raw:
+        return
+    src = Path(raw)
+    try:
+        resolved = src.resolve()
+        upload_base = UPLOAD_ROOT.resolve()
+    except OSError:
+        return
+    # 重试任务再次失败：目录已经在缓存里，续租即可
+    if RETRY_ROOT.resolve() in resolved.parents and resolved.is_dir():
+        _schedule_retry_cleanup(resolved)
+        return
+    if not (upload_base in resolved.parents and resolved.is_dir()):
+        return
+    dest = RETRY_ROOT / str(job_id).replace("/", "_").replace("\\", "_")
+    try:
+        RETRY_ROOT.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            shutil.rmtree(dest, ignore_errors=True)
+        shutil.move(str(resolved), str(dest))
+    except OSError:
+        _safe_rmtree(resolved, (UPLOAD_ROOT,))
+        return
+    # 源路径跟着目录走，否则重试时仍指向已被搬走的旧路径
+    moved = []
+    for source in job.sources:
+        try:
+            rel = Path(source).resolve().relative_to(resolved)
+            moved.append(dest / rel)
+        except (OSError, ValueError):
+            moved.append(Path(source))
+    job.sources = moved
+    job.preset["upload_dir"] = str(dest)
+    if isinstance(job.retry_preset, dict):
+        job.retry_preset["upload_dir"] = str(dest)
+    _schedule_retry_cleanup(dest)
+
+
+def _handle_failed(job_id: str, job, error: str) -> None:
+    if error == "已取消":
+        _cleanup_upload(job)
+    else:
+        _retain_failed_upload(job_id, job)
 
 
 def get_service():
@@ -124,7 +219,8 @@ def get_service():
             if _service is None:
                 svc = build_service(max_jobs=300)   # 常驻服务只保留最近任务，避免无限增长
                 svc.subscribe(Events.DONE, lambda job_id, job, result: _cleanup_upload(job))
-                svc.subscribe(Events.FAILED, lambda job_id, job, error: _cleanup_upload(job))
+                svc.subscribe(Events.FAILED,
+                              lambda job_id, job, error: _handle_failed(job_id, job, error))
                 _service = svc
     return _service
 
@@ -413,6 +509,32 @@ class APIHandler(BaseHTTPRequestHandler):
         event.set()
         self._json(200, {"job_id": jid, "canceled": True, "reason": "已请求取消"})
 
+    def _api_retry(self, query: str) -> None:
+        """重跑失败任务：只接受失败状态，且源临时文件必须还在。"""
+        qs = parse_qs(query)
+        job_id = (qs.get("id", [""])[0] or "").strip()
+        if not job_id:
+            self._json(400, {"error": "缺少任务 id"})
+            return
+        svc = get_service()
+        old = svc.status(job_id)
+        if old is None:
+            self._json(404, {"error": "任务不存在或已被清理"})
+            return
+        if old.status != "failed":
+            self._json(409, {"error": "只有失败任务可以重试"})
+            return
+        raw = old.preset.get("upload_dir") if isinstance(old.preset, dict) else None
+        _cancel_retry_timer(raw)   # 重试期间不要让缓存清理撞上新任务
+        new_id, error = svc.retry(job_id)
+        if error or not new_id:
+            if raw:
+                _schedule_retry_cleanup(raw)
+            self._json(409, {"error": error or "重试失败"})
+            return
+        view = job_view(svc, new_id)
+        self._json(200, view or {"job_id": new_id, "status": "pending"})
+
     def _api_history(self, query: str) -> None:
         """转换历史：只列已结束的任务（成功 + 失败），新的在前。"""
         qs = parse_qs(query)
@@ -432,6 +554,9 @@ class APIHandler(BaseHTTPRequestHandler):
                 "output": out.name if out is not None else None,
                 "is_dir": bool(out is not None and out.is_dir()),
                 "error": job.error if job.status == "failed" else None,
+                "retryable": bool(job.status == "failed" and job.error != "已取消"
+                                  and job.sources
+                                  and all(Path(p).exists() for p in job.sources)),
                 "created_at": job.created_at,
                 "finished_at": job.finished_at,
             })
@@ -563,6 +688,9 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/cancel":
             self._api_cancel(parsed.query)
+            return
+        if parsed.path == "/api/retry":
+            self._api_retry(parsed.query)
             return
         if parsed.path == "/api/settings":
             self._api_save_settings()

@@ -528,7 +528,33 @@ function updateTaskCard(id, status, output, error, isDir) {
       retry.addEventListener('click', async () => {
         const payload = state.jobPayloads.get(id);
         if (!payload) return;
+        const serverId = card.dataset.jobId;
         resetTaskCard(id);
+        if (serverId) {
+          try {
+            const res = await fetch(`/api/retry?id=${encodeURIComponent(serverId)}`, {
+              method: 'POST',
+            });
+            const data = await res.json();
+            if (res.ok && data.job_id) {
+              card.dataset.jobId = data.job_id;
+              if (data.status === 'done') {
+                updateTaskCard(id, 'done', data.output, null, data.is_dir);
+                return;
+              }
+              if (data.status === 'failed') {
+                updateTaskCard(id, 'failed', null, data.error || t('task.failed'));
+                return;
+              }
+              updateTaskProgress(id, data.progress || 0, data.status,
+                                 data.attempt, data.max_attempts, data.retrying);
+              await pollJob(id, data.job_id);
+              return;
+            }
+          } catch (err) {
+            /* 服务端任务已清理或网络失败：回退到本地文件重提 */
+          }
+        }
         await submitJob(id, payload.entries, payload.target, payload);
       });
       card.appendChild(retry);
@@ -597,13 +623,39 @@ async function loadHistory() {
         ? (it.is_dir
           ? `<span class="hint">${escapeHtml(it.output)}</span>`
           : `<a class="download-link" href="/api/download?name=${encodeURIComponent(it.output)}">${t('task.download')}</a>`)
-        : `<span class="hint">${escapeHtml(it.error || '—')}</span>`;
+        : (it.retryable
+          ? `<button class="retry-btn history-retry" type="button" data-id="${escapeHtml(it.job_id)}">${t('task.retry')}</button>`
+          : `<span class="hint">${escapeHtml(it.error || '—')}</span>`);
       row.innerHTML = `
         <div class="history-main">${escapeHtml(it.source)} → ${escapeHtml(it.target)}</div>
         <div class="history-meta">${fmtTime(it.finished_at || it.created_at)}</div>
         <div class="history-status ${ok ? 'ok' : 'bad'}">${ok ? t('task.done') : t('task.failed')}</div>
         <div class="history-action">${action}</div>
       `;
+      const retry = row.querySelector('.history-retry');
+      if (retry) {
+        retry.addEventListener('click', async () => {
+          retry.disabled = true;
+          retry.textContent = t('task.retrying');
+          try {
+            const resp = await fetch(`/api/retry?id=${encodeURIComponent(it.job_id)}`, {
+              method: 'POST',
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.job_id) {
+              retry.disabled = false;
+              retry.textContent = t('task.retry');
+              retry.title = data.error || '';
+              return;
+            }
+            retry.textContent = t('history.retrySubmitted');
+            setTimeout(loadHistory, 1500);
+          } catch (err) {
+            retry.disabled = false;
+            retry.textContent = t('task.retry');
+          }
+        });
+      }
       box.appendChild(row);
     }
   } catch (err) {

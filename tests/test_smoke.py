@@ -293,6 +293,29 @@ def test_job_queue_does_not_retry_deterministic_failure(tmp_path):
     assert flaky.calls == 1
 
 
+def test_failed_job_can_be_retried_without_reupload(tmp_path):
+    """失败任务保留源，重试生成新 job；这是页面刷新后重试的服务端底座。"""
+    svc = build_service(job_retries=0)
+    out = tmp_path / "retry-out.webp"
+    flaky = _FlakyConverter(out)
+    svc.registry._converters.insert(0, flaky)
+    src = tmp_path / "retry-src.jpg"
+    Image.new("RGB", (16, 16), "red").save(src)
+
+    jid = svc.convert([src], Format("webp", IMAGE),
+                      {"quality": 85, "upload_dir": str(tmp_path)})
+    svc.queue.wait_all()
+    assert svc.status(jid).status == "failed"
+
+    new_id, error = svc.retry(jid)
+    assert error is None and new_id
+    svc.queue.wait_all()
+    new_job = svc.status(new_id)
+    assert new_job.status == "done"
+    assert new_job.sources == [src]
+    assert jid != new_id
+
+
 def test_route_planner_max_hops_is_configurable():
     one_hop = build_service(max_hops=1)
     assert one_hop.planner.plan(Format("pdf", "document"),

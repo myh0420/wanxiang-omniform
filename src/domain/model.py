@@ -54,6 +54,7 @@ class Job:
     error: str | None = None
     attempt: int = 0              # 当前第几次执行（1 基；服务端自动重试用）
     max_attempts: int = 1
+    retry_preset: dict[str, Any] = field(default_factory=dict)
     created_at: float = field(default_factory=time.time)
     finished_at: float | None = None
 

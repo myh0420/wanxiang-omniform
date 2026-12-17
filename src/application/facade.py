@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from domain.model import Job, Format, Result
+from domain.model import MEDIA, Job, Format, Result
 from domain.ports import Detector, Converter
 from .events import EventBus, Events
 from .queue import JobQueue
@@ -37,8 +37,10 @@ class ConversionService:
     # 统一转换入口：普通格式 sources 一项，压缩多项/目录
     def convert(self, sources: list[Path], target: Format,
                 preset: dict | None = None) -> str:
+        retry_preset = {k: v for k, v in (preset or {}).items()
+                        if k != "cancel_event"}
         job = Job(sources=list(sources), target_format=target,
-                  preset=preset or {})
+                  preset=preset or {}, retry_preset=retry_preset)
         try:
             src = self.detector.detect(job.primary_source)
         except Exception as exc:
@@ -68,6 +70,44 @@ class ConversionService:
     def convert_one(self, source: Path, target: Format,
                     preset: dict | None = None) -> str:
         return self.convert([source], target, preset)
+
+    def retry(self, job_id: str) -> tuple[str | None, str | None]:
+        """重跑一个失败任务；源文件还在才允许，返回 (新 job_id, 错误)。
+
+        旧任务保持失败状态，新任务使用独立 id。Web 端失败后会先把上传目录
+        移到重试缓存，因此页面刷新后仍能从这里重跑。
+        """
+        old = self.status(job_id)
+        if old is None:
+            return None, "任务不存在或已被清理"
+        if old.status != "failed":
+            return None, f"任务当前状态为 {old.status}，只有失败任务可以重试"
+        if old.error == "已取消":
+            return None, "已取消的任务不自动重跑"
+        sources = [Path(p) for p in old.sources]
+        if not sources or any(not p.exists() for p in sources):
+            return None, "源临时文件已清理，请重新上传"
+        preset = dict(old.retry_preset or {
+            k: v for k, v in old.preset.items() if k != "cancel_event"
+        })
+        if old.target_format.category == MEDIA:
+            import threading
+            preset["cancel_event"] = threading.Event()
+        try:
+            src = self.detector.detect(sources[0])
+        except Exception as exc:
+            return None, f"无法识别源文件：{exc}"
+        route = self.planner.plan(src, old.target_format)
+        if route is None:
+            return None, self.planner.explain(src, old.target_format)
+        converter = (route.steps[0].converter if len(route) == 1
+                     else RouteConverter(route, self.storage))
+        new_job = Job(sources=sources, target_format=old.target_format,
+                      preset=preset,
+                      retry_preset=dict(old.retry_preset or {
+                          k: v for k, v in preset.items() if k != "cancel_event"
+                      }))
+        return self.queue.submit(new_job, converter), None
 
     def targets_for(self, source: Path) -> list[Format]:
         return self.targets_for_format(self.detector.detect(source))
