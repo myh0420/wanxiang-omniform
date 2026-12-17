@@ -498,6 +498,55 @@ check("多跳临时目录已清理",
       not list((OUT / ".route-tmp").glob("route-*")),
       str(list((OUT / ".route-tmp").glob("route-*"))))
 
+print("\n=== 16. PDF 书签回填 Word 标题样式 ===")
+head_docx = TMP / f"{PREFIX}_标题源.docx"
+head = Document()
+head.add_heading("一级标题：声纹鉴定", level=1)
+head.add_paragraph("这是标题样式回填的第一段正文。")
+head.add_heading("二级标题：频谱特征", level=2)
+head.add_paragraph("这是第二段正文。")
+head.add_heading("三级标题：结论", level=3)
+head.add_paragraph("这是第三段正文。")
+head.save(head_docx)
+
+job_head_pdf = run_convert([head_docx], Format("pdf", DOCUMENT))
+head_pdf = job_head_pdf.output if job_head_pdf and job_head_pdf.status == "done" else None
+check("标题测试 PDF 生成成功", head_pdf is not None and head_pdf.is_file(),
+      f"{job_head_pdf.status if job_head_pdf else 'no job'} | "
+      f"{job_head_pdf.error if job_head_pdf else ''}")
+
+job_head_docx = run_convert([head_pdf], Format("docx", DOCUMENT)) if head_pdf else None
+head_docx_out = job_head_docx.output if job_head_docx and job_head_docx.status == "done" else None
+check("PDF → docx 完成", head_docx_out is not None,
+      f"{job_head_docx.status if job_head_docx else 'no job'} | "
+      f"{job_head_docx.error if job_head_docx else ''}")
+if head_docx_out and head_docx_out.is_file():
+    styled = Document(str(head_docx_out))
+    style_map = {p.text.strip(): p.style.name for p in styled.paragraphs if p.text.strip()}
+    check("一级标题回填为 Heading 1",
+          style_map.get("一级标题：声纹鉴定") == "Heading 1", str(style_map))
+    check("二级标题回填为 Heading 2",
+          style_map.get("二级标题：频谱特征") == "Heading 2", str(style_map))
+    check("三级标题回填为 Heading 3",
+          style_map.get("三级标题：结论") == "Heading 3", str(style_map))
+
+job_head_md = run_convert([head_pdf], Format("md", DOCUMENT)) if head_pdf else None
+head_md = job_head_md.output if job_head_md and job_head_md.status == "done" else None
+check("PDF → Markdown 两跳完成",
+      head_md is not None and head_md.suffix == ".md",
+      f"{job_head_md.status if job_head_md else 'no job'} | "
+      f"{job_head_md.error if job_head_md else ''}")
+if head_md and head_md.is_file():
+    text = head_md.read_text(encoding="utf-8")
+    check("Markdown 恢复三级标题标记",
+          "# 一级标题：声纹鉴定" in text
+          and "## 二级标题：频谱特征" in text
+          and "### 三级标题：结论" in text, repr(text[:240]))
+    check("标题内不再残留 ** 加粗标记",
+          "**" not in "\n".join(
+              line for line in text.splitlines() if line.startswith("#")),
+          repr(text[:240]))
+
 # 只清理本测试创建的产物
 for p in OUT.glob(f"{PREFIX}*"):
     if p.is_dir():

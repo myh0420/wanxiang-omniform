@@ -205,7 +205,7 @@
 | --- | --- | --- |
 | 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF 互转，可输出多尺寸 ICO 图标；质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif） |
 | 音视频 | MP4 / MKV / WebM / MOV 互转；视频转 GIF / 动图 WebP；提取为 MP3 / WAV / FLAC / M4A / OGG；音频互转；四套编码预设；多音轨与字幕保留；音频响度标准化（-16 LUFS）；音频淡入淡出；音量增益与峰值限制；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；GIF/WebP 为 480px/12fps 无声） |
-| 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取 / 提取内嵌图片 / 整页旋转；多份 PDF 合并；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown；PDF 经 docx 中转导出 Markdown（多跳路由） | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
+| 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx，按 PDF 书签回填 Heading 1–6 标题样式）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取 / 提取内嵌图片 / 整页旋转；多份 PDF 合并；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown；PDF 经 docx 中转导出 Markdown（多跳路由） | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
 | 数据 | CSV / TSV / JSON / JSONL / XLSX 互转，也可导出 Markdown 表格；编码探测、表头样式、多工作表 | 已可用（openpyxl） |
 | 压缩 | ZIP / 7Z / TAR / TAR.GZ / TAR.XZ 压缩与解压；单文件 GZ / XZ / BZ2 解压；RAR 只读解压；加密包密码（ZIP ZipCrypto/AES、7Z、RAR） | 已可用（跨平台中文名互通、Zip Slip/路径穿越防护、Mac 元数据剥离、失败不残留、压缩按条目真实进度） |
 
@@ -228,13 +228,13 @@
 .venv\Scripts\python.exe tests\test_e2e.py       # 主干端到端、HEIC/AVIF、合成 PDF、长边缩放、ICO（85 项）
 .venv\Scripts\python.exe tests\test_media.py     # 音视频域含多轨字幕、GIF/WebP、响度、淡入淡出、增益/限幅与截取（81 项）
 .venv\Scripts\python.exe tests\test_data.py      # 数据表格域（67 项）
-.venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码/图片/旋转、多跳路由（95 项）
+.venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码/图片/旋转、多跳路由、标题回填（103 项）
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转、ICO（133 项）
 ```
 
-七套合计 552 项（另加 3 项冒烟，共 555）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
+七套合计 560 项（另加 3 项冒烟，共 563）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
 
 ## 打包
 

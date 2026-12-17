@@ -617,7 +617,84 @@ class DocumentEngine:
             cv.convert(str(output))
         finally:
             cv.close()
+        # pdf2docx 只还原段落/表格，不认 Word 标题样式；PDF 自带大纲时补回
+        # Heading 1..6。失败不影响正文转换，标题只是增强信息。
+        self._restore_headings(src, output)
         return Result.success(output)
+
+    @staticmethod
+    def _restore_headings(pdf_path: Path, docx_path: Path) -> int:
+        """按 PDF 大纲给 docx 段落回填 Heading 样式，返回命中的标题数。
+
+        PDF 没有 Word 的样式名，但 Word/LibreOffice 导出时通常带书签大纲，
+        这是比字号启发式更可靠的层级来源；没有大纲就保持原样。
+        """
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+            from docx import Document
+        except ImportError:
+            return 0
+
+        try:
+            pdf = fitz.open(str(pdf_path))
+            try:
+                toc = pdf.get_toc(simple=True) or []
+            finally:
+                pdf.close()
+        except Exception:
+            return 0
+        if not toc:
+            return 0
+
+        import re
+
+        def norm(text: str) -> str:
+            return re.sub(r"\s+", "", text or "")
+
+        try:
+            doc = Document(str(docx_path))
+        except Exception:
+            return 0
+
+        paragraphs = list(doc.paragraphs)
+        used: set[int] = set()
+        restored = 0
+        for level, title, _page in toc:
+            target = norm(str(title))
+            if not target:
+                continue
+            match = None
+            for index, para in enumerate(paragraphs):
+                if index in used:
+                    continue
+                if norm(para.text) == target:
+                    match = (index, para)
+                    break
+            if match is None:
+                continue
+            index, para = match
+            used.add(index)
+            style_name = f"Heading {max(1, min(6, int(level)))}"
+            try:
+                para.style = doc.styles[style_name]
+            except (KeyError, ValueError):
+                continue
+            # pdf2docx 会把标题文字拆成多个加粗 run；标题样式本身已加粗，
+            # 保留 run 级 bold 只会让 docx→Markdown 多出一堆 ** 包裹。
+            for run in para.runs:
+                run.bold = None
+                run.italic = None
+            restored += 1
+
+        if restored:
+            try:
+                doc.save(str(docx_path))
+            except Exception:
+                return 0
+        return restored
 
     def _docx_to_pdf(self, job: Job, src: Path, output: Path) -> Result:
         # 先确认确实是 Word 文档：损坏文件/任意文本即使被 LibreOffice 当纯文本“成功”导出，
