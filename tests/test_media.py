@@ -15,9 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from bootstrap import build_service  # noqa: E402
-from domain.model import Format, MEDIA  # noqa: E402
 from application.events import Events  # noqa: E402
+from bootstrap import build_service  # noqa: E402
+from domain.model import MEDIA, Format  # noqa: E402
 from infrastructure.engines.ffmpeg import find_tool  # noqa: E402
 
 FF = find_tool("ffmpeg")

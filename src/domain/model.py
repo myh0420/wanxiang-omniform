@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-
 # 五类格式域
 IMAGE = "image"
 DOCUMENT = "document"

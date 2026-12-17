@@ -10,9 +10,9 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from PIL import Image  # noqa: E402
 
-from bootstrap import build_service  # noqa: E402
-from domain.model import Formats, Format, IMAGE  # noqa: E402
 from application.events import Events  # noqa: E402
+from bootstrap import build_service  # noqa: E402
+from domain.model import IMAGE, Format, Formats  # noqa: E402
 from infrastructure.detector import HeaderDetector  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test"
@@ -84,6 +84,7 @@ if out and out.exists():
 
 print("\n=== 4. 命名冲突：同名自动改名不覆盖 ===")
 from infrastructure.storage import OutputStorage  # noqa: E402
+
 storage = OutputStorage(TMP / "namecheck")
 storage.default_dir.mkdir(parents=True, exist_ok=True)
 # 每次跑前清空该用例目录，保证可重复运行
@@ -102,7 +103,7 @@ plan3 = storage.plan_output(name_src, "webp")
 check("三次输出加 -2", plan3.name == "namecheck_source-2.webp", plan3.name)
 
 print("\n=== 5. 失败路径：不支持的格式对给出可读原因 ===")
-from pathlib import Path as P  # noqa: E402
+
 fake_mp4 = TMP / "notsupport.mp4"
 fake_mp4.write_bytes(b"\x00\x00\x00\x18ftypisom" + b"\x00" * 40)
 jid2 = svc.convert_one(fake_mp4, Formats.WEBP)
@@ -142,7 +143,6 @@ if djob and djob.output and djob.output.exists():
     check("docx 是有效 ZIP 包", djob.output.read_bytes()[:2] == b"PK")
 
 print("\n=== 8. 压缩域：文件夹 → ZIP → 解压还原 ===")
-import shutil  # noqa: E402
 import zipfile  # noqa: E402
 
 arch_svc = build_service()
@@ -306,7 +306,7 @@ import lzma  # noqa: E402
 for kind, opener in (("gz", gzip.open), ("xz", lzma.open), ("bz2", bz2.open)):
     stream_src = arch_tmp / f"stream.txt.{kind}"
     with opener(stream_src, "wb") as fh:
-        fh.write("流压缩内容\n".encode("utf-8"))
+        fh.write("流压缩内容\n".encode())
     jid = arch_svc.convert([stream_src], Formats.UNZIP)
     arch_svc.wait_all()
     st = arch_states.get(jid)
@@ -397,7 +397,7 @@ if has_heif:
                 check(f"{ext.upper()} 回转尺寸一致", im.size == (48, 32), str(im.size))
 
 print("\n=== 18. 图片合成 PDF（单张 / 多张）===")
-from domain.model import DOCUMENT, Format  # noqa: E402
+from domain.model import DOCUMENT  # noqa: E402
 
 pdf_imgs = []
 for i, color in enumerate(((210, 40, 40), (40, 170, 90), (50, 90, 210))):

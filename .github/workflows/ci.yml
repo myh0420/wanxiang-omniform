@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Windows / Python ${{ matrix.python }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Lint
+        run: python -m ruff check src scripts tests
+
+      - name: Update, signature and API tests
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          python -m pytest -q tests/test_smoke.py tests/test_updater.py tests/test_update_signing.py tests/test_update_api.py tests/test_signature.py
+
+      - name: Compile all
+        run: python -m compileall -q src scripts
+
+  package-smoke:
+    name: PyInstaller smoke
+    runs-on: windows-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install build deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Build onedir
+        env:
+          PYINSTALLER_CONFIG_DIR: ${{ runner.temp }}\pyinstaller
+        run: python scripts/build_exe.py
+      - name: Check launchers exist
+        run: |
+          if (!(Test-Path "dist/OmniForm/OmniForm.exe")) { throw "OmniForm.exe missing" }
+          if (!(Test-Path "dist/OmniForm/OmniForm-cli.exe")) { throw "OmniForm-cli.exe missing" }

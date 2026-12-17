@@ -9,7 +9,10 @@ API:
   POST /api/cancel?id=           请求取消运行中的任务（音视频转码有效）
   GET  /api/download?name=       下载输出文件
   GET  /api/update/check         检查更新清单（不下载）
+  GET  /api/update/status        读取上次自动安装结果
   POST /api/update/download      下载并校验安装包到 data/updates
+  POST /api/update/install       确认后静默安装并重启
+  POST /api/update/rollback      确认后安装 data/updates 中的上一版
   GET  /api/update/file?name=    下载已校验的安装包
 
 异步模型：/api/convert 只做「落盘上传 + 提交队列」就返回，转换在后台线程池执行；
@@ -25,21 +28,31 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from bootstrap import build_service, build_config, ROOT  # noqa: E402
-from paths import RESOURCE_ROOT  # noqa: E402
-from domain.model import ARCHIVE, MEDIA, Format, Formats  # noqa: E402
 from application.events import Events  # noqa: E402
+from bootstrap import ROOT, build_config, build_service  # noqa: E402
+from domain.model import ARCHIVE, MEDIA, Format, Formats  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.engines.manager import EngineManager  # noqa: E402
+from infrastructure.signature import (  # noqa: E402
+    SignatureError,
+    inspect_signer,
+    require_expected_signer,
+    verify_authenticode,
+)
 from infrastructure.updater import (  # noqa: E402
-    UpdateError, check_update, download_update, is_installed_build,
+    UpdateError,
+    check_update,
+    download_update,
+    find_previous_installer,
+    is_installed_build,
+    read_update_status,
     spawn_update_helper,
 )
-from infrastructure.signature import SignatureError, verify_authenticode  # noqa: E402
+from paths import RESOURCE_ROOT  # noqa: E402
 from version import __version__  # noqa: E402
 
 WEB_DIR = RESOURCE_ROOT / "web"        # 打包后前端在 _internal/web
@@ -102,6 +115,7 @@ def engine_status() -> list[dict]:
 def settings_view() -> dict:
     cfg = get_config()
     current = output_root()
+    previous = find_previous_installer(UPDATE_ROOT, __version__)
     return {
         "output_dir": str(current),
         "default_output_dir": str(DEFAULT_OUTPUT_DIR),
@@ -109,6 +123,8 @@ def settings_view() -> dict:
         "version": __version__,
         "update_configured": bool(manifest_url(cfg)),
         "auto_install_supported": os.name == "nt" and is_installed_build(),
+        "update_status": read_update_status(),
+        "update_previous": previous.name if previous else "",
         "engines": engine_status(),
         "limits": {"max_upload_mb": MAX_UPLOAD_MB},
     }
@@ -472,6 +488,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._json(200, ENGINE_MANAGER.status())
         elif route == "/api/update/check":
             self._api_update_check()
+        elif route == "/api/update/status":
+            self._api_update_status()
         elif route == "/api/update/file":
             self._api_update_file(parsed.query)
         elif route == "/api/download":
@@ -703,6 +721,8 @@ class APIHandler(BaseHTTPRequestHandler):
             "size": info.size,
             "published_at": info.published_at,
             "platform": info.platform,
+            "signed": info.signed,
+            "publisher": info.publisher,
         })
 
     def _api_update_download(self) -> None:
@@ -763,17 +783,73 @@ class APIHandler(BaseHTTPRequestHandler):
             detail = f"（{signature.status} {signature.detail}）" if signature.detail else ""
             self._json(400, {"error": f"安装包未通过签名校验，已拒绝自动安装{detail}"})
             return
+        if info.publisher or info.signer_thumbprint:
+            try:
+                identity = inspect_signer(installer)
+                require_expected_signer(identity, info.publisher,
+                                        info.signer_thumbprint)
+            except SignatureError as exc:
+                self._json(400, {"error": f"安装包证书身份不符，已拒绝自动安装：{exc}"})
+                return
 
         _installing = True
         try:
             spawn_update_helper(installer, Path(sys.executable),
-                                list(sys.argv[1:]), os.getpid())
+                                list(sys.argv[1:]), os.getpid(),
+                                version=info.latest_version)
         except (UpdateError, OSError) as exc:
             _installing = False
             self._json(500, {"error": f"启动安装助手失败：{exc}"})
             return
         self._json(202, {"ok": True, "restarting": True,
                          "version": info.latest_version})
+        self.wfile.flush()
+        threading.Timer(2.0, _exit_process).start()
+
+    def _api_update_status(self) -> None:
+        self._json(200, {"status": read_update_status()})
+
+    def _api_update_rollback(self) -> None:
+        """确认后安装 data/updates 里保留的上一版安装包。"""
+        global _installing
+        try:
+            data = self._read_json()
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._json(400, {"error": f"请求解析失败：{exc}"})
+            return
+        if data.get("confirm") is not True:
+            self._json(400, {"error": "需要明确确认后才能回滚"})
+            return
+        if not is_installed_build():
+            self._json(409, {"error": "当前是便携版或源码运行，不能自动回滚"})
+            return
+        if _installing:
+            self._json(409, {"error": "已有安装任务在进行中"})
+            return
+        previous = find_previous_installer(UPDATE_ROOT, __version__)
+        if previous is None:
+            self._json(409, {"error": "data/updates 里没有可回滚的旧版安装包"})
+            return
+        try:
+            signature = verify_authenticode(previous)
+        except SignatureError as exc:
+            self._json(400, {"error": f"旧版安装包签名校验失败：{exc}"})
+            return
+        if not signature.valid:
+            detail = f"（{signature.status} {signature.detail}）" if signature.detail else ""
+            self._json(400, {"error": f"旧版安装包未通过签名校验，已拒绝回滚{detail}"})
+            return
+        _installing = True
+        try:
+            spawn_update_helper(previous, Path(sys.executable),
+                                list(sys.argv[1:]), os.getpid(),
+                                version=previous.stem.removeprefix("OmniForm-Setup-"))
+        except (UpdateError, OSError) as exc:
+            _installing = False
+            self._json(500, {"error": f"启动回滚助手失败：{exc}"})
+            return
+        self._json(202, {"ok": True, "restarting": True,
+                         "version": previous.stem.removeprefix("OmniForm-Setup-")})
         self.wfile.flush()
         threading.Timer(2.0, _exit_process).start()
 
@@ -854,6 +930,9 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/update/install":
             self._api_update_install()
+            return
+        if parsed.path == "/api/update/rollback":
+            self._api_update_rollback()
             return
         if parsed.path == "/api/cancel":
             self._api_cancel(parsed.query)
@@ -1143,7 +1222,7 @@ def run(host: str = "127.0.0.1", port: int = 8766) -> None:
         print(f"端口 {host}:{port} 已被占用，无法启动。", flush=True)
         print(f"原因：{exc}", flush=True)
         print("请关闭占用该端口的程序，或修改 web_api.py 中的默认端口。", flush=True)
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
     print(f"万象 OmniForm Web 服务已启动：http://{host}:{port}", flush=True)
     try:
         server.serve_forever()

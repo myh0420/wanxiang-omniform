@@ -5,6 +5,7 @@ LibreOffice 不随包分发，首次 docx → PDF 时在设置页按需下载。
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -22,9 +23,22 @@ def main() -> int:
         print("未安装 PyInstaller：.venv\\Scripts\\python.exe -m pip install pyinstaller")
         return 1
 
+    # 构建缓存和临时目录默认落在项目 .runtime（E 盘），不污染系统 C 盘。
+    runtime = ROOT / ".runtime"
+    cache = runtime / "pyinstaller"
+    temp = runtime / "temp" / "pyinstaller"
+    cache.mkdir(parents=True, exist_ok=True)
+    temp.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env["PYINSTALLER_CONFIG_DIR"] = (
+        os.environ.get("PYINSTALLER_CONFIG_DIR") or str(cache))
+    build_temp = os.environ.get("OMNIFORM_BUILD_TEMP") or str(temp)
+    env["TEMP"] = build_temp
+    env["TMP"] = build_temp
+
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", str(SPEC)]
     print("执行：", " ".join(cmd))
-    proc = subprocess.run(cmd, cwd=ROOT)
+    proc = subprocess.run(cmd, cwd=ROOT, env=env)
     if proc.returncode != 0:
         return proc.returncode
 

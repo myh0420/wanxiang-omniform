@@ -4,14 +4,22 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
 from infrastructure import updater
 from infrastructure.updater import (
-    UpdateError, check_update, download_update, is_installed_build,
-    make_manifest, spawn_update_helper, version_key,
+    UpdateError,
+    UpdateInfo,
+    check_update,
+    download_update,
+    find_previous_installer,
+    is_installed_build,
+    make_manifest,
+    read_update_status,
+    spawn_update_helper,
+    version_key,
 )
 
 
@@ -135,6 +143,34 @@ def test_manifest_rejects_bad_signer_thumbprint(update_server):
         make_manifest("1.2.0", installer, base_url, signer_thumbprint="xyz")
 
 
+def test_signed_manifest_is_verified_and_tamper_rejected(update_server, tmp_path,
+                                                         monkeypatch):
+    from infrastructure import update_signing as us
+
+    root, base_url = update_server
+    private = tmp_path / "private.pem"
+    public = tmp_path / "public.pem"
+    key_id = us.generate_keypair(private, public)
+    monkeypatch.setenv("OMNIFORM_UPDATE_PUBLIC_KEY", str(public))
+    installer = root / "OmniForm-Setup-1.2.0.exe"
+    installer.write_bytes(b"installer-bytes")
+    manifest = make_manifest("1.2.0", installer, base_url,
+                             publisher="CN=Wanxiang OmniForm",
+                             signer_thumbprint="A" * 40,
+                             signing_key=private)
+    url = base_url + "update.json"
+    (root / "update.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    info = check_update(url, "1.0.0")
+    assert info.signed and info.signature_key_id == key_id
+    assert info.publisher == "CN=Wanxiang OmniForm"
+
+    manifest["notes"] = "篡改后的说明"
+    (root / "update.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(UpdateError, match="签名"):
+        check_update(url, "1.0.0")
+
+
 def test_is_installed_build_requires_uninstaller(tmp_path):
     exe = tmp_path / "OmniForm.exe"
     exe.write_bytes(b"exe")
@@ -156,9 +192,126 @@ def test_spawn_update_helper_writes_wait_install_restart(tmp_path, monkeypatch):
     try:
         text = script.read_text(encoding="utf-8-sig")
         assert "while (Get-Process -Id $parentPid" in text
-        assert "'/VERYSILENT', '/NORESTART', '/CLOSEAPPLICATIONS'" in text
+        assert "'/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'," in text
+        assert "'/CURRENTUSER', '/SP-', '/CLOSEAPPLICATIONS'" in text
         assert '"--web", "--port", "8786"' in text
         assert str(app).replace("'", "''") in text
         assert calls
     finally:
         script.unlink(missing_ok=True)
+
+
+def test_spawn_update_helper_writes_status_and_log_paths(tmp_path, monkeypatch):
+    installer = tmp_path / "OmniForm-Setup-1.2.0.exe"
+    app = tmp_path / "OmniForm.exe"
+    installer.write_bytes(b"installer")
+    app.write_bytes(b"app")
+    monkeypatch.setattr(updater.subprocess, "Popen", lambda *a, **k: None)
+
+    script = spawn_update_helper(installer, app, [], 1, version="1.2.0")
+    try:
+        text = script.read_text(encoding="utf-8-sig")
+        assert "data\\updates" in text
+        assert "data\\logs" in text
+        assert "Write-Status 'installed'" in text
+        assert "'1.2.0'" in text
+        assert "ErrorActionPreference = 'Stop'" in text
+    finally:
+        script.unlink(missing_ok=True)
+
+
+def test_read_update_status_and_previous_installer(tmp_path):
+    status = updater.status_path(tmp_path)
+    status.parent.mkdir(parents=True)
+    status.write_text(json.dumps({
+        "state": "failed", "version": "1.2.0", "message": "安装器退出码 5",
+        "exit_code": 5, "updated_at": "2026-12-17T00:00:00Z",
+    }), encoding="utf-8")
+    data = read_update_status(tmp_path)
+    assert data["state"] == "failed" and data["exit_code"] == 5
+
+    for name in ("OmniForm-Setup-1.0.0.exe", "OmniForm-Setup-1.1.1.exe",
+                 "OmniForm-Setup-1.2.0.exe", "OmniForm-Setup-bad.exe"):
+        (tmp_path / name).write_bytes(b"x")
+    assert find_previous_installer(tmp_path, "1.2.0").name == "OmniForm-Setup-1.1.1.exe"
+    assert find_previous_installer(tmp_path, "1.0.0") is None
+
+
+class _RangeHandler(BaseHTTPRequestHandler):
+    payload = b"0123456789" * 1000
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        header = self.headers.get("Range", "")
+        if header.startswith("bytes="):
+            start = int(header.split("=", 1)[1].split("-", 1)[0])
+            body = self.payload[start:]
+            self.send_response(206)
+            self.send_header("Content-Range",
+                             f"bytes {start}-{len(self.payload) - 1}/{len(self.payload)}")
+        else:
+            body = self.payload
+            self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def test_download_resumes_from_part_file(tmp_path):
+    payload = _RangeHandler.payload
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _RangeHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/installer.exe"
+        info = UpdateInfo(
+            current_version="1.0.0", latest_version="1.2.0", available=True,
+            notes="", url=url, sha256=hashlib.sha256(payload).hexdigest(),
+            size=len(payload), published_at="", platform="windows-x64",
+        )
+        dest = tmp_path / "downloads"
+        dest.mkdir()
+        (dest / "OmniForm-Setup-1.2.0.exe.part").write_bytes(payload[:1234])
+        path = download_update(info, dest)
+        assert path.read_bytes() == payload
+        assert not (dest / "OmniForm-Setup-1.2.0.exe.part").exists()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+class _TruncatedHandler(BaseHTTPRequestHandler):
+    payload = b"x" * 10000
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(self.payload)))
+        self.end_headers()
+        self.wfile.write(self.payload[:1000])
+        self.wfile.flush()
+        self.close_connection = True
+
+
+def test_download_keeps_part_on_network_interruption(tmp_path):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _TruncatedHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        payload = _TruncatedHandler.payload
+        info = UpdateInfo(
+            current_version="1.0.0", latest_version="1.2.0", available=True,
+            notes="", url=f"http://127.0.0.1:{srv.server_address[1]}/x.exe",
+            sha256=hashlib.sha256(payload).hexdigest(), size=len(payload),
+            published_at="", platform="windows-x64",
+        )
+        dest = tmp_path / "downloads"
+        with pytest.raises(UpdateError, match="断点"):
+            download_update(info, dest)
+        part = dest / "OmniForm-Setup-1.2.0.exe.part"
+        assert part.is_file() and part.stat().st_size > 0
+    finally:
+        srv.shutdown()
+        srv.server_close()

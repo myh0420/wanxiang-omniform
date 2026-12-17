@@ -6,11 +6,18 @@
 """
 from __future__ import annotations
 
+import base64
 import ctypes
+import json
 import os
+import shutil
+import subprocess
+import tempfile
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
+
+from infrastructure.win_shell import powershell_env
 
 
 class SignatureError(RuntimeError):
@@ -25,6 +32,114 @@ class SignatureInfo:
     @property
     def valid(self) -> bool:
         return self.status == "Valid"
+
+
+@dataclass(frozen=True)
+class SignerIdentity:
+    """签名证书主体信息；未签名时各字段为空。"""
+    subject: str = ""
+    thumbprint: str = ""
+    issuer: str = ""
+    not_after: str = ""
+
+
+def normalize_thumbprint(value: str) -> str:
+    return "".join(str(value or "").split()).upper()
+
+
+def _normalize_subject(value: str) -> str:
+    return " ".join(str(value or "").split()).casefold()
+
+
+def publisher_matches(subject: str, expected: str) -> bool:
+    """证书主体包含清单声明的发布者；忽略大小写和多余空白。"""
+    expected_text = _normalize_subject(expected)
+    return bool(expected_text) and expected_text in _normalize_subject(subject)
+
+
+def require_expected_signer(identity: SignerIdentity, publisher: str = "",
+                            thumbprint: str = "") -> None:
+    """清单声明了发布者/指纹时，安装前必须匹配，避免任意受信证书通过。"""
+    expected_thumb = normalize_thumbprint(thumbprint)
+    if expected_thumb and normalize_thumbprint(identity.thumbprint) != expected_thumb:
+        raise SignatureError(
+            f"安装包证书指纹不匹配：期望 {expected_thumb}，"
+            f"实际 {identity.thumbprint or '无'}")
+    if publisher and not publisher_matches(identity.subject, publisher):
+        raise SignatureError(
+            f"安装包发布者不匹配：期望包含 {publisher!r}，"
+            f"实际 {identity.subject or '无'}")
+
+
+def _ps_quote(value: str) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def inspect_signer(path: Path, timeout: float = 20.0) -> SignerIdentity:
+    """读取 Authenticode 签名证书的主体、指纹、颁发者和到期时间。
+
+    通过 Windows PowerShell 的 Get-AuthenticodeSignature 读取，结果先写
+    临时 JSON 再解析，避免控制台编码把中文主体弄乱。
+    """
+    if os.name != "nt":
+        raise SignatureError("仅 Windows 支持读取 Authenticode 证书")
+    path = Path(path)
+    if not path.is_file():
+        raise SignatureError(f"安装包不存在：{path}")
+
+    handle = tempfile.NamedTemporaryFile(
+        "w", suffix=".json", delete=False, encoding="utf-8")
+    out_path = Path(handle.name)
+    handle.close()
+    out_path.unlink(missing_ok=True)
+    script = "\n".join([
+        "$ErrorActionPreference = 'Stop'",
+        f"$sig = Get-AuthenticodeSignature -LiteralPath {_ps_quote(str(path))}",
+        "$cert = $sig.SignerCertificate",
+        "if ($null -eq $cert) {",
+        "  $payload = [ordered]@{subject=''; thumbprint=''; issuer=''; not_after=''}",
+        "} else {",
+        "  $payload = [ordered]@{",
+        "    subject = [string]$cert.Subject;",
+        "    thumbprint = [string]$cert.Thumbprint;",
+        "    issuer = [string]$cert.Issuer;",
+        "    not_after = $cert.NotAfter.ToUniversalTime().ToString('o')",
+        "  }",
+        "}",
+        f"$payload | ConvertTo-Json -Compress | Set-Content -LiteralPath "
+        f"{_ps_quote(str(out_path))} -Encoding UTF8",
+        "",
+    ])
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    powershell = shutil.which("powershell.exe") or "powershell.exe"
+    flags = int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        proc = subprocess.run(
+            [powershell, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+            capture_output=True, timeout=timeout, creationflags=flags,
+            env=powershell_env(),
+        )
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or b"").decode(
+                "utf-8", "replace").strip()[:300]
+            raise SignatureError(f"读取签名证书失败：{detail or proc.returncode}")
+        try:
+            data = json.loads(out_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            raise SignatureError(f"签名证书信息无法解析：{exc}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise SignatureError("读取签名证书超时") from exc
+    finally:
+        out_path.unlink(missing_ok=True)
+
+    if not isinstance(data, dict):
+        raise SignatureError("签名证书信息格式错误")
+    return SignerIdentity(
+        subject=str(data.get("subject", "") or ""),
+        thumbprint=normalize_thumbprint(data.get("thumbprint", "")),
+        issuer=str(data.get("issuer", "") or ""),
+        not_after=str(data.get("not_after", "") or ""),
+    )
 
 
 class _GUID(ctypes.Structure):

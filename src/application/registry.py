@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-from domain.model import Format, Job
+from domain.model import Format
 from domain.ports import Converter
 
 

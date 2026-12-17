@@ -13,24 +13,23 @@ SRC = Path(__file__).resolve().parent
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from domain.model import Formats  # noqa: E402
-from paths import BASE_ROOT  # noqa: E402
 from application.events import EventBus  # noqa: E402
 from application.facade import ConversionService  # noqa: E402
 from application.registry import ConverterRegistry  # noqa: E402
-from infrastructure.detector import HeaderDetector  # noqa: E402
-from infrastructure.storage import OutputStorage  # noqa: E402
 from infrastructure.config import ConfigStore  # noqa: E402
-from infrastructure.engines.pillow import PillowEngine  # noqa: E402
-from infrastructure.engines.document import DocumentEngine  # noqa: E402
+from infrastructure.detector import HeaderDetector  # noqa: E402
 from infrastructure.engines.archive import ArchiveEngine  # noqa: E402
+from infrastructure.engines.document import DocumentEngine  # noqa: E402
 from infrastructure.engines.ffmpeg import MediaEngine  # noqa: E402
+from infrastructure.engines.pillow import PillowEngine  # noqa: E402
 from infrastructure.engines.tabular import DataEngine  # noqa: E402
-from plugins.image import ImageConverter  # noqa: E402
-from plugins.document import DocumentConverter  # noqa: E402
+from infrastructure.storage import OutputStorage  # noqa: E402
+from paths import BASE_ROOT  # noqa: E402
 from plugins.archive import ArchiveConverter  # noqa: E402
-from plugins.media import MediaConverter  # noqa: E402
 from plugins.data import DataConverter  # noqa: E402
+from plugins.document import DocumentConverter  # noqa: E402
+from plugins.image import ImageConverter  # noqa: E402
+from plugins.media import MediaConverter  # noqa: E402
 
 ROOT = BASE_ROOT     # 打包后是 exe 同级目录；源码运行时是仓库根
 

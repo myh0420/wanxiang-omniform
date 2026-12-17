@@ -1,10 +1,11 @@
-"""更新检查与安装包校验下载。
+"""更新检查、安装包校验下载与自动安装助手。
 
 设计边界：
-- 只做“检查 + 下载到本地 + SHA-256 校验”，不静默替换正在运行的程序，
-  也不自动执行安装器；是否安装由用户双击决定。
-- 更新清单必须走 HTTPS；本机回环地址允许 HTTP，便于离线/测试服务器。
-- 清单只接受纯数字版本号（1.0.0 / 1.0.0.1），避免预发布字符串比较歧义。
+- 检查更新只读清单；下载只写 data/updates，并校验 SHA-256 与清单签名；
+- 清单签名用 Ed25519，公钥随程序分发，生产 HTTPS 默认强制；
+- 自动安装只在 Windows 安装版可用，必须由用户确认并验证 Authenticode；
+- 下载支持 .part 断点续传；安装助手把过程写入 data/logs/update.log，
+  并把结果写入 data/updates/status.json，供设置页显示和回滚判断。
 """
 from __future__ import annotations
 
@@ -17,11 +18,18 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from infrastructure.update_signing import (
+    UpdateSignatureError,
+    verify_manifest,
+)
+from infrastructure.win_shell import powershell_env
 
 MAX_MANIFEST_BYTES = 256 * 1024
 MAX_INSTALLER_BYTES = 2 * 1024 * 1024 * 1024
@@ -33,6 +41,10 @@ LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 class UpdateError(RuntimeError):
     """更新清单或安装包不可用；消息直接给用户看。"""
+
+
+class IncompleteDownload(UpdateError):
+    """下载提前结束；保留 .part，允许下一次续传。"""
 
 
 @dataclass(frozen=True)
@@ -47,6 +59,9 @@ class UpdateInfo:
     published_at: str
     platform: str
     signer_thumbprint: str = ""
+    publisher: str = ""
+    signature_key_id: str = ""
+    signed: bool = False
 
 
 def version_key(value: str) -> tuple[int, int, int, int]:
@@ -65,6 +80,13 @@ def _validate_url(url: str, field: str = "更新地址") -> str:
             and os.environ.get("OMNIFORM_ALLOW_INSECURE_UPDATE") != "0"):
         return url
     raise UpdateError(f"{field}必须是 HTTPS；只有本机回环地址允许 HTTP")
+
+
+def _is_loopback_url(url: str) -> bool:
+    try:
+        return urlsplit(url).hostname in LOOPBACK_HOSTS
+    except ValueError:
+        return False
 
 
 def _fetch_manifest(url: str, timeout: float) -> dict:
@@ -97,6 +119,14 @@ def check_update(manifest_url: str, current_version: str,
     """读取清单并比较版本；不依赖网络时由调用方处理异常。"""
     current_key = version_key(current_version)
     data = _fetch_manifest(manifest_url, timeout)
+    # 本机回环地址用于离线/测试；生产 HTTPS 默认强制清单签名。
+    signature_required = not _is_loopback_url(manifest_url)
+    if os.environ.get("OMNIFORM_ALLOW_UNSIGNED_UPDATE") == "1":
+        signature_required = False
+    try:
+        signature_key_id = verify_manifest(data, required=signature_required)
+    except UpdateSignatureError as exc:
+        raise UpdateError(f"更新清单签名校验失败：{exc}") from exc
     latest = str(data.get("version", "")).strip()
     latest_key = version_key(latest)
     platforms = data.get("platforms")
@@ -112,6 +142,7 @@ def check_update(manifest_url: str, current_version: str,
     thumbprint = str(entry.get("signer_thumbprint", "")).strip().upper()
     if thumbprint and not THUMBPRINT_RE.fullmatch(thumbprint):
         raise UpdateError("更新清单的 signer_thumbprint 必须是 40 位十六进制")
+    publisher = str(entry.get("publisher", "")).strip()[:512]
     _validate_url(url, "安装包地址")
     try:
         size = int(entry.get("size"))
@@ -133,6 +164,9 @@ def check_update(manifest_url: str, current_version: str,
         published_at=str(data.get("published_at", "") or ""),
         platform=platform,
         signer_thumbprint=thumbprint,
+        publisher=publisher,
+        signature_key_id=signature_key_id,
+        signed=bool(signature_key_id),
     )
 
 
@@ -142,10 +176,72 @@ def _safe_name(info: UpdateInfo) -> str:
     return f"OmniForm-Setup-{info.latest_version}.exe"
 
 
+def status_path(app_dir: Path | None = None) -> Path:
+    """安装助手写结果的位置；app_dir 默认是当前 exe/源码根目录。"""
+    if app_dir is None:
+        if getattr(sys, "frozen", False):
+            app_dir = Path(sys.executable).resolve().parent
+        else:
+            app_dir = Path(__file__).resolve().parents[2]
+    return Path(app_dir) / "data" / "updates" / "status.json"
+
+
+def read_update_status(app_dir: Path | None = None) -> dict:
+    """读取助手结果；文件不存在/损坏时返回空字典，不影响设置页加载。"""
+    path = status_path(app_dir)
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    state = str(data.get("state", "")).strip()
+    if state not in ("installing", "installed", "failed"):
+        return {}
+    try:
+        exit_code = int(data.get("exit_code", 0) or 0)
+    except (TypeError, ValueError):
+        exit_code = 0
+    return {
+        "state": state,
+        "version": str(data.get("version", ""))[:32],
+        "message": str(data.get("message", ""))[:500],
+        "installer": str(data.get("installer", ""))[:1024],
+        "exit_code": exit_code,
+        "updated_at": str(data.get("updated_at", ""))[:64],
+    }
+
+
+def find_previous_installer(dest_dir: Path, current_version: str) -> Path | None:
+    """在 data/updates 里找比当前版本旧的安装包，供手动回滚。"""
+    current_key = version_key(current_version)
+    candidates: list[tuple[tuple[int, int, int, int], Path]] = []
+    for path in Path(dest_dir).glob("OmniForm-Setup-*.exe"):
+        match = re.fullmatch(r"OmniForm-Setup-(\d+(?:\.\d+){0,3})\.exe", path.name)
+        if not match or not path.is_file() or path.stat().st_size <= 0:
+            continue
+        try:
+            key = version_key(match.group(1))
+        except UpdateError:
+            continue
+        if key < current_key:
+            candidates.append((key, path))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates[0][1]
+
+
 def download_update(info: UpdateInfo, dest_dir: Path,
                     timeout: float = 60.0,
                     progress=None) -> Path:
-    """下载并校验安装包；失败不留下半成品，也不覆盖已有正确文件。"""
+    """下载并校验安装包；支持 .part 断点续传。
+
+    网络中断时保留 .part，下一次调用从已有字节继续；只有大小或 SHA-256
+    校验失败才删除断点，避免把损坏文件当成可续传的起点。
+    """
     if not info.available:
         raise UpdateError("当前已是最新版本，无需下载")
     _validate_url(info.url, "安装包地址")
@@ -157,18 +253,43 @@ def download_update(info: UpdateInfo, dest_dir: Path,
             return final
         final.unlink()
     part = dest_dir / (final.name + ".part")
-    part.unlink(missing_ok=True)
-    req = urllib.request.Request(
-        info.url,
-        headers={"User-Agent": "OmniForm-Updater/1.0",
-                 "Accept": "application/octet-stream"},
-    )
+
+    offset = 0
     digest = hashlib.sha256()
-    total = 0
+    if part.is_file():
+        existing = part.stat().st_size
+        if existing == info.size:
+            if _sha256(part) == info.sha256:
+                os.replace(part, final)
+                return final
+            part.unlink()
+        elif 0 < existing < info.size:
+            offset = existing
+            with open(part, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    digest.update(chunk)
+        else:
+            part.unlink()
+
+    headers = {"User-Agent": "OmniForm-Updater/1.0",
+               "Accept": "application/octet-stream"}
+    if offset:
+        headers["Range"] = f"bytes={offset}-"
+    req = urllib.request.Request(info.url, headers=headers)
+    total = offset
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             _validate_url(resp.geturl(), "安装包最终地址")
-            with open(part, "wb") as fh:
+            status = int(getattr(resp, "status", 200) or 200)
+            if offset and status != 206:
+                # 服务器不支持 Range，只能从零开始。
+                offset = 0
+                total = 0
+                digest = hashlib.sha256()
+                part.unlink(missing_ok=True)
+            if progress and offset:
+                progress(offset, info.size)
+            with open(part, "ab" if offset else "wb") as fh:
                 while True:
                     chunk = resp.read(1 << 20)
                     if not chunk:
@@ -180,18 +301,30 @@ def download_update(info: UpdateInfo, dest_dir: Path,
                     fh.write(chunk)
                     if progress:
                         progress(total, info.size)
-        if total != info.size:
+        if total < info.size:
+            raise IncompleteDownload(
+                f"下载不完整（{total}/{info.size} 字节），已保留断点，可重试")
+        if total > info.size:
             raise UpdateError(f"安装包大小不符：期望 {info.size}，实际 {total}")
         if digest.hexdigest() != info.sha256:
             raise UpdateError("安装包 SHA-256 校验失败，已删除")
         os.replace(part, final)
         return final
+    except IncompleteDownload:
+        raise
     except UpdateError:
         part.unlink(missing_ok=True)
         raise
+    except urllib.error.HTTPError as exc:
+        if exc.code == 416 and offset:
+            part.unlink(missing_ok=True)
+            raise UpdateError(
+                "服务器拒绝断点续传（416），已删除断点，请重新下载") from exc
+        raise UpdateError(f"下载安装包失败：HTTP {exc.code}") from exc
     except Exception as exc:
-        part.unlink(missing_ok=True)
-        raise UpdateError(f"下载安装包失败：{exc}") from exc
+        # 网络中断：保留 .part，用户下次点下载即可续传。
+        raise UpdateError(
+            f"下载中断，已保留断点（{total} 字节），可重试：{exc}") from exc
 
 
 def _sha256(path: Path) -> str:
@@ -204,8 +337,14 @@ def _sha256(path: Path) -> str:
 
 def make_manifest(version: str, installer: Path, base_url: str,
                   notes: str = "", platform: str = "windows-x64",
-                  signer_thumbprint: str = "") -> dict:
-    """构建发布清单；base_url 是安装包所在目录的公开前缀。"""
+                  signer_thumbprint: str = "", publisher: str = "",
+                  signing_key: str | Path | None = None,
+                  signing_password: bytes | None = None) -> dict:
+    """构建发布清单；base_url 是安装包所在目录的公开前缀。
+
+    signing_key 为空时生成未签名清单，只适用于回环测试或本地演练；
+    正式发布应传入 Ed25519 私钥（或设置 OMNIFORM_UPDATE_SIGNING_KEY）。
+    """
     version_key(version)
     installer = Path(installer)
     if not installer.is_file() or installer.stat().st_size <= 0:
@@ -216,6 +355,9 @@ def make_manifest(version: str, installer: Path, base_url: str,
     thumbprint = (signer_thumbprint or "").strip().upper()
     if thumbprint and not THUMBPRINT_RE.fullmatch(thumbprint):
         raise UpdateError("签名证书指纹必须是 40 位十六进制")
+    publisher = (publisher or "").strip()
+    if len(publisher) > 512:
+        raise UpdateError("发布者主体不能超过 512 个字符")
     entry = {
         "url": base_url + installer.name,
         "sha256": _sha256(installer),
@@ -223,12 +365,22 @@ def make_manifest(version: str, installer: Path, base_url: str,
     }
     if thumbprint:
         entry["signer_thumbprint"] = thumbprint
-    return {
+    if publisher:
+        entry["publisher"] = publisher
+    manifest = {
         "version": version,
         "published_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "notes": notes,
         "platforms": {platform: entry},
     }
+    if signing_key:
+        from infrastructure.update_signing import sign_manifest
+        try:
+            manifest = sign_manifest(manifest, signing_key,
+                                     password=signing_password)
+        except UpdateSignatureError as exc:
+            raise UpdateError(f"更新清单签名失败：{exc}") from exc
+    return manifest
 
 
 def is_installed_build(executable: Path | None = None,
@@ -249,10 +401,12 @@ def _ps_quote(value: str) -> str:
 
 
 def spawn_update_helper(installer: Path, app_exe: Path,
-                        app_args: list[str], parent_pid: int) -> Path:
-    """启动一个脱离当前进程的 PowerShell 助手：等本进程退出→静默安装→重启。
+                        app_args: list[str], parent_pid: int,
+                        version: str = "") -> Path:
+    """启动脱离当前进程的 PowerShell 助手：等本进程退出→静默安装→重启。
 
-    助手脚本放系统临时目录，执行完自删。返回脚本路径，便于日志/测试。
+    助手把过程写入 <app>/data/logs/update.log，把结果写入
+    <app>/data/updates/status.json；失败时保留日志和安装包，便于回滚。
     """
     installer = Path(installer)
     app_exe = Path(app_exe)
@@ -265,31 +419,67 @@ def spawn_update_helper(installer: Path, app_exe: Path,
 
     args_json = json.dumps([str(a) for a in app_args], ensure_ascii=False)
     script = "\n".join([
-        "$ErrorActionPreference = 'SilentlyContinue'",
+        "$ErrorActionPreference = 'Stop'",
+        "$ProgressPreference = 'SilentlyContinue'",
         f"$parentPid = {int(parent_pid)}",
-        "while (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) {",
-        "  Start-Sleep -Milliseconds 500",
-        "}",
         f"$installer = {_ps_quote(str(installer))}",
         f"$app = {_ps_quote(str(app_exe))}",
+        f"$version = {_ps_quote(version)}",
         f"$appArgs = @({_ps_quote(args_json)} | ConvertFrom-Json)",
         "$appDir = Split-Path -Parent $app",
-        "$log = Join-Path $env:TEMP 'omniform-update.log'",
-        "$proc = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList @(",
-        "  '/VERYSILENT', '/NORESTART', '/CLOSEAPPLICATIONS'",
-        ")",
-        "\"installer exit=$($proc.ExitCode)\" | Out-File -LiteralPath $log -Append -Encoding utf8",
-        "Start-Sleep -Milliseconds 800",
-        "if ($proc.ExitCode -ne 0) {",
-        "  Remove-Item -LiteralPath $PSCommandPath -Force",
-        "  exit $proc.ExitCode",
+        "$updateDir = Join-Path $appDir 'data\\updates'",
+        "$logDir = Join-Path $appDir 'data\\logs'",
+        "New-Item -ItemType Directory -Force -Path $updateDir | Out-Null",
+        "New-Item -ItemType Directory -Force -Path $logDir | Out-Null",
+        "$log = Join-Path $logDir 'update.log'",
+        "$statusPath = Join-Path $updateDir 'status.json'",
+        "function Write-Log([string]$message) {",
+        "  $line = '{0} {1}' -f (Get-Date).ToUniversalTime().ToString('o'), $message",
+        "  Add-Content -LiteralPath $log -Value $line -Encoding UTF8",
         "}",
-        "if ($appArgs.Count -gt 0) {",
-        "  Start-Process -FilePath $app -ArgumentList $appArgs -WorkingDirectory $appDir",
-        "} else {",
-        "  Start-Process -FilePath $app -WorkingDirectory $appDir",
+        "function Write-Status([string]$state, [string]$message, [int]$code) {",
+        "  $payload = [ordered]@{",
+        "    state = $state; version = $version; message = $message;",
+        "    installer = $installer; exit_code = $code;",
+        "    updated_at = (Get-Date).ToUniversalTime().ToString('o')",
+        "  }",
+        "  $payload | ConvertTo-Json -Compress | Set-Content -LiteralPath $statusPath -Encoding UTF8",
         "}",
-        "Remove-Item -LiteralPath $PSCommandPath -Force",
+        "try {",
+        "  Write-Status 'installing' '安装器已启动，等待旧进程退出' 0",
+        "  while (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) {",
+        "    Start-Sleep -Milliseconds 500",
+        "  }",
+        "  Write-Log '旧进程已退出，开始静默安装'",
+        "  $proc = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList @(",
+        "    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',",
+        "    '/CURRENTUSER', '/SP-', '/CLOSEAPPLICATIONS'",
+        "  )",
+        "  Write-Log ('installer exit=' + $proc.ExitCode)",
+        "  if ($proc.ExitCode -ne 0) {",
+        "    Write-Status 'failed' ('安装器退出码 ' + $proc.ExitCode) $proc.ExitCode",
+        "    exit $proc.ExitCode",
+        "  }",
+        "  if (-not (Test-Path -LiteralPath $app)) {",
+        "    Write-Status 'failed' '安装后找不到主程序' 1",
+        "    exit 1",
+        "  }",
+        "  Start-Sleep -Milliseconds 800",
+        "  if ($appArgs.Count -gt 0) {",
+        "    $started = Start-Process -FilePath $app -ArgumentList $appArgs -WorkingDirectory $appDir -PassThru",
+        "  } else {",
+        "    $started = Start-Process -FilePath $app -WorkingDirectory $appDir -PassThru",
+        "  }",
+        "  Write-Log ('new process id=' + $started.Id)",
+        "  Write-Status 'installed' '安装完成，已启动新版本' 0",
+        "} catch {",
+        "  $message = $_.Exception.Message",
+        "  Write-Log ('ERROR: ' + $message)",
+        "  Write-Status 'failed' $message 1",
+        "  exit 1",
+        "} finally {",
+        "  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
+        "}",
         "",
     ])
     path = Path(tempfile.gettempdir()) / f"omniform-update-{uuid.uuid4().hex}.ps1"
@@ -304,5 +494,6 @@ def spawn_update_helper(installer: Path, app_exe: Path,
          "-WindowStyle", "Hidden", "-File", str(path)],
         close_fds=True,
         creationflags=flags,
+        env=powershell_env(),
     )
     return path

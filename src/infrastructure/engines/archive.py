@@ -306,7 +306,7 @@ class ArchiveEngine:
         total = len(items)
         try:
             with py7zr.SevenZipFile(output, "w", filters=filters) as zf:
-                for i, (path, arc, is_dir) in enumerate(items, 1):
+                for i, (path, arc, _is_dir) in enumerate(items, 1):
                     zf.write(path, arcname=arc)
                     self._tick(job, i, total)
         except _ArchiveProblem:

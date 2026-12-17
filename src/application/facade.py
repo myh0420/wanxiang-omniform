@@ -7,8 +7,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from domain.model import MEDIA, Job, Format, Result
-from domain.ports import Detector, Converter
+from domain.model import MEDIA, Format, Job
+from domain.ports import Detector
+
 from .events import EventBus, Events
 from .queue import JobQueue
 from .registry import ConverterRegistry

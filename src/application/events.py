@@ -6,10 +6,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from threading import Lock
-from typing import Callable
-
-from domain.model import Job, Result
 
 
 class EventBus:

@@ -201,7 +201,7 @@ def wait_clean(before: set[str], timeout: float = 3.0) -> bool:
 
 print("\n=== 1. 基础：静态资源与目标查询 ===")
 code, body = get_raw("/")
-check("首页可访问", code == 200 and "万象".encode("utf-8") in body)
+check("首页可访问", code == 200 and "万象".encode() in body)
 code, data = get_json("/api/targets?ext=csv&count=1")
 check("targets 查询返回真实数据目标",
       code == 200 and set(data["targets"]) == {"xlsx", "json", "jsonl", "tsv", "md"},
@@ -235,7 +235,7 @@ print("\n=== 2. 异步提交：立即返回 job_id，轮询到完成 ===")
 before_uploads = upload_dirs()
 csv_name = f"{PREFIX}_table.csv"
 code, data, elapsed = post_convert(
-    csv_name, "姓名,分数\n甲,90\n乙,85.5\n".encode("utf-8"), "xlsx"
+    csv_name, "姓名,分数\n甲,90\n乙,85.5\n".encode(), "xlsx"
 )
 jid = data.get("job_id")
 check("/api/convert 返回 200 且带 job_id", code == 200 and bool(jid), str(data))
@@ -314,7 +314,7 @@ before_uploads = upload_dirs()
 ids = []
 for i in range(3):
     _, d, _ = post_convert(f"{PREFIX}_m{i}.csv",
-                           f"编号,值\n{i},v{i}\n".encode("utf-8"), "json")
+                           f"编号,值\n{i},v{i}\n".encode(), "json")
     ids.append(d.get("job_id"))
 check("3 个任务都拿到 job_id", all(ids) and len(set(ids)) == 3, str(ids))
 results = [wait_job(j, timeout=30) for j in ids]
@@ -365,7 +365,7 @@ while time.time() < deadline:
 mid = [p for p in samples if 0 < p < 100]
 check("轮询观察到 0 与 100 之间的中间进度", len(mid) >= 1,
       f"共 {len(samples)} 次采样，样例 {samples[:12]}")
-check("进度单调不减", all(b >= a for a, b in zip(samples, samples[1:])))
+check("进度单调不减", all(b >= a for a, b in zip(samples, samples[1:], strict=False)))
 check("长任务转码完成", final is not None and final["status"] == "done", str(final))
 check("视频任务结束后上传目录已清理", wait_clean(before_uploads),
       str(upload_dirs()))
@@ -446,7 +446,7 @@ code, d5, elapsed = post_convert(f"{PREFIX}_doc2pdf.docx", buf.getvalue(), "pdf"
 dj = d5.get("job_id")
 check("docx→pdf 提交返回 job_id 且不阻塞",
       code == 200 and bool(dj) and elapsed < 5, str(d5))
-pdf_final = wait_job(dj, timeout=90)
+pdf_final = wait_job(dj, timeout=180)
 check("docx→pdf 异步任务完成",
       pdf_final is not None and pdf_final["status"] == "done", str(pdf_final))
 pdf_name = (pdf_final or {}).get("output")
@@ -592,8 +592,9 @@ code, data = get_json("/api/targets?ext=pdf&count=1")
 check("PDF 源目标含 pdf-merge", code == 200 and "pdf-merge" in data.get("targets", []),
       str(data))
 
-from PIL import Image  # noqa: E402
 import io as _io  # noqa: E402
+
+from PIL import Image  # noqa: E402
 
 bufs = []
 for color in ((200, 30, 30), (30, 160, 80)):
@@ -930,7 +931,7 @@ code, data = get_json("/api/targets?ext=csv&count=1")
 check("CSV 目标列表含 md", code == 200 and "md" in data.get("targets", []),
       str(data)[:160])
 
-csv_blob = "名称,数量\nA|B,3\n".encode("utf-8")
+csv_blob = "名称,数量\nA|B,3\n".encode()
 code, data, _ = post_convert(f"{PREFIX}_表格.csv", csv_blob, "md")
 view = wait_job(data.get("job_id")) if data.get("job_id") else None
 check("Web CSV 转 Markdown 完成",

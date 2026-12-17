@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from domain.model import ARCHIVE, Format, Job, Result
 from domain.ports import Converter
+
 from .registry import ConverterRegistry
 
 # 这些是"伪目标"：产物是目录或需要特殊参数，不能作为中转站

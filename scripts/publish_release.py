@@ -7,7 +7,9 @@
     python scripts/publish_release.py --repo myh0420/wanxiang-omniform-releases
 
 默认读取 dist/OmniForm-Setup-<版本>.exe，生成并上传 update.json。
-未通过 Authenticode 校验的安装包会被拒绝；仅本地演练时可加 --allow-unsigned --dry-run。
+未通过 Authenticode 校验的安装包会被拒绝；清单默认用 Ed25519 私钥签名，
+私钥取 --signing-key、OMNIFORM_UPDATE_SIGNING_KEY 或 .secrets/update-signing-key.pem。
+仅本地演练时可加 --allow-unsigned --dry-run。
 """
 from __future__ import annotations
 
@@ -26,8 +28,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from infrastructure.signature import SignatureError, verify_authenticode  # noqa: E402
-from infrastructure.updater import make_manifest  # noqa: E402
+from infrastructure.signature import (  # noqa: E402
+    SignatureError,
+    inspect_signer,
+    verify_authenticode,
+)
+from infrastructure.update_signing import (  # noqa: E402
+    UpdateSignatureError,
+    verify_manifest,
+)
+from infrastructure.updater import UpdateError, make_manifest  # noqa: E402
 from version import __version__  # noqa: E402
 
 API = "https://api.github.com"
@@ -164,6 +174,10 @@ def main() -> int:
     parser.add_argument("--installer", type=Path, default=None)
     parser.add_argument("--notes", default="")
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / "update.json")
+    parser.add_argument("--signing-key", default=os.environ.get(
+        "OMNIFORM_UPDATE_SIGNING_KEY", ""))
+    parser.add_argument("--publisher", default="",
+                        help="安装包证书主体中必须包含的文本；默认取实际证书 Subject")
     parser.add_argument("--allow-unsigned", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -187,9 +201,46 @@ def main() -> int:
     if not sig.valid:
         print(f"警告：安装包未签名（{sig.status}），仅允许本地演练。")
 
+    publisher = args.publisher.strip()
+    thumbprint = ""
+    if sig.valid:
+        try:
+            identity = inspect_signer(installer)
+            thumbprint = identity.thumbprint
+            if not publisher:
+                publisher = identity.subject
+        except SignatureError as exc:
+            print(f"警告：无法读取签名证书主体：{exc}")
+            if publisher:
+                print("已显式指定 --publisher，继续发布。")
+
+    signing_key = args.signing_key.strip()
+    if not signing_key:
+        default_key = ROOT / ".secrets" / "update-signing-key.pem"
+        if default_key.is_file():
+            signing_key = str(default_key)
+    if not signing_key and not args.allow_unsigned:
+        print("缺少更新清单签名私钥。")
+        print("先运行 scripts/generate_update_key.py，或设置 "
+              "OMNIFORM_UPDATE_SIGNING_KEY。")
+        print("仅本地演练可加 --allow-unsigned。")
+        return 4
+
     base_url = f"https://github.com/{args.repo}/releases/download/{tag}/"
-    manifest = make_manifest(version, installer, base_url, notes=args.notes,
-                             platform="windows-x64")
+    try:
+        manifest = make_manifest(
+            version, installer, base_url, notes=args.notes,
+            platform="windows-x64", signer_thumbprint=thumbprint,
+            publisher=publisher, signing_key=signing_key or None,
+        )
+        key_id = verify_manifest(manifest, required=bool(signing_key))
+    except (UpdateError, UpdateSignatureError, OSError) as exc:
+        print(f"生成/校验更新清单失败：{exc}")
+        return 4
+    if key_id:
+        print(f"清单已签名，key_id={key_id}")
+    else:
+        print("警告：清单未签名，只能用于本地演练。")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(manifest, ensure_ascii=False, indent=2),
                            encoding="utf-8")

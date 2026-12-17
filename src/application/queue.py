@@ -1,12 +1,13 @@
 """任务队列：命令模式 + 并发调度 + 进度事件。"""
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, Future
-from threading import Lock
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
+from threading import Lock
 
 from domain.model import ARCHIVE, MEDIA, Job, Result
 from domain.ports import Converter
+
 from .events import EventBus, Events
 
 # 按域分流并发：视频转码吃 CPU/GPU，文档转换要抢 LibreOffice 锁，

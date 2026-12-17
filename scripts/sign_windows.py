@@ -30,7 +30,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from infrastructure.signature import SignatureError, verify_authenticode  # noqa: E402
+from infrastructure.signature import (  # noqa: E402
+    SignatureError,
+    inspect_signer,
+    verify_authenticode,
+)
 
 DEFAULT_TIMESTAMP = "http://timestamp.acs.microsoft.com"
 
@@ -90,6 +94,10 @@ def main() -> int:
             print(f"签名校验失败：{exc}")
             return 3
         print(f"签名状态：{info.status} {info.detail}".rstrip())
+        if info.valid:
+            identity = inspect_signer(installer)
+            print(f"证书主体：{identity.subject}")
+            print(f"证书指纹：{identity.thumbprint}")
         return 0 if info.valid else 4
 
     missing = [name for name, value in (
@@ -151,6 +159,10 @@ def main() -> int:
         print(f"签名后校验失败：{exc}")
         return 4
     print(f"签名完成，系统校验状态：{info.status} {info.detail}".rstrip())
+    if info.valid:
+        identity = inspect_signer(installer)
+        print(f"证书主体：{identity.subject}")
+        print(f"证书指纹：{identity.thumbprint}")
     return 0 if info.valid else 4
 
 

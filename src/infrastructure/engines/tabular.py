@@ -251,7 +251,7 @@ def _write_delimited(table: Table, output: Path, delimiter: str,
 
 def _write_json(table: Table, output: Path, lines: bool) -> None:
     records = [
-        {h: _pure(_coerce_number(v)) for h, v in zip(table.headers, row)}
+        {h: _pure(_coerce_number(v)) for h, v in zip(table.headers, row, strict=False)}
         for row in table.rows
     ]
     with open(output, "w", encoding="utf-8", newline="\n") as f:

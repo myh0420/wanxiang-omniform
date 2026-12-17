@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from docx import Document  # noqa: E402
 
 from bootstrap import build_service  # noqa: E402
-from domain.model import Format, DOCUMENT  # noqa: E402
+from domain.model import DOCUMENT, Format  # noqa: E402
 from infrastructure.detector import HeaderDetector  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_document_pdf"
@@ -366,6 +366,7 @@ check("失败不残留提取文件",
 
 print("\n=== 12. PDF 提取内嵌图片 ===")
 import io  # noqa: E402
+
 from PIL import Image  # noqa: E402
 
 img_targets = [t.ext for t in svc.targets_for(multi)]

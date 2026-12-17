@@ -7,7 +7,7 @@ jpg / jpeg 是同一格式的两种扩展名，比较格式对时按别名归一
 from __future__ import annotations
 
 from domain.converter import BaseConverter
-from domain.model import DOCUMENT, Format, Formats, IMAGE, Job, Result
+from domain.model import DOCUMENT, IMAGE, Format, Formats, Job, Result
 from domain.ports import Engine
 
 # 同一格式的别名：目标扩展名按主名比较

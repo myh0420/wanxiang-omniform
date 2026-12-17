@@ -13,8 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-import pyzipper  # noqa: E402
 import py7zr  # noqa: E402
+import pyzipper  # noqa: E402
 
 from bootstrap import build_service  # noqa: E402
 from domain.model import Formats  # noqa: E402

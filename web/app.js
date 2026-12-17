@@ -803,6 +803,7 @@ async function loadSettings() {
     if (!s.update_configured) {
       $('updateHint').textContent = t('settings.updateNotConfigured');
     }
+    renderUpdateState(s);
     renderEngines(s.engines || []);
     if ((s.engines || []).some(e =>
       ['downloading', 'verifying', 'extracting'].includes(e.state))) {
@@ -833,6 +834,23 @@ function showUpdateDownload() {
   if (!updateFile) return;
   status.textContent = `${t('settings.updateDownloaded')} ${(updateFile.size / 1048576).toFixed(1)} MB`;
   appendUpdateLink();
+}
+
+function renderUpdateState(s) {
+  const status = $('updateStatus');
+  const last = (s && s.update_status) || {};
+  if (last.state === 'failed') {
+    status.textContent = t('settings.updateLastFailed')
+      .replace('{msg}', last.message || '—');
+  } else if (last.state === 'installed') {
+    status.textContent = t('settings.updateLastInstalled')
+      .replace('{version}', last.version || '—');
+  }
+  const rollback = $('updateRollbackBtn');
+  if (rollback) {
+    rollback.hidden = !(s && s.auto_install_supported && s.update_previous);
+    rollback.dataset.version = (s && s.update_previous) || '';
+  }
 }
 
 $('updateBtn').addEventListener('click', async () => {
@@ -915,6 +933,30 @@ $('updateBtn').addEventListener('click', async () => {
     btn.textContent = t('settings.updateCheck');
     updateAction = 'check';
   } finally {
+    btn.disabled = false;
+  }
+});
+
+$('updateRollbackBtn').addEventListener('click', async () => {
+  const btn = $('updateRollbackBtn');
+  const status = $('updateStatus');
+  const version = btn.dataset.version || '';
+  if (!window.confirm(t('settings.updateRollbackConfirm').replace('{version}', version))) {
+    return;
+  }
+  btn.disabled = true;
+  status.textContent = t('settings.updateInstalling');
+  try {
+    const res = await fetch('/api/update/rollback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: true }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || t('settings.updateError'));
+    status.textContent = t('settings.updateRestarting');
+  } catch (err) {
+    status.textContent = `${t('settings.updateInstallBlocked')}：${err.message}`;
     btn.disabled = false;
   }
 });

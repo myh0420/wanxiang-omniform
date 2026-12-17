@@ -7,7 +7,7 @@ import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import interfaces.web_api as wa
-from infrastructure.signature import SignatureInfo
+from infrastructure.signature import SignatureInfo, SignerIdentity
 from infrastructure.updater import UpdateInfo, make_manifest
 
 
@@ -71,7 +71,7 @@ def test_update_api_with_real_manifest(tmp_path, monkeypatch):
     """不 mock updater：真实读取清单、真实下载并校验 SHA-256。"""
     served = tmp_path / "served"
     served.mkdir()
-    installer = served / "OmniForm-Setup-1.2.0.exe"
+    installer = served / "OmniForm-Setup-1.3.0.exe"
     installer.write_bytes(b"real-update-payload")
 
     class Handler(SimpleHTTPRequestHandler):
@@ -85,7 +85,7 @@ def test_update_api_with_real_manifest(tmp_path, monkeypatch):
     threading.Thread(target=static.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{static.server_address[1]}/"
     (served / "update.json").write_text(
-        json.dumps(make_manifest("1.2.0", installer, base)), encoding="utf-8")
+        json.dumps(make_manifest("1.3.0", installer, base)), encoding="utf-8")
 
     monkeypatch.setenv("OMNIFORM_UPDATE_MANIFEST", base + "update.json")
     monkeypatch.setattr(wa, "get_config", lambda: {})
@@ -103,7 +103,7 @@ def test_update_api_with_real_manifest(tmp_path, monkeypatch):
         assert resp.status == 200 and json.loads(resp.read())["size"] == 19
 
         code, raw, _ = _get(
-            conn, "/api/update/file?name=OmniForm-Setup-1.2.0.exe")
+            conn, "/api/update/file?name=OmniForm-Setup-1.3.0.exe")
         assert code == 200 and raw == b"real-update-payload"
     finally:
         conn.close()
@@ -172,6 +172,75 @@ def test_update_api_reports_missing_source(tmp_path, monkeypatch):
         assert code == 400
         assert "update_manifest_url" in json.loads(raw)["error"]
     finally:
+        conn.close()
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_update_install_rejects_publisher_mismatch(tmp_path, monkeypatch):
+    info = _info(tmp_path)
+    info = type(info)(**{**info.__dict__, "publisher": "CN=Expected Publisher",
+                         "signer_thumbprint": "A" * 40})
+    installer = tmp_path / "OmniForm-Setup-1.2.0.exe"
+    monkeypatch.setattr(wa, "get_config", lambda: {
+        "update_manifest_url": "https://example.com/update.json"})
+    monkeypatch.setattr(wa, "check_update", lambda *a, **k: info)
+    monkeypatch.setattr(wa, "download_update", lambda inf, dest: installer)
+    monkeypatch.setattr(wa, "is_installed_build", lambda: True)
+    monkeypatch.setattr(wa, "verify_authenticode", lambda path: SignatureInfo("Valid"))
+    monkeypatch.setattr(wa, "inspect_signer", lambda path: SignerIdentity(
+        subject="CN=Other Publisher", thumbprint="A" * 40))
+    monkeypatch.setattr(wa, "_exit_process", lambda: None)
+    wa._installing = False
+
+    srv = wa.create_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    try:
+        body = json.dumps({"confirm": True, "version": "1.2.0"}).encode()
+        conn.request("POST", "/api/update/install", body=body,
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        assert resp.status == 400
+        assert "证书身份" in json.loads(resp.read())["error"]
+    finally:
+        wa._installing = False
+        conn.close()
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_update_rollback_uses_previous_installer(tmp_path, monkeypatch):
+    updates = tmp_path / "updates"
+    updates.mkdir()
+    old = updates / "OmniForm-Setup-1.0.0.exe"
+    old.write_bytes(b"old-installer")
+    calls = []
+    monkeypatch.setattr(wa, "UPDATE_ROOT", updates)
+    monkeypatch.setattr(wa, "is_installed_build", lambda: True)
+    monkeypatch.setattr(wa, "verify_authenticode", lambda path: SignatureInfo("Valid"))
+    monkeypatch.setattr(wa, "spawn_update_helper",
+                        lambda *a, **k: calls.append((a, k)))
+    monkeypatch.setattr(wa, "_exit_process", lambda: None)
+    wa._installing = False
+
+    srv = wa.create_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    try:
+        conn.request("POST", "/api/update/rollback", body=b"{}",
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        assert resp.status == 400 and "确认" in json.loads(resp.read())["error"]
+
+        body = json.dumps({"confirm": True}).encode()
+        conn.request("POST", "/api/update/rollback", body=body,
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        assert resp.status == 202
+        assert calls and calls[0][1]["version"] == "1.0.0"
+    finally:
+        wa._installing = False
         conn.close()
         srv.shutdown()
         srv.server_close()

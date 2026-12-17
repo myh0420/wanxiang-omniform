@@ -13,13 +13,13 @@ from pathlib import Path
 
 from PIL import Image
 
-from bootstrap import build_service
-from domain.model import DATA, IMAGE, Format, Job, Result
 from application.events import EventBus
 from application.queue import JobQueue
+from application.watcher import FolderWatcher
+from bootstrap import build_service
+from domain.model import DATA, IMAGE, Format, Job, Result
 from infrastructure.engines.manager import EngineManager, EngineSpec, find_soffice, sha256_file
 from infrastructure.storage import OutputStorage
-from application.watcher import FolderWatcher
 from launcher import is_cli_command
 
 

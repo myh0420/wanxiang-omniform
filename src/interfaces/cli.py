@@ -20,11 +20,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from bootstrap import build_service  # noqa: E402
-from paths import BASE_ROOT  # noqa: E402
-from domain.model import ARCHIVE, Format, Formats  # noqa: E402
 from application.events import Events  # noqa: E402
 from application.watcher import FolderWatcher  # noqa: E402
+from bootstrap import build_service  # noqa: E402
+from domain.model import ARCHIVE, Format, Formats  # noqa: E402
+from paths import BASE_ROOT  # noqa: E402
 
 _PSEUDO_CATEGORY = {
     "pdf-merge": "document",

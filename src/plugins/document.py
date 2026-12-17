@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from domain.converter import BaseConverter
-from domain.model import Format, DOCUMENT, Job, Result
+from domain.model import DOCUMENT, Format, Job, Result
 from domain.ports import Engine
 
 

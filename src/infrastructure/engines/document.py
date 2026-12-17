@@ -19,6 +19,7 @@ import zipfile
 from pathlib import Path
 
 from domain.model import Job, Result
+
 from .manager import find_soffice as _find_soffice
 
 # 进程内串行 + 跨进程（Web 服务/CLI/tests）串行：共享同一个 LibreOffice 用户配置目录，
@@ -94,7 +95,7 @@ def _lock_file(fh, timeout: float) -> None:
                 return
             except OSError:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError("等待 LibreOffice 空闲超时")
+                    raise TimeoutError("等待 LibreOffice 空闲超时") from None
                 time.sleep(0.2)
     else:
         import fcntl
@@ -199,9 +200,9 @@ class DocumentEngine:
         """PDF 拆分：mode=pdf-split 每页一个 PDF，mode=pdf-pages 每页一张 PNG。"""
         try:
             try:
-                import pymupdf as fitz      # PyMuPDF 1.24+ 推荐入口
+                import pymupdf as fitz  # PyMuPDF 1.24+ 推荐入口
             except ImportError:
-                import fitz                 # 旧版兼容
+                import fitz  # 旧版兼容
         except ImportError:
             return Result.failure(
                 "PDF 拆分需要 PyMuPDF，请先运行 安装依赖.bat / install.sh 安装依赖。"

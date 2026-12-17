@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -32,16 +33,43 @@ def main() -> int:
     parser.add_argument("--platform", default="windows-x64")
     parser.add_argument("--signer-thumbprint", default="",
                         help="可选：签名证书 SHA-1 指纹，写入清单供审计")
+    parser.add_argument("--publisher", default="",
+                        help="可选：证书主体中必须包含的发布者文本")
+    parser.add_argument("--signing-key", default=os.environ.get(
+        "OMNIFORM_UPDATE_SIGNING_KEY", ""),
+                        help="Ed25519 清单签名私钥；不填则生成未签名清单")
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / "update.json")
     args = parser.parse_args()
+
+    signing_key = args.signing_key.strip()
+    if not signing_key:
+        default_key = ROOT / ".secrets" / "update-signing-key.pem"
+        if default_key.is_file():
+            signing_key = str(default_key)
 
     try:
         manifest = make_manifest(args.version, args.installer, args.base_url,
                                  notes=args.notes, platform=args.platform,
-                                 signer_thumbprint=args.signer_thumbprint)
-    except UpdateError as exc:
+                                 signer_thumbprint=args.signer_thumbprint,
+                                 publisher=args.publisher,
+                                 signing_key=signing_key or None)
+    except (UpdateError, OSError) as exc:
         print(f"生成失败：{exc}")
         return 1
+    if not signing_key:
+        print("警告：未找到清单签名私钥，生成的是未签名清单；"
+              "生产环境会被拒绝。")
+    else:
+        from infrastructure.update_signing import (
+            UpdateSignatureError,
+            verify_manifest,
+        )
+        try:
+            key_id = verify_manifest(manifest)
+        except UpdateSignatureError as exc:
+            print(f"签名自检失败：{exc}")
+            return 2
+        print(f"清单签名自检通过，key_id={key_id}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(manifest, ensure_ascii=False, indent=2),
                            encoding="utf-8")
