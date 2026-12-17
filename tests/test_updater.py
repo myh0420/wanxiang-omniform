@@ -326,3 +326,81 @@ def test_download_keeps_part_on_network_interruption(tmp_path):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+class _FakeResponse:
+    def __init__(self, payload: bytes):
+        self._payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, limit=-1):
+        return self._payload if limit < 0 else self._payload[:limit]
+
+    def geturl(self):
+        return "https://api.github.com/fake"
+
+
+def test_github_release_url_forms_resolve_to_api_asset(monkeypatch):
+    requests: list[str] = []
+
+    def fake_urlopen(req, timeout=0):
+        requests.append(req.full_url)
+        return _FakeResponse(json.dumps({
+            "assets": [
+                {"name": "update.json", "url": "https://api.github.com/assets/1"},
+                {"name": "OmniForm-Setup-1.2.0.exe",
+                 "url": "https://api.github.com/assets/2"},
+            ]
+        }).encode())
+
+    monkeypatch.setattr(updater.urllib.request, "urlopen", fake_urlopen)
+    cases = [
+        ("https://github.com/o/r/releases/latest/download/update.json",
+         "https://api.github.com/assets/1"),
+        ("https://github.com/o/r/releases/tag/v1.2.0/download/update.json",
+         "https://api.github.com/assets/1"),
+        ("https://github.com/o/r/releases/download/v1.2.0/"
+         "OmniForm-Setup-1.2.0.exe",
+         "https://api.github.com/assets/2"),
+    ]
+    for url, expected in cases:
+        assert updater._github_release_asset_url(url, 5) == expected
+    assert requests == [
+        "https://api.github.com/repos/o/r/releases/latest",
+        "https://api.github.com/repos/o/r/releases/tags/v1.2.0",
+        "https://api.github.com/repos/o/r/releases/tags/v1.2.0",
+    ]
+
+
+def test_check_update_uses_github_api_when_web_url_fails(monkeypatch, tmp_path):
+    installer = tmp_path / "OmniForm-Setup-1.2.0.exe"
+    installer.write_bytes(b"x")
+    manifest = make_manifest("1.2.0", installer, "https://example.com/")
+    calls: list[str] = []
+
+    def fake_urlopen(req, timeout=0):
+        calls.append(req.full_url)
+        if req.full_url.endswith("/releases/latest"):
+            return _FakeResponse(json.dumps({
+                "assets": [{"name": "update.json",
+                            "url": "https://api.github.com/assets/1"}]
+            }).encode())
+        if req.full_url == "https://api.github.com/assets/1":
+            return _FakeResponse(json.dumps(manifest).encode())
+        raise OSError("github.com 不可达")
+
+    monkeypatch.setattr(updater.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("OMNIFORM_ALLOW_UNSIGNED_UPDATE", "1")
+    info = check_update(
+        "https://github.com/o/r/releases/latest/download/update.json",
+        "1.1.0", timeout=5)
+    assert info.latest_version == "1.2.0"
+    assert calls == [
+        "https://api.github.com/repos/o/r/releases/latest",
+        "https://api.github.com/assets/1",
+    ]

@@ -23,7 +23,7 @@ import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from infrastructure.update_signing import (
     UpdateSignatureError,
@@ -89,20 +89,111 @@ def _is_loopback_url(url: str) -> bool:
         return False
 
 
+_GITHUB_RELEASE_RE = re.compile(
+    r"^https://github\.com/([^/]+)/([^/]+)/releases/(.+)$"
+)
+
+
+def _github_release_asset_url(url: str, timeout: float) -> str:
+    """把 github.com 的 Release 资产地址解析成 api.github.com 资产地址。
+
+    只对 github.com 生效；api.github.com 在 github.com 网页/下载域名被
+    阻断时通常仍可访问，可作为不依赖第三方镜像的回退通道。
+    支持三种地址：
+      /releases/latest/download/<name>
+      /releases/tag/<tag>/download/<name>
+      /releases/download/<tag>/<name>
+    """
+    match = _GITHUB_RELEASE_RE.match(url)
+    if not match:
+        return ""
+    owner, repo, rest = match.groups()
+    if rest.startswith("latest/download/"):
+        endpoint = f"https://api.github.com/repos/{owner}/{repo}/releases/latest"
+        name = rest[len("latest/download/"):]
+    elif rest.startswith("tag/"):
+        tag, _, name = rest[len("tag/"):].partition("/download/")
+        if not tag or not name:
+            return ""
+        endpoint = f"https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}"
+    elif rest.startswith("download/"):
+        tag, _, name = rest[len("download/"):].partition("/")
+        if not tag or not name:
+            return ""
+        endpoint = f"https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}"
+    else:
+        return ""
+    name = unquote(name.split("?")[0])
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request(
+                endpoint,
+                headers={"User-Agent": "OmniForm-Updater/1.0",
+                         "Accept": "application/vnd.github+json"},
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read(MAX_MANIFEST_BYTES).decode("utf-8"))
+            for asset in data.get("assets", []):
+                if asset.get("name") == name and asset.get("url"):
+                    return str(asset["url"])
+            return ""
+        except Exception as exc:
+            last_exc = exc
+            if attempt == 0:
+                time.sleep(1.0)
+    if last_exc:
+        return ""
+    return ""
+
+
+def _open_update_stream(url: str, headers: dict[str, str], timeout: float):
+    """打开下载流；GitHub Release 优先走 api.github.com 资产地址。"""
+    api_url = _github_release_asset_url(url, timeout)
+    if api_url:
+        try:
+            req = urllib.request.Request(api_url, headers=headers)
+            return urllib.request.urlopen(req, timeout=timeout)
+        except Exception:
+            pass
+    req = urllib.request.Request(url, headers=headers)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
 def _fetch_manifest(url: str, timeout: float) -> dict:
     _validate_url(url, "更新清单地址")
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "OmniForm-Updater/1.0", "Accept": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            _validate_url(resp.geturl(), "更新清单最终地址")
-            raw = resp.read(MAX_MANIFEST_BYTES + 1)
-    except UpdateError:
-        raise
-    except Exception as exc:
-        raise UpdateError(f"读取更新清单失败：{exc}") from exc
+    # github.com 在部分网络下不可达，但 api.github.com 通常可用。
+    # 优先走 Release Asset API 取同一个 update.json，签名校验不变。
+    api_url = _github_release_asset_url(url, timeout)
+    sources: list[tuple[str, str]] = []
+    if api_url:
+        sources.append((api_url, "application/octet-stream"))
+    sources.append((url, "application/json"))
+
+    raw = b""
+    last_exc: Exception | None = None
+    for source, accept in sources:
+        for attempt in range(2):
+            req = urllib.request.Request(
+                source,
+                headers={"User-Agent": "OmniForm-Updater/1.0",
+                         "Accept": accept},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    _validate_url(resp.geturl(), "更新清单最终地址")
+                    raw = resp.read(MAX_MANIFEST_BYTES + 1)
+                break
+            except UpdateError:
+                raise
+            except Exception as exc:
+                last_exc = exc
+                if attempt == 0:
+                    time.sleep(0.5)
+        if raw:
+            break
+    if not raw:
+        raise UpdateError(f"读取更新清单失败：{last_exc}")
     if len(raw) > MAX_MANIFEST_BYTES:
         raise UpdateError("更新清单超过 256KB，拒绝解析")
     try:
@@ -115,7 +206,7 @@ def _fetch_manifest(url: str, timeout: float) -> dict:
 
 
 def check_update(manifest_url: str, current_version: str,
-                 platform: str = "windows-x64", timeout: float = 8.0) -> UpdateInfo:
+                 platform: str = "windows-x64", timeout: float = 30.0) -> UpdateInfo:
     """读取清单并比较版本；不依赖网络时由调用方处理异常。"""
     current_key = version_key(current_version)
     data = _fetch_manifest(manifest_url, timeout)
@@ -275,10 +366,9 @@ def download_update(info: UpdateInfo, dest_dir: Path,
                "Accept": "application/octet-stream"}
     if offset:
         headers["Range"] = f"bytes={offset}-"
-    req = urllib.request.Request(info.url, headers=headers)
     total = offset
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _open_update_stream(info.url, headers, timeout) as resp:
             _validate_url(resp.geturl(), "安装包最终地址")
             status = int(getattr(resp, "status", 200) or 200)
             if offset and status != 206:

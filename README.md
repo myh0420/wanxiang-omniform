@@ -287,7 +287,7 @@
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（140 项）
 ```
 
-七套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 16 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 57 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；引擎缺失或启动异常时这些用例仍会失败，但不影响其他格式。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
+七套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 59 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；引擎缺失或启动异常时这些用例仍会失败，但不影响其他格式。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
 
 `.github/workflows/ci.yml` 在 Windows 上跑 Python 3.12/3.14：ruff、更新/签名/API 冒烟测试、全量编译，并额外构建一次 onedir 产物确认两个 exe 都在。
 
@@ -323,6 +323,8 @@ set GITHUB_TOKEN=...
 ```
 
 发布仓库必须公开，否则更新器不能匿名下载；源码仓库可以保持私有。首次建仓用 `scripts/create_release_repo.py --repo myh0420/wanxiang-omniform-releases`，空仓库会由 `publish_release.py` 自动写 README 建初始提交。打包版默认清单地址是 `https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json`；也可在 `data/config.json` 写 `update_manifest_url`，或设置 `OMNIFORM_UPDATE_MANIFEST` 覆盖。清单/安装包必须是 HTTPS，只有本机回环地址允许 HTTP 做测试；清单上限 256KB，安装包上限 2GB。
+
+GitHub 的网页/下载域名在部分网络下会超时，但 `api.github.com` 通常仍可访问。更新器会先把 `github.com/.../releases/...` 地址解析成 Release Asset API 地址，优先从 API 通道读取清单和安装包；API 不可用时再回退直连，仍失败才报错。回退不改变安全边界：清单照样强制 Ed25519 验签，安装包照样校验 SHA-256。匿名 API 有每小时 60 次的额度，一次检查加一次下载约用 2 次；额度耗尽时会自动回退直连。
 
 设置页会检查更新、下载并校验 SHA-256；安装版还会校验 Authenticode，并在清单声明了 `publisher` / `signer_thumbprint` 时校验证书主体和指纹。用户确认后退出程序、静默安装并自动重启；安装助手最多等安装器 300 秒，并在新版本启动后观察 8 秒，启动即退出会标记失败。过程写入 `data/logs/update.log`，结果写入 `data/updates/status.json`，设置页会显示上次失败原因，并可在 `data/updates` 保留旧安装包时回滚上一版。下载支持 `.part` 断点续传。便携版和源码运行不自动替换，只提供下载链接。
 
