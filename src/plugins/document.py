@@ -29,6 +29,7 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-range", DOCUMENT),   # 提取指定页码为新 PDF
                     Format("pdf-rotate", DOCUMENT),  # 整份 PDF 旋转
                     Format("pdf-images", DOCUMENT),  # 提取页面内嵌图片
+                    Format("pdf-compress", DOCUMENT),  # 无损重写、清理冗余对象
                     Format("txt", DOCUMENT)]         # 提取文本层
         if src.ext == "docx":
             return [Format("pdf", DOCUMENT),
@@ -56,6 +57,11 @@ class DocumentConverter(BaseConverter):
             output = self.storage.plan_output(
                 job.primary_source, "pdf",
                 name=f"{job.primary_source.stem}-旋转",
+            )
+        elif target_ext == "pdf-compress":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf",
+                name=f"{job.primary_source.stem}-压缩",
             )
         else:
             output = self.storage.plan_output(

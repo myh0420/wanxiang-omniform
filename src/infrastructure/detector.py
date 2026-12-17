@@ -56,6 +56,7 @@ class HeaderDetector:
         "pdf-range": Format("pdf-range", "document"),   # 伪目标：按页码提取
         "pdf-rotate": Format("pdf-rotate", "document"), # 伪目标：页面旋转
         "pdf-images": Format("pdf-images", "document"), # 伪目标：提取内嵌图片
+        "pdf-compress": Format("pdf-compress", "document"), # 无损重写压缩
         # 数据表格域（纯文本格式靠扩展名识别；xlsx 先经 ZIP 魔数再读内部结构）
         "xlsx": Formats.XLSX, "csv": Formats.CSV, "tsv": Formats.TSV,
         "json": Formats.JSON, "jsonl": Formats.JSONL, "ndjson": Formats.JSONL,

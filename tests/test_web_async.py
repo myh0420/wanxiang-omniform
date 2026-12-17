@@ -961,6 +961,26 @@ if pdf_blobs:
           bool(view) and view.get("status") == "failed"
           and "90 / 180 / 270" in view.get("error", ""), str(view)[:160])
 
+print("\n=== 23. PDF 无损压缩 ===")
+code, data = get_json("/api/targets?ext=pdf&count=1")
+check("PDF 目标列表含 pdf-compress",
+      code == 200 and "pdf-compress" in data.get("targets", []), str(data)[:160])
+
+if pdf_blobs:
+    code, data, _ = post_convert(f"{PREFIX}_压缩.pdf", pdf_blobs[0], "pdf-compress")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PDF 压缩完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        comp_path = OUT / view["output"]
+        doc = pymupdf.open(str(comp_path))
+        pages = doc.page_count
+        doc.close()
+        check("Web 压缩产物命名 -压缩.pdf 且页数不变",
+              comp_path.name == f"{PREFIX}_压缩-压缩.pdf" and pages == 1,
+              f"{comp_path.name} {pages}")
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

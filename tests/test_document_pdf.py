@@ -547,6 +547,32 @@ if head_md and head_md.is_file():
               line for line in text.splitlines() if line.startswith("#")),
           repr(text[:240]))
 
+print("\n=== 17. PDF 无损压缩 ===")
+raw_pdf = TMP / f"{PREFIX}_未压缩.pdf"
+raw = fitz.open()
+for page_no in range(3):
+    page = raw.new_page()
+    lines = [f"Page {page_no + 1} line {line} - 万象压缩测试文本" for line in range(120)]
+    page.insert_text((40, 50), "\n".join(lines), fontsize=9)
+raw.save(str(raw_pdf), garbage=0, deflate=False)
+raw.close()
+
+compress_targets = [t.ext for t in svc.targets_for(raw_pdf)]
+check("PDF 目标含 pdf-compress", "pdf-compress" in compress_targets, str(compress_targets))
+job_c = run_convert([raw_pdf], Format("pdf-compress", DOCUMENT))
+compressed = job_c.output if job_c and job_c.status == "done" else None
+check("PDF 压缩完成", compressed is not None and compressed.is_file(),
+      f"{job_c.status if job_c else 'no job'} | {job_c.error if job_c else ''}")
+check("压缩产物命名为 -压缩.pdf",
+      compressed is not None and compressed.name == f"{PREFIX}_未压缩-压缩.pdf",
+      str(compressed))
+if compressed and compressed.is_file():
+    check("压缩后体积变小",
+          compressed.stat().st_size < raw_pdf.stat().st_size,
+          f"{raw_pdf.stat().st_size} -> {compressed.stat().st_size}")
+    pages, text = pdf_text(compressed)
+    check("压缩后页数与文字保留", pages == 3 and "Page 3" in text, f"{pages} | {text[:80]}")
+
 # 只清理本测试创建的产物
 for p in OUT.glob(f"{PREFIX}*"):
     if p.is_dir():

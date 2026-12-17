@@ -17,7 +17,7 @@ from .registry import ConverterRegistry
 # 这些是"伪目标"：产物是目录或需要特殊参数，不能作为中转站
 _PSEUDO = {
     "unzip", "pdf-split", "pdf-pages", "pdf-merge",
-    "pdf-range", "pdf-rotate", "pdf-images",
+    "pdf-range", "pdf-rotate", "pdf-images", "pdf-compress",
 }
 _ALIASES = {"jpeg": "jpg", "heif": "heic", "tif": "tiff"}
 

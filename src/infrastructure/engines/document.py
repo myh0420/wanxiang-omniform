@@ -219,6 +219,8 @@ class DocumentEngine:
                 return self._rotate_pdf(
                     job, Path(src), Path(output), preset.get("rotate")
                 )
+            if target_ext == "pdf-compress":
+                return self._compress_pdf(job, Path(src), Path(output))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -410,6 +412,36 @@ class DocumentEngine:
                 page.set_rotation((page.rotation + degrees) % 360)
                 job.progress = (page_no + 1) / total
             doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _compress_pdf(self, job: Job, src: Path, output: Path) -> Result:
+        """PDF 无损重写：清理未引用对象、压缩字体与内容流，不降图片分辨率。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 压缩需要 PyMuPDF，请先运行 安装依赖.bat / install.sh 安装依赖。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再压缩。")
+            if doc.page_count == 0:
+                return Result.failure("PDF 没有可压缩的页面。")
+            job.progress = 0.2
+            # 子集化只保留实际用到的字形；不是所有字体都能子集化，失败就跳过
+            try:
+                doc.subset_fonts()
+            except Exception:
+                pass
+            doc.save(str(output), garbage=4, deflate=True, clean=True)
+            job.progress = 0.95
         finally:
             doc.close()
         return Result.success(output)

@@ -22,6 +22,7 @@ const TARGET_LABELS = {
   'pdf-range': { zh: '提取页码范围', en: 'Extract page range' },
   'pdf-rotate': { zh: '旋转 PDF', en: 'Rotate PDF' },
   'pdf-images': { zh: '提取内嵌图片', en: 'Extract embedded images' },
+  'pdf-compress': { zh: '压缩 PDF', en: 'Compress PDF' },
   pdf: { zh: 'PDF', en: 'PDF' },
   ico: { zh: '图标 ICO', en: 'Icon ICO' },
   md: { zh: 'Markdown', en: 'Markdown' },
