@@ -280,7 +280,7 @@
 .venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码/图片/旋转/压缩、多跳路由、标题回填、不可达原因（112 项）
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
-.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（138 项）
+.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（140 项）
 ```
 
 七套合计 576 项（另加 10 项冒烟，共 586）；`tests/test_suites.py` 负责把它们作为子进程统一调度，任一失败即 `pytest` 失败。
