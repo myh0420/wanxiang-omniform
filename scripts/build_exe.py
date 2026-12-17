@@ -70,7 +70,11 @@ def _make_macos_app() -> Path:
         shutil.rmtree(app)
     macos.mkdir(parents=True, exist_ok=True)
     resources.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(DIST), str(macos))
+    # 把 onedir 的内容直接摊到 Contents/MacOS，保证可执行文件就在这一层，
+    # 而不是变成 Contents/MacOS/OmniForm/OmniForm。
+    for child in DIST.iterdir():
+        shutil.move(str(child), str(macos / child.name))
+    DIST.rmdir()
     _copy_docs(resources)
     plist = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" \
