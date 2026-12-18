@@ -17,6 +17,7 @@ from datetime import date, datetime, time
 from pathlib import Path
 
 from domain.model import Job, Result
+from infrastructure.textio import decode_text
 
 
 @dataclass
@@ -34,21 +35,6 @@ _NUM_RE = re.compile(r"^-?(0|[1-9]\d{0,14})(\.\d+)?$")
 # --------------------------------------------------------------------------
 # 通用工具
 # --------------------------------------------------------------------------
-def _decode(data: bytes) -> str:
-    """编码探测：UTF-16 BOM → UTF-8(含 BOM) → GB18030 → Big5 → 容错兜底。"""
-    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        try:
-            return data.decode("utf-16")
-        except UnicodeDecodeError:
-            pass
-    for enc in ("utf-8-sig", "gb18030", "big5"):
-        try:
-            return data.decode(enc)
-        except UnicodeDecodeError:
-            continue
-    return data.decode("utf-8", errors="replace")
-
-
 def _normalize(headers: list, rows: list[list]) -> Table:
     """列名去重补空、数据行按列数对齐（不足补 None，超出忽略）。"""
     counts: dict[str, int] = {}
@@ -628,7 +614,7 @@ class DataEngine:
             return _read_xls(path, preset)
         if src_ext == "ods":
             return _read_ods(path, preset)
-        text = _decode(path.read_bytes())
+        text = decode_text(path.read_bytes())
         if src_ext == "csv":
             return _read_delimited(text, None)
         if src_ext == "tsv":

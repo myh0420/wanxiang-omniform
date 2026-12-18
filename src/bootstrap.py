@@ -26,6 +26,7 @@ from infrastructure.engines.pillow import PillowEngine  # noqa: E402
 from infrastructure.engines.subtitle import SubtitleEngine  # noqa: E402
 from infrastructure.engines.svg import SvgEngine  # noqa: E402
 from infrastructure.engines.tabular import DataEngine  # noqa: E402
+from infrastructure.engines.text import TextEngine  # noqa: E402
 from infrastructure.storage import OutputStorage  # noqa: E402
 from paths import BASE_ROOT  # noqa: E402
 from plugins.archive import ArchiveConverter  # noqa: E402
@@ -36,6 +37,7 @@ from plugins.media import MediaConverter  # noqa: E402
 from plugins.office import OfficeConverter  # noqa: E402
 from plugins.subtitle import SubtitleConverter  # noqa: E402
 from plugins.svg import SvgConverter  # noqa: E402
+from plugins.text import TextConverter  # noqa: E402
 
 ROOT = BASE_ROOT     # 打包后是 exe 同级目录；源码运行时是仓库根
 
@@ -71,9 +73,13 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
     doc_engine = DocumentEngine()
     registry.register(DocumentConverter(detector, doc_engine, storage))
 
-    # 办公文档域：Office/ODF/RTF/TXT/HTML → PDF（复用 LibreOffice）
+    # 办公文档域：Office/ODF/RTF/TXT/HTML → PDF/docx（复用 LibreOffice）
     office_engine = OfficeEngine()
     registry.register(OfficeConverter(detector, office_engine, storage))
+
+    # 文本域：Markdown / HTML / TXT 轻量互转（纯 Python，不依赖 LibreOffice）
+    text_engine = TextEngine()
+    registry.register(TextConverter(detector, text_engine, storage))
 
     # 压缩归档域：ZIP/TAR 压缩与解压（标准库）
     archive_engine = ArchiveEngine()

@@ -22,6 +22,13 @@ pdf2docx==0.5.13
 # 纯 Python、约 114KB；只读取目录项，不解析正文，文件仍交给 LibreOffice 转换。
 olefile==0.47
 
+# 文本域：Markdown / HTML / TXT 轻量互转（src/infrastructure/engines/text.py）
+# markdown 负责 md → html；markdownify 负责 html → md；bs4 负责 html → txt。
+# 三者均为纯 Python，合计约 700KB。
+markdown==3.8.2
+markdownify==1.2.2
+beautifulsoup4==4.15.0
+
 # 数据表格域：CSV / TSV / JSON / JSONL / XLSX / XLS / ODS 互转（src/infrastructure/engines/tabular.py）
 # xlsx 读写用 openpyxl；xls 旧版二进制读取用 xlrd；ODS 直接解析 content.xml，无需额外依赖。
 openpyxl==3.1.5

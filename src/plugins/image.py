@@ -11,7 +11,7 @@ from domain.model import DOCUMENT, IMAGE, Format, Formats, Job, Result
 from domain.ports import Engine
 
 # 同一格式的别名：目标扩展名按主名比较
-_ALIASES = {"jpeg": "jpg", "heif": "heic"}
+_ALIASES = {"jpeg": "jpg", "heif": "heic", "j2k": "jp2"}
 
 
 def _canon(ext: str) -> str:
@@ -36,6 +36,8 @@ class ImageConverter(BaseConverter):
         image_formats = [Formats.PNG, Formats.JPG, Formats.WEBP,
                          Formats.GIF, Formats.TIFF, Formats.BMP,
                          Formats.HEIC, Formats.AVIF,
+                         Formats.TGA, Formats.PPM, Formats.PGM,
+                         Formats.JP2, Formats.PCX, Formats.DDS,
                          Format("ico", IMAGE)]   # 网站图标：多尺寸单文件
         # 同格式也保留：质量、长边缩放、EXIF 转正都需要重新编码，
         # 不能因为扩展名相同就一律判成“无需转换”。

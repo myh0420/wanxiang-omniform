@@ -149,7 +149,9 @@ def main() -> int:
     audio_targets = {t.ext for t in svc.targets_for(mp3_probe_src) if t.category == MEDIA}
     check("音频源包含全部音频目标（含自身）",
           audio_targets == {"mp3", "wav", "flac", "m4a", "ogg",
-                            "aac", "opus", "wma", "aiff"}, str(audio_targets))
+                            "aac", "opus", "wma", "aiff",
+                            "mka", "amr", "ac3", "eac3", "dts", "wv"},
+          str(audio_targets))
 
     print("=== 3. MP4 → MKV（通用兼容） ===")
     _, status, out = convert(svc, src_mp4, "mkv")
@@ -586,12 +588,20 @@ def main() -> int:
         "mpg": {"video": "mpeg2video", "audio": "mp2"},
         "3gp": {"video": "h264", "audio": "aac"},
         "m4v": {"video": "h264"},
+        "ogv": {"video": "theora", "audio": "vorbis"},
+        "vob": {"video": "mpeg2video", "audio": "mp2"},
+        "asf": {"video": "wmv2", "audio": "wmav2"},
+        "mxf": {"video": "mpeg2video", "audio": "pcm_s16le"},
+        "m2ts": {"video": "h264", "audio": "aac"},
+        "3g2": {"video": "h264", "audio": "aac"},
     }
+    produced: dict[str, Path] = {}
     for ext, expected in extended_video.items():
         _, status, out = convert(svc, src_mp4, ext)
         check(f"MP4 → {ext.upper()} 成功",
               status == "done" and out is not None and out.exists(), status)
         if out and out.exists():
+            produced[ext] = out
             k = kinds(out)
             check(f"{ext.upper()} 编码符合预期", k == expected, str(k))
 
@@ -600,15 +610,33 @@ def main() -> int:
         "opus": "opus",
         "wma": "wmav2",
         "aiff": "pcm_s16be",
+        "mka": "flac",
+        "amr": "amr_nb",
+        "ac3": "ac3",
+        "eac3": "eac3",
+        "dts": "dts",
+        "wv": "wavpack",
     }
     for ext, codec in extended_audio.items():
         _, status, out = convert(svc, src_mp4, ext)
         check(f"MP4 → {ext.upper()} 成功",
               status == "done" and out is not None and out.exists(), status)
         if out and out.exists():
+            produced[ext] = out
             k = kinds(out)
             check(f"{ext.upper()} 仅音频且编码为 {codec}",
                   k == {"audio": codec}, str(k))
+
+    print("\n=== 20. 新容器/音频的魔数回读 ===")
+    for ext in ("ogv", "vob", "asf", "mxf", "m2ts", "3g2",
+                "mka", "amr", "ac3", "eac3", "dts", "wv"):
+        candidate = produced.get(ext)
+        check(f"{ext.upper()} 产物存在", candidate is not None, ext)
+        if candidate is not None:
+            detected = svc.detector.detect(candidate)
+            check(f"{ext.upper()} 魔数识别为 {ext}",
+                  detected.ext == ext and detected.category == MEDIA,
+                  str(detected))
 
     # 清理测试产物（data/output 里以 mediasrc / probe 开头的文件）
     for p in list(OUTPUT.glob("mediasrc*")) + list(OUTPUT.glob("probe*")) \

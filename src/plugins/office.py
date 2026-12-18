@@ -1,4 +1,4 @@
-"""办公文档插件：Office / OpenDocument / 文本型文档 → PDF。
+"""办公文档插件：Office / OpenDocument / 文本型文档 → PDF / docx。
 
 和 DocumentConverter 分开，避免把 docx 的 OOXML 校验、PDF→docx 逻辑
 与一批“只借 LibreOffice 导 PDF”的格式混在同一个策略里。这里只声明
@@ -10,11 +10,21 @@ from domain.converter import BaseConverter
 from domain.model import DOCUMENT, Format, Job, Result
 from domain.ports import Engine
 
-# 这些格式都能被 LibreOffice 打开并导出 PDF。docx 仍由 DocumentConverter
+# 这些格式都能被 LibreOffice 打开。docx 仍由 DocumentConverter
 # 负责，保留它原有的 OOXML 校验与错误提示。
-OFFICE_SOURCES = {
-    "doc", "ppt", "pptx", "odt", "odp", "rtf", "txt", "html",
-    "xls", "xlsx", "ods",
+# 目标只开放 LibreOffice 能稳定导出的：PDF；部分文字型格式再开放 docx。
+OFFICE_TARGETS = {
+    "doc": ("pdf", "docx"),
+    "ppt": ("pdf",),
+    "pptx": ("pdf",),
+    "odt": ("pdf", "docx"),
+    "odp": ("pdf",),
+    "rtf": ("pdf", "docx"),
+    "txt": ("pdf", "docx"),
+    "html": ("pdf", "docx"),
+    "xls": ("pdf",),
+    "xlsx": ("pdf",),
+    "ods": ("pdf",),
 }
 
 
@@ -27,9 +37,10 @@ class OfficeConverter(BaseConverter):
         return DOCUMENT
 
     def supported_targets(self, src: Format) -> list[Format]:
-        if src.ext.lower() not in OFFICE_SOURCES:
+        targets = OFFICE_TARGETS.get(src.ext.lower())
+        if not targets:
             return []
-        return [Format("pdf", DOCUMENT)]
+        return [Format(ext, DOCUMENT) for ext in targets]
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
         output = self.storage.plan_output(job.primary_source, "pdf")

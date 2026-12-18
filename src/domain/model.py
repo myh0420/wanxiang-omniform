@@ -91,6 +91,13 @@ class Formats:
     BMP = Format("bmp", IMAGE)
     HEIC = Format("heic", IMAGE)
     AVIF = Format("avif", IMAGE)
+    TGA = Format("tga", IMAGE)
+    PPM = Format("ppm", IMAGE)
+    PGM = Format("pgm", IMAGE)
+    JP2 = Format("jp2", IMAGE)
+    PCX = Format("pcx", IMAGE)
+    PSD = Format("psd", IMAGE)
+    DDS = Format("dds", IMAGE)
 
     MP4 = Format("mp4", MEDIA)
     MKV = Format("mkv", MEDIA)

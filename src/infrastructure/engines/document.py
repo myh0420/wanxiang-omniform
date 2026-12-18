@@ -707,8 +707,15 @@ class DocumentEngine:
         与 docx 的差别只在入口校验：这些格式没有 OOXML 正文结构可查，
         真实格式已由探测器确认，直接把文件交给 LibreOffice。
         """
+        return self.convert_office_to(job, src, output, "pdf")
+
+    def convert_office_to(self, job: Job, src: Path, output: Path,
+                          target_ext: str) -> Result:
+        """Office/ODF/RTF/TXT/HTML → PDF/docx，统一走 LibreOffice。"""
         ext = src.suffix.lower().lstrip(".") or "office"
-        return self._libreoffice_pdf(job, src, output, label=f"{ext} → pdf")
+        return self._libreoffice_export(
+            job, src, output, target_ext, label=f"{ext} → {target_ext}"
+        )
 
     def convert_svg_to_png(self, job: Job, src: Path, output: Path) -> Result:
         """SVG → PNG：交给 LibreOffice Draw 导出，避免额外引入 Cairo 依赖。"""
@@ -742,12 +749,15 @@ class DocumentEngine:
         # 子进程的临时目录也指向工程内；用户配置隔离到工程 .runtime，不写系统用户目录
         env = os.environ.copy()
         env["TEMP"] = env["TMP"] = env["TMPDIR"] = str(workdir)
+        # HTML/TXT 由 Writer/Web 载入，直接写 docx 需要显式指定导出过滤器；
+        # 只写 "docx" 会报 "no export filter"。
+        convert_to = "docx:MS Word 2007 XML" if target_ext == "docx" else target_ext
         cmd = [
             str(exe),
             "--headless", "--norestore", "--nolockcheck", "--nodefault",
             "--nofirststartwizard",
             f"-env:UserInstallation={profile.as_uri()}",
-            "--convert-to", target_ext,
+            "--convert-to", convert_to,
             "--outdir", str(workdir),
             str(src),
         ]

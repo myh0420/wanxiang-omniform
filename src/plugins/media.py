@@ -13,17 +13,23 @@ from domain.ports import Engine
 VIDEO_INPUTS = {
     "mp4", "mkv", "webm", "mov", "avi", "flv", "wmv", "m4v", "ts",
     "3gp", "mpg", "mpeg", "m2ts",
+    "ogv", "vob", "asf", "mxf", "3g2",
 }
 AUDIO_INPUTS = {
     "mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma",
     "aiff", "aif", "mka", "amr",
+    "ac3", "eac3", "dts", "wv",
 }
 
 VIDEO_OUTPUTS = (
     "mp4", "mkv", "webm", "mov",
     "avi", "wmv", "flv", "ts", "mpg", "mpeg", "3gp", "m4v",
+    "ogv", "vob", "asf", "mxf", "m2ts", "3g2",
 )
-AUDIO_OUTPUTS = ("mp3", "wav", "flac", "m4a", "ogg", "aac", "opus", "wma", "aiff")
+AUDIO_OUTPUTS = (
+    "mp3", "wav", "flac", "m4a", "ogg", "aac", "opus", "wma", "aiff",
+    "mka", "amr", "ac3", "eac3", "dts", "wv",
+)
 
 
 class MediaConverter(BaseConverter):

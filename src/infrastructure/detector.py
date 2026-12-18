@@ -22,6 +22,10 @@ class HeaderDetector:
         (0, b"\x00\x00\x01\x00", Format("ico", "image")),  # ICO 图标
         (0, b"II*\x00", Formats.TIFF),
         (0, b"MM\x00*", Formats.TIFF),
+        (0, b"8BPS", Formats.PSD),
+        (0, b"DDS ", Formats.DDS),
+        (0, b"\x00\x00\x00\x0cjP  \r\n\x87\n", Formats.JP2),
+        (0, b"\xff\x4f\xff\x51", Formats.JP2),
         (0, b"%PDF", None),  # PDF，特殊处理
         (0, b"PK\x03\x04", None),  # ZIP 家族：docx/xlsx/zip，需看内部结构
         (0, b"RIFF", None),  # WebP/AVI，需再看偏移 8
@@ -33,6 +37,9 @@ class HeaderDetector:
         "webp": Formats.WEBP, "gif": Formats.GIF, "tiff": Formats.TIFF,
         "tif": Formats.TIFF, "bmp": Formats.BMP,
         "heic": Formats.HEIC, "heif": Formats.HEIC, "avif": Formats.AVIF,
+        "tga": Formats.TGA, "ppm": Formats.PPM, "pgm": Formats.PGM,
+        "pnm": Formats.PPM, "jp2": Formats.JP2, "j2k": Formats.JP2,
+        "pcx": Formats.PCX, "psd": Formats.PSD, "dds": Formats.DDS,
         "ico": Format("ico", "image"),
         "svg": Format("svg", "image"),
         "mp4": Formats.MP4, "mkv": Formats.MKV, "mp3": Formats.MP3,
@@ -43,12 +50,16 @@ class HeaderDetector:
         "flv": Format("flv", MEDIA), "wmv": Format("wmv", MEDIA),
         "ts": Format("ts", MEDIA), "3gp": Format("3gp", MEDIA),
         "mpg": Format("mpg", MEDIA), "mpeg": Format("mpeg", MEDIA),
-        "m2ts": Format("m2ts", MEDIA),
+        "m2ts": Format("m2ts", MEDIA), "ogv": Format("ogv", MEDIA),
+        "vob": Format("vob", MEDIA), "asf": Format("asf", MEDIA),
+        "mxf": Format("mxf", MEDIA), "3g2": Format("3g2", MEDIA),
         "m4a": Format("m4a", MEDIA), "aac": Format("aac", MEDIA),
         "ogg": Format("ogg", MEDIA), "opus": Format("opus", MEDIA),
         "wma": Format("wma", MEDIA), "aiff": Format("aiff", MEDIA),
         "aif": Format("aif", MEDIA), "mka": Format("mka", MEDIA),
-        "amr": Format("amr", MEDIA),
+        "amr": Format("amr", MEDIA), "ac3": Format("ac3", MEDIA),
+        "eac3": Format("eac3", MEDIA), "dts": Format("dts", MEDIA),
+        "wv": Format("wv", MEDIA),
         "pdf": Format("pdf", "document"), "docx": Format("docx", "document"),
         # Office/OpenDocument 源格式：统一交给 LibreOffice 转 PDF
         "doc": Format("doc", "document"),
@@ -58,6 +69,7 @@ class HeaderDetector:
         "odp": Format("odp", "document"),
         "rtf": Format("rtf", "document"),
         "txt": Format("txt", "document"),
+        "md": Format("md", "document"), "markdown": Format("md", "document"),
         "html": Format("html", "document"), "htm": Format("html", "document"),
         "xls": Format("xls", "data"),
         "ods": Format("ods", "data"),
@@ -126,6 +138,21 @@ class HeaderDetector:
         if b"-->" in head and b":" in head:
             return Format("srt", "subtitle")
 
+        # 老式位图：PPM/PGM 的 P2/P3/P5/P6，PCX 的 0x0A 头
+        if len(head) >= 2 and head[:1] == b"P" and head[1:2] in b"2356":
+            return Formats.PGM if head[1:2] in b"25" else Formats.PPM
+        if (len(head) >= 4 and head[0] == 0x0A
+                and head[1] in (0, 2, 3, 4, 5)
+                and head[2] in (0, 1)
+                and head[3] in (1, 2, 4, 8)):
+            return Formats.PCX
+
+        # ASF / MXF 的容器头
+        if head[:16] == b"\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c":
+            return Format("asf", MEDIA)
+        if head[:14] == b"\x06\x0e\x2b\x34\x02\x05\x01\x01\x0d\x01\x02\x01\x01\x02":
+            return Format("mxf", MEDIA)
+
         # ISO BMFF（MP4/MOV/M4A/3GP）：偏移 4 的 ftyp 盒 + 品牌码
         if len(head) >= 12 and head[4:8] == b"ftyp":
             brand = head[8:12]
@@ -135,6 +162,8 @@ class HeaderDetector:
                 return Format("mov", MEDIA)
             if brand.startswith(b"3gp"):
                 return Format("3gp", MEDIA)
+            if brand.startswith(b"3g2"):
+                return Format("3g2", MEDIA)
             # HEIF/AVIF 同为 ISO BMFF：品牌码决定是不是图片
             if brand in (b"heic", b"heix", b"heim", b"heis", b"hevc",
                          b"hevx", b"mif1", b"msf1", b"mif2"):
@@ -143,20 +172,41 @@ class HeaderDetector:
                 return Formats.AVIF
             return Format("mp4", MEDIA)
 
-        # Matroska 家族：EBML 头 + 内部 DocType 区分 webm / mkv
+        # Matroska 家族：EBML 头 + 内部 DocType 区分 webm / mkv / mka
         if head[:4] == b"\x1a\x45\xdf\xa3":
+            if path.suffix.lower() == ".mka":
+                return Format("mka", MEDIA)
             return Format("webm" if b"webm" in head[:64] else "mkv", MEDIA)
 
         if head[:4] == b"fLaC":
             return Format("flac", MEDIA)
         if head[:4] == b"OggS":
+            # Ogg 可能装音频（Vorbis/Opus）或视频（Theora）；看第一个页里有没有 theora
+            if path.suffix.lower() == ".ogv" or b"theora" in head:
+                return Format("ogv", MEDIA)
             return Format("ogg", MEDIA)
+        if head.startswith(b"#!AMR\n"):
+            return Format("amr", MEDIA)
+        if head[:2] == b"\x0b\x77":
+            # AC-3 / E-AC-3 共用 0x0B77；E-AC3 的比特流标识为 0x0B77 + 0x77
+            return Format("eac3" if path.suffix.lower() == ".eac3" else "ac3", MEDIA)
+        if head[:4] == b"wvpk":
+            return Format("wv", MEDIA)
+        if head[:4] == b"\x7f\xfe\x80\x01":
+            return Format("dts", MEDIA)
         # MP3：ID3 标签，或无标签的帧同步字节（排除 JPEG 的 FF D8）
         if head[:3] == b"ID3":
             return Format("mp3", MEDIA)
         if (len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
                 and (head[1] & 0x06) != 0):
             return Format("mp3", MEDIA)
+
+        # MPEG-PS / MPEG-TS：扩展名区分 vob / mpg 与 ts / m2ts
+        if head[:4] == b"\x00\x00\x01\xba":
+            return Format("vob" if path.suffix.lower() == ".vob" else "mpg", MEDIA)
+        if (head[:1] == b"\x47" and len(head) > 188
+                and head[188:189] == b"\x47"):
+            return Format("m2ts" if path.suffix.lower() == ".m2ts" else "ts", MEDIA)
 
         # ZIP 家族：docx/xlsx/zip 都是 ZIP 包，读内部文件名判断
         if head[:4] == b"PK\x03\x04":

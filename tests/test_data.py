@@ -359,8 +359,8 @@ check("TSV → Markdown 中文正确",
 
 md_as_source = TMP / f"{PREFIX}note.md"
 md_as_source.write_text("# 标题\n", encoding="utf-8")
-check("Markdown 文件作为源仍是未知格式（不被数据域接管）",
-      detector.detect(md_as_source).category == "unknown",
+check("Markdown 文件由文档域接管（不再落到 unknown）",
+      detector.detect(md_as_source).category == "document",
       str(detector.detect(md_as_source)))
 
 print(f"\n结果：{passed} 通过，{failed} 失败")

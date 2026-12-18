@@ -24,10 +24,12 @@ from domain.model import Job, Result
 VIDEO_CONTAINERS = (
     "mp4", "mkv", "webm", "mov",
     "avi", "wmv", "flv", "ts", "mpg", "mpeg", "3gp", "m4v",
+    "ogv", "vob", "asf", "mxf", "m2ts", "3g2",
 )
 AUDIO_TARGETS = (
     "mp3", "wav", "flac", "m4a", "ogg",
     "aac", "opus", "wma", "aiff",
+    "mka", "amr", "ac3", "eac3", "dts", "wv",
 )
 
 # 响度标准化目标：-16 LUFS 是播客/短视频平台的通用取值
@@ -379,6 +381,20 @@ class MediaEngine:
                 return ["-vn", "-c:a", "wmav2", "-b:a", "192k"], None
             if target == "aiff":
                 return ["-vn", "-c:a", "pcm_s16be"], None
+            if target == "mka":
+                return ["-vn", "-c:a", "flac"], None
+            if target == "amr":
+                # AMR-NB 固定 8kHz 单声道；码率只接受 4.75–12.2k
+                return ["-vn", "-c:a", "libopencore_amrnb", "-ar", "8000",
+                        "-ac", "1", "-b:a", "12.2k"], None
+            if target == "ac3":
+                return ["-vn", "-c:a", "ac3", "-b:a", "192k"], None
+            if target == "eac3":
+                return ["-vn", "-c:a", "eac3", "-b:a", "192k"], None
+            if target == "dts":
+                return ["-vn", "-c:a", "dca", "-strict", "-2"], None
+            if target == "wv":
+                return ["-vn", "-c:a", "wavpack"], None
             return ["-vn", "-c:a", "libvorbis", "-q:a", "5"], None
 
         # 视频 → GIF：调色板两遍法，宽 480、12fps，去掉音轨
@@ -404,8 +420,11 @@ class MediaEngine:
             return [], f"不支持的音视频目标格式：{target}"
 
         if profile == "fastcopy":
-            if target == "webm":
-                return [], "极速换容器不支持 WebM（编码不兼容），请改用「网页优先」预设。"
+            if target in ("webm", "ogv", "vob", "asf", "mxf"):
+                return [], (
+                    f"极速换容器不支持 {target.upper()}（编码不兼容），"
+                    "请改用「通用兼容」预设。"
+                )
             return ["-c", "copy"], None
 
         if target == "webm":
@@ -416,6 +435,14 @@ class MediaEngine:
                 "-c:a", "libopus", "-b:a", "96k",
             ], None
 
+        if target == "ogv":
+            # Ogg 视频容器只有 Theora + Vorbis 这条稳定组合
+            qv = max(0, min(10, round(q / 10)))
+            return [
+                "-c:v", "libtheora", "-q:v", str(qv),
+                "-c:a", "libvorbis", "-q:a", "5",
+            ], None
+
         # 兼容型容器：编码选择优先考虑老播放器，而不是一味追 H.265
         if target == "avi":
             qv = "6" if profile == "compact" else "4"
@@ -423,27 +450,33 @@ class MediaEngine:
                 "-c:v", "mpeg4", "-q:v", qv,
                 "-c:a", "libmp3lame", "-q:a", "2",
             ], None
-        if target == "wmv":
+        if target == "wmv" or target == "asf":
             return [
                 "-c:v", "wmv2", "-b:v", "2M", "-pix_fmt", "yuv420p",
                 "-c:a", "wmav2", "-b:a", "192k",
+            ], None
+        if target == "mxf":
+            # MXF 对帧率和音频采样率有硬性要求：25fps + 48kHz PCM
+            return [
+                "-c:v", "mpeg2video", "-q:v", "4", "-r", "25",
+                "-c:a", "pcm_s16le", "-ar", "48000",
             ], None
         if target == "flv":
             return [
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
             ], None
-        if target == "ts":
+        if target in ("ts", "m2ts"):
             return [
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
             ], None
-        if target in ("mpg", "mpeg"):
+        if target in ("mpg", "mpeg", "vob"):
             return [
                 "-c:v", "mpeg2video", "-q:v", "4",
                 "-c:a", "mp2", "-b:a", "192k",
             ], None
-        if target == "3gp":
+        if target in ("3gp", "3g2"):
             return [
                 "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.0",
                 "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p",
@@ -501,7 +534,8 @@ class MediaEngine:
             return []                       # 单路视频滤镜 + -an，交给默认选择
         if target == "m4v":
             return ["-map", "0:v:0?"]        # M4V 只输出视频轨
-        if target in ("avi", "wmv", "flv", "ts", "mpg", "mpeg", "3gp"):
+        if target in ("avi", "wmv", "flv", "ts", "mpg", "mpeg", "3gp",
+                      "ogv", "vob", "asf", "mxf", "m2ts", "3g2"):
             # 老容器通常只认一条音轨，多音轨会导致其中一条“没收到包”而失败
             return ["-map", "0:v:0?", "-map", "0:a:0?"]
 

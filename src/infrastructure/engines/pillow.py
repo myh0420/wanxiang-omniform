@@ -93,8 +93,8 @@ class PillowEngine:
                 if target_ext == "ico":
                     return self._save_ico(img, output)
 
-                # 3) 单帧：透明底转 JPEG 需要铺白底
-                if target_ext in ("jpg", "jpeg") and img.mode in ("RGBA", "P", "LA"):
+                # 3) 单帧：透明底转 JPEG / PCX / PPM / PGM 需要铺白底
+                if target_ext in ("jpg", "jpeg", "pcx", "ppm", "pgm") and img.mode in ("RGBA", "P", "LA"):
                     background = Image.new("RGB", img.size, (255, 255, 255))
                     if img.mode == "P":
                         img = img.convert("RGBA")
@@ -103,6 +103,10 @@ class PillowEngine:
                     img = background
                 elif img.mode == "P" and target_ext != "gif":
                     img = img.convert("RGB")
+
+                # PGM 只接受灰度；PPM 写 RGB 三通道
+                if target_ext == "pgm" and img.mode != "L":
+                    img = img.convert("L")
 
                 save_kwargs: dict = {}
                 if target_ext in ("webp", "jpg", "jpeg", "heic", "heif", "avif"):
