@@ -2,9 +2,9 @@
 
 万般格式，一键万象。
 
-跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / DDS、PSD 只读、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标、SVG → PNG/PDF）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段、视频转动图，视频容器含 AVI/WMV/FLV/TS/MPG/3GP/M4V/OGV/VOB/ASF/MXF/M2TS/3G2，音频含 AAC/Opus/WMA/AIFF/MKA/AMR/AC3/EAC3/DTS/WV）、文档 PDF ↔ docx 双向互转、Office/ODF/RTF/TXT/HTML/MD → PDF、PDF 拆分/逐页转图/合并、PDF 与 docx 提取纯文本、PDF 内嵌图片与整页旋转、PDF 无损压缩、Markdown/HTML/TXT 互转（Markdown 可经 HTML 多跳转 PDF/docx）、字幕 SRT/WebVTT/ASS 互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX / XLS / ODS，可导出 Markdown 表格，HTML/Markdown 表格可导入 XLSX）、结构化配置互转（JSON ↔ YAML / TOML / INI / properties / XML）、跨平台压缩/解压（ZIP / 7Z / TAR / TAR.BZ2 / TAR.ZST 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 / ZST / BR 压缩与解压；加密 ZIP/7Z 创建，加密包支持密码）。
+跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / DDS、PSD 只读、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标、SVG → PNG/PDF）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段、视频转动图，视频容器含 AVI/WMV/FLV/TS/MPG/3GP/M4V/OGV/VOB/ASF/MXF/M2TS/3G2，音频含 AAC/Opus/WMA/AIFF/MKA/AMR/AC3/EAC3/DTS/WV）、文档 PDF ↔ docx 双向互转、Office/ODF/RTF/TXT/HTML/MD → PDF、PDF 拆分/逐页转图/合并、PPT/PPTX/ODP 逐页转 PNG/JPG、PDF 与 docx 提取纯文本、PDF 内嵌图片与整页旋转、PDF 无损压缩、Markdown/HTML/TXT 互转（Markdown 可经 HTML 多跳转 PDF/docx）、字幕 SRT/WebVTT/ASS/TTML/SBV/SAMI/LRC 互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX / XLS / ODS，可导出 Markdown 表格，HTML/Markdown 表格可导入 XLSX）、结构化配置互转（JSON ↔ YAML / TOML / INI / properties / XML）、跨平台压缩/解压（ZIP / 7Z / TAR / TAR.BZ2 / TAR.ZST 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 / ZST / BR / LZ4 压缩与解压；加密 ZIP/7Z 创建，加密包支持密码）。
 
-依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pywebview（桌面壳）、pdf2docx（PDF→docx）、markdown + markdownify + beautifulsoup4（Markdown/HTML/TXT 互转）、openpyxl + xlrd（表格 xlsx 读写、旧版 xls 读取；ODS 直接解析 content.xml，不需要额外库）、PyYAML（YAML 配置）、py7zr + Brotli（7Z 与现代压缩）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP 创建/解压）、olefile（旧版 Office 识别）、FFmpeg（音视频）、LibreOffice（Office/SVG → PDF、Markdown/HTML → docx）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装；macOS / Linux 用系统包管理器装到 `PATH` 也能被自动识别（1.2.3 起）。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。Office / SVG 转 PDF/PNG 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
+依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pywebview（桌面壳）、pdf2docx（PDF→docx）、markdown + markdownify + beautifulsoup4（Markdown/HTML/TXT 互转）、openpyxl + xlrd（表格 xlsx 读写、旧版 xls 读取；ODS 直接解析 content.xml，不需要额外库）、PyYAML（YAML 配置）、py7zr + Brotli + lz4（7Z 与现代压缩）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP 创建/解压）、olefile（旧版 Office 识别）、FFmpeg（音视频）、LibreOffice（Office/SVG → PDF、PPT 逐页转图、Markdown/HTML → docx）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装；macOS / Linux 用系统包管理器装到 `PATH` 也能被自动识别（1.2.3 起）。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。Office / SVG 转 PDF/PNG 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
 
 ## 下载
 
@@ -102,7 +102,7 @@
 
 ### 压缩与解压
 
-网页/桌面版：把**文件夹**直接拖进投放区（或点「选择文件夹」），选 `zip` / `7z` / `tar` / `tar.gz` / `tar.xz` / `tar.bz2` / `tar.zst` 即可压缩；单文件可选 `gz` / `xz` / `bz2` / `zst` / `br`；拖入 `.zip` / `.7z` / `.rar` / `.tar.gz` / `.tar.zst` 等压缩包，选「解压到文件夹」。选择 `zip` / `7z` / `解压到文件夹` 时会出现密码输入框：压缩时填密码会创建加密包（ZIP 用 AES-256，7Z 同时加密文件名），解压时填密码；不加密可留空。解压产物在 `data/output/<压缩包名>/`。
+网页/桌面版：把**文件夹**直接拖进投放区（或点「选择文件夹」），选 `zip` / `7z` / `tar` / `tar.gz` / `tar.xz` / `tar.bz2` / `tar.zst` 即可压缩；单文件可选 `gz` / `xz` / `bz2` / `zst` / `br` / `lz4`；拖入 `.zip` / `.7z` / `.rar` / `.tar.gz` / `.tar.zst` / `.lz4` 等压缩包，选「解压到文件夹」。选择 `zip` / `7z` / `解压到文件夹` 时会出现密码输入框：压缩时填密码会创建加密包（ZIP 用 AES-256，7Z 同时加密文件名），解压时填密码；不加密可留空。解压产物在 `data/output/<压缩包名>/`。
 
 单文件的 `.gz` / `.xz` / `.bz2`（不是 tar 封装，比如日志的 `app.log.gz`）同样选「解压到文件夹」，会解成同名文件放进去。
 
@@ -127,7 +127,7 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 加密包.7z unzip --password 123456
 ```
 
-跨平台互通：写 ZIP 统一 UTF-8 并置位标记（bit 11）；读老 Windows 的 GBK 无标记包自动探测编码，中文名不乱码；解压防路径穿越（Zip Slip）、默认剥离 `__MACOSX` / `._*` / `.DS_Store`；单顶层目录自动剥离避免双层嵌套。7Z 条目名原生 UTF-16，中文名三平台天然一致。Zstandard 用 Python 3.14+ 标准库 `compression.zstd`，`.tar.zst` 解压时先看内容是否真是 tar，改名的 `.zst` 也能正确解；Brotli 用 `Brotli` 包做单文件流式压缩。RAR 仅支持**只读解压**（RAR 是专有格式，不提供压缩输出），与 ZIP/7Z 共用同一套安全规则与单顶层剥离；分卷 RAR 暂只支持单卷。加密包支持 ZIP（传统 ZipCrypto 与 AES）、7Z（内容加密 / 头部加密）、RAR（内容加密 / 头部加密）：缺密码或密码错误会给出明确中文原因；解压失败不会残留空目录或半成品，密码用后即从任务内存清除。创建加密 ZIP 使用 AES-256（7-Zip / WinRAR / 7-Zip 手机端可打开；Windows 资源管理器原生不支持 AES ZIP，需装 7-Zip/WinRAR）；TAR/GZ/ZST/BR 等格式不支持加密，带密码选择时会直接拒绝并提示改用 ZIP/7Z。
+跨平台互通：写 ZIP 统一 UTF-8 并置位标记（bit 11）；读老 Windows 的 GBK 无标记包自动探测编码，中文名不乱码；解压防路径穿越（Zip Slip）、默认剥离 `__MACOSX` / `._*` / `.DS_Store`；单顶层目录自动剥离避免双层嵌套。7Z 条目名原生 UTF-16，中文名三平台天然一致。Zstandard 用 Python 3.14+ 标准库 `compression.zstd`，`.tar.zst` 解压时先看内容是否真是 tar，改名的 `.zst` 也能正确解；Brotli 用 `Brotli` 包做单文件流式压缩；LZ4 用 `lz4.frame` 做单文件流，按 `04 22 4D 18` 魔数识别，改名的 `.lz4` 仍可解。RAR 仅支持**只读解压**（RAR 是专有格式，不提供压缩输出），与 ZIP/7Z 共用同一套安全规则与单顶层剥离；分卷 RAR 暂只支持单卷。加密包支持 ZIP（传统 ZipCrypto 与 AES）、7Z（内容加密 / 头部加密）、RAR（内容加密 / 头部加密）：缺密码或密码错误会给出明确中文原因；解压失败不会残留空目录或半成品，密码用后即从任务内存清除。创建加密 ZIP 使用 AES-256（7-Zip / WinRAR / 7-Zip 手机端可打开；Windows 资源管理器原生不支持 AES ZIP，需装 7-Zip/WinRAR）；TAR/GZ/ZST/BR/LZ4 等格式不支持加密，带密码选择时会直接拒绝并提示改用 ZIP/7Z。
 
 ### 音视频转换
 
@@ -311,11 +311,12 @@ JSON 作为中间格式，可与常见配置文件互转：
 | --- | --- | --- |
 | 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / DDS 互转，PSD 只读；同格式可重新压缩/缩放；可输出多尺寸 ICO 图标；质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif；PSD 只能读合并图） |
 | 音视频 | MP4 / MKV / WebM / MOV / AVI / WMV / FLV / TS / MPG / MPEG / 3GP / M4V / OGV / VOB / ASF / MXF / M2TS / 3G2 互转；音频含 MP3 / WAV / FLAC / M4A / AAC / OGG / Opus / WMA / AIFF / MKA / AMR / AC3 / EAC3 / DTS / WV；同容器/同格式可重新编码；视频转 GIF / 动图 WebP；提取音轨；四套编码预设；多音轨与字幕保留；音频响度标准化（-16 LUFS）；音频淡入淡出；音量增益与峰值限制；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；GIF/WebP 为 480px/12fps 无声；MXF 固定 25fps + 48kHz） |
-| 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx，按 PDF 书签回填 Heading 1–6 标题样式）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取 / 提取内嵌图片 / 整页旋转 / 无损压缩；多份 PDF 合并；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown；PDF 经 docx 中转导出 Markdown（多跳路由） | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留） |
+| 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx，按 PDF 书签回填 Heading 1–6 标题样式）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取 / 提取内嵌图片 / 整页旋转 / 无损压缩；多份 PDF 合并；PPT/PPTX/ODP 逐页转 PNG/JPG（先进 PDF 再 150 DPI 渲染，输出 `<stem>-幻灯片/`）；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown；PDF 经 docx 中转导出 Markdown（多跳路由） | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留；PPT 逐页转图依赖 LibreOffice + PyMuPDF） |
 | 文本 | Markdown → HTML / TXT；HTML → Markdown / TXT；TXT → Markdown；Markdown 经 HTML 多跳转 PDF/docx；HTML/TXT/RTF/ODT → docx | 已可用（纯 Python 做文本互转，docx/pdf 依赖 LibreOffice） |
 | 数据 | CSV / TSV / JSON / JSONL / XLSX / XLS / ODS 互转（XLS/ODS 为读取源），也可导出 Markdown 表格；HTML / Markdown 中的表格可导入 XLSX；编码探测、表头样式、多工作表 | 已可用（openpyxl + xlrd；ODS 直接解析 content.xml；Markdown 表格先渲染为 HTML 再复用解析器） |
 | 配置 | JSON ↔ YAML / TOML / INI / properties / XML（`.yml` / `.cfg` 作为读入别名）；嵌套对象、数组、类型与中文往返 | 已可用（YAML 用 PyYAML，TOML 读用标准库、写为自实现，XML 用 `@attr` / `#text` 约定，拒绝 DTD/实体声明） |
-| 压缩 | ZIP / 7Z / TAR / TAR.GZ / TAR.XZ / TAR.BZ2 / TAR.ZST 压缩与解压；单文件 GZ / XZ / BZ2 / ZST / BR 压缩与解压；RAR 只读解压；加密 ZIP/7Z 创建；加密包密码（ZIP ZipCrypto/AES、7Z、RAR） | 已可用（ZST 依赖 Python 3.14+ 标准库，旧版本执行时给中文提示；BR 用 Brotli；跨平台中文名互通、Zip Slip/路径穿越防护、Mac 元数据剥离、失败不残留、压缩按条目真实进度） |
+| 字幕 | SRT / WebVTT / ASS / TTML / SBV / SAMI / LRC 七种互转；SSA 归一到 ASS，DFXP 归一到 TTML，SMI 归一到 SAMI；TTML 支持 `begin/end`、`begin/dur` 与秒/毫秒单位，LRC 支持多时间标签与 `[offset:]` | 已可用（纯文本 Cue 模型，不保留 TTML/ASS 样式与定位；坏时间轴、空字幕给中文原因） |
+| 压缩 | ZIP / 7Z / TAR / TAR.GZ / TAR.XZ / TAR.BZ2 / TAR.ZST 压缩与解压；单文件 GZ / XZ / BZ2 / ZST / BR / LZ4 压缩与解压；RAR 只读解压；加密 ZIP/7Z 创建；加密包密码（ZIP ZipCrypto/AES、7Z、RAR） | 已可用（ZST 依赖 Python 3.14+ 标准库，旧版本执行时给中文提示；BR 用 Brotli，LZ4 用 lz4.frame；流式解压边写边限体积，跨平台中文名互通、Zip Slip/路径穿越防护、Mac 元数据剥离、失败不残留） |
 
 ## 设计
 
@@ -325,8 +326,14 @@ JSON 作为中间格式，可与常见配置文件互转：
 
 ## 测试
 
+脚本式套件需要开发依赖（含 `python-pptx`，用于生成真实 PPTX 样本）：
+
 ```
-# 统一入口（推荐）：冒烟 + 十六套真实引擎测试
+.venv\Scripts\python.exe -m pip install -e ".[dev]"
+```
+
+```
+# 统一入口（推荐）：冒烟 + 十七套真实引擎测试
 .venv\Scripts\python.exe -m pytest
 
 # 只跑快的
@@ -340,7 +347,9 @@ JSON 作为中间格式，可与常见配置文件互转：
 .venv\Scripts\python.exe tests\test_text.py      # Markdown/HTML/TXT 互转与 md→docx/pdf 路由（31 项）
 .venv\Scripts\python.exe tests\test_image_formats.py # TGA/PPM/PGM/PCX/JP2/DDS/PSD 探测、往返与坏文件（40 项）
 .venv\Scripts\python.exe tests\test_structured.py # JSON ↔ YAML/TOML/INI/properties/XML、HTML/Markdown 表格 → XLSX（74 项）
-.venv\Scripts\python.exe tests\test_archive_modern.py # ZST / TAR.ZST / BR 压缩解压、中文名、空文件、损坏包、目录与改名识别（37 项）
+.venv\Scripts\python.exe tests\test_archive_modern.py # ZST / TAR.ZST / BR / LZ4 压缩解压、中文名、空文件、损坏包、目录与改名识别（54 项）
+.venv\Scripts\python.exe tests\test_subtitle.py # SRT/VTT/ASS/TTML/SBV/SAMI/LRC 互转、单位换算、编码与坏时间轴（43 项）
+.venv\Scripts\python.exe tests\test_slides.py    # PPTX/ODP 逐页 PNG/JPG、页码命名、签名与 PDF 渲染分支（15 项）
 .venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码/图片/旋转/压缩、多跳路由、标题回填、不可达原因（112 项）
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_archive_encrypt.py # 加密 ZIP（AES-256）/7Z 创建与解压（20 项）
@@ -348,7 +357,7 @@ JSON 作为中间格式，可与常见配置文件互转：
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（140 项）
 ```
 
-十六套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 38 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；引擎缺失或启动异常时这些用例仍会失败，但不影响其他格式。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
+十七套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 38 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；引擎缺失或启动异常时这些用例仍会失败，但不影响其他格式。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
 
 `.github/workflows/ci.yml` 在 Windows 上跑 Python 3.12/3.14：ruff、更新/签名/API 冒烟测试、全量编译，并额外构建一次 onedir 产物确认两个 exe 都在；另在 Ubuntu/macOS 上构建便携包、跑 `--check-engines`，生成 zip / dmg / tar.gz / deb / AppImage 并上传工件。
 

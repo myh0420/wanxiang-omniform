@@ -53,7 +53,8 @@ def main() -> int:
     f = svc.detector.detect(srt)
     check("SRT 识别为字幕", f.ext == "srt" and f.category == SUBTITLE, str(f))
     targets = {t.ext for t in svc.targets_for(srt) if t.category == SUBTITLE}
-    check("SRT 目标为 VTT/ASS", targets == {"vtt", "ass"}, str(targets))
+    check("SRT 目标为 VTT/ASS/TTML/SBV/SAMI/LRC",
+          targets == {"vtt", "ass", "ttml", "sbv", "sami", "lrc"}, str(targets))
 
     vtt = TMP / "demo.vtt"
     vtt.write_text(
@@ -138,6 +139,87 @@ def main() -> int:
     status, _, err = convert(svc, bad, "vtt")
     check("结束时间早于开始被拒绝", status == "failed" and "结束时间" in err,
           f"{status} {err}")
+
+    print("=== 8. 扩展字幕格式 ===")
+    status, ttml, err = convert(svc, srt, "ttml")
+    check("SRT → TTML 成功", status == "done" and ttml is not None
+          and ttml.exists(), f"{status} {err}")
+    if ttml and ttml.exists():
+        text = ttml.read_text(encoding="utf-8")
+        check("TTML 有 tt/body/p 与时间",
+              "<tt" in text and "<p" in text
+              and 'begin="00:00:01.000"' in text
+              and 'end="00:00:03.500"' in text, text[:300])
+        check("TTML 保留中文与换行", "你好，世界" in text, text[:300])
+        status, back, err = convert(svc, ttml, "srt")
+        check("TTML → SRT 成功", status == "done" and back is not None
+              and back.exists(), f"{status} {err}")
+        if back and back.exists():
+            check("TTML 回读文本正确", "第二行字幕" in back.read_text(encoding="utf-8"))
+
+    dfxp = TMP / "demo.dfxp"
+    dfxp.write_text(ttml.read_text(encoding="utf-8") if ttml else "", encoding="utf-8")
+    check("DFXP 归一到 TTML", svc.detector.detect(dfxp).ext == "ttml",
+          str(svc.detector.detect(dfxp)))
+
+    status, sbv, err = convert(svc, srt, "sbv")
+    check("SRT → SBV 成功", status == "done" and sbv is not None
+          and sbv.exists(), f"{status} {err}")
+    if sbv and sbv.exists():
+        text = sbv.read_text(encoding="utf-8")
+        check("SBV 时间码与文本正确",
+              "0:00:01.000,0:00:03.500" in text and "你好，世界" in text, text[:200])
+        status, back, err = convert(svc, sbv, "srt")
+        check("SBV → SRT 成功", status == "done" and back is not None
+              and back.exists(), f"{status} {err}")
+
+    status, sami, err = convert(svc, srt, "sami")
+    check("SRT → SAMI 成功", status == "done" and sami is not None
+          and sami.exists(), f"{status} {err}")
+    if sami and sami.exists():
+        text = sami.read_text(encoding="utf-8")
+        check("SAMI 有 SYNC 与毫秒时间",
+              '<SYNC Start="1000">' in text and "你好，世界" in text, text[:300])
+        status, back, err = convert(svc, sami, "srt")
+        check("SAMI → SRT 成功", status == "done" and back is not None
+              and back.exists(), f"{status} {err}")
+        if back and back.exists():
+            check("SAMI 回读文本正确", "你好，世界" in back.read_text(encoding="utf-8"))
+
+    smi = TMP / "demo.smi"
+    smi.write_text(sami.read_text(encoding="utf-8") if sami else "", encoding="utf-8")
+    check("SMI 归一到 SAMI", svc.detector.detect(smi).ext == "sami",
+          str(svc.detector.detect(smi)))
+
+    status, lrc, err = convert(svc, srt, "lrc")
+    check("SRT → LRC 成功", status == "done" and lrc is not None
+          and lrc.exists(), f"{status} {err}")
+    if lrc and lrc.exists():
+        text = lrc.read_text(encoding="utf-8")
+        check("LRC 时间标签与文本正确",
+              "[00:01.00]你好，世界" in text, text[:200])
+        status, back, err = convert(svc, lrc, "srt")
+        check("LRC → SRT 成功", status == "done" and back is not None
+              and back.exists(), f"{status} {err}")
+        if back and back.exists():
+            check("LRC 回读文本正确", "你好，世界" in back.read_text(encoding="utf-8"))
+
+    ttml_units = TMP / "units.ttml"
+    ttml_units.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<tt xmlns="http://www.w3.org/ns/ttml"><body><div>'
+        '<p begin="1.5s" dur="2s">偏移时间</p>'
+        '</div></body></tt>',
+        encoding="utf-8",
+    )
+    status, units_out, err = convert(svc, ttml_units, "srt")
+    check("TTML 偏移时间与 dur 可解析",
+          status == "done" and units_out is not None and units_out.exists(),
+          f"{status} {err}")
+    if units_out and units_out.exists():
+        text = units_out.read_text(encoding="utf-8")
+        check("TTML 偏移时间换算正确",
+              "00:00:01,500 --> 00:00:03,500" in text, text[:200])
 
     shutil.rmtree(TMP, ignore_errors=True)
     for p in (ROOT / "data" / "output").glob("demo*"):

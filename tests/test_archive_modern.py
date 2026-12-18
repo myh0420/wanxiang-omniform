@@ -25,9 +25,14 @@ try:
     HAVE_BROTLI = True
 except ImportError:
     HAVE_BROTLI = False
+try:
+    import lz4.frame  # noqa: F401
+    HAVE_LZ4 = True
+except ImportError:
+    HAVE_LZ4 = False
 
-if not HAVE_ZSTD and not HAVE_BROTLI:
-    print("SKIP: 当前环境没有 zstd / brotli")
+if not HAVE_ZSTD and not HAVE_BROTLI and not HAVE_LZ4:
+    print("SKIP: 当前环境没有 zstd / brotli / lz4")
     sys.exit(0)
 
 TMP = ROOT / ".runtime" / "temp" / "test_archive_modern"
@@ -242,6 +247,84 @@ if HAVE_BROTLI:
           out is not None and out.status == "failed" and bool(err)
           and "Traceback" not in str(err), str(err))
 
+if HAVE_LZ4:
+    print("=== 5b. LZ4 单文件 ===")
+    job, err = convert(src, "lz4")
+    check("lz4 压缩成功", job.status == "done" and job.output, err or "")
+    if job.status == "done" and job.output:
+        check("lz4 魔数正确", job.output.read_bytes()[:4] == b"\x04\x22\x4d\x18",
+              job.output.read_bytes()[:4].hex())
+        check("lz4 保留原文件名", job.output.name == f"{PREFIX}note.txt.lz4",
+              job.output.name)
+        check("detector 识别 lz4",
+              detector.detect(job.output).ext == "lz4",
+              str(detector.detect(job.output)))
+        out, err = convert(job.output, "unzip")
+        check("lz4 解压成功", out.status == "done" and out.output, err or "")
+        if out.status == "done" and out.output:
+            target = only_file(out.output)
+            check("lz4 内容一致",
+                  target is not None
+                  and target.read_text(encoding="utf-8") == payload,
+                  str(target))
+
+        renamed = TMP / f"{PREFIX}renamed-lz4.bin"
+        shutil.copyfile(job.output, renamed)
+        check("改名后仍按魔数识别 lz4",
+              detector.detect(renamed).ext == "lz4",
+              str(detector.detect(renamed)))
+        out, err = convert(renamed, "unzip")
+        check("改名 lz4 仍可解压", out.status == "done" and out.output, err or "")
+
+    cn = TMP / f"{PREFIX}中文 lz4.txt"
+    cn.write_text("LZ4 中文内容", encoding="utf-8")
+    job, err = convert(cn, "lz4")
+    check("lz4 中文名压缩成功", job.status == "done" and job.output, err or "")
+    if job.status == "done" and job.output:
+        out, err = convert(job.output, "unzip")
+        target = only_file(out.output) if out.status == "done" else None
+        check("lz4 中文名还原",
+              target is not None and target.name == f"{PREFIX}中文 lz4.txt",
+              str(target))
+        check("lz4 中文内容还原",
+              target is not None
+              and target.read_text(encoding="utf-8") == "LZ4 中文内容", "")
+
+    empty = TMP / f"{PREFIX}lz4空.bin"
+    empty.write_bytes(b"")
+    job, err = convert(empty, "lz4")
+    check("lz4 空文件压缩成功", job.status == "done" and job.output, err or "")
+    if job.status == "done" and job.output:
+        out, err = convert(job.output, "unzip")
+        target = only_file(out.output) if out.status == "done" else None
+        check("lz4 空文件解压为空",
+              target is not None and target.read_bytes() == b"", err or "")
+
+    good = OUT / f"{PREFIX}note.txt.lz4"
+    if good.exists():
+        broken = TMP / "broken.lz4"
+        broken.write_bytes(good.read_bytes()[:10] + b"not-lz4-frame")
+        out, err = convert(broken, "unzip")
+        check("损坏 lz4 失败且原因可读",
+              out is not None and out.status == "failed" and bool(err)
+              and "Traceback" not in str(err), str(err))
+
+        import infrastructure.engines.archive as archive_engine
+        big = TMP / f"{PREFIX}lz4炸弹.txt"
+        big.write_text("LZ4 压缩炸弹防护" * 20000, encoding="utf-8")
+        job, err = convert(big, "lz4")
+        if job.status == "done" and job.output:
+            old_limit = archive_engine.MAX_EXTRACT_BYTES
+            archive_engine.MAX_EXTRACT_BYTES = 1024
+            try:
+                out, err = convert(job.output, "unzip")
+                check("lz4 解压体积超限中止",
+                      out.status == "failed" and "压缩炸弹" in str(err), str(err))
+            finally:
+                archive_engine.MAX_EXTRACT_BYTES = old_limit
+        else:
+            check("lz4 炸弹样本压缩成功", False, err or "")
+
 print("=== 6. 目标能力与加密限制 ===")
 targets = {t.ext for t in svc.targets_for(src)}
 expected = set()
@@ -249,6 +332,8 @@ if HAVE_ZSTD:
     expected |= {"zst", "tar.zst"}
 if HAVE_BROTLI:
     expected |= {"br"}
+if HAVE_LZ4:
+    expected |= {"lz4"}
 check("文件源目标含现代压缩格式", expected <= targets, str(targets))
 
 if HAVE_ZSTD:
@@ -263,6 +348,18 @@ if HAVE_ZSTD:
     svc.wait_all()
     enc = svc.status(jid)
     check("zst 加密被明确拒绝",
+          enc is not None and enc.status == "failed"
+          and "不支持加密" in (enc.error or ""), str(enc.error if enc else ""))
+
+if HAVE_LZ4:
+    job, err = convert(src, "lz4")
+    if job.status == "done" and job.output:
+        check("lz4 可作为解压源",
+              "unzip" in {t.ext for t in svc.targets_for(job.output)}, "")
+    jid = svc.convert_one(src, Format("lz4", ARCHIVE), preset={"password": "x"})
+    svc.wait_all()
+    enc = svc.status(jid)
+    check("lz4 加密被明确拒绝",
           enc is not None and enc.status == "failed"
           and "不支持加密" in (enc.error or ""), str(enc.error if enc else ""))
 

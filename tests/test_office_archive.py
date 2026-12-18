@@ -71,6 +71,18 @@ def main() -> int:
                   job.output.exists() and job.output.read_bytes()[:5] == b"%PDF-",
                   str(job.output))
 
+        job = convert(svc, [txt], Format("docx", DOCUMENT))
+        check("TXT → DOCX 成功", job is not None and job.status == "done",
+              f"{job.status if job else '?'} {job.error if job else ''}")
+        if job and job.status == "done" and job.output:
+            check("DOCX 产物扩展名正确",
+                  job.output.suffix.lower() == ".docx", str(job.output))
+            import zipfile
+            with zipfile.ZipFile(job.output) as zf:
+                check("DOCX 内含 word/document.xml",
+                      "word/document.xml" in zf.namelist(),
+                      str(zf.namelist()[:5]))
+
         rtf = TMP / f"{PREFIX}_说明.rtf"
         rtf.write_text(
             r"{\rtf1\ansi\deff0 {\fonttbl {\f0 SimSun;}}"

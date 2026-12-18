@@ -37,6 +37,7 @@ TAR_MODES = {"tar": "w", "tar.gz": "w:gz", "tar.xz": "w:xz",
 SEVENZ_MAGIC = b"7z\xbc\xaf\x27\x1c"
 RAR_MAGIC = b"Rar!"
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+LZ4_MAGIC = b"\x04\x22\x4d\x18"   # LZ4 frame 标准魔数（小端 0x184D2204）
 ZIP_AES_METHOD = 99   # ZIP 规范里 AES 加密条目的压缩方式标记
 
 # 解压体积与条目上限：防止压缩炸弹把磁盘写满（可用环境变量调整）
@@ -94,6 +95,17 @@ def _brotli():
             "缺少 Brotli 支持库 brotli，请先运行 安装依赖.bat / install.sh。"
         ) from exc
     return brotli
+
+
+def _lz4():
+    """按需导入 lz4.frame：只影响 .lz4，缺失时给出可操作提示。"""
+    try:
+        import lz4.frame
+    except ImportError as exc:  # pragma: no cover
+        raise _ArchiveProblem(
+            "缺少 LZ4 支持库 lz4，请先运行 安装依赖.bat / install.sh 安装依赖。"
+        ) from exc
+    return lz4.frame
 
 
 def _zstd_is_tar(path: Path) -> bool:
@@ -193,6 +205,22 @@ class _CountingReader:
         return getattr(self._fh, name)
 
 
+class _GuardWriter:
+    """解压写出计数器：流式格式没有声明体积，只能边写边挡住压缩炸弹。"""
+
+    def __init__(self, fh) -> None:
+        self._fh = fh
+        self.written = 0
+
+    def write(self, data: bytes) -> int:
+        self.written += len(data)
+        if self.written > MAX_EXTRACT_BYTES:
+            raise _ArchiveProblem(
+                f"解压体积超过上限 {MAX_EXTRACT_MB} MB，已中止（疑似压缩炸弹）。"
+            )
+        return self._fh.write(data)
+
+
 class ArchiveEngine:
     """标准库实现的归档引擎，三平台无外部依赖。"""
 
@@ -245,7 +273,7 @@ class ArchiveEngine:
             n = self._write_tar(job, preset, output, ext)
         elif ext == "tar.zst":
             n = self._write_tar_zst(job, preset, output)
-        elif ext in ("gz", "xz", "bz2", "zst", "br"):
+        elif ext in ("gz", "xz", "bz2", "zst", "br", "lz4"):
             n = self._write_stream(job, preset, output, ext)
         else:
             return Result.failure(f"不支持输出为 {ext} 的压缩格式")
@@ -316,7 +344,7 @@ class ArchiveEngine:
 
     def _write_stream(self, job: Job, preset: dict, output: Path,
                       ext: str) -> int:
-        """单文件流压缩：gz / xz / bz2 / zst / br。
+        """单文件流压缩：gz / xz / bz2 / zst / br / lz4。
 
         这不是“归档”，不能装多个文件或目录；多文件请用 tar.gz / tar.bz2 /
         tar.zst / zip / 7z。保留原文件名做前缀，输出如 报告.txt.zst。
@@ -351,7 +379,12 @@ class ArchiveEngine:
                     writer.write(comp.finish())
                 return 1
 
-            if ext == "gz":
+            if ext == "lz4":
+                lz4 = _lz4()
+                writer = lz4.open(
+                    output, "wb", compression_level=max(1, min(16, level + 3))
+                )
+            elif ext == "gz":
                 writer = gzip.open(output, "wb", compresslevel=level)
             elif ext == "xz":
                 writer = lzma.open(output, "wb", preset=level)
@@ -502,6 +535,8 @@ class ArchiveEngine:
                 count = self._extract_stream(job, src, output, "zst")
         elif src.suffix.lower() == ".br":
             count = self._extract_stream(job, src, output, "br")
+        elif magic[:4] == LZ4_MAGIC:
+            count = self._extract_stream(job, src, output, "lz4")
         elif magic[:2] == b"\x1f\x8b":
             count = self._extract_stream(job, src, output, "gz")
         elif magic[:6] == b"\xfd7zXZ\x00":
@@ -511,16 +546,16 @@ class ArchiveEngine:
         else:
             return Result.failure(
                 "无法识别的压缩包格式（支持 ZIP / 7Z / RAR / TAR / TAR.GZ / "
-                "TAR.XZ / TAR.BZ2 / TAR.ZST / GZ / XZ / BZ2 / ZST / BR）。"
+                "TAR.XZ / TAR.BZ2 / TAR.ZST / GZ / XZ / BZ2 / ZST / BR / LZ4）。"
             )
         if count == 0:
             return Result.failure("压缩包内没有可解压的文件。")
         return Result.success(output)
 
     def _extract_stream(self, job: Job, src: Path, dest: Path, kind: str) -> int:
-        """单文件流压缩包（.gz / .xz / .bz2 / .zst / .br）：解成同名文件。"""
+        """单文件流压缩包（.gz / .xz / .bz2 / .zst / .br / .lz4）：解成同名文件。"""
         name = src.name
-        for suffix in (".gz", ".xz", ".bz2", ".zst", ".br"):
+        for suffix in (".gz", ".xz", ".bz2", ".zst", ".br", ".lz4"):
             if name.lower().endswith(suffix):
                 name = name[: -len(suffix)]
                 break
@@ -539,16 +574,21 @@ class ArchiveEngine:
         if kind == "br":
             brotli = _brotli()
             dec = brotli.Decompressor()
-            with open(src, "rb") as raw, open(target, "wb") as wf:
-                while True:
-                    chunk = raw.read(1 << 20)
-                    if not chunk:
-                        break
-                    out = dec.process(chunk)
-                    if out:
-                        wf.write(out)
-                if not dec.is_finished():
-                    raise _ArchiveProblem("Brotli 数据不完整，解压失败。")
+            try:
+                with open(src, "rb") as raw, open(target, "wb") as raw_out:
+                    wf = _GuardWriter(raw_out)
+                    while True:
+                        chunk = raw.read(1 << 20)
+                        if not chunk:
+                            break
+                        out = dec.process(chunk)
+                        if out:
+                            wf.write(out)
+                    if not dec.is_finished():
+                        raise _ArchiveProblem("Brotli 数据不完整，解压失败。")
+            except Exception:
+                target.unlink(missing_ok=True)
+                raise
             job.progress = 0.98
             return 1
 
@@ -564,10 +604,19 @@ class ArchiveEngine:
             elif kind == "zst":
                 zstd = _zstd()
                 reader = zstd.open(counter, "rb")
+            elif kind == "lz4":
+                lz4 = _lz4()
+                reader = lz4.open(counter, "rb")
             else:
                 reader = bz2.BZ2File(counter, "rb")
-            with reader as rf, open(target, "wb") as wf:
-                shutil.copyfileobj(rf, wf, 1 << 20)
+            with reader as rf, open(target, "wb") as raw_out:
+                wf = _GuardWriter(raw_out)
+                try:
+                    shutil.copyfileobj(rf, wf, 1 << 20)
+                except Exception:
+                    raw_out.close()
+                    target.unlink(missing_ok=True)
+                    raise
         job.progress = 0.98
         return 1
 

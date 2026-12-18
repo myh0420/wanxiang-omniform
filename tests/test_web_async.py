@@ -210,7 +210,7 @@ code, data = get_json("/api/targets?ext=dir&count=3")
 check("文件夹（ext=dir）只返回压缩目标且含 7z",
       code == 200 and set(data["targets"]) == {
           "zip", "7z", "tar", "tar.gz", "tar.xz", "tar.bz2", "tar.zst",
-          "gz", "xz", "bz2", "zst", "br"},
+          "gz", "xz", "bz2", "zst", "br", "lz4"},
       str(data))
 code, data = get_json("/api/targets?ext=txt&count=2")
 check("多文件首文件未知时仍可查询压缩目标",
@@ -229,7 +229,7 @@ code, data = get_json("/api/targets?ext=xyz&count=1")
 check("未支持的单文件类型也只给压缩目标，不再返回空列表",
       code == 200 and set(data["targets"]) == {
           "zip", "7z", "tar", "tar.gz", "tar.xz", "tar.bz2", "tar.zst",
-          "gz", "xz", "bz2", "zst", "br"},
+          "gz", "xz", "bz2", "zst", "br", "lz4"},
       str(data))
 code, data = get_json("/api/targets?ext=7z&count=1")
 check("7z 压缩包只返回 unzip 目标",

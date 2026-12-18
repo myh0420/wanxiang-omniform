@@ -717,6 +717,70 @@ class DocumentEngine:
             job, src, output, target_ext, label=f"{ext} → {target_ext}"
         )
 
+    def convert_office_to_images(self, job: Job, src: Path, output: Path,
+                                 image_ext: str) -> Result:
+        """演示文稿逐页转图：LibreOffice → 临时 PDF → PyMuPDF 按页导出。
+
+        直接让 LibreOffice 导出 png 通常只得到第一页；先转 PDF 再逐页渲染，
+        页数、清晰度和 JPG/PNG 质量都可控，也复用已有的 PDF 光栅化能力。
+        """
+        image_ext = image_ext.lower()
+        if image_ext not in ("png", "jpg"):
+            return Result.failure(f"不支持逐页导出为 {image_ext}")
+
+        from paths import BASE_ROOT
+
+        tmp_root = BASE_ROOT / ".runtime" / "temp"
+        tmp_root.mkdir(parents=True, exist_ok=True)
+        workdir = Path(tempfile.mkdtemp(prefix="omniform_slides_", dir=str(tmp_root)))
+        pdf = workdir / f"{src.stem}.pdf"
+        try:
+            converted = self.convert_office_to(job, src, pdf, "pdf")
+            if not converted.ok:
+                return converted
+            if not pdf.is_file() or pdf.stat().st_size == 0:
+                return Result.failure("演示文稿转 PDF 后没有产物，无法逐页转图。")
+            job.progress = 0.8
+            return self._render_pdf_images(job, pdf, output, image_ext, 0.8)
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    def _render_pdf_images(self, job: Job, pdf: Path, output: Path,
+                           image_ext: str, start_progress: float) -> Result:
+        """把 PDF 每一页渲染成 PNG/JPG，输出目录内按 -p01 编号。"""
+        try:
+            try:
+                import pymupdf as fitz  # PyMuPDF 1.24+ 推荐入口
+            except ImportError:
+                import fitz  # 旧版兼容
+        except ImportError:
+            return Result.failure(
+                "演示文稿逐页转图需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(pdf))
+        try:
+            if doc.needs_pass:
+                return Result.failure("演示文稿导出的 PDF 已加密，无法逐页转图。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("演示文稿没有可导出的页面。")
+
+            output.mkdir(parents=True, exist_ok=True)
+            stem = pdf.stem
+            for i in range(total):
+                page = doc.load_page(i)
+                pix = page.get_pixmap(matrix=fitz.Matrix(150 / 72, 150 / 72), alpha=False)
+                target = output / f"{stem}-p{i + 1:02d}.{image_ext}"
+                if image_ext == "jpg":
+                    pix.save(str(target), jpg_quality=90)
+                else:
+                    pix.save(str(target))
+                job.progress = start_progress + (1 - start_progress) * (i + 1) / total
+        finally:
+            doc.close()
+        return Result.success(output)
+
     def convert_svg_to_png(self, job: Job, src: Path, output: Path) -> Result:
         """SVG → PNG：交给 LibreOffice Draw 导出，避免额外引入 Cairo 依赖。"""
         return self._libreoffice_export(job, src, output, "png", label="svg → png")

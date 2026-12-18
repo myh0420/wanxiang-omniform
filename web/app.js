@@ -11,7 +11,7 @@ const state = {
 };
 
 const ARCHIVE_OUTPUTS = ['zip', '7z', 'tar', 'tar.gz', 'tar.xz', 'tar.bz2',
-                         'tar.zst', 'gz', 'xz', 'bz2', 'zst', 'br'];
+                         'tar.zst', 'gz', 'xz', 'bz2', 'zst', 'br', 'lz4'];
 const VIDEO_TARGETS = ['mp4', 'mkv', 'webm', 'mov',
                        'avi', 'wmv', 'flv', 'ts', 'mpg', 'mpeg', '3gp', 'm4v',
                        'ogv', 'vob', 'asf', 'mxf', 'm2ts', '3g2'];
@@ -35,12 +35,18 @@ const TARGET_LABELS = {
   'pdf-rotate': { zh: '旋转 PDF', en: 'Rotate PDF' },
   'pdf-images': { zh: '提取内嵌图片', en: 'Extract embedded images' },
   'pdf-compress': { zh: '压缩 PDF', en: 'Compress PDF' },
+  'slides-png': { zh: '逐页转 PNG', en: 'Slides to PNG' },
+  'slides-jpg': { zh: '逐页转 JPG', en: 'Slides to JPG' },
   pdf: { zh: 'PDF', en: 'PDF' },
   ico: { zh: '图标 ICO', en: 'Icon ICO' },
   md: { zh: 'Markdown', en: 'Markdown' },
   srt: { zh: 'SRT 字幕', en: 'SRT subtitles' },
   vtt: { zh: 'WebVTT 字幕', en: 'WebVTT subtitles' },
   ass: { zh: 'ASS 字幕', en: 'ASS subtitles' },
+  ttml: { zh: 'TTML 字幕', en: 'TTML subtitles' },
+  sbv: { zh: 'SBV 字幕', en: 'SBV subtitles' },
+  sami: { zh: 'SAMI 字幕', en: 'SAMI subtitles' },
+  lrc: { zh: 'LRC 歌词', en: 'LRC lyrics' },
   gz: { zh: 'Gzip 压缩', en: 'Gzip' },
   xz: { zh: 'XZ 压缩', en: 'XZ' },
   bz2: { zh: 'Bzip2 压缩', en: 'Bzip2' },
@@ -48,6 +54,7 @@ const TARGET_LABELS = {
   'tar.zst': { zh: 'TAR.ZST 压缩', en: 'TAR.ZST' },
   zst: { zh: 'Zstandard 压缩', en: 'Zstandard' },
   br: { zh: 'Brotli 压缩', en: 'Brotli' },
+  lz4: { zh: 'LZ4 压缩', en: 'LZ4' },
   yaml: { zh: 'YAML', en: 'YAML' },
   yml: { zh: 'YAML', en: 'YAML' },
   toml: { zh: 'TOML', en: 'TOML' },

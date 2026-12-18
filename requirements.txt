@@ -53,6 +53,11 @@ Brotli==1.2.1
 # 压缩归档域：Zstandard（.zst / .tar.zst）使用 Python 3.14+ 标准库 compression.zstd，
 # 不引入第三方依赖；3.13 及更早版本执行时给中文提示（目标列表仍列出）。
 
+# 压缩归档域：LZ4 frame 单文件压缩/解压（.lz4），src/infrastructure/engines/archive.py。
+# 懒加载：缺少时只有 LZ4 目标给出安装提示，其他压缩格式不受影响。
+# 4.4.5 提供 Python 3.14 的 cp314 Windows wheel；4.4.4 无 wheel，源码构建需 MSVC。
+lz4==4.4.5
+
 # 压缩归档域：RAR 只读解压（rarfile，纯 Python，约 30KB）。
 # 解压实际由 UnRAR 后端完成：Windows 已内置 tools/unrar/UnRAR.exe；
 # macOS / Linux 需系统有 unrar 或 unar（rarfile 自动探测 PATH），也可用环境变量 UNRAR_PATH 指定。

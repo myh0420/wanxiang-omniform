@@ -15,10 +15,10 @@ from domain.ports import Engine
 # 目标只开放 LibreOffice 能稳定导出的：PDF；部分文字型格式再开放 docx。
 OFFICE_TARGETS = {
     "doc": ("pdf", "docx"),
-    "ppt": ("pdf",),
-    "pptx": ("pdf",),
+    "ppt": ("pdf", "slides-png", "slides-jpg"),
+    "pptx": ("pdf", "slides-png", "slides-jpg"),
     "odt": ("pdf", "docx"),
-    "odp": ("pdf",),
+    "odp": ("pdf", "slides-png", "slides-jpg"),
     "rtf": ("pdf", "docx"),
     "txt": ("pdf", "docx"),
     "html": ("pdf", "docx"),
@@ -43,12 +43,21 @@ class OfficeConverter(BaseConverter):
         return [Format(ext, DOCUMENT) for ext in targets]
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
-        output = self.storage.plan_output(job.primary_source, "pdf")
+        target_ext = job.target_format.ext
+        if target_ext in ("slides-png", "slides-jpg"):
+            output = self.storage.plan_output_dir(
+                job.primary_source, suffix="-幻灯片"
+            )
+        else:
+            output = self.storage.plan_output(job.primary_source, target_ext)
         try:
             result = engine.run(job, job.preset, output)
             if not result.ok:
                 try:
-                    if output.is_file():
+                    if output.is_dir():
+                        import shutil
+                        shutil.rmtree(output, ignore_errors=True)
+                    elif output.is_file():
                         output.unlink()
                 except OSError:
                     pass

@@ -27,13 +27,14 @@ dependencies = [
   "tomli==2.2.1; python_version < '3.11'",
   "py7zr==1.1.4",
   "Brotli==1.2.1",
+  "lz4==4.4.5",
   "rarfile==4.5",
   "cryptography==51.0.1",
   "pyzipper==0.4.0",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.0", "pyinstaller>=6.22", "ruff>=0.6"]
+dev = ["pytest>=9.0", "pyinstaller>=6.22", "ruff>=0.6", "python-pptx==1.0.2"]
 
 [project.scripts]
 omniform = "interfaces.cli:main"

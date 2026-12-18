@@ -1,11 +1,11 @@
-"""字幕插件：SRT / WebVTT / ASS 互转。"""
+"""字幕插件：SRT / WebVTT / ASS / TTML / SBV / SAMI / LRC 互转。"""
 from __future__ import annotations
 
 from domain.converter import BaseConverter
 from domain.model import SUBTITLE, Format, Job, Result
 from domain.ports import Engine
 
-_TARGETS = ("srt", "vtt", "ass")
+_TARGETS = ("srt", "vtt", "ass", "ttml", "sbv", "sami", "lrc")
 
 
 class SubtitleConverter(BaseConverter):

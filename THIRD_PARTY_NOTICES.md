@@ -28,4 +28,4 @@
 
 ## Python 依赖
 
-Pillow、pillow-heif、pdf2docx、markdown、markdownify、beautifulsoup4、openpyxl、xlrd、PyYAML、py7zr、Brotli、rarfile、cryptography、pyzipper、pywebview 等 Python 包由各自 wheel 携带许可证，安装目录中保留原始 `*.dist-info` 许可证文件。
+Pillow、pillow-heif、pdf2docx、markdown、markdownify、beautifulsoup4、openpyxl、xlrd、PyYAML、py7zr、Brotli、lz4、rarfile、cryptography、pyzipper、pywebview 等 Python 包由各自 wheel 携带许可证，安装目录中保留原始 `*.dist-info` 许可证文件。

@@ -118,6 +118,7 @@ class Formats:
     BZ2 = Format("bz2", ARCHIVE)
     ZST = Format("zst", ARCHIVE)
     BR = Format("br", ARCHIVE)
+    LZ4 = Format("lz4", ARCHIVE)
     # 解压到文件夹（伪目标格式，仅压缩域使用）
     UNZIP = Format("unzip", ARCHIVE)
 
@@ -134,6 +135,10 @@ class Formats:
     TOML = Format("toml", DATA)
     INI = Format("ini", DATA)
     PROPERTIES = Format("properties", DATA)
+
+    # 文档域伪目标：演示文稿逐页转图（输出目录）
+    SLIDES_PNG = Format("slides-png", DOCUMENT)
+    SLIDES_JPG = Format("slides-jpg", DOCUMENT)
 
     @staticmethod
     def of(ext: str, category: str, codec: str | None = None) -> Format:

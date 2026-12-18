@@ -78,6 +78,13 @@ class HeaderDetector:
         "vtt": Format("vtt", "subtitle"),
         "ass": Format("ass", "subtitle"),
         "ssa": Format("ass", "subtitle"),
+        # 扩展字幕：DFXP/SMI 归一到规范输出名 TTML/SAMI
+        "ttml": Format("ttml", "subtitle"),
+        "dfxp": Format("ttml", "subtitle"),
+        "sbv": Format("sbv", "subtitle"),
+        "sami": Format("sami", "subtitle"),
+        "smi": Format("sami", "subtitle"),
+        "lrc": Format("lrc", "subtitle"),
         # PDF 拆分类伪目标（仅作为输出目标，不参与魔数探测）
         "pdf-split": Format("pdf-split", "document"),
         "pdf-pages": Format("pdf-pages", "document"),
@@ -86,6 +93,9 @@ class HeaderDetector:
         "pdf-rotate": Format("pdf-rotate", "document"), # 伪目标：页面旋转
         "pdf-images": Format("pdf-images", "document"), # 伪目标：提取内嵌图片
         "pdf-compress": Format("pdf-compress", "document"), # 无损重写压缩
+        # 演示文稿逐页转图（伪目标，输出目录）
+        "slides-png": Format("slides-png", "document"),
+        "slides-jpg": Format("slides-jpg", "document"),
         # 数据表格域（纯文本格式靠扩展名识别；xlsx 先经 ZIP 魔数再读内部结构）
         "xlsx": Formats.XLSX, "csv": Formats.CSV, "tsv": Formats.TSV,
         "json": Formats.JSON, "jsonl": Formats.JSONL, "ndjson": Formats.JSONL,
@@ -98,6 +108,7 @@ class HeaderDetector:
         "bz2": Format("bz2", "archive"), "tar.bz2": Format("tar.bz2", "archive"),
         "tar.zst": Format("tar.zst", "archive"), "tzst": Format("tar.zst", "archive"),
         "zst": Format("zst", "archive"), "br": Format("br", "archive"),
+        "lz4": Format("lz4", "archive"),
         "7z": Formats.SEVEN_Z, "rar": Formats.RAR,
     }
 
@@ -134,8 +145,13 @@ class HeaderDetector:
             return Format("svg", "image")
         if stripped.startswith(b"<!doctype html") or stripped.startswith(b"<html"):
             return Format("html", "document")
+        # SAMI 字幕是 HTML 近亲，必须先于通用 XML 判断
+        if stripped.startswith(b"<sami"):
+            return Format("sami", "subtitle")
         # 带 XML 声明的数据文件；SVG 已在上面优先拦走
         if stripped.startswith(b"<?xml"):
+            if b"<tt" in stripped or b"www.w3.org/ns/ttml" in stripped:
+                return Format("ttml", "subtitle")
             return Format("xml", "data")
 
         # 字幕：VTT / ASS 有稳定头，SRT 用时间轴箭头兜底
@@ -241,6 +257,10 @@ class HeaderDetector:
             return Formats.SEVEN_Z
         if head[:6] == b"Rar!\x1a\x07":   # RAR4 (\x07\x00) 与 RAR5 (\x07\x01\x00)
             return Formats.RAR
+
+        # LZ4 frame 魔数：改名的 .lz4 也要能识别
+        if head[:4] == b"\x04\x22\x4d\x18":
+            return Format("lz4", "archive")
 
         for offset, magic, fmt in self.MAGIC:
             if fmt is None:

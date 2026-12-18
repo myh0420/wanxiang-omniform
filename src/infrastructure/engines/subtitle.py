@@ -6,7 +6,9 @@
 """
 from __future__ import annotations
 
+import html
 import re
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,6 +66,25 @@ def _fmt_ass(seconds: float) -> str:
     m, rem = divmod(rem, 6_000)
     s, cs = divmod(rem, 100)
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def _fmt_ttml(seconds: float) -> str:
+    return _fmt_srt(seconds).replace(",", ".")
+
+
+def _fmt_sbv(seconds: float) -> str:
+    ms = max(0, int(round(seconds * 1000)))
+    h, rem = divmod(ms, 3_600_000)
+    m, rem = divmod(rem, 60_000)
+    s, ms = divmod(rem, 1000)
+    return f"{h}:{m:02d}:{s:02d}.{ms:03d}"
+
+
+def _fmt_lrc(seconds: float) -> str:
+    cs = max(0, int(round(seconds * 100)))
+    m, rem = divmod(cs, 6_000)
+    s, cs = divmod(rem, 100)
+    return f"{m:02d}:{s:02d}.{cs:02d}"
 
 
 def _read_text(path: Path) -> str:
@@ -170,6 +191,169 @@ def _parse_ass(text: str) -> list[_Cue]:
     return cues
 
 
+def _ttml_time(raw: str) -> float:
+    """TTML 时间：时钟值（hh:mm:ss.mmm）或偏移值（1.5s / 200ms / 2m）。"""
+    text = (raw or "").strip()
+    if not text:
+        raise _SubtitleProblem("TTML 条目缺少 begin/end 时间")
+    unit = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)(h|m|s|ms)", text, re.I)
+    if unit:
+        value, suffix = float(unit.group(1)), unit.group(2).lower()
+        return value * {"h": 3600, "m": 60, "s": 1, "ms": 0.001}[suffix]
+    return _parse_time(text)
+
+
+def _ttml_text(el: ET.Element) -> str:
+    parts: list[str] = []
+    if el.text:
+        parts.append(el.text)
+    for child in el:
+        if child.tag.rsplit("}", 1)[-1].lower() == "br":
+            parts.append("\n")
+        else:
+            parts.append(_ttml_text(child))
+        if child.tail:
+            parts.append(child.tail)
+    return "".join(parts)
+
+
+def _parse_ttml(text: str) -> list[_Cue]:
+    if "<!doctype" in text.lower() or "<!entity" in text.lower():
+        raise _SubtitleProblem("TTML 含 DTD / 实体声明，出于安全考虑不解析")
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise _SubtitleProblem(f"TTML 解析失败：{exc}") from exc
+
+    cues: list[_Cue] = []
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1].lower() != "p":
+            continue
+        start = _ttml_time(el.attrib.get("begin", ""))
+        if el.attrib.get("end"):
+            end = _ttml_time(el.attrib["end"])
+        elif el.attrib.get("dur"):
+            end = start + _ttml_time(el.attrib["dur"])
+        else:
+            end = start + 4.0
+        body = _ttml_text(el).strip()
+        if not body:
+            continue
+        if end <= start:
+            raise _SubtitleProblem("TTML 字幕结束时间不大于开始时间")
+        cues.append(_Cue(start, end, body))
+    return cues
+
+
+_SBV_TIME_RE = re.compile(
+    r"^\s*(\d{1,2}):(\d{1,2}):(\d{1,2})[.,](\d{1,3})\s*,\s*"
+    r"(\d{1,2}):(\d{1,2}):(\d{1,2})[.,](\d{1,3})\s*$"
+)
+
+
+def _parse_sbv(text: str) -> list[_Cue]:
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    cues: list[_Cue] = []
+    blocks = re.split(r"\n\s*\n", normalized)
+    for block in blocks:
+        lines = [line.rstrip() for line in block.split("\n")]
+        if not lines:
+            continue
+        match = _SBV_TIME_RE.match(lines[0])
+        if not match:
+            continue
+        h1, m1, s1, f1, h2, m2, s2, f2 = match.groups()
+        start = (int(h1) * 3600 + int(m1) * 60 + int(s1)
+                 + int(f1.ljust(3, "0")[:3]) / 1000)
+        end = (int(h2) * 3600 + int(m2) * 60 + int(s2)
+               + int(f2.ljust(3, "0")[:3]) / 1000)
+        body = "\n".join(lines[1:]).strip()
+        if end <= start:
+            raise _SubtitleProblem("SBV 字幕结束时间不大于开始时间")
+        if body:
+            cues.append(_Cue(start, end, body))
+    return cues
+
+
+_SYNC_RE = re.compile(r"<sync\b([^>]*)>", re.I)
+_START_ATTR_RE = re.compile(r"\bstart\s*=\s*[\"']?(\d+)", re.I)
+_END_ATTR_RE = re.compile(r"\bend\s*=\s*[\"']?(\d+)", re.I)
+
+
+def _sami_plain(fragment: str) -> str:
+    fragment = re.sub(r"<br\s*/?>", "\n", fragment, flags=re.I)
+    fragment = re.sub(r"<[^>]+>", "", fragment)
+    text = html.unescape(fragment).replace("\xa0", " ")
+    return "\n".join(line.strip() for line in text.splitlines()).strip()
+
+
+def _parse_sami(text: str) -> list[_Cue]:
+    matches = list(_SYNC_RE.finditer(text))
+    entries: list[tuple[float, float | None, str]] = []
+    for index, match in enumerate(matches):
+        start_raw = _START_ATTR_RE.search(match.group(1))
+        if not start_raw:
+            continue
+        end_raw = _END_ATTR_RE.search(match.group(1))
+        next_start = None
+        if index + 1 < len(matches):
+            next_raw = _START_ATTR_RE.search(matches[index + 1].group(1))
+            if next_raw:
+                next_start = int(next_raw.group(1)) / 1000
+        body_start = match.end()
+        body_end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        body = _sami_plain(text[body_start:body_end])
+        end = int(end_raw.group(1)) / 1000 if end_raw else next_start
+        entries.append((int(start_raw.group(1)) / 1000, end, body))
+
+    cues: list[_Cue] = []
+    for start, end, body in entries:
+        if not body:
+            continue
+        if end is None:
+            end = start + 4.0
+        if end <= start:
+            end = start + 4.0
+        cues.append(_Cue(start, end, body))
+    return cues
+
+
+_LRC_TAG_RE = re.compile(r"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]")
+_LRC_OFFSET_RE = re.compile(r"^\[offset:([+-]?\d+)\]$", re.I)
+
+
+def _parse_lrc(text: str) -> list[_Cue]:
+    offset = 0.0
+    rows: list[tuple[float, str]] = []
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        stripped = line.strip()
+        offset_match = _LRC_OFFSET_RE.match(stripped)
+        if offset_match:
+            offset = int(offset_match.group(1)) / 1000
+            continue
+        tags = list(_LRC_TAG_RE.finditer(stripped))
+        if not tags:
+            continue
+        body = stripped[tags[-1].end():].strip()
+        if not body:
+            continue
+        for tag in tags:
+            m, s, frac = tag.groups()
+            seconds = int(m) * 60 + int(s)
+            if frac:
+                seconds += int(frac.ljust(3, "0")[:3]) / 1000
+            rows.append((max(0.0, seconds + offset), body))
+
+    rows.sort(key=lambda item: item[0])
+    cues: list[_Cue] = []
+    for index, (start, body) in enumerate(rows):
+        end = rows[index + 1][0] if index + 1 < len(rows) else start + 4.0
+        if end <= start:
+            end = start + 4.0
+        cues.append(_Cue(start, end, body))
+    return cues
+
+
 def _render_srt(cues: list[_Cue]) -> str:
     parts = []
     for index, cue in enumerate(cues, start=1):
@@ -211,6 +395,56 @@ def _render_ass(cues: list[_Cue]) -> str:
     return _ASS_HEADER + "\n".join(rows) + "\n"
 
 
+def _render_ttml(cues: list[_Cue]) -> str:
+    body = []
+    for cue in cues:
+        text = html.escape(cue.text).replace("\n", "<br/>")
+        body.append(
+            f'      <p begin="{_fmt_ttml(cue.start)}" '
+            f'end="{_fmt_ttml(cue.end)}">{text}</p>'
+        )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<tt xmlns="http://www.w3.org/ns/ttml" xml:lang="zh">\n'
+        "  <body>\n    <div>\n" + "\n".join(body) + "\n"
+        "    </div>\n  </body>\n</tt>\n"
+    )
+
+
+def _render_sbv(cues: list[_Cue]) -> str:
+    parts = []
+    for cue in cues:
+        parts.append(
+            f"{_fmt_sbv(cue.start)},{_fmt_sbv(cue.end)}\n{cue.text}"
+        )
+    return "\n\n".join(parts) + "\n"
+
+
+def _render_sami(cues: list[_Cue]) -> str:
+    parts = [
+        "<SAMI>",
+        "<HEAD><TITLE>万象字幕</TITLE></HEAD>",
+        "<BODY>",
+    ]
+    for cue in cues:
+        text = html.escape(cue.text).replace("\n", "<br>")
+        parts.append(f'<SYNC Start="{int(round(cue.start * 1000))}">'
+                     f'<P Class="CC">{text}')
+        parts.append(f'<SYNC Start="{int(round(cue.end * 1000))}">'
+                     '<P Class="CC">&nbsp;')
+    parts.append("</BODY>")
+    parts.append("</SAMI>")
+    return "\n".join(parts) + "\n"
+
+
+def _render_lrc(cues: list[_Cue]) -> str:
+    lines = []
+    for cue in cues:
+        text = " ".join(line.strip() for line in cue.text.splitlines() if line.strip())
+        lines.append(f"[{_fmt_lrc(cue.start)}]{text}")
+    return "\n".join(lines) + "\n"
+
+
 class SubtitleEngine:
     """字幕引擎：解析 → 统一 Cue → 按目标格式输出。"""
 
@@ -229,12 +463,27 @@ class SubtitleEngine:
                 cues = _parse_vtt(raw)
             elif source_ext in ("ass", "ssa"):
                 cues = _parse_ass(raw)
+            elif source_ext in ("ttml", "dfxp"):
+                cues = _parse_ttml(raw)
+            elif source_ext == "sbv":
+                cues = _parse_sbv(raw)
+            elif source_ext in ("sami", "smi"):
+                cues = _parse_sami(raw)
+            elif source_ext == "lrc":
+                cues = _parse_lrc(raw)
             else:
                 # 扩展名不可信时按内容嗅探，避免 .txt 改名后直接拒绝
-                if raw.lstrip().upper().startswith("WEBVTT"):
+                head = raw.lstrip()
+                if head.upper().startswith("WEBVTT"):
                     cues = _parse_vtt(raw)
                 elif "[SCRIPT INFO]" in raw.upper():
                     cues = _parse_ass(raw)
+                elif head.startswith("<") and "<tt" in raw[:500].lower():
+                    cues = _parse_ttml(raw)
+                elif head.upper().startswith("<SAMI"):
+                    cues = _parse_sami(raw)
+                elif _LRC_TAG_RE.search(raw[:500]):
+                    cues = _parse_lrc(raw)
                 else:
                     cues = _parse_srt(raw)
             if not cues:
@@ -245,6 +494,14 @@ class SubtitleEngine:
                 rendered = _render_vtt(cues)
             elif target == "ass":
                 rendered = _render_ass(cues)
+            elif target in ("ttml", "dfxp"):
+                rendered = _render_ttml(cues)
+            elif target == "sbv":
+                rendered = _render_sbv(cues)
+            elif target in ("sami", "smi"):
+                rendered = _render_sami(cues)
+            elif target == "lrc":
+                rendered = _render_lrc(cues)
             else:
                 return Result.failure(f"不支持的字幕目标格式：{target}")
 

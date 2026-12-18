@@ -26,6 +26,14 @@ class OfficeEngine:
 
     def run(self, job: Job, preset: dict, output: object) -> Result:
         target = job.target_format.ext.lower()
+        if target == "slides-png":
+            return self._document.convert_office_to_images(
+                job, Path(job.primary_source), Path(output), "png"
+            )
+        if target == "slides-jpg":
+            return self._document.convert_office_to_images(
+                job, Path(job.primary_source), Path(output), "jpg"
+            )
         if target not in ("pdf", "docx"):
             return Result.failure(f"Office 引擎暂不支持输出为 {target}")
         return self._document.convert_office_to(

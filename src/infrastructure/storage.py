@@ -17,7 +17,7 @@ _OUTPUT_DIR_OVERRIDE: ContextVar[Path | None] = ContextVar(
 
 _ARCHIVE_SUFFIXES = (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tgz", ".txz",
                      ".zip", ".7z", ".rar", ".tar",
-                     ".gz", ".xz", ".bz2", ".zst", ".br")
+                     ".gz", ".xz", ".bz2", ".zst", ".br", ".lz4")
 
 
 def _archive_stem(name: str) -> str:
