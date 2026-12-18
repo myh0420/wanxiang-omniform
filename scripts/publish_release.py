@@ -161,7 +161,11 @@ def publish(repo: str, tag: str, installer: Path, manifest: Path,
         (installer, "application/octet-stream"),
         (manifest, "application/json"),
     ]
-    assets.extend((path, "application/octet-stream") for path in extras or [])
+    for path in extras or []:
+        assets.append((path, "application/octet-stream"))
+        checksum = Path(f"{path}.sha256")
+        if checksum.is_file():
+            assets.append((checksum, "text/plain"))
     seen: set[str] = set()
     for path, ctype in assets:
         if path.name in seen:
@@ -186,7 +190,7 @@ def main() -> int:
     parser.add_argument("--notes-file", type=Path, default=None,
                         help="从文件读取 Release 说明（优先于 --notes）")
     parser.add_argument("--extra-asset", type=Path, action="append", default=[],
-                        help="额外上传的附件，可重复指定（如 dmg/deb/AppImage）")
+                        help="额外上传的附件，可重复指定（同名 .sha256 会自动带上）")
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / "update.json")
     parser.add_argument("--signing-key", default=os.environ.get(
         "OMNIFORM_UPDATE_SIGNING_KEY", ""))
