@@ -37,6 +37,8 @@ a = Analysis(
         *PLATFORM_HIDDEN,
         "pillow_heif",
         "xlrd",
+        "xlwt",
+        "pypdf",
         "markdown",
         "markdown.extensions",
         "markdown.extensions.tables",
@@ -62,6 +64,8 @@ a = Analysis(
         "PyInstaller",
         "IPython",
         "notebook",
+        # GPL-3.0 可选依赖，主包不打包；需要 MSG 请用源码环境自行安装
+        "extract_msg",
     ],
     noarchive=False,
 )
@@ -82,6 +86,8 @@ a_cli = Analysis(
         "fitz",
         "openpyxl",
         "xlrd",
+        "xlwt",
+        "pypdf",
         "markdown",
         "markdown.extensions",
         "markdown.extensions.tables",
@@ -109,6 +115,8 @@ a_cli = Analysis(
         "PyInstaller",
         "IPython",
         "notebook",
+        # GPL-3.0 可选依赖，主包不打包；需要 MSG 请用源码环境自行安装
+        "extract_msg",
     ],
     noarchive=False,
 )

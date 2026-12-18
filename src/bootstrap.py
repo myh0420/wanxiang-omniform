@@ -21,6 +21,7 @@ from infrastructure.detector import HeaderDetector  # noqa: E402
 from infrastructure.engines.archive import ArchiveEngine  # noqa: E402
 from infrastructure.engines.document import DocumentEngine  # noqa: E402
 from infrastructure.engines.ffmpeg import MediaEngine  # noqa: E402
+from infrastructure.engines.mail import MailEngine  # noqa: E402
 from infrastructure.engines.office import OfficeEngine  # noqa: E402
 from infrastructure.engines.pillow import PillowEngine  # noqa: E402
 from infrastructure.engines.structured import StructuredEngine  # noqa: E402
@@ -34,6 +35,7 @@ from plugins.archive import ArchiveConverter  # noqa: E402
 from plugins.data import DataConverter  # noqa: E402
 from plugins.document import DocumentConverter  # noqa: E402
 from plugins.image import ImageConverter  # noqa: E402
+from plugins.mail import MailConverter  # noqa: E402
 from plugins.media import MediaConverter  # noqa: E402
 from plugins.office import OfficeConverter  # noqa: E402
 from plugins.structured import StructuredConverter  # noqa: E402
@@ -74,6 +76,10 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
     # 文档域：PDF → docx（pdf2docx）
     doc_engine = DocumentEngine()
     registry.register(DocumentConverter(detector, doc_engine, storage))
+
+    # 邮件域：EML / MSG → HTML / TXT / PDF
+    mail_engine = MailEngine()
+    registry.register(MailConverter(detector, mail_engine, storage))
 
     # 办公文档域：Office/ODF/RTF/TXT/HTML → PDF/docx（复用 LibreOffice）
     office_engine = OfficeEngine()

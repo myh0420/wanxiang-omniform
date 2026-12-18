@@ -1087,6 +1087,14 @@ class APIHandler(BaseHTTPRequestHandler):
         at = (fields.get("at") or "").strip()
         if at:
             preset["at"] = at                        # PDF 插入位置
+        form = (fields.get("form") or "").strip()
+        if form:
+            preset["form"] = form                    # PDF 表单字段，每行 字段名=值
+        if fields.get("flatten") in ("1", "true", "on"):
+            preset["flatten"] = True                 # PDF 表单填写后压平
+        volume_size = (fields.get("volume_size") or "").strip()
+        if volume_size.isdigit():
+            preset["volume_size"] = int(volume_size) # 分卷大小（MB）
         if target.category == MEDIA:
             preset["cancel_event"] = threading.Event()   # 供 /api/cancel 置位
         if target.category == ARCHIVE:
@@ -1146,6 +1154,10 @@ class APIHandler(BaseHTTPRequestHandler):
         ext = ext.lower().lstrip(".")
         if ext == "unzip":
             return Formats.UNZIP
+        if ext == "zip-split":
+            return Formats.ZIP_SPLIT
+        if ext == "7z-split":
+            return Formats.SEVEN_Z_SPLIT
         if ext == "gif" and src_category == "media":
             return Format("gif", "media")
         if ext == "webp" and src_category == "media":

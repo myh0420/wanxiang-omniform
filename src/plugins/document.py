@@ -36,6 +36,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-rotate", DOCUMENT),  # 整份 PDF 旋转
                     Format("pdf-images", DOCUMENT),  # 提取页面内嵌图片
                     Format("pdf-compress", DOCUMENT),  # 无损重写、清理冗余对象
+                    Format("pdf-fields", DOCUMENT),  # 列出 AcroForm 字段
+                    Format("pdf-forms", DOCUMENT),   # 填写 AcroForm 字段
+                    Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("txt", DOCUMENT)]         # 提取文本层
         if src.ext == "docx":
             return [Format("pdf", DOCUMENT),
@@ -99,6 +102,16 @@ class DocumentConverter(BaseConverter):
             output = self.storage.plan_output(
                 job.primary_source, "pdf",
                 name=f"{job.primary_source.stem}-压缩",
+            )
+        elif target_ext == "pdf-fields":
+            output = self.storage.plan_output(
+                job.primary_source, "json",
+                name=f"{job.primary_source.stem}-表单字段",
+            )
+        elif target_ext == "pdf-forms":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf",
+                name=f"{job.primary_source.stem}-表单",
             )
         else:
             output = self.storage.plan_output(

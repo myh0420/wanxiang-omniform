@@ -17,10 +17,12 @@ import bz2
 import gzip
 import lzma
 import os
+import re
 import shutil
 import stat
 import sys
 import tarfile
+import tempfile
 import time
 import zipfile
 from pathlib import Path
@@ -45,11 +47,36 @@ MAX_EXTRACT_MB = int(os.environ.get("OMNIFORM_MAX_EXTRACT_MB", "8192"))
 MAX_EXTRACT_BYTES = MAX_EXTRACT_MB * 1024 * 1024
 MAX_EXTRACT_ENTRIES = int(os.environ.get("OMNIFORM_MAX_EXTRACT_ENTRIES", "200000"))
 
+# 分卷命名：归档名 + .001 / .002；7-Zip / WinRAR / HJSplit 都按这个约定认卷
+_VOLUME_RE = re.compile(r"^(?P<base>.+\.(?P<kind>zip|7z))\.(?P<num>\d{3,6})$", re.I)
+DEFAULT_VOLUME_MB = 100
+MAX_VOLUME_MB = 4096
+
 _RAR_TOOL_READY = False
 
 
 class _ArchiveProblem(Exception):
     """可直接展示给用户的归档错误（不再套一层"压缩操作失败"前缀）。"""
+
+
+def _volume_info(path: Path) -> tuple[str, int, str] | None:
+    """识别 .zip.001 / .7z.001 分卷，返回 (归档基名, 卷号, 类型)。"""
+    m = _VOLUME_RE.match(path.name)
+    if not m:
+        return None
+    return m.group("base"), int(m.group("num")), m.group("kind").lower()
+
+
+def _volume_size_bytes(preset: dict) -> int:
+    """每卷大小（MB）：默认 100 MB，限制在 1 MB ~ 4 GB，避免误填把磁盘写爆。"""
+    raw = preset.get("volume_size")
+    if raw is None or raw == "":
+        raw = DEFAULT_VOLUME_MB
+    try:
+        mb = int(raw)
+    except (TypeError, ValueError):
+        mb = DEFAULT_VOLUME_MB
+    return max(1, min(MAX_VOLUME_MB, mb)) * 1024 * 1024
 
 
 def _py7zr():
@@ -250,6 +277,8 @@ class ArchiveEngine:
         try:
             if job.target_format.ext == "unzip":
                 return self._extract(job, preset, output)
+            if job.target_format.ext in ("zip-split", "7z-split"):
+                return self._split_archive(job, preset, output)
             return self._compress(job, preset, output)
         except _ArchiveProblem as exc:
             return Result.failure(str(exc))
@@ -279,6 +308,56 @@ class ArchiveEngine:
             return Result.failure(f"不支持输出为 {ext} 的压缩格式")
         if n == 0:
             return Result.failure("没有可压缩的文件。")
+        return Result.success(output)
+
+    def _split_archive(self, job: Job, preset: dict, output: Path) -> Result:
+        """分卷压缩：先在建临时归档，再按固定大小切成 .zip.001 / .7z.001。
+
+        7-Zip、WinRAR 的分卷就是“完整归档的顺序字节切片”，所以这里不依赖
+        外部 7z 命令，也不引入额外库；产物可直接用 7-Zip 打开第一卷。
+        """
+        output.mkdir(parents=True, exist_ok=True)
+        kind = "zip" if job.target_format.ext == "zip-split" else "7z"
+        stem = Path(job.primary_source.name).stem or "归档"
+        # 中文/空格名保持原样；去掉 Windows 文件名非法字符，避免建不出文件
+        stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", stem).strip(" .") or "归档"
+        volume = _volume_size_bytes(preset)
+        password = str(preset.get("password") or "")
+
+        with tempfile.TemporaryDirectory(prefix=".omniform-vol-", dir=output.parent) as td:
+            temp = Path(td) / f"{stem}.{kind}"
+            if kind == "zip":
+                n = self._write_zip(job, preset, temp, password)
+            else:
+                n = self._write_7z(job, preset, temp, password)
+            if n == 0:
+                return Result.failure("没有可压缩的文件。")
+            size = temp.stat().st_size
+            width = max(3, len(str(max(1, (size + volume - 1) // volume))))
+            job.progress = 0.7
+            index = 1
+            done = 0
+            with open(temp, "rb") as rf:
+                while True:
+                    part = output / f"{stem}.{kind}.{index:0{width}d}"
+                    written = 0
+                    with open(part, "wb") as wf:
+                        while written < volume:
+                            chunk = rf.read(min(1 << 20, volume - written))
+                            if not chunk:
+                                break
+                            wf.write(chunk)
+                            written += len(chunk)
+                            done += len(chunk)
+                    if written == 0:
+                        part.unlink(missing_ok=True)
+                        break
+                    index += 1
+                    if size:
+                        job.progress = round(0.7 + 0.28 * min(1.0, done / size), 3)
+                    if done >= size:
+                        break
+        job.progress = 0.99
         return Result.success(output)
 
     def _write_zip(self, job: Job, preset: dict, output: Path,
@@ -508,10 +587,19 @@ class ArchiveEngine:
         return count
 
     # ---------------------------------------------------------------- 解压
-    def _extract(self, job: Job, preset: dict, output: Path) -> Result:
-        src = job.primary_source
+    def _extract(self, job: Job, preset: dict, output: Path,
+                 src: Path | None = None) -> Result:
+        src = src or job.primary_source
         strip_meta = bool(preset.get("strip_macos_meta", True))
         output.mkdir(parents=True, exist_ok=True)
+        volume = _volume_info(src)
+        if volume:
+            base, number, _kind = volume
+            if number != 1:
+                return Result.failure(
+                    f"这是分卷包的第 {number} 卷，请选择第一卷（{base}.001）后再解压。"
+                )
+            return self._extract_volumes(job, preset, output, src, base, strip_meta)
         with open(src, "rb") as fh:
             magic = fh.read(6)
         if magic == SEVENZ_MAGIC:
@@ -551,6 +639,67 @@ class ArchiveEngine:
         if count == 0:
             return Result.failure("压缩包内没有可解压的文件。")
         return Result.success(output)
+
+    def _extract_volumes(self, job: Job, preset: dict, dest: Path,
+                         first: Path, base: str, strip_meta: bool) -> Result:
+        """把 .001/.002… 顺序拼回完整归档，再复用普通解压流程。
+
+        分卷本身只是字节切片，没有独立压缩头；缺卷时必须明确报错，不能
+        把前半段当完整包去解，否则会得到“压缩包损坏”的误导原因。
+        """
+        width = len(first.name.rsplit(".", 1)[1])
+        # 扫描同目录下所有同基名的分卷，按编号排序。不能只从 .001 往后找：
+        # .001/.002/.004 这种中间缺卷若只拼前两卷，会得到“归档损坏”的假原因。
+        found: list[tuple[int, Path]] = []
+        for candidate in first.parent.iterdir():
+            info = _volume_info(candidate)
+            if (info and candidate.is_file()
+                    and info[0].lower() == base.lower()):
+                found.append((info[1], candidate))
+        found.sort(key=lambda item: item[0])
+        if not found:
+            return Result.failure("找不到分卷包的第一卷，无法解压。")
+        for expected, (number, _part) in enumerate(found, 1):
+            if number != expected:
+                return Result.failure(
+                    f"分卷包缺少第 {expected} 卷（{base}.{expected:0{width}d}），"
+                    "请补全后再解压。"
+                )
+        parts = [part for _number, part in found]
+        if parts[0].name.lower() != first.name.lower():
+            return Result.failure(
+                f"这是分卷包的第 {first.name.rsplit('.', 1)[1]} 卷，"
+                f"请选择第一卷（{parts[0].name}）后再解压。"
+            )
+        if len(parts) < 2:
+            return Result.failure(
+                "分卷包至少需要 .001 和 .002 两个卷；只有一卷时请直接解压原始归档。"
+            )
+
+        total = sum(p.stat().st_size for p in parts)
+        if total > MAX_EXTRACT_BYTES:
+            return Result.failure(
+                f"分卷包合计 {total / 1024 / 1024:.0f} MB，超过解压输入上限 "
+                f"{MAX_EXTRACT_MB} MB，已中止。"
+            )
+        with tempfile.TemporaryDirectory(prefix=".omniform-join-", dir=dest.parent) as td:
+            joined = Path(td) / base
+            job.progress = 0.03
+            done = 0
+            with open(joined, "wb") as wf:
+                for part in parts:
+                    with open(part, "rb") as rf:
+                        while True:
+                            chunk = rf.read(1 << 20)
+                            if not chunk:
+                                break
+                            wf.write(chunk)
+                            done += len(chunk)
+                            if total:
+                                job.progress = round(
+                                    0.03 + 0.07 * min(1.0, done / total), 3
+                                )
+            return self._extract(job, preset, dest, joined)
 
     def _extract_stream(self, job: Job, src: Path, dest: Path, kind: str) -> int:
         """单文件流压缩包（.gz / .xz / .bz2 / .zst / .br / .lz4）：解成同名文件。"""

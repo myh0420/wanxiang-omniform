@@ -38,7 +38,11 @@ _PSEUDO_CATEGORY = {
     "pdf-crop": "document",
     "pdf-watermark": "document",
     "pdf-images": "document",
+    "pdf-fields": "document",
+    "pdf-forms": "document",
     "unzip": "archive",
+    "zip-split": "archive",
+    "7z-split": "archive",
 }
 
 
@@ -47,6 +51,10 @@ def resolve_target(svc, ext: str, sources: list[Path]) -> Format:
     ext = ext.lower().lstrip(".")
     if ext == "unzip":
         return Formats.UNZIP
+    if ext == "zip-split":
+        return Formats.ZIP_SPLIT
+    if ext == "7z-split":
+        return Formats.SEVEN_Z_SPLIT
     if ext == "gif" and all(
         svc.detector.detect(s).category == "media" for s in sources
     ):
@@ -371,10 +379,16 @@ def cmd_convert(args) -> None:
         preset["watermark"] = args.watermark
     if getattr(args, "at", None) is not None:
         preset["at"] = args.at
+    if getattr(args, "form", None):
+        preset["form"] = args.form
+    if getattr(args, "flatten", False):
+        preset["flatten"] = True
     if getattr(args, "sheet", None):
         preset["sheet"] = args.sheet
     if getattr(args, "password", None):
         preset["password"] = args.password
+    if getattr(args, "volume_size", None):
+        preset["volume_size"] = args.volume_size
     if target.category == ARCHIVE:
         # 压缩：多源合成一个包；解压：取第一个压缩包
         job_ids = [svc.convert(
@@ -459,6 +473,14 @@ def main() -> None:
         help="pdf-insert 目标：插入位置，0 表示最前，N 表示第 N 页之后，省略则追加到末尾",
     )
     p_conv.add_argument(
+        "--form", action="append", default=None,
+        help="pdf-forms 目标：填写字段，可重复，如 --form 姓名=张三 --form 日期=2026-12-19",
+    )
+    p_conv.add_argument(
+        "--flatten", action="store_true",
+        help="pdf-forms 目标：填写后压平表单，字段值变成普通页面内容",
+    )
+    p_conv.add_argument(
         "--normalize", action="store_true",
         help="音频目标：两遍响度标准化到 -16 LUFS（播客/短视频通用）",
     )
@@ -481,6 +503,10 @@ def main() -> None:
     p_conv.add_argument(
         "--password", default=None,
         help="密码：解压加密包，或创建加密 ZIP/7Z（ZIP 为 AES-256）",
+    )
+    p_conv.add_argument(
+        "--volume-size", type=int, default=None,
+        help="zip-split / 7z-split 目标：每卷大小（MB），默认 100",
     )
     p_conv.set_defaults(func=cmd_convert)
 

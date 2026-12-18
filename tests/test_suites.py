@@ -32,6 +32,8 @@ SUITES = [
     "test_structured.py",
     "test_archive_modern.py",
     "test_office_archive.py",
+    "test_archive_split.py",
+    "test_mail_ics_pdf_forms.py",
     "test_slides.py",
     "test_svg.py",
     "test_rar_password.py",

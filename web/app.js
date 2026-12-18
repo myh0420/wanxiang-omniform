@@ -41,6 +41,10 @@ const TARGET_LABELS = {
   'pdf-rotate': { zh: '旋转 PDF', en: 'Rotate PDF' },
   'pdf-images': { zh: '提取内嵌图片', en: 'Extract embedded images' },
   'pdf-compress': { zh: '压缩 PDF', en: 'Compress PDF' },
+  'pdf-fields': { zh: '列出 PDF 表单字段', en: 'List PDF form fields' },
+  'pdf-forms': { zh: '填写 PDF 表单', en: 'Fill PDF form' },
+  'zip-split': { zh: 'ZIP 分卷压缩', en: 'Split ZIP volumes' },
+  '7z-split': { zh: '7Z 分卷压缩', en: 'Split 7Z volumes' },
   'slides-png': { zh: '逐页转 PNG', en: 'Slides to PNG' },
   'slides-jpg': { zh: '逐页转 JPG', en: 'Slides to JPG' },
   pdf: { zh: 'PDF', en: 'PDF' },
@@ -251,13 +255,20 @@ function selectTarget(target) {
   if (target !== 'pdf-watermark') $('watermarkText').value = '';
   $('insertRow').hidden = target !== 'pdf-insert';
   if (target !== 'pdf-insert') $('insertAt').value = '';
+  $('formRow').hidden = target !== 'pdf-forms';
+  if (target !== 'pdf-forms') $('formValues').value = '';
+  $('flattenRow').hidden = target !== 'pdf-forms';
+  if (target !== 'pdf-forms') $('flatten').checked = false;
   if (!MEDIA_TARGETS.includes(target)) {
     $('trimStart').value = '';
     $('trimEnd').value = '';
   }
-  const needsPassword = ['unzip', 'zip', '7z', 'pdf-decrypt'].includes(target);
+  const needsPassword = ['unzip', 'zip', '7z', 'pdf-decrypt',
+    'zip-split', '7z-split'].includes(target);
   $('passwordRow').hidden = !needsPassword;
   if (!needsPassword) $('password').value = '';
+  $('volumeRow').hidden = !['zip-split', '7z-split'].includes(target);
+  if (!['zip-split', '7z-split'].includes(target)) $('volumeSize').value = '';
   if (VIDEO_TARGETS.includes(target)) syncProfileOptions(target);
   $('startBtn').disabled = false;
   return true;
@@ -278,6 +289,9 @@ function renderTargets() {
   $('pageRangeRow').hidden = true;
   $('rotateRow').hidden = true;
   $('passwordRow').hidden = true;
+  $('formRow').hidden = true;
+  $('flattenRow').hidden = true;
+  $('volumeRow').hidden = true;
   if (!state.targets.length) {
     box.innerHTML = `<span style="font-size:12px;color:var(--ink-3)">${escapeHtml(state.reason || (state.lang === 'en' ? 'Unsupported format' : '暂不支持该格式'))}</span>`;
     $('startBtn').disabled = true;
@@ -319,6 +333,8 @@ $('clearBtn').addEventListener('click', () => {
   $('convertPanel').hidden = true;
   $('passwordRow').hidden = true;
   $('password').value = '';
+  $('volumeRow').hidden = true;
+  $('volumeSize').value = '';
   fileInput.value = '';
   folderInput.value = '';
 });
@@ -374,10 +390,13 @@ function capturePayload(entries, target) {
       pages: $('pageRange') && $('pageRange').value.trim(),
       crop: $('cropMargins') && $('cropMargins').value.trim(),
       watermark: $('watermarkText') && $('watermarkText').value.trim(),
+      form: $('formValues') && $('formValues').value.trim(),
+      flatten: $('flatten') && $('flatten').checked ? '1' : '0',
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
       password: ($('password') && $('password').value) || '',
+      volumeSize: ($('volumeSize') && $('volumeSize').value.trim()) || '',
     },
   };
 }
@@ -404,8 +423,11 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.rotate) form.append('rotate', payload.fields.rotate);
     if (payload.fields.crop) form.append('crop', payload.fields.crop);
     if (payload.fields.watermark) form.append('watermark', payload.fields.watermark);
+    if (payload.fields.form) form.append('form', payload.fields.form);
+    form.append('flatten', payload.fields.flatten);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
+    if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);
     const res = await fetch('/api/convert', { method: 'POST', body: form });
     const data = await res.json();
     if (!data.job_id) {

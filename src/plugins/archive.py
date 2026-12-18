@@ -20,7 +20,9 @@ from domain.ports import Engine
 ARCHIVE_OUTPUTS = [Formats.ZIP, Formats.SEVEN_Z, Formats.TAR,
                    Formats.TAR_GZ, Formats.TAR_XZ, Formats.TAR_BZ2,
                    Formats.TAR_ZST, Formats.GZ, Formats.XZ, Formats.BZ2,
-                   Formats.ZST, Formats.BR, Formats.LZ4]
+                   Formats.ZST, Formats.BR, Formats.LZ4,
+                   Formats.ZIP_SPLIT, Formats.SEVEN_Z_SPLIT]
+_SPLIT_TARGETS = {"zip-split", "7z-split"}
 _STREAM_TARGETS = {"gz", "xz", "bz2", "zst", "br", "lz4"}
 
 
@@ -41,6 +43,11 @@ class ArchiveConverter(BaseConverter):
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
         if job.target_format.ext == "unzip":
             output = self.storage.plan_output_dir(job.primary_source)
+        elif job.target_format.ext in _SPLIT_TARGETS:
+            # 分卷产物是一组文件，统一放进独立目录，避免和已有文件混在一起
+            output = self.storage.plan_output_dir(
+                job.primary_source, suffix="-volumes"
+            )
         elif job.target_format.ext in _STREAM_TARGETS:
             # gzip/xz/bz2 是单文件流，保留原文件名做前缀：报告.txt → 报告.txt.gz
             output = self.storage.plan_output(

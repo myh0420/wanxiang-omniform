@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 from html.parser import HTMLParser
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from domain.model import Job, Result
 from infrastructure.textio import decode_text
@@ -183,6 +184,156 @@ def _read_jsonl(text: str) -> Table:
         except json.JSONDecodeError as exc:
             raise ValueError(f"JSONL 第 {i} 行解析失败：{exc.msg}") from exc
     return _table_from_json(items)
+
+
+# --------------------------------------------------------------------------
+# 读：ICS 日历 / VCF 名片（RFC 5545 / RFC 6350）
+# --------------------------------------------------------------------------
+def _unfold_pim(text: str) -> list[str]:
+    """展开 iCalendar/vCard 的折行：CRLF 后以空格或制表符开头的行接回上一行。"""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines: list[str] = []
+    for line in text.split("\n"):
+        if line[:1] in (" ", "\t") and lines:
+            lines[-1] += line[1:]
+        else:
+            lines.append(line)
+    return lines
+
+
+def _unescape_pim(value: str) -> str:
+    """处理 RFC 里的 \\n、\\,、\\;、\\\\ 转义。"""
+    def repl(match: re.Match[str]) -> str:
+        char = match.group(1)
+        return "\n" if char in ("n", "N") else char
+
+    return re.sub(r"\\([\\,;nN])", repl, value)
+
+
+def _split_pim_params(raw: str) -> dict[str, str]:
+    """解析属性参数；引号内的分号不当作分隔符。"""
+    params: dict[str, str] = {}
+    if not raw:
+        return params
+    parts: list[str] = []
+    buf: list[str] = []
+    quoted = False
+    for ch in raw:
+        if ch == '"':
+            quoted = not quoted
+            buf.append(ch)
+        elif ch == ";" and not quoted:
+            parts.append("".join(buf))
+            buf.clear()
+        else:
+            buf.append(ch)
+    if buf:
+        parts.append("".join(buf))
+    for part in parts:
+        if "=" in part:
+            key, value = part.split("=", 1)
+            params[key.strip().upper()] = value.strip().strip('"')
+    return params
+
+
+def _pim_components(text: str) -> list[dict]:
+    """按 BEGIN/END 栈抽组件；嵌套的 VALARM 不会污染外层 VEVENT。"""
+    components: list[dict] = []
+    stack: list[dict] = []
+    for line in _unfold_pim(text):
+        if not line.strip():
+            continue
+        upper = line.upper()
+        if upper.startswith("BEGIN:"):
+            stack.append({"type": line[6:].strip().upper(), "props": {}})
+            continue
+        if upper.startswith("END:"):
+            if not stack:
+                continue
+            comp = stack.pop()
+            if comp["type"] in ("VEVENT", "VTODO", "VJOURNAL",
+                                "VFREEBUSY", "VCARD"):
+                components.append(comp)
+            continue
+        if not stack:
+            continue
+        match = re.match(r"^([^:;]+)(;[^:]*)?:(.*)$", line)
+        if not match:
+            continue
+        key = match.group(1).strip().upper()
+        params = _split_pim_params((match.group(2) or "").lstrip(";"))
+        value = _unescape_pim(match.group(3))
+        stack[-1]["props"].setdefault(key, []).append((value, params))
+    return components
+
+
+def _pim_first(props: dict, key: str, default: str = "") -> str:
+    values = props.get(key) or []
+    return values[0][0] if values else default
+
+
+def _pim_join(props: dict, key: str) -> str:
+    return "; ".join(value for value, _ in props.get(key, []) if value)
+
+
+def _read_ics(text: str) -> Table:
+    events = _pim_components(text)
+    if not events:
+        raise ValueError("ICS 中没有找到 VEVENT / VTODO 等日历组件")
+    headers = ["类型", "标题", "开始", "结束", "地点", "组织者",
+               "参与者", "状态", "重复规则", "分类", "UID", "描述", "URL"]
+    rows = []
+    for comp in events:
+        props = comp["props"]
+        rows.append([
+            comp["type"],
+            _pim_first(props, "SUMMARY"),
+            _pim_first(props, "DTSTART"),
+            _pim_first(props, "DTEND") or _pim_first(props, "DUE"),
+            _pim_first(props, "LOCATION"),
+            _pim_first(props, "ORGANIZER"),
+            _pim_join(props, "ATTENDEE"),
+            _pim_first(props, "STATUS"),
+            _pim_first(props, "RRULE"),
+            _pim_join(props, "CATEGORIES"),
+            _pim_first(props, "UID"),
+            _pim_first(props, "DESCRIPTION"),
+            _pim_first(props, "URL"),
+        ])
+    return Table(headers, rows)
+
+
+def _vcard_name(props: dict) -> tuple[str, str, str]:
+    """返回 (显示名, 姓, 名)；N 属性按 family;given;additional;prefix;suffix 排列。"""
+    display = _pim_first(props, "FN")
+    raw = _pim_first(props, "N")
+    parts = raw.split(";") if raw else []
+    family = parts[0] if len(parts) > 0 else ""
+    given = parts[1] if len(parts) > 1 else ""
+    if not display:
+        display = " ".join(p for p in (given, family) if p).strip()
+    return display, family, given
+
+
+def _read_vcf(text: str) -> Table:
+    cards = _pim_components(text)
+    if not cards:
+        raise ValueError("VCF 中没有找到 VCARD 名片")
+    headers = ["姓名", "姓", "名", "组织", "职位", "电话", "邮箱",
+               "地址", "网址", "生日", "备注", "UID"]
+    rows = []
+    for comp in cards:
+        props = comp["props"]
+        display, family, given = _vcard_name(props)
+        org = _pim_first(props, "ORG").replace(";", " / ").strip(" /")
+        rows.append([
+            display, family, given, org, _pim_first(props, "TITLE"),
+            _pim_join(props, "TEL"), _pim_join(props, "EMAIL"),
+            _pim_join(props, "ADR"), _pim_join(props, "URL"),
+            _pim_first(props, "BDAY"), _pim_first(props, "NOTE"),
+            _pim_first(props, "UID"),
+        ])
+    return Table(headers, rows)
 
 
 class _TableHTMLParser(HTMLParser):
@@ -621,6 +772,135 @@ def _coerce_number(value: object) -> object:
     return value
 
 
+def _write_xls(table: Table, output: Path, job: Job) -> None:
+    """写出旧版 .xls（BIFF8）：xlwt 纯 Python，兼容 Excel 97-2003。"""
+    try:
+        import xlwt
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError("未安装 xlwt，无法写出 xls（请先运行 安装依赖）") from exc
+
+    if len(table.rows) > 65535:
+        raise ValueError("xls 单表最多 65536 行（含表头），请改用 xlsx 或拆分文件")
+
+    wb = xlwt.Workbook(encoding="utf-8")
+    ws = wb.add_sheet("数据")
+    header_style = xlwt.easyxf("font: bold on")
+    widths = [max(_disp_width(h), 8) for h in table.headers]
+
+    for c, header in enumerate(table.headers):
+        ws.write(0, c, str(header), header_style)
+    total = max(len(table.rows), 1)
+    for r, row in enumerate(table.rows, 1):
+        for c, raw in enumerate(row):
+            value = _coerce_number(raw)
+            if isinstance(value, (dict, list)):
+                value = json.dumps(value, ensure_ascii=False)
+            elif isinstance(value, (datetime, date, time)):
+                value = _iso(value)
+            if isinstance(value, str):
+                value = value[:32767]       # BIFF8 单元格文本上限
+            ws.write(r, c, value)
+            if r <= 1000 and c < len(widths):
+                widths[c] = max(widths[c], _disp_width(_to_text(value)))
+        if r % 2000 == 0:
+            job.progress = round(40 + 50 * r / total, 1)
+
+    for c, width in enumerate(widths):
+        ws.col(c).width = 256 * min(width + 2, 50)
+    wb.save(str(output))
+
+
+_ODS_NS = (
+    'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+    'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+    'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+    'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" '
+    'xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"'
+)
+
+
+def _ods_cell(value: object, header: bool = False) -> str:
+    style = ' table:style-name="ce-header"' if header else ""
+    if value is None or (isinstance(value, str) and not value):
+        return f"<table:table-cell{style}/>"
+    if isinstance(value, bool):
+        text = "true" if value else "false"
+        return (f'<table:table-cell{style} office:value-type="boolean" '
+                f'office:boolean-value="{text}"><text:p>{text}</text:p>'
+                "</table:table-cell>")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        text = _to_text(value)
+        return (f'<table:table-cell{style} office:value-type="float" '
+                f'office:value="{text}"><text:p>{text}</text:p>'
+                "</table:table-cell>")
+    text = _to_text(value)
+    paragraphs = text.split("\n") or [""]
+    inner = "</text:p><text:p>".join(escape(p) for p in paragraphs)
+    return (f'<table:table-cell{style} office:value-type="string">'
+            f"<text:p>{inner}</text:p></table:table-cell>")
+
+
+def _write_ods(table: Table, output: Path, job: Job) -> None:
+    """写出 ODS：直接生成 OpenDocument 包，不依赖 LibreOffice / odfpy。"""
+    width = max(1, len(table.headers))
+    rows: list[str] = []
+    header_cells = "".join(_ods_cell(h, header=True) for h in table.headers)
+    rows.append(f"<table:table-row>{header_cells}</table:table-row>")
+
+    total = max(len(table.rows), 1)
+    for r, row in enumerate(table.rows, 1):
+        cells = "".join(_ods_cell(v) for v in row)
+        rows.append(f"<table:table-row>{cells}</table:table-row>")
+        if r % 2000 == 0:
+            job.progress = round(40 + 50 * r / total, 1)
+
+    content = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f"<office:document-content {_ODS_NS} office:version=\"1.2\">"
+        "<office:body><office:spreadsheet>"
+        '<table:table table:name="数据">'
+        f'<table:table-column table:number-columns-repeated="{width}"/>'
+        + "".join(rows)
+        + "</table:table></office:spreadsheet></office:body>"
+        "</office:document-content>"
+    )
+    styles = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f"<office:document-styles {_ODS_NS} office:version=\"1.2\">"
+        "<office:styles>"
+        '<style:style style:name="ce-header" style:family="table-cell">'
+        '<style:text-properties fo:font-weight="bold" fo:color="#ffffff"/>'
+        '<style:table-cell-properties fo:background-color="#0f6e56"/>'
+        "</style:style>"
+        "</office:styles></office:document-styles>"
+    )
+    manifest = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:'
+        'xmlns:manifest:1.0" manifest:version="1.2">'
+        '<manifest:file-entry manifest:full-path="/" '
+        'manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/>'
+        '<manifest:file-entry manifest:full-path="content.xml" '
+        'manifest:media-type="text/xml"/>'
+        '<manifest:file-entry manifest:full-path="styles.xml" '
+        'manifest:media-type="text/xml"/>'
+        "</manifest:manifest>"
+    )
+
+    try:
+        with zipfile.ZipFile(output, "w") as zf:
+            # mimetype 必须是第一个条目且不压缩，LibreOffice 靠它识别 ODS
+            info = zipfile.ZipInfo("mimetype")
+            info.compress_type = zipfile.ZIP_STORED
+            zf.writestr(info, "application/vnd.oasis.opendocument.spreadsheet")
+            zf.writestr("content.xml", content, zipfile.ZIP_DEFLATED)
+            zf.writestr("styles.xml", styles, zipfile.ZIP_DEFLATED)
+            zf.writestr("META-INF/manifest.xml", manifest, zipfile.ZIP_DEFLATED)
+    except OSError as exc:
+        raise RuntimeError(f"写出 ODS 失败：{exc}") from exc
+
+
+
 def _disp_width(text: str) -> int:
     return sum(2 if ord(c) > 127 else 1 for c in text)
 
@@ -716,6 +996,10 @@ class DataEngine:
             return _read_json(text)
         if src_ext in ("jsonl", "ndjson"):
             return _read_jsonl(text)
+        if src_ext == "ics":
+            return _read_ics(text)
+        if src_ext == "vcf":
+            return _read_vcf(text)
         if src_ext == "md":
             return _read_markdown_table(text)
         if src_ext == "html":
@@ -733,6 +1017,10 @@ class DataEngine:
             _write_json(table, output, lines=(target_ext == "jsonl"))
         elif target_ext == "xlsx":
             _write_xlsx(table, output, job)
+        elif target_ext == "xls":
+            _write_xls(table, output, job)
+        elif target_ext == "ods":
+            _write_ods(table, output, job)
         elif target_ext == "md":
             _write_markdown(table, output)
         else:

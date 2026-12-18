@@ -28,4 +28,11 @@
 
 ## Python 依赖
 
-Pillow、pillow-heif、pdf2docx、markdown、markdownify、beautifulsoup4、openpyxl、xlrd、PyYAML、py7zr、Brotli、lz4、rarfile、cryptography、pyzipper、pywebview 等 Python 包由各自 wheel 携带许可证，安装目录中保留原始 `*.dist-info` 许可证文件。
+Pillow、pillow-heif、pdf2docx、pypdf、markdown、markdownify、beautifulsoup4、openpyxl、xlrd、xlwt、PyYAML、py7zr、Brotli、lz4、rarfile、cryptography、pyzipper、pywebview 等 Python 包由各自 wheel 携带许可证，安装目录中保留原始 `*.dist-info` 许可证文件。pypdf 为 BSD-3-Clause，xlwt 为 BSD-3-Clause。
+
+## 可选组件：extract-msg（默认不安装、不打包）
+
+- 组件：`extract-msg`
+- 许可证：GNU General Public License v3.0（GPL-3.0）
+- 用途：仅在用户显式安装后读取 Outlook `.msg`
+- 说明：为保持主包 MIT 许可，`requirements.txt` 与 PyInstaller 均不包含它；源码树中的 MSG 解析代码只有在用户自行安装该可选依赖后才生效。

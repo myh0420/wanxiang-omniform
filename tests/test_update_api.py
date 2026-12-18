@@ -71,7 +71,7 @@ def test_update_api_with_real_manifest(tmp_path, monkeypatch):
     """不 mock updater：真实读取清单、真实下载并校验 SHA-256。"""
     served = tmp_path / "served"
     served.mkdir()
-    installer = served / "OmniForm-Setup-1.3.0.exe"
+    installer = served / "OmniForm-Setup-99.0.0.exe"
     installer.write_bytes(b"real-update-payload")
 
     class Handler(SimpleHTTPRequestHandler):
@@ -85,7 +85,7 @@ def test_update_api_with_real_manifest(tmp_path, monkeypatch):
     threading.Thread(target=static.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{static.server_address[1]}/"
     (served / "update.json").write_text(
-        json.dumps(make_manifest("1.3.0", installer, base)), encoding="utf-8")
+        json.dumps(make_manifest("99.0.0", installer, base)), encoding="utf-8")
 
     monkeypatch.setenv("OMNIFORM_UPDATE_MANIFEST", base + "update.json")
     monkeypatch.setattr(wa, "get_config", lambda: {})
@@ -103,7 +103,7 @@ def test_update_api_with_real_manifest(tmp_path, monkeypatch):
         assert resp.status == 200 and json.loads(resp.read())["size"] == 19
 
         code, raw, _ = _get(
-            conn, "/api/update/file?name=OmniForm-Setup-1.3.0.exe")
+            conn, "/api/update/file?name=OmniForm-Setup-99.0.0.exe")
         assert code == 200 and raw == b"real-update-payload"
     finally:
         conn.close()

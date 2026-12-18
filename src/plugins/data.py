@@ -11,17 +11,23 @@ from domain.ports import Engine
 
 # 源格式 → 可转目标（不列自身）
 _TARGETS = {
-    "csv": ["xlsx", "json", "jsonl", "tsv", "md"],
-    "tsv": ["xlsx", "json", "jsonl", "csv", "md"],
-    "json": ["xlsx", "csv", "tsv", "jsonl", "md"],
-    "jsonl": ["xlsx", "csv", "tsv", "json", "md"],
-    "xlsx": ["csv", "tsv", "json", "jsonl", "md"],
-    "xls": ["xlsx", "csv", "tsv", "json", "jsonl", "md"],
-    "ods": ["xlsx", "csv", "tsv", "json", "jsonl", "md"],
+    "csv": ["xlsx", "xls", "ods", "json", "jsonl", "tsv", "md"],
+    "tsv": ["xlsx", "xls", "ods", "json", "jsonl", "csv", "md"],
+    "json": ["xlsx", "xls", "ods", "csv", "tsv", "jsonl", "md"],
+    "jsonl": ["xlsx", "xls", "ods", "csv", "tsv", "json", "md"],
+    "xlsx": ["xls", "ods", "csv", "tsv", "json", "jsonl", "md"],
+    "xls": ["xlsx", "ods", "csv", "tsv", "json", "jsonl", "md"],
+    "ods": ["xlsx", "xls", "csv", "tsv", "json", "jsonl", "md"],
+    # 日历 / 名片：结构化文本 → 表格或 JSON
+    "ics": ["xlsx", "xls", "ods", "csv", "json", "jsonl", "md"],
+    "vcf": ["xlsx", "xls", "ods", "csv", "json", "jsonl", "md"],
 }
 
-# 文档里带的表格也能直接落到 xlsx：Markdown 管道表格、HTML <table>
-_TABLE_DOC_SOURCES = {"md": ["xlsx"], "html": ["xlsx"]}
+# 文档里带的表格也能直接落到表格文件：Markdown 管道表格、HTML <table>
+_TABLE_DOC_SOURCES = {
+    "md": ["xlsx", "xls", "ods"],
+    "html": ["xlsx", "xls", "ods"],
+}
 
 
 class DataConverter(BaseConverter):

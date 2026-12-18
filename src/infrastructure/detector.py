@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from domain.model import MEDIA, Format, Formats
@@ -61,6 +62,10 @@ class HeaderDetector:
         "eac3": Format("eac3", MEDIA), "dts": Format("dts", MEDIA),
         "wv": Format("wv", MEDIA),
         "pdf": Format("pdf", "document"), "docx": Format("docx", "document"),
+        "eml": Formats.EML, "msg": Formats.MSG,
+        # 日历 / 名片：文本型结构化数据
+        "ics": Format("ics", "data"), "ical": Format("ics", "data"),
+        "vcf": Format("vcf", "data"), "vcard": Format("vcf", "data"),
         # Office/OpenDocument 源格式：统一交给 LibreOffice 转 PDF
         "doc": Format("doc", "document"),
         "ppt": Format("ppt", "document"),
@@ -99,6 +104,8 @@ class HeaderDetector:
         "pdf-rotate": Format("pdf-rotate", "document"), # 伪目标：页面旋转
         "pdf-images": Format("pdf-images", "document"), # 伪目标：提取内嵌图片
         "pdf-compress": Format("pdf-compress", "document"), # 无损重写压缩
+        "pdf-fields": Format("pdf-fields", "document"),     # 伪目标：列出表单字段
+        "pdf-forms": Format("pdf-forms", "document"),       # 伪目标：填写表单
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),
         "slides-jpg": Format("slides-jpg", "document"),
@@ -116,6 +123,9 @@ class HeaderDetector:
         "zst": Format("zst", "archive"), "br": Format("br", "archive"),
         "lz4": Format("lz4", "archive"),
         "7z": Formats.SEVEN_Z, "rar": Formats.RAR,
+        # 分卷压缩（伪目标，产物是目录：<名称>-volumes/*.zip.001）
+        "zip-split": Format("zip-split", "archive"),
+        "7z-split": Format("7z-split", "archive"),
     }
 
     def detect(self, path: Path) -> Format:
@@ -124,6 +134,9 @@ class HeaderDetector:
 
         with open(path, "rb") as f:
             head = f.read(512)
+        # UTF-8 BOM 会挡在 ICS/VCF/HTML 等文本头前面，先去 BOM 再判断
+        if head.startswith(b"\xef\xbb\xbf"):
+            head = head[3:]
 
         # RIFF 容器：区分 WebP / AVI / WAV
         if head[:4] == b"RIFF" and len(head) >= 12:
@@ -154,6 +167,15 @@ class HeaderDetector:
         # SAMI 字幕是 HTML 近亲，必须先于通用 XML 判断
         if stripped.startswith(b"<sami"):
             return Format("sami", "subtitle")
+        # 日历 / 名片：RFC 5545 / 6350 的文本头，优先于通用 XML / 文本判断
+        if stripped.startswith(b"begin:vcalendar"):
+            return Format("ics", "data")
+        if stripped.startswith(b"begin:vcard"):
+            return Format("vcf", "data")
+        # EML：标准邮件以 From / Return-Path / Received 开头，且通常带 MIME 头
+        if (stripped.startswith((b"from:", b"return-path:", b"received:"))
+                and b"subject:" in stripped[:512].lower()):
+            return Formats.EML
         # 带 XML 声明的数据文件；SVG 已在上面优先拦走
         if stripped.startswith(b"<?xml"):
             if b"<tt" in stripped or b"www.w3.org/ns/ttml" in stripped:
@@ -274,6 +296,12 @@ class HeaderDetector:
             if head[offset:offset + len(magic)] == magic:
                 return fmt
 
+        # 分卷包：.zip.001/.7z.001 起，后续卷不一定带完整魔数，按命名识别
+        volume = re.match(r"^.+\.(?P<kind>zip|7z)\.\d{3,6}$",
+                          path.name, re.I)
+        if volume:
+            return Format(volume.group("kind").lower(), "archive")
+
         # 兜底：复合扩展名优先，再单扩展名
         name = path.name.lower()
         if name.endswith((".tar.gz", ".tgz")):
@@ -349,6 +377,9 @@ class HeaderDetector:
         try:
             import olefile
             with olefile.OleFileIO(str(path)) as ole:
+                # Outlook MSG 也有 OLE 头；先看它特有的属性流，避免误判成 doc/xls
+                if ole.exists("__properties_version1.0") or ole.exists("__nameid_version1.0"):
+                    return Formats.MSG
                 if ole.exists("WordDocument"):
                     return Format("doc", "document")
                 if ole.exists("PowerPoint Document"):

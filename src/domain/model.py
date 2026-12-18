@@ -99,6 +99,10 @@ class Formats:
     PSD = Format("psd", IMAGE)
     DDS = Format("dds", IMAGE)
 
+    # 邮件域：EML 是标准 MIME 文本，MSG 是 Outlook 复合文档
+    EML = Format("eml", DOCUMENT)
+    MSG = Format("msg", DOCUMENT)
+
     MP4 = Format("mp4", MEDIA)
     MKV = Format("mkv", MEDIA)
     MP3 = Format("mp3", MEDIA)
@@ -121,6 +125,9 @@ class Formats:
     LZ4 = Format("lz4", ARCHIVE)
     # 解压到文件夹（伪目标格式，仅压缩域使用）
     UNZIP = Format("unzip", ARCHIVE)
+    # 分卷压缩（伪目标：产物是目录，内含 .zip.001/.7z.001 等分卷）
+    ZIP_SPLIT = Format("zip-split", ARCHIVE)
+    SEVEN_Z_SPLIT = Format("7z-split", ARCHIVE)
 
     # 数据表格域
     CSV = Format("csv", DATA)

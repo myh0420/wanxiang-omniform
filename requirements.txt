@@ -18,6 +18,16 @@ pywebview==6.2.1
 # fonttools、python-docx、lxml、fire、PyYAML、onnxruntime 等，约 130MB，首次安装较慢。
 pdf2docx==0.5.13
 
+# 邮件域：Outlook MSG 读取（src/infrastructure/engines/mail.py）
+# EML 使用标准库 email 解析，主包默认可用。
+# MSG 依赖 extract-msg（GPL-3.0），与主包 MIT 不兼容，默认不安装、不打包；
+# 需要 .msg 输入时手动执行：.venv\Scripts\python.exe -m pip install extract-msg==0.55.0
+# extract-msg==0.55.0
+
+# 文档域：PDF 表单字段读取/填写（src/infrastructure/engines/document.py）
+# pypdf 只处理 AcroForm 文本字段；PDF 数字签名、PDF/A 仍不在本批范围。
+pypdf==6.21.4
+
 # 文档域：旧版 Office（.doc/.xls/.ppt）OLE 复合文档识别（src/infrastructure/detector.py）
 # 纯 Python、约 114KB；只读取目录项，不解析正文，文件仍交给 LibreOffice 转换。
 olefile==0.47
@@ -30,9 +40,10 @@ markdownify==1.2.2
 beautifulsoup4==4.15.0
 
 # 数据表格域：CSV / TSV / JSON / JSONL / XLSX / XLS / ODS 互转（src/infrastructure/engines/tabular.py）
-# xlsx 读写用 openpyxl；xls 旧版二进制读取用 xlrd；ODS 直接解析 content.xml，无需额外依赖。
+# xlsx 读写用 openpyxl；xls 旧版二进制读写用 xlrd / xlwt；ODS 直接解析/生成 content.xml。
 openpyxl==3.1.5
 xlrd==2.0.2
+xlwt==1.3.0
 
 # 结构化配置域：YAML / TOML / INI / properties / XML ↔ JSON（src/infrastructure/engines/structured.py）
 # TOML 用 Python 3.11+ 标准库 tomllib 读，写出为自实现；YAML 用 PyYAML，纯 Python 约 200KB。

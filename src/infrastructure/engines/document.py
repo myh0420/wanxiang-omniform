@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import json
 import mimetypes
 import os
 import re
@@ -214,11 +215,20 @@ class DocumentEngine:
                 )
             if target_ext == "pdf-compress":
                 return self._compress_pdf(job, Path(src), Path(output))
+            if target_ext == "pdf-fields":
+                return self._list_pdf_fields(Path(src), Path(output))
+            if target_ext == "pdf-forms":
+                return self._fill_pdf_form(
+                    job, Path(src), Path(output), preset.get("form"),
+                    preset.get("flatten"),
+                )
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
                 return self._docx_markdown(Path(src), Path(output))
             if target_ext == "html":
+                if Path(src).suffix.lower() == ".pdf":
+                    return self._pdf_html(job, Path(src), Path(output))
                 return self._docx_html(job, Path(src), Path(output))
             return Result.failure(
                 f"文档转换 {src.suffix.lstrip('.') or '未知'} → {target_ext} 暂未实现"
@@ -745,6 +755,117 @@ class DocumentEngine:
             doc.close()
         return Result.success(output)
 
+    @staticmethod
+    def _pypdf_modules():
+        try:
+            from pypdf import PdfReader, PdfWriter
+        except ImportError as exc:
+            raise RuntimeError(
+                "PDF 表单功能需要 pypdf，请先运行 安装依赖.bat / install.sh 安装依赖。"
+            ) from exc
+        return PdfReader, PdfWriter
+
+    @staticmethod
+    def _pdf_field_value(value: object) -> object:
+        if value is None:
+            return ""
+        if isinstance(value, (list, tuple)):
+            return [str(v) for v in value]
+        return str(value)
+
+    def _list_pdf_fields(self, src: Path, output: Path) -> Result:
+        """列出 AcroForm 字段，供填写前确认字段名。"""
+        PdfReader, _ = self._pypdf_modules()
+        try:
+            reader = PdfReader(str(src))
+            if reader.is_encrypted:
+                return Result.failure("PDF 已加密，请先解除密码后再读取表单字段。")
+            fields = reader.get_fields() or {}
+        except Exception as exc:
+            return Result.failure(f"读取 PDF 表单字段失败：{exc}")
+        if not fields:
+            return Result.failure("这个 PDF 没有 AcroForm 表单字段（可能是纯扫描件或普通 PDF）。")
+
+        items = []
+        for name, field in fields.items():
+            items.append({
+                "name": str(name),
+                "type": str(field.get("/FT") or ""),
+                "value": self._pdf_field_value(field.get("/V")),
+                "alternate": str(field.get("/TU") or ""),
+            })
+        output.write_text(
+            json.dumps(items, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return Result.success(output)
+
+    @staticmethod
+    def _form_pairs(raw: object) -> dict[str, object]:
+        """把 CLI 重复 --form、Web 多行文本或 dict 统一成字段映射。"""
+        if isinstance(raw, dict):
+            return {str(k): v for k, v in raw.items()}
+        if isinstance(raw, (list, tuple)):
+            items = [str(x) for x in raw]
+        elif isinstance(raw, str):
+            text = raw.replace("\r\n", "\n").replace("\r", "\n")
+            items = [line for line in text.split("\n") if line.strip()]
+            if len(items) == 1 and ";" in items[0] and "=" in items[0]:
+                items = [part for part in items[0].split(";") if part.strip()]
+        else:
+            items = []
+        pairs: dict[str, object] = {}
+        for item in items:
+            if "=" not in item:
+                raise ValueError(f"表单值格式应为 字段名=值：{item}")
+            key, value = item.split("=", 1)
+            key = key.strip()
+            if not key:
+                raise ValueError(f"表单字段名不能为空：{item}")
+            pairs[key] = value
+        return pairs
+
+    def _fill_pdf_form(self, job: Job, src: Path, output: Path,
+                       raw_form: object, flatten: object = False) -> Result:
+        """填写 AcroForm 文本/选择字段；不创建签名，也不做 PDF/A。"""
+        PdfReader, PdfWriter = self._pypdf_modules()
+        try:
+            values = self._form_pairs(raw_form)
+        except ValueError as exc:
+            return Result.failure(str(exc))
+        if not values:
+            return Result.failure(
+                "没有提供要填写的字段。请用 --form 字段名=值 指定，"
+                "可先用 pdf-fields 查看字段名。"
+            )
+
+        try:
+            reader = PdfReader(str(src))
+            if reader.is_encrypted:
+                return Result.failure("PDF 已加密，请先解除密码后再填写表单。")
+            fields = reader.get_fields() or {}
+            if not fields:
+                return Result.failure("这个 PDF 没有 AcroForm 表单字段，无法填写。")
+            unknown = [name for name in values if name not in fields]
+            if unknown:
+                available = "、".join(str(name) for name in fields)
+                return Result.failure(
+                    f"找不到表单字段：{'、'.join(unknown)}；可用字段：{available}"
+                )
+            writer = PdfWriter()
+            writer.append(reader)
+            job.progress = 0.4
+            writer.update_page_form_field_values(
+                None, values, auto_regenerate=True,
+                flatten=bool(flatten),
+            )
+            with open(output, "wb") as fh:
+                writer.write(fh)
+            job.progress = 0.95
+            return Result.success(output)
+        except Exception as exc:
+            return Result.failure(f"填写 PDF 表单失败：{exc}")
+
     def _extract_pdf_images(self, job: Job, src: Path,
                             output: Path) -> Result:
         """提取页面内嵌图片：同一 xref 只导出一次，文件名带首次出现页号。"""
@@ -1064,6 +1185,28 @@ class DocumentEngine:
             )
         except OSError as exc:
             return Result.failure(f"无法启动 LibreOffice：{exc}")
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    def _pdf_html(self, job: Job, src: Path, output: Path) -> Result:
+        """PDF → 单文件 HTML：先还原为 docx，再复用 docx → HTML 的内联管线。
+
+        直接在 PyMuPDF 的绝对定位 HTML 上做单文件化会得到大量逐字定位的
+        `<p>`，可读性差；走 PDF → docx → HTML 能保留段落、表格和标题，
+        图片也由同一套逻辑内联成 data URI。
+        """
+        from paths import BASE_ROOT
+
+        tmp_root = BASE_ROOT / ".runtime" / "temp"
+        tmp_root.mkdir(parents=True, exist_ok=True)
+        workdir = Path(tempfile.mkdtemp(prefix="omniform_pdfhtml_", dir=str(tmp_root)))
+        try:
+            docx = workdir / f"{src.stem or 'document'}.docx"
+            converted = self._pdf_to_docx(src, docx)
+            if not converted.ok:
+                return converted
+            job.progress = 0.7
+            return self._docx_html(job, docx, output)
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 

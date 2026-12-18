@@ -21,6 +21,7 @@ _PSEUDO = {
     "pdf-range", "pdf-rotate", "pdf-images", "pdf-compress",
     "pdf-delete", "pdf-reorder",
     "pdf-decrypt", "pdf-crop", "pdf-watermark",
+    "pdf-fields", "pdf-forms", "zip-split", "7z-split",
 }
 _ALIASES = {"jpeg": "jpg", "heif": "heic", "tif": "tiff"}
 _PSEUDO_LABELS = {
@@ -38,6 +39,10 @@ _PSEUDO_LABELS = {
     "pdf-rotate": "旋转 PDF",
     "pdf-images": "提取内嵌图片",
     "pdf-compress": "压缩 PDF",
+    "pdf-fields": "列出 PDF 表单字段",
+    "pdf-forms": "填写 PDF 表单",
+    "zip-split": "ZIP 分卷压缩",
+    "7z-split": "7Z 分卷压缩",
 }
 
 

@@ -119,6 +119,16 @@
               <label data-i18n="label.watermark">水印文字</label>
               <input type="text" id="watermarkText" class="text-input" data-i18n-placeholder="placeholder.watermark" placeholder="如 内部资料 禁止外传" autocomplete="off">
             </div>
+            <div class="quality-row" id="formRow" hidden>
+              <label data-i18n="label.form">表单字段</label>
+              <textarea id="formValues" class="text-input" rows="3" data-i18n-placeholder="placeholder.form" placeholder="每行一个：字段名=值" autocomplete="off"></textarea>
+            </div>
+            <div class="quality-row" id="flattenRow" hidden>
+              <label class="check-label">
+                <input type="checkbox" id="flatten">
+                <span data-i18n="label.flatten">填写后压平表单</span>
+              </label>
+            </div>
             <div class="quality-row" id="trimRow" hidden>
               <label data-i18n="label.trim">截取片段</label>
               <div class="trim-inputs">
@@ -149,6 +159,10 @@
             <div class="quality-row" id="passwordRow" hidden>
               <label for="password" data-i18n="label.password">解压密码</label>
               <input type="password" id="password" class="text-input" data-i18n-placeholder="placeholder.password" placeholder="加密压缩包才需要，可留空" autocomplete="off">
+            </div>
+            <div class="quality-row" id="volumeRow" hidden>
+              <label for="volumeSize" data-i18n="label.volumeSize">每卷大小（MB）</label>
+              <input type="number" id="volumeSize" class="text-input" min="1" max="4096" step="1" data-i18n-placeholder="placeholder.volumeSize" placeholder="默认 100">
             </div>
             <button class="primary-btn" id="startBtn">
               开始转换
