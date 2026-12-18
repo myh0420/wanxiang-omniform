@@ -76,7 +76,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # 固定 24.04：系统 python3-gi 与 setup-python 3.12 的 ABI 对得上；
+        # ubuntu-latest 已滚到 26.04，系统 GI 扩展会与 3.12 不兼容。
+        os: [ubuntu-24.04, macos-latest]
     steps:
       - uses: actions/checkout@v4
 
