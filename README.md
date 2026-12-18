@@ -298,7 +298,7 @@
 .venv\Scripts\python.exe scripts\build_installer.py
 ```
 
-产物在 `dist/OmniForm/`（onedir）和 `dist/OmniForm-Setup-1.2.1.exe`（Windows 安装器）。安装器默认按当前用户装到 `%LOCALAPPDATA%\Programs\OmniForm`，带开始菜单、可选桌面快捷方式和卸载程序；静默安装可用 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /SP- /DIR=...`；`/CURRENTUSER` 是必须的，否则在受管 Windows 上可能卡在权限选择而不落盘。安装器构建依赖 Inno Setup 6/7 的 `ISCC.exe`，脚本会依次找 `.tools/InnoSetup/ISCC.exe`、`INNO_SETUP_ISCC` 和常见安装目录；`.tools/` 不入库。
+产物在 `dist/OmniForm/`（onedir）和 `dist/OmniForm-Setup-1.2.2.exe`（Windows 安装器）。安装器默认按当前用户装到 `%LOCALAPPDATA%\Programs\OmniForm`，带开始菜单、可选桌面快捷方式和卸载程序；静默安装可用 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /SP- /DIR=...`；`/CURRENTUSER` 是必须的，否则在受管 Windows 上可能卡在权限选择而不落盘。安装器构建依赖 Inno Setup 6/7 的 `ISCC.exe`，脚本会依次找 `.tools/InnoSetup/ISCC.exe`、`INNO_SETUP_ISCC` 和常见安装目录；`.tools/` 不入库。
 
 macOS / Linux 用同一套 onedir 构建，再打成便携包：
 
@@ -310,8 +310,8 @@ python scripts/build_exe.py
 python scripts/package_portable.py
 ```
 
-- macOS 产物是 `dist/OmniForm.app`、`dist/OmniForm-1.2.1-macos-<arch>.zip` 和 `.dmg`；双击 `.app` 或把 dmg 里的应用拖进“应用程序”即可启动，用户数据写到 `~/Library/Application Support/OmniForm`。
-- Linux 产物是 `dist/OmniForm/`、`dist/OmniForm-1.2.1-linux-<arch>.tar.gz`、`.deb`，传入 `--appimage-tool` 时再生成 `.AppImage`。tar.gz 解压后运行 `OmniForm`；deb 用 `sudo dpkg -i` 安装后从应用菜单或终端 `omniform` 启动；AppImage `chmod +x` 后直接运行。
+- macOS 产物是 `dist/OmniForm.app`、`dist/OmniForm-1.2.2-macos-<arch>.zip` 和 `.dmg`；双击 `.app` 或把 dmg 里的应用拖进“应用程序”即可启动，用户数据写到 `~/Library/Application Support/OmniForm`。
+- Linux 产物是 `dist/OmniForm/`、`dist/OmniForm-1.2.2-linux-<arch>.tar.gz`、`.deb`，传入 `--appimage-tool` 时再生成 `.AppImage`。tar.gz 解压后运行 `OmniForm`；deb 用 `sudo dpkg -i` 安装后从应用菜单或终端 `omniform` 启动；AppImage `chmod +x` 后直接运行。
 - 所有产物都会生成同名 `.sha256`。Linux 桌面壳依赖系统 GTK/WebKit；没装时用 `--web` 或 `OmniForm-cli` 仍可完成全部转换。deb 会把程序装到 `/opt/omniform`，数据写到 `$XDG_DATA_HOME/OmniForm`（默认 `~/.local/share/OmniForm`），不会尝试写只读安装目录。
 - 仓库不包含 `tools/ffmpeg`、`tools/unrar` 等大件，CI 工件只验证包结构与启动；正式分发前要在构建机放好对应平台的二进制，`build_exe.py` 会把它们复制进包。
 - macOS `.app` / dmg 和 Linux 包目前都未签名；macOS 首次打开需右键“打开”，不能绕过 Gatekeeper 的企业策略仍需正式签名。
@@ -334,7 +334,7 @@ rem 2. 构建安装器；检测到 Azure 变量会自动签名，并复验 Authe
 rem 3. 生成带签名的清单并发布到公开资产仓库
 set GITHUB_TOKEN=...
 .venv\Scripts\python.exe scripts\publish_release.py ^
-  --repo myh0420/wanxiang-omniform-releases --version 1.2.1 ^
+  --repo myh0420/wanxiang-omniform-releases --version 1.2.2 ^
   --notes "更新清单签名、断点续传与回滚"
 ```
 
@@ -350,12 +350,12 @@ GitHub 的网页/下载域名在部分网络下会超时，但 `api.github.com` 
 
 ```
 .venv\Scripts\python.exe scripts\publish_release.py ^
-  --repo myh0420/wanxiang-omniform-releases --version 1.2.1 ^
+  --repo myh0420/wanxiang-omniform-releases --version 1.2.2 ^
   --notes "未签名版本：默认只能手动安装，自动更新需在设置页开启 Beta 通道" ^
   --allow-unsigned
 ```
 
-正式签名后不要再用 `--allow-unsigned`；稳定通道应始终只接受 Authenticode 有效的安装包。
+正式签名后不要再用 `--allow-unsigned`；稳定通道应始终只接受 Authenticode 有效的安装包。macOS / Linux 附件用 `--extra-asset` 重复传入，例如 `--extra-asset dist/OmniForm-1.2.2-macos-arm64.dmg --extra-asset dist/OmniForm-1.2.2-linux-amd64.deb`，会与 Windows 安装器、`update.json` 一起上传到同一个 Release。
 
 `data/`、`.runtime/` 不塞进 `_internal`，运行时在 exe 同级目录；`tools/` 由构建脚本把 FFmpeg、UnRAR 复制到同级目录（LibreOffice 除外）。前端资源在 `_internal/web`。双击 `OmniForm.exe` 开桌面版，或 `OmniForm.exe --web --port 8766` 只开网页服务；命令行用 **`OmniForm-cli.exe`**（有真实控制台），支持 `convert`、`targets`、`watch`，例如 `OmniForm-cli.exe watch D:\inbox --target jpg`。桌面壳用系统分配端口，8766 被占用时不会静默连到别人的服务。
 

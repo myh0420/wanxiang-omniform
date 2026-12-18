@@ -10,6 +10,7 @@
 未通过 Authenticode 校验的安装包会被拒绝；清单默认用 Ed25519 私钥签名，
 私钥取 --signing-key、OMNIFORM_UPDATE_SIGNING_KEY 或 .secrets/update-signing-key.pem。
 仅在没有代码签名证书时加 --allow-unsigned 发布手动安装版；自动更新默认仍拒绝未签名包。
+macOS / Linux 等附件用 --extra-asset 重复指定，会和安装器、update.json 一起上传。
 """
 from __future__ import annotations
 
@@ -139,7 +140,8 @@ def _delete_asset(repo: str, release: dict, name: str, token: str) -> None:
 
 
 def publish(repo: str, tag: str, installer: Path, manifest: Path,
-            notes: str, token: str) -> dict:
+            notes: str, token: str,
+            extras: list[Path] | None = None) -> dict:
     _ensure_readme(repo, token)
     release = _release_by_tag(repo, tag, token)
     if release is None:
@@ -155,8 +157,16 @@ def publish(repo: str, tag: str, installer: Path, manifest: Path,
         print(f"复用已有 Release：{tag}")
 
     upload_url = release["upload_url"].split("{", 1)[0]
-    for path, ctype in ((installer, "application/octet-stream"),
-                        (manifest, "application/json")):
+    assets: list[tuple[Path, str]] = [
+        (installer, "application/octet-stream"),
+        (manifest, "application/json"),
+    ]
+    assets.extend((path, "application/octet-stream") for path in extras or [])
+    seen: set[str] = set()
+    for path, ctype in assets:
+        if path.name in seen:
+            raise ReleaseError(f"发布资产重名：{path.name}")
+        seen.add(path.name)
         _delete_asset(repo, release, path.name, token)
         _upload(f"{upload_url}?name={urllib.parse.quote(path.name)}",
                 token, path, ctype)
@@ -173,6 +183,10 @@ def main() -> int:
     parser.add_argument("--tag", default="")
     parser.add_argument("--installer", type=Path, default=None)
     parser.add_argument("--notes", default="")
+    parser.add_argument("--notes-file", type=Path, default=None,
+                        help="从文件读取 Release 说明（优先于 --notes）")
+    parser.add_argument("--extra-asset", type=Path, action="append", default=[],
+                        help="额外上传的附件，可重复指定（如 dmg/deb/AppImage）")
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / "update.json")
     parser.add_argument("--signing-key", default=os.environ.get(
         "OMNIFORM_UPDATE_SIGNING_KEY", ""))
@@ -188,6 +202,18 @@ def main() -> int:
     if not installer.is_file():
         print(f"安装包不存在：{installer}")
         return 2
+    extras = [path.resolve() for path in args.extra_asset]
+    for path in extras:
+        if not path.is_file():
+            print(f"额外附件不存在：{path}")
+            return 2
+    if args.notes_file:
+        if not args.notes_file.is_file():
+            print(f"说明文件不存在：{args.notes_file}")
+            return 2
+        notes = args.notes_file.read_text(encoding="utf-8")
+    else:
+        notes = args.notes
 
     try:
         sig = verify_authenticode(installer)
@@ -230,7 +256,7 @@ def main() -> int:
     base_url = f"https://github.com/{args.repo}/releases/download/{tag}/"
     try:
         manifest = make_manifest(
-            version, installer, base_url, notes=args.notes,
+            version, installer, base_url, notes=notes,
             platform="windows-x64", signer_thumbprint=thumbprint,
             publisher=publisher, signing_key=signing_key or None,
         )
@@ -258,7 +284,8 @@ def main() -> int:
         return 2
     try:
         release = publish(args.repo, tag, installer, args.output,
-                          args.notes or f"万象 OmniForm {version}", token)
+                          notes or f"万象 OmniForm {version}", token,
+                          extras=extras)
     except ReleaseError as exc:
         print(str(exc))
         return 5
