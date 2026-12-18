@@ -89,10 +89,15 @@ class HeaderDetector:
         # 数据表格域（纯文本格式靠扩展名识别；xlsx 先经 ZIP 魔数再读内部结构）
         "xlsx": Formats.XLSX, "csv": Formats.CSV, "tsv": Formats.TSV,
         "json": Formats.JSON, "jsonl": Formats.JSONL, "ndjson": Formats.JSONL,
+        "xml": Formats.XML, "yaml": Formats.YAML, "yml": Formats.YAML,
+        "toml": Formats.TOML, "ini": Formats.INI, "cfg": Formats.INI,
+        "properties": Formats.PROPERTIES,
         "tar": Formats.TAR, "tar.gz": Formats.TAR_GZ, "tgz": Formats.TAR_GZ,
         "tar.xz": Formats.TAR_XZ, "txz": Formats.TAR_XZ,
         "gz": Format("gz", "archive"), "xz": Format("xz", "archive"),
         "bz2": Format("bz2", "archive"), "tar.bz2": Format("tar.bz2", "archive"),
+        "tar.zst": Format("tar.zst", "archive"), "tzst": Format("tar.zst", "archive"),
+        "zst": Format("zst", "archive"), "br": Format("br", "archive"),
         "7z": Formats.SEVEN_Z, "rar": Formats.RAR,
     }
 
@@ -129,6 +134,9 @@ class HeaderDetector:
             return Format("svg", "image")
         if stripped.startswith(b"<!doctype html") or stripped.startswith(b"<html"):
             return Format("html", "document")
+        # 带 XML 声明的数据文件；SVG 已在上面优先拦走
+        if stripped.startswith(b"<?xml"):
+            return Format("xml", "data")
 
         # 字幕：VTT / ASS 有稳定头，SRT 用时间轴箭头兜底
         if stripped.startswith(b"webvtt"):
@@ -213,6 +221,11 @@ class HeaderDetector:
             return self._detect_zip_family(path)
 
         # 归档容器
+        if head[:4] == b"\x28\xb5\x2f\xfd":
+            suffix = path.suffix.lower()
+            return Format("tar.zst" if suffix in (".zst", ".tzst")
+                          and path.name.lower().endswith((".tar.zst", ".tzst"))
+                          else "zst", "archive")
         if head[:2] == b"\x1f\x8b":
             return (Formats.TAR_GZ if self._compressed_is_tar(path, "gz")
                     else Format("gz", "archive"))

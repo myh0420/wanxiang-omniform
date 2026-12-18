@@ -15,9 +15,9 @@ _OUTPUT_DIR_OVERRIDE: ContextVar[Path | None] = ContextVar(
     "omniform_output_dir_override", default=None
 )
 
-_ARCHIVE_SUFFIXES = (".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".txz",
+_ARCHIVE_SUFFIXES = (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tgz", ".txz",
                      ".zip", ".7z", ".rar", ".tar",
-                     ".gz", ".xz", ".bz2")
+                     ".gz", ".xz", ".bz2", ".zst", ".br")
 
 
 def _archive_stem(name: str) -> str:
@@ -140,7 +140,7 @@ class OutputStorage:
         directory.mkdir(parents=True, exist_ok=True)
         if name:
             stem = name
-        elif target_ext.lower() in ("tar.gz", "tar.xz", "tar.bz2"):
+        elif target_ext.lower() in ("tar.gz", "tar.xz", "tar.bz2", "tar.zst"):
             stem = _archive_stem(source.name) or source.stem
         else:
             stem = source.stem

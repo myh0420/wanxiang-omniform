@@ -36,6 +36,7 @@ TAR_MODES = {"tar": "w", "tar.gz": "w:gz", "tar.xz": "w:xz",
              "tar.bz2": "w:bz2"}
 SEVENZ_MAGIC = b"7z\xbc\xaf\x27\x1c"
 RAR_MAGIC = b"Rar!"
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 ZIP_AES_METHOD = 99   # ZIP 规范里 AES 加密条目的压缩方式标记
 
 # 解压体积与条目上限：防止压缩炸弹把磁盘写满（可用环境变量调整）
@@ -70,6 +71,40 @@ def _pyzipper():
             "创建加密 ZIP 需要 pyzipper，请先运行 安装依赖.bat / install.sh。"
         ) from exc
     return pyzipper
+
+
+def _zstd():
+    """按需导入 Zstandard：Python 3.14+ 标准库，旧版本给出可读提示。"""
+    try:
+        from compression import zstd
+    except ImportError as exc:  # pragma: no cover - 3.13 及以下
+        raise _ArchiveProblem(
+            "当前 Python 版本没有内置 Zstandard；请升级到 Python 3.14+，"
+            "或先使用 tar.gz / 7z。"
+        ) from exc
+    return zstd
+
+
+def _brotli():
+    """按需导入 brotli：py7zr 已作为传递依赖安装，缺失时只影响 .br。"""
+    try:
+        import brotli
+    except ImportError as exc:  # pragma: no cover
+        raise _ArchiveProblem(
+            "缺少 Brotli 支持库 brotli，请先运行 安装依赖.bat / install.sh。"
+        ) from exc
+    return brotli
+
+
+def _zstd_is_tar(path: Path) -> bool:
+    """解压前 512 字节，看里面是不是 tar（扩展名被改成 .zst 也能认）。"""
+    zstd = _zstd()
+    try:
+        with zstd.open(path, "rb") as f:
+            head = f.read(512)
+    except Exception:
+        return False
+    return len(head) > 262 and head[257:262] == b"ustar"
 
 
 def _find_unrar() -> Path | None:
@@ -208,7 +243,9 @@ class ArchiveEngine:
             n = self._write_7z(job, preset, output, password)
         elif ext in TAR_MODES:
             n = self._write_tar(job, preset, output, ext)
-        elif ext in ("gz", "xz", "bz2"):
+        elif ext == "tar.zst":
+            n = self._write_tar_zst(job, preset, output)
+        elif ext in ("gz", "xz", "bz2", "zst", "br"):
             n = self._write_stream(job, preset, output, ext)
         else:
             return Result.failure(f"不支持输出为 {ext} 的压缩格式")
@@ -279,29 +316,55 @@ class ArchiveEngine:
 
     def _write_stream(self, job: Job, preset: dict, output: Path,
                       ext: str) -> int:
-        """单文件流压缩：gz / xz / bz2。
+        """单文件流压缩：gz / xz / bz2 / zst / br。
 
         这不是“归档”，不能装多个文件或目录；多文件请用 tar.gz / tar.bz2 /
-        zip / 7z。保留原文件名做前缀，输出如 报告.txt.gz。
+        tar.zst / zip / 7z。保留原文件名做前缀，输出如 报告.txt.zst。
         """
         if len(job.sources) != 1:
             raise _ArchiveProblem(
-                f"{ext} 只能压缩单个文件；多个文件请选择 tar.gz、tar.bz2、zip 或 7z。"
+                f"{ext} 只能压缩单个文件；多个文件请选择 tar.gz、tar.bz2、"
+                "tar.zst、zip 或 7z。"
             )
         src = Path(job.sources[0])
         if not src.is_file():
             raise _ArchiveProblem(
-                f"{ext} 只能压缩单个文件；文件夹请选择 tar.gz、tar.bz2、zip 或 7z。"
+                f"{ext} 只能压缩单个文件；文件夹请选择 tar.gz、tar.bz2、"
+                "tar.zst、zip 或 7z。"
             )
 
         level = max(0, min(9, int(preset.get("compress_level", 6))))
         total = max(1, src.stat().st_size)
         done = 0
         try:
+            if ext == "br":
+                brotli = _brotli()
+                comp = brotli.Compressor(quality=max(0, min(11, level + 2)))
+                with open(output, "wb") as writer, open(src, "rb") as reader:
+                    while True:
+                        chunk = reader.read(1 << 20)
+                        if not chunk:
+                            break
+                        writer.write(comp.process(chunk))
+                        done += len(chunk)
+                        self._tick(job, done, total)
+                    writer.write(comp.finish())
+                return 1
+
             if ext == "gz":
                 writer = gzip.open(output, "wb", compresslevel=level)
             elif ext == "xz":
                 writer = lzma.open(output, "wb", preset=level)
+            elif ext == "zst":
+                zstd = _zstd()
+                if src.stat().st_size == 0:
+                    # zstd.open 对空输入不会写出帧，单独写一个合法空帧
+                    output.write_bytes(zstd.compress(b""))
+                    self._tick(job, 1, 1)
+                    return 1
+                writer = zstd.open(
+                    output, "wb", level=max(1, min(19, level + 3))
+                )
             else:
                 writer = bz2.open(output, "wb", compresslevel=max(1, level))
             with writer, open(src, "rb") as reader:
@@ -317,10 +380,9 @@ class ArchiveEngine:
             raise
         return 1
 
-    def _write_tar(self, job: Job, preset: dict, output: Path, ext: str) -> int:
+    def _tar_items(self, job: Job, preset: dict) -> tuple[list[tuple[Path, str]], int]:
         rel_map = preset.get("relative_paths") or {}
         unique = _unique_namer()
-
         items: list[tuple[Path, str]] = []
         count = 0
         for src in job.sources:
@@ -334,13 +396,31 @@ class ArchiveEngine:
             elif src.exists():
                 items.append((src, unique(rel_map.get(str(src)) or src.name)))
                 count += 1
+        return items, count
 
+    def _write_tar(self, job: Job, preset: dict, output: Path, ext: str) -> int:
+        items, count = self._tar_items(job, preset)
         total = len(items)
         with tarfile.open(output, TAR_MODES[ext], format=tarfile.PAX_FORMAT) as tf:
             for i, (path, arc) in enumerate(items, 1):
                 # recursive=False：逐条加入，进度才能按条目推进
                 tf.add(path, arcname=arc, recursive=False)
                 self._tick(job, i, total)
+        return count
+
+    def _write_tar_zst(self, job: Job, preset: dict, output: Path) -> int:
+        """tar.zst：tar 流直接写进 Zstandard 压缩流，不落中间 tar 文件。"""
+        zstd = _zstd()
+        items, count = self._tar_items(job, preset)
+        total = len(items)
+        level = max(0, min(9, int(preset.get("compress_level", 6))))
+        with zstd.open(output, "wb", level=max(1, min(19, level + 3))) as zw:
+            # w| 是流式 tar，不要求底层文件可 seek
+            with tarfile.open(fileobj=zw, mode="w|",
+                              format=tarfile.PAX_FORMAT) as tf:
+                for i, (path, arc) in enumerate(items, 1):
+                    tf.add(path, arcname=arc, recursive=False)
+                    self._tick(job, i, total)
         return count
 
     def _write_7z(self, job: Job, preset: dict, output: Path,
@@ -412,6 +492,16 @@ class ArchiveEngine:
         elif tarfile.is_tarfile(src):
             strip_root = self._should_strip(self._tar_names(src, strip_meta))
             count = self._extract_tar(job, src, output, strip_meta, strip_root)
+        elif magic[:4] == ZSTD_MAGIC:
+            if src.name.lower().endswith(".tar.zst") or _zstd_is_tar(src):
+                names = self._zstd_tar_names(src, strip_meta)
+                strip_root = self._should_strip(names)
+                count = self._extract_tar_zst(job, src, output, strip_meta,
+                                              strip_root)
+            else:
+                count = self._extract_stream(job, src, output, "zst")
+        elif src.suffix.lower() == ".br":
+            count = self._extract_stream(job, src, output, "br")
         elif magic[:2] == b"\x1f\x8b":
             count = self._extract_stream(job, src, output, "gz")
         elif magic[:6] == b"\xfd7zXZ\x00":
@@ -421,16 +511,16 @@ class ArchiveEngine:
         else:
             return Result.failure(
                 "无法识别的压缩包格式（支持 ZIP / 7Z / RAR / TAR / TAR.GZ / "
-                "TAR.XZ / GZ / XZ / BZ2）。"
+                "TAR.XZ / TAR.BZ2 / TAR.ZST / GZ / XZ / BZ2 / ZST / BR）。"
             )
         if count == 0:
             return Result.failure("压缩包内没有可解压的文件。")
         return Result.success(output)
 
     def _extract_stream(self, job: Job, src: Path, dest: Path, kind: str) -> int:
-        """单文件流压缩包（.gz / .xz / .bz2，非 tar 封装）：解成同名文件。"""
+        """单文件流压缩包（.gz / .xz / .bz2 / .zst / .br）：解成同名文件。"""
         name = src.name
-        for suffix in (".gz", ".xz", ".bz2"):
+        for suffix in (".gz", ".xz", ".bz2", ".zst", ".br"):
             if name.lower().endswith(suffix):
                 name = name[: -len(suffix)]
                 break
@@ -446,6 +536,22 @@ class ArchiveEngine:
                 i += 1
 
         total = src.stat().st_size or 1
+        if kind == "br":
+            brotli = _brotli()
+            dec = brotli.Decompressor()
+            with open(src, "rb") as raw, open(target, "wb") as wf:
+                while True:
+                    chunk = raw.read(1 << 20)
+                    if not chunk:
+                        break
+                    out = dec.process(chunk)
+                    if out:
+                        wf.write(out)
+                if not dec.is_finished():
+                    raise _ArchiveProblem("Brotli 数据不完整，解压失败。")
+            job.progress = 0.98
+            return 1
+
         with open(src, "rb") as raw:
             counter = _CountingReader(
                 raw, total, lambda p: setattr(job, "progress", round(p, 3))
@@ -455,6 +561,9 @@ class ArchiveEngine:
                 reader = gzip.GzipFile(fileobj=counter, mode="rb")
             elif kind == "xz":
                 reader = lzma.LZMAFile(counter, "rb")
+            elif kind == "zst":
+                zstd = _zstd()
+                reader = zstd.open(counter, "rb")
             else:
                 reader = bz2.BZ2File(counter, "rb")
             with reader as rf, open(target, "wb") as wf:
@@ -622,6 +731,32 @@ class ArchiveEngine:
                     out.append(parts)
         return out
 
+    def _zstd_tar_names(self, src: Path, strip_meta: bool) -> list[list[str]]:
+        zstd = _zstd()
+        out: list[list[str]] = []
+        entries = 0
+        total = 0
+        with zstd.open(src, "rb") as zf:
+            with tarfile.open(fileobj=zf, mode="r|") as tf:
+                for member in tf:
+                    entries += 1
+                    if entries > MAX_EXTRACT_ENTRIES:
+                        raise _ArchiveProblem(
+                            f"压缩包条目超过上限 {MAX_EXTRACT_ENTRIES} 个，已中止。"
+                        )
+                    total += max(0, member.size)
+                    if total > MAX_EXTRACT_BYTES:
+                        raise _ArchiveProblem(
+                            f"解压体积超过上限 {MAX_EXTRACT_MB} MB，"
+                            "已中止（疑似压缩炸弹）。"
+                        )
+                    if strip_meta and is_macos_junk(member.name):
+                        continue
+                    parts = safe_parts(member.name)
+                    if parts:
+                        out.append(parts)
+        return out
+
     @staticmethod
     def _should_strip(names: list[list[str]]) -> bool:
         """压缩包只有一个顶层目录时，解压时剥掉它（避免 包/同名/ 双层嵌套）。"""
@@ -756,6 +891,63 @@ class ArchiveEngine:
                     if os.name != "nt" and member.mode:
                         os.chmod(target, member.mode & 0o777)
                     count += 1
+        return count
+
+    def _extract_tar_zst(self, job: Job, src: Path, dest: Path,
+                         strip_meta: bool, strip_root: bool) -> int:
+        """流式解压 tar.zst：Zstandard 解压 + tar 顺序读取，不回填中间 tar。"""
+        zstd = _zstd()
+        count = 0
+        entries = 0
+        written = 0
+        dest_root = dest.resolve()
+        with zstd.open(src, "rb") as zf:
+            with tarfile.open(fileobj=zf, mode="r|") as tf:
+                for member in tf:
+                    entries += 1
+                    if entries > MAX_EXTRACT_ENTRIES:
+                        raise _ArchiveProblem(
+                            f"压缩包条目超过上限 {MAX_EXTRACT_ENTRIES} 个，已中止。"
+                        )
+                    name = member.name
+                    if strip_meta and is_macos_junk(name):
+                        continue
+                    parts = safe_parts(name)
+                    if parts is None:
+                        print(f"[安全] 跳过可疑路径条目：{name}", file=sys.stderr)
+                        continue
+                    if strip_root:
+                        if len(parts) <= 1:
+                            continue
+                        parts = parts[1:]
+                    target = dest.joinpath(*parts)
+                    if not self._inside(dest_root, target):
+                        continue
+                    if member.isdir():
+                        target.mkdir(parents=True, exist_ok=True)
+                    elif member.issym():
+                        self._restore_symlink(dest_root, target, member.linkname)
+                    elif member.isfile():
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        f = tf.extractfile(member)
+                        if f is None:
+                            continue
+                        with f, open(target, "wb") as wf:
+                            while True:
+                                chunk = f.read(1 << 20)
+                                if not chunk:
+                                    break
+                                written += len(chunk)
+                                if written > MAX_EXTRACT_BYTES:
+                                    raise _ArchiveProblem(
+                                        f"解压体积超过上限 {MAX_EXTRACT_MB} MB，"
+                                        "已中止（疑似压缩炸弹）。"
+                                    )
+                                wf.write(chunk)
+                        if os.name != "nt" and member.mode:
+                            os.chmod(target, member.mode & 0o777)
+                        count += 1
+                    job.progress = min(0.9, 0.2 + entries * 0.001)
         return count
 
     @staticmethod

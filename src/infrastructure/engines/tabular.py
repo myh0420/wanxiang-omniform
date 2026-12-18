@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime, time
+from html.parser import HTMLParser
 from pathlib import Path
 
 from domain.model import Job, Result
@@ -182,6 +183,98 @@ def _read_jsonl(text: str) -> Table:
         except json.JSONDecodeError as exc:
             raise ValueError(f"JSONL 第 {i} 行解析失败：{exc.msg}") from exc
     return _table_from_json(items)
+
+
+class _TableHTMLParser(HTMLParser):
+    """只抽第一张表：单元格文本、colspan 展开，忽略表格内的嵌套结构。"""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.depth = 0
+        self.done = False
+        self.rows: list[list[str]] = []
+        self.row: list[str] | None = None
+        self.cell: list[str] | None = None
+        self.colspan = 1
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if self.done:
+            return
+        tag = tag.lower()
+        if tag == "table":
+            self.depth += 1
+            return
+        if self.depth != 1:
+            return
+        if tag == "tr":
+            self.row = []
+        elif tag in ("td", "th") and self.row is not None:
+            self.cell = []
+            try:
+                self.colspan = max(1, int(dict(attrs).get("colspan") or 1))
+            except (TypeError, ValueError):
+                self.colspan = 1
+        elif tag == "br" and self.cell is not None:
+            self.cell.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if self.cell is not None and not self.done:
+            self.cell.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.done:
+            return
+        tag = tag.lower()
+        if tag == "table":
+            self.depth -= 1
+            if self.depth == 0:
+                self.done = True
+            return
+        if self.depth != 1:
+            return
+        if tag in ("td", "th") and self.cell is not None:
+            text = "".join(self.cell).strip()
+            if self.row is not None:
+                self.row.append(text)
+                self.row.extend([""] * (self.colspan - 1))
+            self.cell = None
+            self.colspan = 1
+        elif tag == "tr" and self.row is not None:
+            if any(v.strip() for v in self.row):
+                self.rows.append(self.row)
+            self.row = None
+
+
+def _read_html_table(text: str) -> Table:
+    parser = _TableHTMLParser()
+    parser.feed(text)
+    parser.close()
+    if not parser.rows:
+        raise ValueError("HTML 中没有找到可转换的表格（<table>）")
+    width = max(len(r) for r in parser.rows)
+    rows = [r + [""] * (width - len(r)) for r in parser.rows]
+    header = rows[0]
+    body = [[_coerce_cell(v) for v in r] for r in rows[1:]]
+    if not body:
+        raise ValueError("HTML 表格只有表头，没有数据行")
+    return _normalize(header, body)
+
+
+def _coerce_cell(value: str) -> object:
+    """HTML/Markdown 单元格是文本；只有安全数字形态才转数字。"""
+    s = value.strip()
+    if s and _NUM_RE.match(s):
+        return int(s) if "." not in s else float(s)
+    return value
+
+
+def _read_markdown_table(text: str) -> Table:
+    try:
+        import markdown
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError("未安装 markdown，无法读取 Markdown 表格") from exc
+    html = markdown.markdown(text, extensions=["tables"])
+    return _read_html_table(html)
 
 
 def _read_xlsx(path: Path, preset: dict) -> Table:
@@ -623,6 +716,10 @@ class DataEngine:
             return _read_json(text)
         if src_ext in ("jsonl", "ndjson"):
             return _read_jsonl(text)
+        if src_ext == "md":
+            return _read_markdown_table(text)
+        if src_ext == "html":
+            return _read_html_table(text)
         raise ValueError(f"不支持读取 .{src_ext} 文件")
 
     # ---- 写 ----

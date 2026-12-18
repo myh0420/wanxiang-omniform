@@ -64,7 +64,7 @@ fi
 
 echo ""
 echo "  验证依赖是否可导入..."
-if ! "$VPY" -c "import warnings; warnings.filterwarnings('ignore'); import PIL, pillow_heif, webview, pdf2docx, markdown, markdownify, bs4, openpyxl, xlrd, py7zr, rarfile, pyzipper, cryptography; print('  Pillow    ', PIL.__version__); print('  pillow-heif', pillow_heif.__version__); print('  pywebview ', 'OK'); print('  pdf2docx  ', 'OK'); print('  markdown  ', markdown.__version__); print('  markdownify', 'OK'); print('  bs4       ', bs4.__version__); print('  openpyxl  ', openpyxl.__version__); print('  xlrd      ', xlrd.__version__); print('  py7zr     ', py7zr.__version__); print('  rarfile   ', rarfile.__version__); print('  pyzipper  ', pyzipper.__version__); print('  crypto    ', cryptography.__version__)"; then
+if ! "$VPY" -c "import warnings; warnings.filterwarnings('ignore'); import PIL, pillow_heif, webview, pdf2docx, markdown, markdownify, bs4, openpyxl, xlrd, yaml, py7zr, brotli, rarfile, pyzipper, cryptography; print('  Pillow    ', PIL.__version__); print('  pillow-heif', pillow_heif.__version__); print('  pywebview ', 'OK'); print('  pdf2docx  ', 'OK'); print('  markdown  ', markdown.__version__); print('  markdownify', 'OK'); print('  bs4       ', bs4.__version__); print('  openpyxl  ', openpyxl.__version__); print('  xlrd      ', xlrd.__version__); print('  PyYAML    ', yaml.__version__); print('  py7zr     ', py7zr.__version__); print('  Brotli    ', brotli.__version__); print('  rarfile   ', rarfile.__version__); print('  pyzipper  ', pyzipper.__version__); print('  crypto    ', cryptography.__version__)"; then
   echo "  依赖验证失败，安装可能不完整。"
   exit 1
 fi

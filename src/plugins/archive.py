@@ -19,8 +19,9 @@ from domain.ports import Engine
 
 ARCHIVE_OUTPUTS = [Formats.ZIP, Formats.SEVEN_Z, Formats.TAR,
                    Formats.TAR_GZ, Formats.TAR_XZ, Formats.TAR_BZ2,
-                   Formats.GZ, Formats.XZ, Formats.BZ2]
-_STREAM_TARGETS = {"gz", "xz", "bz2"}
+                   Formats.TAR_ZST, Formats.GZ, Formats.XZ, Formats.BZ2,
+                   Formats.ZST, Formats.BR]
+_STREAM_TARGETS = {"gz", "xz", "bz2", "zst", "br"}
 
 
 class ArchiveConverter(BaseConverter):

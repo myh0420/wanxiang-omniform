@@ -34,10 +34,24 @@ beautifulsoup4==4.15.0
 openpyxl==3.1.5
 xlrd==2.0.2
 
+# 结构化配置域：YAML / TOML / INI / properties / XML ↔ JSON（src/infrastructure/engines/structured.py）
+# TOML 用 Python 3.11+ 标准库 tomllib 读，写出为自实现；YAML 用 PyYAML，纯 Python 约 200KB。
+PyYAML==6.0.5
+
+# 结构化配置域：Python 3.10 没有标准库 tomllib，用 tomli 回退（3.11+ 不安装）。
+tomli==2.2.1; python_version < "3.11"
+
 # 压缩归档域：7Z 压缩/解压（src/infrastructure/engines/archive.py）
 # 传递依赖：brotli / pybcj / pyppmd / inflate64 / pycryptodomex / multivolumefile / texttable，
 # 合计约 2.3MB，均提供预编译 wheel。ZIP / TAR 系列仍用标准库，不依赖此包。
 py7zr==1.1.4
+
+# 压缩归档域：Brotli 单文件压缩/解压（.br）。
+# 同时是 py7zr 的传递依赖，这里显式固定，避免上游升级后行为漂移。
+Brotli==1.2.1
+
+# 压缩归档域：Zstandard（.zst / .tar.zst）使用 Python 3.14+ 标准库 compression.zstd，
+# 不引入第三方依赖；3.13 及更早版本执行时给中文提示（目标列表仍列出）。
 
 # 压缩归档域：RAR 只读解压（rarfile，纯 Python，约 30KB）。
 # 解压实际由 UnRAR 后端完成：Windows 已内置 tools/unrar/UnRAR.exe；

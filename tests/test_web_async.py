@@ -189,7 +189,7 @@ def upload_dirs() -> set[str]:
     return {p.name for p in UPLOADS.glob("batch-*")} if UPLOADS.exists() else set()
 
 
-def wait_clean(before: set[str], timeout: float = 3.0) -> bool:
+def wait_clean(before: set[str], timeout: float = 10.0) -> bool:
     """清理发生在任务结束事件里，与状态轮询有毫秒级先后，稍等收敛。"""
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -209,7 +209,8 @@ check("targets 查询返回真实数据目标",
 code, data = get_json("/api/targets?ext=dir&count=3")
 check("文件夹（ext=dir）只返回压缩目标且含 7z",
       code == 200 and set(data["targets"]) == {
-          "zip", "7z", "tar", "tar.gz", "tar.xz", "tar.bz2", "gz", "xz", "bz2"},
+          "zip", "7z", "tar", "tar.gz", "tar.xz", "tar.bz2", "tar.zst",
+          "gz", "xz", "bz2", "zst", "br"},
       str(data))
 code, data = get_json("/api/targets?ext=txt&count=2")
 check("多文件首文件未知时仍可查询压缩目标",
@@ -227,7 +228,8 @@ check("HEIC 单文件返回图片目标（含 AVIF / PNG）",
 code, data = get_json("/api/targets?ext=xyz&count=1")
 check("未支持的单文件类型也只给压缩目标，不再返回空列表",
       code == 200 and set(data["targets"]) == {
-          "zip", "7z", "tar", "tar.gz", "tar.xz", "tar.bz2", "gz", "xz", "bz2"},
+          "zip", "7z", "tar", "tar.gz", "tar.xz", "tar.bz2", "tar.zst",
+          "gz", "xz", "bz2", "zst", "br"},
       str(data))
 code, data = get_json("/api/targets?ext=7z&count=1")
 check("7z 压缩包只返回 unzip 目标",

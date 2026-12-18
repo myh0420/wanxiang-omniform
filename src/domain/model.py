@@ -112,9 +112,12 @@ class Formats:
     TAR_GZ = Format("tar.gz", ARCHIVE)
     TAR_XZ = Format("tar.xz", ARCHIVE)
     TAR_BZ2 = Format("tar.bz2", ARCHIVE)
+    TAR_ZST = Format("tar.zst", ARCHIVE)
     GZ = Format("gz", ARCHIVE)
     XZ = Format("xz", ARCHIVE)
     BZ2 = Format("bz2", ARCHIVE)
+    ZST = Format("zst", ARCHIVE)
+    BR = Format("br", ARCHIVE)
     # 解压到文件夹（伪目标格式，仅压缩域使用）
     UNZIP = Format("unzip", ARCHIVE)
 
@@ -126,6 +129,11 @@ class Formats:
     XLSX = Format("xlsx", DATA)
     XLS = Format("xls", DATA)
     ODS = Format("ods", DATA)
+    XML = Format("xml", DATA)
+    YAML = Format("yaml", DATA)
+    TOML = Format("toml", DATA)
+    INI = Format("ini", DATA)
+    PROPERTIES = Format("properties", DATA)
 
     @staticmethod
     def of(ext: str, category: str, codec: str | None = None) -> Format:

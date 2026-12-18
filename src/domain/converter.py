@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from .model import Format, Job, Result
+from .model import ARCHIVE, Format, Job, Result
 from .ports import Detector, Engine
 
 
@@ -60,7 +60,10 @@ class BaseConverter:
             if out is None or not out.exists():
                 return Result.failure("转换产物为空，请检查源文件。")
             if out.is_file() and out.stat().st_size == 0:
-                return Result.failure("转换产物为空，请检查源文件。")
+                # 单文件压缩流解出的空文件是合法结果；其他空产物仍视为失败
+                if not (job.target_format.ext == "unzip"
+                        and real_src.category == ARCHIVE):
+                    return Result.failure("转换产物为空，请检查源文件。")
 
         return result
 

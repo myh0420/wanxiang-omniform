@@ -20,6 +20,9 @@ _TARGETS = {
     "ods": ["xlsx", "csv", "tsv", "json", "jsonl", "md"],
 }
 
+# 文档里带的表格也能直接落到 xlsx：Markdown 管道表格、HTML <table>
+_TABLE_DOC_SOURCES = {"md": ["xlsx"], "html": ["xlsx"]}
+
 
 class DataConverter(BaseConverter):
     def __init__(self, detector, engine: Engine, storage) -> None:
@@ -30,9 +33,12 @@ class DataConverter(BaseConverter):
         return DATA
 
     def supported_targets(self, src: Format) -> list[Format]:
+        ext = src.ext.lower()
+        if ext in _TABLE_DOC_SOURCES:
+            return [Format(target, DATA) for target in _TABLE_DOC_SOURCES[ext]]
         if src.category != DATA:
             return []
-        return [Format(ext, DATA) for ext in _TARGETS.get(src.ext.lower(), [])]
+        return [Format(ext, DATA) for ext in _TARGETS.get(ext, [])]
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
         output = self.storage.plan_output(

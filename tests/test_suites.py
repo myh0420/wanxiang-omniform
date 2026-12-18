@@ -28,6 +28,8 @@ SUITES = [
     "test_subtitle.py",
     "test_text.py",
     "test_image_formats.py",
+    "test_structured.py",
+    "test_archive_modern.py",
     "test_office_archive.py",
     "test_svg.py",
     "test_rar_password.py",
@@ -49,4 +51,11 @@ def test_suite(suite: str) -> None:
         timeout=1800,
     )
     tail = "\n".join((proc.stdout or "").strip().splitlines()[-15:])
+    if proc.returncode != 0:
+        log_dir = ROOT / ".runtime" / "temp" / "suite_logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        (log_dir / f"{suite}.log").write_text(
+            (proc.stdout or "") + "\n--- stderr ---\n" + (proc.stderr or ""),
+            encoding="utf-8",
+        )
     assert proc.returncode == 0, f"{suite} 失败（exit={proc.returncode}）\n{tail}\n{proc.stderr[-2000:]}"

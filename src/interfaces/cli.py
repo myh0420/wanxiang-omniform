@@ -75,7 +75,7 @@ def resolve_target(svc, ext: str, sources: list[Path]) -> Format:
 def _source_ext(path: Path) -> str:
     """规则匹配用扩展名；复合压缩包按 tar.gz 这种整体匹配。"""
     lower = path.name.lower()
-    for suffix in (".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".txz"):
+    for suffix in (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tgz", ".txz"):
         if lower.endswith(suffix):
             return suffix.lstrip(".")
     return path.suffix.lower().lstrip(".")

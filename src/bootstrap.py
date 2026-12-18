@@ -23,6 +23,7 @@ from infrastructure.engines.document import DocumentEngine  # noqa: E402
 from infrastructure.engines.ffmpeg import MediaEngine  # noqa: E402
 from infrastructure.engines.office import OfficeEngine  # noqa: E402
 from infrastructure.engines.pillow import PillowEngine  # noqa: E402
+from infrastructure.engines.structured import StructuredEngine  # noqa: E402
 from infrastructure.engines.subtitle import SubtitleEngine  # noqa: E402
 from infrastructure.engines.svg import SvgEngine  # noqa: E402
 from infrastructure.engines.tabular import DataEngine  # noqa: E402
@@ -35,6 +36,7 @@ from plugins.document import DocumentConverter  # noqa: E402
 from plugins.image import ImageConverter  # noqa: E402
 from plugins.media import MediaConverter  # noqa: E402
 from plugins.office import OfficeConverter  # noqa: E402
+from plugins.structured import StructuredConverter  # noqa: E402
 from plugins.subtitle import SubtitleConverter  # noqa: E402
 from plugins.svg import SvgConverter  # noqa: E402
 from plugins.text import TextConverter  # noqa: E402
@@ -96,6 +98,10 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
     # 数据表格域：CSV/TSV/JSON/JSONL/XLSX/XLS/ODS（标准库 + openpyxl + xlrd）
     data_engine = DataEngine()
     registry.register(DataConverter(detector, data_engine, storage))
+
+    # 结构化配置域：XML/YAML/TOML/INI/properties ↔ JSON
+    structured_engine = StructuredEngine()
+    registry.register(StructuredConverter(detector, structured_engine, storage))
 
     return ConversionService(detector, registry, bus, max_jobs=max_jobs,
                              storage=storage, max_hops=max_hops,

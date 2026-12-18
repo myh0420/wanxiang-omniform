@@ -11,16 +11,21 @@ const state = {
 };
 
 const ARCHIVE_OUTPUTS = ['zip', '7z', 'tar', 'tar.gz', 'tar.xz', 'tar.bz2',
-                         'gz', 'xz', 'bz2'];
+                         'tar.zst', 'gz', 'xz', 'bz2', 'zst', 'br'];
 const VIDEO_TARGETS = ['mp4', 'mkv', 'webm', 'mov',
-                       'avi', 'wmv', 'flv', 'ts', 'mpg', 'mpeg', '3gp', 'm4v'];
+                       'avi', 'wmv', 'flv', 'ts', 'mpg', 'mpeg', '3gp', 'm4v',
+                       'ogv', 'vob', 'asf', 'mxf', 'm2ts', '3g2'];
 const AUDIO_TARGETS = ['mp3', 'wav', 'flac', 'm4a', 'ogg',
-                       'aac', 'opus', 'wma', 'aiff'];
+                       'aac', 'opus', 'wma', 'aiff',
+                       'mka', 'amr', 'ac3', 'eac3', 'dts', 'wv'];
 const MEDIA_TARGETS = [...VIDEO_TARGETS, ...AUDIO_TARGETS, 'gif'];
-const IMAGE_TARGETS = ['png', 'jpg', 'webp', 'tiff', 'bmp', 'heic', 'avif'];
+const IMAGE_TARGETS = ['png', 'jpg', 'webp', 'tiff', 'bmp', 'heic', 'avif',
+                       'tga', 'ppm', 'pgm', 'pcx', 'jp2', 'dds'];
 const MEDIA_ORDER = ['mp4', 'mkv', 'webm', 'mov', 'avi', 'wmv', 'flv', 'ts',
                      'mpg', 'mpeg', '3gp', 'm4v',
-                     'mp3', 'wav', 'flac', 'm4a', 'ogg', 'aac', 'opus', 'wma', 'aiff'];
+                     'ogv', 'vob', 'asf', 'mxf', 'm2ts', '3g2',
+                     'mp3', 'wav', 'flac', 'm4a', 'ogg', 'aac', 'opus', 'wma',
+                     'aiff', 'mka', 'amr', 'ac3', 'eac3', 'dts', 'wv'];
 const TARGET_LABELS = {
   unzip: { zh: '解压到文件夹', en: 'Extract to folder' },
   'pdf-split': { zh: '每页拆分 PDF', en: 'Split into pages' },
@@ -40,11 +45,22 @@ const TARGET_LABELS = {
   xz: { zh: 'XZ 压缩', en: 'XZ' },
   bz2: { zh: 'Bzip2 压缩', en: 'Bzip2' },
   'tar.bz2': { zh: 'TAR.BZ2 压缩', en: 'TAR.BZ2' },
+  'tar.zst': { zh: 'TAR.ZST 压缩', en: 'TAR.ZST' },
+  zst: { zh: 'Zstandard 压缩', en: 'Zstandard' },
+  br: { zh: 'Brotli 压缩', en: 'Brotli' },
+  yaml: { zh: 'YAML', en: 'YAML' },
+  yml: { zh: 'YAML', en: 'YAML' },
+  toml: { zh: 'TOML', en: 'TOML' },
+  ini: { zh: 'INI 配置', en: 'INI' },
+  cfg: { zh: 'INI 配置', en: 'INI' },
+  properties: { zh: 'Properties 配置', en: 'Properties' },
+  xml: { zh: 'XML', en: 'XML' },
 };
 
 // 合并类任务：多文件要一起提交，不能拆成每文件一个任务
 const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'tiff', 'tif',
-                    'bmp', 'heic', 'heif', 'avif', 'ico'];
+                    'bmp', 'heic', 'heif', 'avif', 'ico',
+                    'tga', 'ppm', 'pgm', 'pnm', 'pcx', 'jp2', 'j2k', 'dds'];
 const isImageEntry = (e) => IMAGE_EXTS.includes(
   (e.file.name.split('.').pop() || '').toLowerCase());
 const t = (k) => (window.t ? window.t(k) : k);
