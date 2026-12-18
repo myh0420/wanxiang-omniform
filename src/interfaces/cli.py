@@ -28,6 +28,7 @@ from paths import BASE_ROOT  # noqa: E402
 
 _PSEUDO_CATEGORY = {
     "pdf-merge": "document",
+    "pdf-insert": "document",
     "pdf-pages": "document",
     "pdf-rotate": "document",
     "pdf-compress": "document",
@@ -368,6 +369,8 @@ def cmd_convert(args) -> None:
         preset["crop"] = args.crop
     if getattr(args, "watermark", None):
         preset["watermark"] = args.watermark
+    if getattr(args, "at", None) is not None:
+        preset["at"] = args.at
     if getattr(args, "sheet", None):
         preset["sheet"] = args.sheet
     if getattr(args, "password", None):
@@ -377,8 +380,8 @@ def cmd_convert(args) -> None:
         job_ids = [svc.convert(
             sources if ext != "unzip" else [sources[0]], target, preset=preset
         )]
-    elif ext == "pdf-merge":
-        # PDF 合并：全部源文件一次性交给同一个任务
+    elif ext in ("pdf-merge", "pdf-insert"):
+        # PDF 合并 / 插入：全部源文件一次性交给同一个任务
         job_ids = [svc.convert(sources, target, preset=preset)]
     elif ext == "pdf" and len(sources) > 1 and all(
         svc.detector.detect(s).category == "image" for s in sources
@@ -450,6 +453,10 @@ def main() -> None:
     p_conv.add_argument(
         "--watermark", default=None,
         help="pdf-watermark 目标：水印文字，叠加在每页中央",
+    )
+    p_conv.add_argument(
+        "--at", type=int, default=None,
+        help="pdf-insert 目标：插入位置，0 表示最前，N 表示第 N 页之后，省略则追加到末尾",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

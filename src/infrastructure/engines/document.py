@@ -178,6 +178,10 @@ class DocumentEngine:
                 return self._split_pdf(job, Path(src), Path(output), target_ext)
             if target_ext == "pdf-merge":
                 return self._merge_pdfs(job, Path(output))
+            if target_ext == "pdf-insert":
+                return self._insert_pdf_pages(
+                    job, Path(output), preset.get("at")
+                )
             if target_ext == "pdf-range":
                 return self._extract_pdf_pages(
                     job, Path(src), Path(output), preset.get("pages")
@@ -338,6 +342,76 @@ class DocumentEngine:
         if not pages:
             return [], "没有解析到有效页码。"
         return pages, None
+
+    def _insert_pdf_pages(self, job: Job, output: Path, at) -> Result:
+        """把后续 PDF 的全部页面插入到第一份 PDF 的指定位置。
+
+        at=0 表示插到最前，at=N 表示插到第 N 页之后，留空表示追加到末尾。
+        """
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 插入页面需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        sources = [Path(p) for p in (getattr(job, "sources", None) or
+                                     [job.primary_source])]
+        if len(sources) < 2:
+            return Result.failure("PDF 插入页面至少需要 2 个 PDF：第一份是底稿，其余是要插入的内容。")
+
+        base = fitz.open(str(sources[0]))
+        try:
+            if base.needs_pass:
+                return Result.failure(f"{sources[0].name} 已加密，请先解密后再插入页面。")
+            total = base.page_count
+            if total == 0:
+                return Result.failure(f"{sources[0].name} 没有可作为底稿的页面。")
+
+            raw = str(at if at is not None else "").strip()
+            if not raw:
+                position = total
+            else:
+                try:
+                    position = int(raw)
+                except (TypeError, ValueError):
+                    return Result.failure("插入位置必须是整数：0 表示最前，N 表示第 N 页之后。")
+                if position < 0 or position > total:
+                    return Result.failure(
+                        f"插入位置超出范围：{position}（底稿共 {total} 页，可填 0–{total}）。"
+                    )
+
+            merged = fitz.open()
+            try:
+                if position > 0:
+                    merged.insert_pdf(base, from_page=0, to_page=position - 1)
+                for i, path in enumerate(sources[1:]):
+                    try:
+                        part = fitz.open(str(path))
+                    except Exception as exc:
+                        return Result.failure(f"打开 {path.name} 失败：{exc}")
+                    try:
+                        if part.needs_pass:
+                            return Result.failure(
+                                f"{path.name} 已加密，请先解密后再插入页面。"
+                            )
+                        if part.page_count == 0:
+                            return Result.failure(f"{path.name} 没有可插入的页面。")
+                        merged.insert_pdf(part)
+                    finally:
+                        part.close()
+                    job.progress = (i + 1) / max(1, len(sources) - 1)
+                if position < total:
+                    merged.insert_pdf(base, from_page=position, to_page=total - 1)
+                merged.save(str(output), garbage=3, deflate=True)
+            finally:
+                merged.close()
+        finally:
+            base.close()
+        return Result.success(output)
 
     def _extract_pdf_pages(self, job: Job, src: Path, output: Path,
                            spec) -> Result:

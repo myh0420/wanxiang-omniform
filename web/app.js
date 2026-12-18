@@ -31,6 +31,7 @@ const TARGET_LABELS = {
   'pdf-split': { zh: '每页拆分 PDF', en: 'Split into pages' },
   'pdf-pages': { zh: '每页转 PNG', en: 'Pages to PNG' },
   'pdf-merge': { zh: '合并为一个 PDF', en: 'Merge into one PDF' },
+  'pdf-insert': { zh: '插入其他 PDF 页面', en: 'Insert PDF pages' },
   'pdf-range': { zh: '提取页码范围', en: 'Extract page range' },
   'pdf-delete': { zh: '删除指定页', en: 'Delete pages' },
   'pdf-reorder': { zh: '按新页序重排', en: 'Reorder pages' },
@@ -248,6 +249,8 @@ function selectTarget(target) {
   if (target !== 'pdf-crop') $('cropMargins').value = '';
   $('watermarkRow').hidden = target !== 'pdf-watermark';
   if (target !== 'pdf-watermark') $('watermarkText').value = '';
+  $('insertRow').hidden = target !== 'pdf-insert';
+  if (target !== 'pdf-insert') $('insertAt').value = '';
   if (!MEDIA_TARGETS.includes(target)) {
     $('trimStart').value = '';
     $('trimEnd').value = '';
@@ -371,6 +374,7 @@ function capturePayload(entries, target) {
       pages: $('pageRange') && $('pageRange').value.trim(),
       crop: $('cropMargins') && $('cropMargins').value.trim(),
       watermark: $('watermarkText') && $('watermarkText').value.trim(),
+      at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
       password: ($('password') && $('password').value) || '',
@@ -400,6 +404,7 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.rotate) form.append('rotate', payload.fields.rotate);
     if (payload.fields.crop) form.append('crop', payload.fields.crop);
     if (payload.fields.watermark) form.append('watermark', payload.fields.watermark);
+    if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     const res = await fetch('/api/convert', { method: 'POST', body: form });
     const data = await res.json();

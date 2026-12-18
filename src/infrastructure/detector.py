@@ -89,6 +89,7 @@ class HeaderDetector:
         "pdf-split": Format("pdf-split", "document"),
         "pdf-pages": Format("pdf-pages", "document"),
         "pdf-merge": Format("pdf-merge", "document"),   # 伪目标：合并 PDF
+        "pdf-insert": Format("pdf-insert", "document"), # 伪目标：插入 PDF 页面
         "pdf-range": Format("pdf-range", "document"),   # 伪目标：按页码提取
         "pdf-delete": Format("pdf-delete", "document"), # 伪目标：删除指定页
         "pdf-reorder": Format("pdf-reorder", "document"), # 伪目标：按新页序重排

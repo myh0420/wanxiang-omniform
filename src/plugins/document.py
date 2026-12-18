@@ -26,6 +26,7 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-split", DOCUMENT),   # 每页拆成独立 PDF
                     Format("pdf-pages", DOCUMENT),   # 每页导出 PNG
                     Format("pdf-merge", DOCUMENT),   # 多份 PDF 合并为一份
+                    Format("pdf-insert", DOCUMENT),  # 把后续 PDF 页面插入底稿
                     Format("pdf-range", DOCUMENT),   # 提取指定页码为新 PDF
                     Format("pdf-delete", DOCUMENT),  # 删除指定页码
                     Format("pdf-reorder", DOCUMENT), # 按新页序重排
@@ -53,6 +54,11 @@ class DocumentConverter(BaseConverter):
             output = self.storage.plan_output(
                 job.primary_source, "pdf",
                 name=f"{job.primary_source.stem}-合并",
+            )
+        elif target_ext == "pdf-insert":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf",
+                name=f"{job.primary_source.stem}-插入",
             )
         elif target_ext == "pdf-range":
             output = self.storage.plan_output(

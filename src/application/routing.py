@@ -17,7 +17,7 @@ from .registry import ConverterRegistry
 
 # 这些是"伪目标"：产物是目录或需要特殊参数，不能作为中转站
 _PSEUDO = {
-    "unzip", "pdf-split", "pdf-pages", "pdf-merge",
+    "unzip", "pdf-split", "pdf-pages", "pdf-merge", "pdf-insert",
     "pdf-range", "pdf-rotate", "pdf-images", "pdf-compress",
     "pdf-delete", "pdf-reorder",
     "pdf-decrypt", "pdf-crop", "pdf-watermark",
@@ -28,6 +28,7 @@ _PSEUDO_LABELS = {
     "pdf-split": "每页拆分 PDF",
     "pdf-pages": "每页转 PNG",
     "pdf-merge": "合并 PDF",
+    "pdf-insert": "插入 PDF 页面",
     "pdf-range": "提取页码范围",
     "pdf-delete": "删除指定页",
     "pdf-reorder": "按新页序重排",

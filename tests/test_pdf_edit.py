@@ -55,12 +55,19 @@ def run_convert(path: Path, target: str, preset: dict | None = None):
     return svc.status(jid)
 
 
-def make_pdf(path: Path, pages: int = 4) -> None:
+def run_convert_many(paths: list[Path], target: str,
+                     preset: dict | None = None):
+    jid = svc.convert(paths, Format(target, DOCUMENT), preset=preset or {})
+    svc.wait_all()
+    return svc.status(jid)
+
+
+def make_pdf(path: Path, pages: int = 4, prefix: str = "PAGE") -> None:
     doc = fitz.open()
     try:
         for i in range(1, pages + 1):
             page = doc.new_page(width=300, height=200)
-            page.insert_text((40, 80), f"PAGE-{i}", fontsize=24)
+            page.insert_text((40, 80), f"{prefix}-{i}", fontsize=24)
         doc.save(str(path))
     finally:
         doc.close()
@@ -89,6 +96,7 @@ print("\n=== 1. 目标列表 ===")
 targets = [t.ext for t in svc.targets_for(pdf)]
 check("PDF 可删页", "pdf-delete" in targets, str(targets))
 check("PDF 可重排", "pdf-reorder" in targets, str(targets))
+check("PDF 可插入页面", "pdf-insert" in targets, str(targets))
 check("PDF 可解密", "pdf-decrypt" in targets, str(targets))
 check("PDF 可裁剪", "pdf-crop" in targets, str(targets))
 check("PDF 可加水印", "pdf-watermark" in targets, str(targets))
@@ -284,6 +292,56 @@ check("空水印文字被拒绝",
 job = run_convert(locked, "pdf-watermark", {"watermark": "秘密"})
 check("加密 PDF 加水印前提示先解密",
       job is not None and job.status == "failed" and "先解密" in (job.error or ""),
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+
+print("\n=== 9. PDF 插入其他 PDF 页面 ===")
+extra = TMP / f"{PREFIX}_附页.pdf"
+make_pdf(extra, pages=2, prefix="INS")
+
+job = run_convert_many([pdf, extra], "pdf-insert", {"at": "2"})
+check("插入任务完成", job is not None and job.status == "done",
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+out = job.output if job else None
+check("插入输出名为 -插入.pdf",
+      out is not None and out.name == f"{PREFIX}_四页-插入.pdf", str(out))
+if out and out.is_file():
+    count, texts = pdf_pages(out)
+    check("插入后共 6 页", count == 6, str(count))
+    check("插入到第 2 页之后",
+          texts == ["PAGE-1", "PAGE-2", "INS-1", "INS-2", "PAGE-3", "PAGE-4"],
+          str(texts))
+
+job = run_convert_many([pdf, extra], "pdf-insert", {"at": "0"})
+check("插入最前完成", job is not None and job.status == "done",
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+if job and job.output and job.output.is_file():
+    count, texts = pdf_pages(job.output)
+    check("插入最前页序正确",
+          count == 6 and texts[:2] == ["INS-1", "INS-2"]
+          and texts[2:] == ["PAGE-1", "PAGE-2", "PAGE-3", "PAGE-4"], str(texts))
+
+job = run_convert_many([pdf, extra], "pdf-insert")
+check("留空插入到末尾完成", job is not None and job.status == "done",
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+if job and job.output and job.output.is_file():
+    count, texts = pdf_pages(job.output)
+    check("末尾插入页序正确",
+          count == 6 and texts[-2:] == ["INS-1", "INS-2"]
+          and texts[:4] == ["PAGE-1", "PAGE-2", "PAGE-3", "PAGE-4"], str(texts))
+
+for name, sources, at, keyword in [
+    ("插入位置越界被拒绝", [pdf, extra], "9", "超出范围"),
+    ("插入位置非法被拒绝", [pdf, extra], "x", "必须是整数"),
+    ("只给一个 PDF 时被拒绝", [pdf], None, "至少需要 2 个"),
+]:
+    job = run_convert_many(sources, "pdf-insert",
+                           {"at": at} if at is not None else None)
+    check(name, job is not None and job.status == "failed"
+          and keyword in (job.error or ""),
+          f"{job.status if job else 'no job'} | {job.error if job else ''}")
+job = run_convert_many([pdf, locked], "pdf-insert", {"at": "1"})
+check("加密附页被拒绝",
+      job is not None and job.status == "failed" and "已加密" in (job.error or ""),
       f"{job.status if job else 'no job'} | {job.error if job else ''}")
 
 print(f"\n结果：{passed} 项通过，{failed} 项失败")

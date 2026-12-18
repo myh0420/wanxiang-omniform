@@ -1084,6 +1084,9 @@ class APIHandler(BaseHTTPRequestHandler):
             raw = (fields.get(key) or "").strip()
             if raw:
                 preset[key] = raw                    # PDF 裁剪边距 / 文字水印
+        at = (fields.get("at") or "").strip()
+        if at:
+            preset["at"] = at                        # PDF 插入位置
         if target.category == MEDIA:
             preset["cancel_event"] = threading.Event()   # 供 /api/cancel 置位
         if target.category == ARCHIVE:
@@ -1098,6 +1101,8 @@ class APIHandler(BaseHTTPRequestHandler):
             job_sources = [sources[0]]
             if target.ext == "pdf-merge":
                 job_sources = sources
+            elif target.ext == "pdf-insert":
+                job_sources = sources          # 第一份是底稿，其余插入
             elif target.ext == "pdf":
                 try:
                     if svc.detector.detect(sources[0]).category == "image":

@@ -1070,6 +1070,43 @@ if pdf_blobs:
               mark_path.name == f"{PREFIX}_水印-水印.pdf" and "内部资料" in text,
               mark_path.name)
 
+print("\n=== 23c. PDF 插入其他 PDF 页面 ===")
+code, data = get_json("/api/targets?ext=pdf&count=1")
+check("PDF 目标列表含 pdf-insert",
+      code == 200 and "pdf-insert" in data.get("targets", []), str(data)[:200])
+
+if pdf_blobs:
+    extra_doc = pymupdf.open()
+    try:
+        for i in (1, 2):
+            page = extra_doc.new_page(width=300, height=200)
+            page.insert_text((40, 80), f"WEB-INS-{i}", fontsize=20)
+        extra_blob = extra_doc.tobytes()
+    finally:
+        extra_doc.close()
+
+    code, data = post_convert_files(
+        [(f"{PREFIX}_底稿.pdf", pdf_blobs[0]),
+         (f"{PREFIX}_附页.pdf", extra_blob)],
+        "pdf-insert", extra_fields={"at": "0"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PDF 插入完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        ins_path = OUT / view["output"]
+        doc = pymupdf.open(str(ins_path))
+        try:
+            count = doc.page_count
+            text = doc[0].get_text()
+        finally:
+            doc.close()
+        check("Web 插入产物命名 -插入.pdf 且插到最前",
+              ins_path.name == f"{PREFIX}_底稿-插入.pdf"
+              and count == 3 and "WEB-INS-1" in text,
+              f"{ins_path.name} {count}")
+
 print("\n=== 24. 目标不可达的中文原因 ===")
 if pdf_blobs:
     code, data, _ = post_convert(f"{PREFIX}_不可达.pdf", pdf_blobs[0], "ico")
