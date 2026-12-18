@@ -2,7 +2,7 @@
 
 万般格式，一键万象。
 
-跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / DDS、PSD 只读、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标、SVG → PNG/PDF）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段、视频转动图，视频容器含 AVI/WMV/FLV/TS/MPG/3GP/M4V/OGV/VOB/ASF/MXF/M2TS/3G2，音频含 AAC/Opus/WMA/AIFF/MKA/AMR/AC3/EAC3/DTS/WV）、文档 PDF ↔ docx 双向互转、Office/ODF/RTF/TXT/HTML/MD → PDF、PDF 拆分/逐页转图/合并、PPT/PPTX/ODP 逐页转 PNG/JPG、PDF 与 docx 提取纯文本、PDF 内嵌图片与整页旋转、PDF 删页与页面重排、PDF 无损压缩、docx → 单文件 HTML（样式与图片内联）、Markdown/HTML/TXT 互转（Markdown 可经 HTML 多跳转 PDF/docx）、字幕 SRT/WebVTT/ASS/TTML/SBV/SAMI/LRC 互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX / XLS / ODS，可导出 Markdown 表格，HTML/Markdown 表格可导入 XLSX）、结构化配置互转（JSON ↔ YAML / TOML / INI / properties / XML）、跨平台压缩/解压（ZIP / 7Z / TAR / TAR.BZ2 / TAR.ZST 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 / ZST / BR / LZ4 压缩与解压；加密 ZIP/7Z 创建，加密包支持密码）。
+跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / DDS、PSD 只读、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标、SVG → PNG/PDF）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段、视频转动图，视频容器含 AVI/WMV/FLV/TS/MPG/3GP/M4V/OGV/VOB/ASF/MXF/M2TS/3G2，音频含 AAC/Opus/WMA/AIFF/MKA/AMR/AC3/EAC3/DTS/WV）、文档 PDF ↔ docx 双向互转、Office/ODF/RTF/TXT/HTML/MD → PDF、PDF 拆分/逐页转图/合并、PPT/PPTX/ODP 逐页转 PNG/JPG、PDF 与 docx 提取纯文本、PDF 内嵌图片与整页旋转、PDF 删页/页面重排/解密/裁剪/文字水印、PDF 无损压缩、docx → 单文件 HTML（样式与图片内联）、Markdown/HTML/TXT 互转（Markdown 可经 HTML 多跳转 PDF/docx）、字幕 SRT/WebVTT/ASS/TTML/SBV/SAMI/LRC 互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX / XLS / ODS，可导出 Markdown 表格，HTML/Markdown 表格可导入 XLSX）、结构化配置互转（JSON ↔ YAML / TOML / INI / properties / XML）、跨平台压缩/解压（ZIP / 7Z / TAR / TAR.BZ2 / TAR.ZST 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 / ZST / BR / LZ4 压缩与解压；加密 ZIP/7Z 创建，加密包支持密码）。
 
 依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pywebview（桌面壳）、pdf2docx（PDF→docx）、markdown + markdownify + beautifulsoup4（Markdown/HTML/TXT 互转）、openpyxl + xlrd（表格 xlsx 读写、旧版 xls 读取；ODS 直接解析 content.xml，不需要额外库）、PyYAML（YAML 配置）、py7zr + Brotli + lz4（7Z 与现代压缩）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP 创建/解压）、olefile（旧版 Office 识别）、FFmpeg（音视频）、LibreOffice（Office/SVG → PDF、PPT 逐页转图、docx → HTML、Markdown/HTML → docx）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装；macOS / Linux 用系统包管理器装到 `PATH` 也能被自动识别（1.2.3 起）。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。Office / SVG 转 PDF/PNG 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
 
@@ -187,11 +187,14 @@
 | PDF 页码提取 | PyMuPDF | 按 `1-3,5` 抽页组成新 PDF，顺序按填写顺序、重复页只取一次 |
 | PDF 删页 | PyMuPDF | 按 `2,5-7` 删除指定页，其余页面原序保留，不能删除全部页 |
 | PDF 页面重排 | PyMuPDF | 按 `3,1,2` 重排整份 PDF，必须恰好包含每一页一次 |
+| PDF 解密 | PyMuPDF | 验证打开密码后以无加密方式重写；未加密文件明确提示无需解密 |
+| PDF 裁剪 | PyMuPDF | 按毫米边距裁掉四周，支持单值或「上,右,下,左」四个值 |
+| PDF 文字水印 | PyMuPDF | 每页中央叠加半透明中文水印，自动按页宽缩放字号，不改原内容 |
 | PDF 内嵌图片 | PyMuPDF | 逐页导出页面里的图片，同一图片对象只导出一份 |
 | PDF 页面旋转 | PyMuPDF | 顺时针 90 / 180 / 270，在原页面旋转角上累加 |
 | PDF 无损压缩 | PyMuPDF | 子集化字体、清理未引用对象与冗余结构、压缩内容流；不降图片分辨率 |
 
-网页/桌面版：拖入 `.pdf` 选 `docx`，或拖入 `.docx` 选 `pdf`；PDF 还可选「每页拆分 PDF」（产物在 `data/output/<文件名>-split/`）、「每页转 PNG」（`<文件名>-pages/`，150 DPI）、「合并为一个 PDF」（一次选多份 PDF，产物 `<第一份文件名>-合并.pdf`）、「提取页码范围」（填 `1-3,5`，产物 `<文件名>-提取.pdf`）、「删除指定页」（填 `2,5-7`，产物 `<文件名>-删页.pdf`）、「按新页序重排」（填 `3,1,2`，产物 `<文件名>-重排.pdf`）、「提取内嵌图片」（产物在 `<文件名>-图片/`）、「旋转 PDF」（选 90 / 180 / 270，产物 `<文件名>-旋转.pdf`）、「压缩 PDF」（产物 `<文件名>-压缩.pdf`）或「提取文本 TXT」。docx 同样可选 `txt` 提取段落与表格文字、`md` 转成 Markdown（标题、列表、表格都保留）或 `html` 导出单文件网页（样式与图片内联，可直接双击打开或贴进公众号/网页）。多张图片一起选中并选 `pdf`，会按选择顺序合成一个多页 PDF。
+网页/桌面版：拖入 `.pdf` 选 `docx`，或拖入 `.docx` 选 `pdf`；PDF 还可选「每页拆分 PDF」（产物在 `data/output/<文件名>-split/`）、「每页转 PNG」（`<文件名>-pages/`，150 DPI）、「合并为一个 PDF」（一次选多份 PDF，产物 `<第一份文件名>-合并.pdf`）、「提取页码范围」（填 `1-3,5`，产物 `<文件名>-提取.pdf`）、「删除指定页」（填 `2,5-7`，产物 `<文件名>-删页.pdf`）、「按新页序重排」（填 `3,1,2`，产物 `<文件名>-重排.pdf`）、「解除密码保护」（填打开密码，产物 `<文件名>-解密.pdf`）、「按边距裁剪」（填 `10` 或 `10,5,10,5` 毫米，产物 `<文件名>-裁剪.pdf`）、「添加文字水印」（填水印文字，产物 `<文件名>-水印.pdf`）、「提取内嵌图片」（产物在 `<文件名>-图片/`）、「旋转 PDF」（选 90 / 180 / 270，产物 `<文件名>-旋转.pdf`）、「压缩 PDF」（产物 `<文件名>-压缩.pdf`）或「提取文本 TXT」。docx 同样可选 `txt` 提取段落与表格文字、`md` 转成 Markdown（标题、列表、表格都保留）或 `html` 导出单文件网页（样式与图片内联，可直接双击打开或贴进公众号/网页）。多张图片一起选中并选 `pdf`，会按选择顺序合成一个多页 PDF。
 
 命令行：
 
@@ -210,6 +213,10 @@
 # 删除指定页 / 按新页序重排整份 PDF
 .venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf pdf-delete --pages 2,5-7
 .venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf pdf-reorder --pages 3,1,2
+# 解除 PDF 密码 / 按毫米边距裁剪 / 加文字水印
+.venv\Scripts\python.exe src\interfaces\cli.py convert 加密.pdf pdf-decrypt --password secret
+.venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf pdf-crop --crop 10,5,10,5
+.venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf pdf-watermark --watermark 内部资料
 # 提取 PDF 页面里的内嵌图片
 .venv\Scripts\python.exe src\interfaces\cli.py convert 图文.pdf pdf-images
 # 整份 PDF 顺时针旋转 90°（可选 90 / 180 / 270）
@@ -226,7 +233,7 @@
 ```
 
 - 文件按魔数识别，不看扩展名（改名的 docx / PDF 也能正确判断真实格式）。
-- PDF 拆分/逐页转图/页码提取/合并/提取文本/提取图片/旋转用 PyMuPDF（pdf2docx 已带），逐页处理并推进进度；加密 PDF 会提示先解除密码，失败不残留半成品目录；旋转会在页面原有 `rotation` 上累加，旋转后文字与链接仍在；压缩为无损重写，只清理未引用对象、子集化字体并压缩内容流，不改变页面内容与图片分辨率，体积未必每次都变小；提取图片按页面对象去重，同一张图在多页复用只导出一次，小于 16×16 的遮罩碎片会跳过；页码提取支持中英文逗号、顿号与空格分隔，区间倒序、0、越界都会给中文提示，重复页只取一次；删页保留其余页面原序，不能删光；页面重排必须恰好包含每一页一次，缺页、重复、越界都会给中文提示，失败不留半成品；扫描件没有文本层时提示需要 OCR，不产出空文件。docx 提取文本按段落顺序，表格逐行用 Tab 分隔；docx 转 Markdown 会按正文顺序输出标题、列表、粗斜体与管道表格，表格内的 `|` 会转义；docx 转 HTML 由 LibreOffice 生成结构与样式，图片和外部 CSS 统一内联为 data URI，产物只有一个 `.html` 文件，不产生附属资源目录。
+- PDF 拆分/逐页转图/页码提取/合并/提取文本/提取图片/旋转用 PyMuPDF（pdf2docx 已带），逐页处理并推进进度；加密 PDF 会提示先解除密码，失败不残留半成品目录；旋转会在页面原有 `rotation` 上累加，旋转后文字与链接仍在；压缩为无损重写，只清理未引用对象、子集化字体并压缩内容流，不改变页面内容与图片分辨率，体积未必每次都变小；提取图片按页面对象去重，同一张图在多页复用只导出一次，小于 16×16 的遮罩碎片会跳过；页码提取支持中英文逗号、顿号与空格分隔，区间倒序、0、越界都会给中文提示，重复页只取一次；删页保留其余页面原序，不能删光；页面重排必须恰好包含每一页一次，缺页、重复、越界都会给中文提示，失败不留半成品；解密会先验证打开密码，未加密文件明确提示无需解密；裁剪边距单位为毫米，单值表示四边相同，四个值按「上,右,下,左」生效，裁剪后页面内容与链接仍在、只是可视区域缩小；水印叠加在每页中央、半透明灰色，字号随页宽自动收缩，不修改原文字层；扫描件没有文本层时提示需要 OCR，不产出空文件。docx 提取文本按段落顺序，表格逐行用 Tab 分隔；docx 转 Markdown 会按正文顺序输出标题、列表、粗斜体与管道表格，表格内的 `|` 会转义；docx 转 HTML 由 LibreOffice 生成结构与样式，图片和外部 CSS 统一内联为 data URI，产物只有一个 `.html` 文件，不产生附属资源目录。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。
@@ -318,7 +325,7 @@ JSON 作为中间格式，可与常见配置文件互转：
 | --- | --- | --- |
 | 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / DDS 互转，PSD 只读；同格式可重新压缩/缩放；可输出多尺寸 ICO 图标；质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | P0 已可用（HEIC / AVIF 依赖 pillow-heif；PSD 只能读合并图） |
 | 音视频 | MP4 / MKV / WebM / MOV / AVI / WMV / FLV / TS / MPG / MPEG / 3GP / M4V / OGV / VOB / ASF / MXF / M2TS / 3G2 互转；音频含 MP3 / WAV / FLAC / M4A / AAC / OGG / Opus / WMA / AIFF / MKA / AMR / AC3 / EAC3 / DTS / WV；同容器/同格式可重新编码；视频转 GIF / 动图 WebP；提取音轨；四套编码预设；多音轨与字幕保留；音频响度标准化（-16 LUFS）；音频淡入淡出；音量增益与峰值限制；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；GIF/WebP 为 480px/12fps 无声；MXF 固定 25fps + 48kHz） |
-| 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx，按 PDF 书签回填 Heading 1–6 标题样式）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取 / 删页 / 页面重排 / 提取内嵌图片 / 整页旋转 / 无损压缩；多份 PDF 合并；PPT/PPTX/ODP 逐页转 PNG/JPG（先进 PDF 再 150 DPI 渲染，输出 `<stem>-幻灯片/`）；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown / 单文件 HTML（样式与图片内联）；PDF 经 docx 中转导出 Markdown（多跳路由） | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留；PPT 逐页转图依赖 LibreOffice + PyMuPDF，docx → HTML 依赖 LibreOffice） |
+| 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx，按 PDF 书签回填 Heading 1–6 标题样式）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取 / 删页 / 页面重排 / 解密 / 裁剪 / 文字水印 / 提取内嵌图片 / 整页旋转 / 无损压缩；多份 PDF 合并；PPT/PPTX/ODP 逐页转 PNG/JPG（先进 PDF 再 150 DPI 渲染，输出 `<stem>-幻灯片/`）；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown / 单文件 HTML（样式与图片内联）；PDF 经 docx 中转导出 Markdown（多跳路由） | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留；PPT 逐页转图依赖 LibreOffice + PyMuPDF，docx → HTML 依赖 LibreOffice） |
 | 文本 | Markdown → HTML / TXT；HTML → Markdown / TXT；TXT → Markdown；Markdown 经 HTML 多跳转 PDF/docx；HTML/TXT/RTF/ODT → docx | 已可用（纯 Python 做文本互转，docx/pdf 依赖 LibreOffice） |
 | 数据 | CSV / TSV / JSON / JSONL / XLSX / XLS / ODS 互转（XLS/ODS 为读取源），也可导出 Markdown 表格；HTML / Markdown 中的表格可导入 XLSX；编码探测、表头样式、多工作表 | 已可用（openpyxl + xlrd；ODS 直接解析 content.xml；Markdown 表格先渲染为 HTML 再复用解析器） |
 | 配置 | JSON ↔ YAML / TOML / INI / properties / XML（`.yml` / `.cfg` 作为读入别名）；嵌套对象、数组、类型与中文往返 | 已可用（YAML 用 PyYAML，TOML 读用标准库、写为自实现，XML 用 `@attr` / `#text` 约定，拒绝 DTD/实体声明） |
@@ -357,12 +364,12 @@ JSON 作为中间格式，可与常见配置文件互转：
 .venv\Scripts\python.exe tests\test_archive_modern.py # ZST / TAR.ZST / BR / LZ4 压缩解压、中文名、空文件、损坏包、目录与改名识别（54 项）
 .venv\Scripts\python.exe tests\test_subtitle.py # SRT/VTT/ASS/TTML/SBV/SAMI/LRC 互转、单位换算、编码与坏时间轴（43 项）
 .venv\Scripts\python.exe tests\test_slides.py    # PPTX/ODP 逐页 PNG/JPG、页码命名、签名与 PDF 渲染分支（15 项）
-.venv\Scripts\python.exe tests\test_pdf_edit.py # PDF 删页/页面重排失败路径、docx → 单文件 HTML（29 项）
+.venv\Scripts\python.exe tests\test_pdf_edit.py # PDF 删页/重排/解密/裁剪/水印、docx → 单文件 HTML（56 项）
 .venv\Scripts\python.exe tests\test_document_pdf.py # 文档互转、拆分合并、TXT/Markdown、页码/图片/旋转/压缩、多跳路由、标题回填、不可达原因（112 项）
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_archive_encrypt.py # 加密 ZIP（AES-256）/7Z 创建与解压（20 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
-.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（140 项）
+.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/删页/重排/解密/裁剪/水印、图片/旋转/压缩、ICO、不可达原因（147 项）
 ```
 
 十八套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 38 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；引擎缺失或启动异常时这些用例仍会失败，但不影响其他格式。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。

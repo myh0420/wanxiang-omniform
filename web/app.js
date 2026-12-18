@@ -34,6 +34,9 @@ const TARGET_LABELS = {
   'pdf-range': { zh: '提取页码范围', en: 'Extract page range' },
   'pdf-delete': { zh: '删除指定页', en: 'Delete pages' },
   'pdf-reorder': { zh: '按新页序重排', en: 'Reorder pages' },
+  'pdf-decrypt': { zh: '解除密码保护', en: 'Remove password' },
+  'pdf-crop': { zh: '按边距裁剪', en: 'Crop margins' },
+  'pdf-watermark': { zh: '添加文字水印', en: 'Add text watermark' },
   'pdf-rotate': { zh: '旋转 PDF', en: 'Rotate PDF' },
   'pdf-images': { zh: '提取内嵌图片', en: 'Extract embedded images' },
   'pdf-compress': { zh: '压缩 PDF', en: 'Compress PDF' },
@@ -241,11 +244,15 @@ function selectTarget(target) {
     }
   }
   $('rotateRow').hidden = target !== 'pdf-rotate';
+  $('cropRow').hidden = target !== 'pdf-crop';
+  if (target !== 'pdf-crop') $('cropMargins').value = '';
+  $('watermarkRow').hidden = target !== 'pdf-watermark';
+  if (target !== 'pdf-watermark') $('watermarkText').value = '';
   if (!MEDIA_TARGETS.includes(target)) {
     $('trimStart').value = '';
     $('trimEnd').value = '';
   }
-  const needsPassword = ['unzip', 'zip', '7z'].includes(target);
+  const needsPassword = ['unzip', 'zip', '7z', 'pdf-decrypt'].includes(target);
   $('passwordRow').hidden = !needsPassword;
   if (!needsPassword) $('password').value = '';
   if (VIDEO_TARGETS.includes(target)) syncProfileOptions(target);
@@ -362,6 +369,8 @@ function capturePayload(entries, target) {
       trimEnd: $('trimEnd') && $('trimEnd').value.trim(),
       maxEdge: $('maxEdge') && $('maxEdge').value.trim(),
       pages: $('pageRange') && $('pageRange').value.trim(),
+      crop: $('cropMargins') && $('cropMargins').value.trim(),
+      watermark: $('watermarkText') && $('watermarkText').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
       password: ($('password') && $('password').value) || '',
@@ -389,6 +398,8 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.maxEdge) form.append('max_edge', payload.fields.maxEdge);
     if (payload.fields.pages) form.append('pages', payload.fields.pages);
     if (payload.fields.rotate) form.append('rotate', payload.fields.rotate);
+    if (payload.fields.crop) form.append('crop', payload.fields.crop);
+    if (payload.fields.watermark) form.append('watermark', payload.fields.watermark);
     form.append('password', payload.fields.password);
     const res = await fetch('/api/convert', { method: 'POST', body: form });
     const data = await res.json();

@@ -1080,6 +1080,10 @@ class APIHandler(BaseHTTPRequestHandler):
         rotate = (fields.get("rotate") or "").strip()
         if rotate:
             preset["rotate"] = rotate                # PDF 目标：顺时针旋转角度
+        for key in ("crop", "watermark"):
+            raw = (fields.get(key) or "").strip()
+            if raw:
+                preset[key] = raw                    # PDF 裁剪边距 / 文字水印
         if target.category == MEDIA:
             preset["cancel_event"] = threading.Event()   # 供 /api/cancel 置位
         if target.category == ARCHIVE:

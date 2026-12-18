@@ -33,6 +33,9 @@ _PSEUDO_CATEGORY = {
     "pdf-compress": "document",
     "pdf-delete": "document",
     "pdf-reorder": "document",
+    "pdf-decrypt": "document",
+    "pdf-crop": "document",
+    "pdf-watermark": "document",
     "pdf-images": "document",
     "unzip": "archive",
 }
@@ -361,6 +364,10 @@ def cmd_convert(args) -> None:
         preset["pages"] = args.pages
     if getattr(args, "rotate", None) is not None:
         preset["rotate"] = args.rotate
+    if getattr(args, "crop", None):
+        preset["crop"] = args.crop
+    if getattr(args, "watermark", None):
+        preset["watermark"] = args.watermark
     if getattr(args, "sheet", None):
         preset["sheet"] = args.sheet
     if getattr(args, "password", None):
@@ -435,6 +442,14 @@ def main() -> None:
     p_conv.add_argument(
         "--rotate", type=int, default=None,
         help="pdf-rotate 目标：顺时针旋转角度（90 / 180 / 270）",
+    )
+    p_conv.add_argument(
+        "--crop", default=None,
+        help="pdf-crop 目标：裁剪边距（毫米），如 10 或 10,5,10,5（上右下左）",
+    )
+    p_conv.add_argument(
+        "--watermark", default=None,
+        help="pdf-watermark 目标：水印文字，叠加在每页中央",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

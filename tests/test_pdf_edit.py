@@ -89,6 +89,9 @@ print("\n=== 1. 目标列表 ===")
 targets = [t.ext for t in svc.targets_for(pdf)]
 check("PDF 可删页", "pdf-delete" in targets, str(targets))
 check("PDF 可重排", "pdf-reorder" in targets, str(targets))
+check("PDF 可解密", "pdf-decrypt" in targets, str(targets))
+check("PDF 可裁剪", "pdf-crop" in targets, str(targets))
+check("PDF 可加水印", "pdf-watermark" in targets, str(targets))
 check("PDF 仍可提取页码", "pdf-range" in targets, str(targets))
 
 print("\n=== 2. 删除指定页 ===")
@@ -173,6 +176,115 @@ if html and html.is_file():
     check("没有引用外部图片文件", "_html_" not in text)
     check("没有生成附属目录", not any(p.is_dir() and p.stem.startswith(PREFIX)
                                   for p in OUT.iterdir()))
+
+print("\n=== 6. PDF 解密 ===")
+locked = TMP / f"{PREFIX}_加密.pdf"
+doc = fitz.open()
+try:
+    for i in range(1, 3):
+        page = doc.new_page(width=300, height=200)
+        page.insert_text((40, 80), f"SECRET-{i}", fontsize=20)
+    doc.save(str(locked), encryption=fitz.PDF_ENCRYPT_AES_256,
+             owner_pw="owner-pass", user_pw="secret-pass")
+finally:
+    doc.close()
+probe = fitz.open(str(locked))
+check("测试 PDF 确实已加密", probe.needs_pass, str(probe.needs_pass))
+probe.close()
+
+job = run_convert(locked, "pdf-decrypt")
+check("缺密码时失败并提示密码",
+      job is not None and job.status == "failed" and "密码" in (job.error or ""),
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+job = run_convert(locked, "pdf-decrypt", {"password": "wrong"})
+check("错误密码被拒绝",
+      job is not None and job.status == "failed" and "不正确" in (job.error or ""),
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+job = run_convert(locked, "pdf-decrypt", {"password": "secret-pass"})
+check("正确密码解密完成",
+      job is not None and job.status == "done",
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+out = job.output if job else None
+check("解密输出名为 -解密.pdf",
+      out is not None and out.name == f"{PREFIX}_加密-解密.pdf", str(out))
+if out and out.is_file():
+    clear = fitz.open(str(out))
+    try:
+        check("解密后不再需要密码", not clear.needs_pass, str(clear.needs_pass))
+        count, texts = pdf_pages(out)
+        check("解密后内容保留", count == 2 and texts == ["SECRET-1", "SECRET-2"],
+              str(texts))
+    finally:
+        clear.close()
+job = run_convert(pdf, "pdf-decrypt", {"password": "anything"})
+check("未加密 PDF 明确提示无需解密",
+      job is not None and job.status == "failed" and "无需解密" in (job.error or ""),
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+
+print("\n=== 7. PDF 按毫米边距裁剪 ===")
+job = run_convert(pdf, "pdf-crop", {"crop": "10"})
+check("裁剪任务完成", job is not None and job.status == "done",
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+out = job.output if job else None
+check("裁剪输出名为 -裁剪.pdf",
+      out is not None and out.name == f"{PREFIX}_四页-裁剪.pdf", str(out))
+if out and out.is_file():
+    doc = fitz.open(str(out))
+    try:
+        rect = doc.load_page(0).rect
+        mm = 72 / 25.4
+        check("裁剪后宽度减少 20mm", abs(rect.width - (300 - 20 * mm)) < 0.6,
+              f"{rect.width:.2f}")
+        check("裁剪后高度减少 20mm", abs(rect.height - (200 - 20 * mm)) < 0.6,
+              f"{rect.height:.2f}")
+        check("裁剪后页数不变", doc.page_count == 4, str(doc.page_count))
+    finally:
+        doc.close()
+
+job = run_convert(pdf, "pdf-crop", {"crop": "10,20,5,15"})
+check("四边不同边距裁剪完成", job is not None and job.status == "done",
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+if job and job.output and job.output.is_file():
+    doc = fitz.open(str(job.output))
+    try:
+        rect = doc.load_page(0).rect
+        mm = 72 / 25.4
+        check("上右下左边距按顺序生效",
+              abs(rect.width - (300 - 35 * mm)) < 0.6
+              and abs(rect.height - (200 - 15 * mm)) < 0.6,
+              f"{rect.width:.2f} x {rect.height:.2f}")
+    finally:
+        doc.close()
+for name, spec, keyword in [
+    ("裁剪边距全为 0 被拒绝", "0,0,0,0", "不能全为 0"),
+    ("裁剪边距格式错误", "10,foo", "必须是数字"),
+    ("裁剪边距过大被拒绝", "60", "没有有效内容"),
+]:
+    job = run_convert(pdf, "pdf-crop", {"crop": spec})
+    check(name, job is not None and job.status == "failed"
+          and keyword in (job.error or ""),
+          f"{job.status if job else 'no job'} | {job.error if job else ''}")
+
+print("\n=== 8. PDF 文字水印 ===")
+job = run_convert(pdf, "pdf-watermark", {"watermark": "内部资料 请勿外传"})
+check("水印任务完成", job is not None and job.status == "done",
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+out = job.output if job else None
+check("水印输出名为 -水印.pdf",
+      out is not None and out.name == f"{PREFIX}_四页-水印.pdf", str(out))
+if out and out.is_file():
+    count, texts = pdf_pages(out)
+    check("水印不改变页数", count == 4, str(count))
+    check("每页都带水印文字",
+          all("内部资料 请勿外传" in text for text in texts), str(texts))
+job = run_convert(pdf, "pdf-watermark", {"watermark": "   "})
+check("空水印文字被拒绝",
+      job is not None and job.status == "failed" and "水印文字" in (job.error or ""),
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
+job = run_convert(locked, "pdf-watermark", {"watermark": "秘密"})
+check("加密 PDF 加水印前提示先解密",
+      job is not None and job.status == "failed" and "先解密" in (job.error or ""),
+      f"{job.status if job else 'no job'} | {job.error if job else ''}")
 
 print(f"\n结果：{passed} 项通过，{failed} 项失败")
 if failed:

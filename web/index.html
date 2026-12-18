@@ -107,6 +107,14 @@
                 <option value="270">270°</option>
               </select>
             </div>
+            <div class="quality-row" id="cropRow" hidden>
+              <label data-i18n="label.crop">裁剪边距（毫米）</label>
+              <input type="text" id="cropMargins" class="text-input" data-i18n-placeholder="placeholder.crop" placeholder="如 10 或 10,5,10,5（上右下左）" autocomplete="off">
+            </div>
+            <div class="quality-row" id="watermarkRow" hidden>
+              <label data-i18n="label.watermark">水印文字</label>
+              <input type="text" id="watermarkText" class="text-input" data-i18n-placeholder="placeholder.watermark" placeholder="如 内部资料 禁止外传" autocomplete="off">
+            </div>
             <div class="quality-row" id="trimRow" hidden>
               <label data-i18n="label.trim">截取片段</label>
               <div class="trim-inputs">

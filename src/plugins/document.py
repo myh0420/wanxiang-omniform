@@ -29,6 +29,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-range", DOCUMENT),   # 提取指定页码为新 PDF
                     Format("pdf-delete", DOCUMENT),  # 删除指定页码
                     Format("pdf-reorder", DOCUMENT), # 按新页序重排
+                    Format("pdf-decrypt", DOCUMENT), # 解除密码保护
+                    Format("pdf-crop", DOCUMENT),    # 按毫米边距裁剪
+                    Format("pdf-watermark", DOCUMENT), # 中央文字水印
                     Format("pdf-rotate", DOCUMENT),  # 整份 PDF 旋转
                     Format("pdf-images", DOCUMENT),  # 提取页面内嵌图片
                     Format("pdf-compress", DOCUMENT),  # 无损重写、清理冗余对象
@@ -65,6 +68,21 @@ class DocumentConverter(BaseConverter):
             output = self.storage.plan_output(
                 job.primary_source, "pdf",
                 name=f"{job.primary_source.stem}-重排",
+            )
+        elif target_ext == "pdf-decrypt":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf",
+                name=f"{job.primary_source.stem}-解密",
+            )
+        elif target_ext == "pdf-crop":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf",
+                name=f"{job.primary_source.stem}-裁剪",
+            )
+        elif target_ext == "pdf-watermark":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf",
+                name=f"{job.primary_source.stem}-水印",
             )
         elif target_ext == "pdf-rotate":
             output = self.storage.plan_output(

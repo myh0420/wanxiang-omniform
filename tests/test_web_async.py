@@ -1001,6 +1001,75 @@ if pdf_blobs:
               comp_path.name == f"{PREFIX}_压缩-压缩.pdf" and pages == 1,
               f"{comp_path.name} {pages}")
 
+print("\n=== 23b. PDF 解密 / 裁剪 / 水印 ===")
+code, data = get_json("/api/targets?ext=pdf&count=1")
+check("PDF 目标列表含解密/裁剪/水印",
+      code == 200 and {"pdf-decrypt", "pdf-crop", "pdf-watermark"}
+      <= set(data.get("targets", [])), str(data)[:200])
+
+if pdf_blobs:
+    src_doc = pymupdf.open(stream=pdf_blobs[0], filetype="pdf")
+    try:
+        locked_blob = src_doc.tobytes(
+            encryption=pymupdf.PDF_ENCRYPT_AES_256,
+            owner_pw="owner", user_pw="web-secret",
+        )
+    finally:
+        src_doc.close()
+
+    code, data, _ = post_convert(f"{PREFIX}_网页加密.pdf", locked_blob,
+                                 "pdf-decrypt",
+                                 extra_fields={"password": "web-secret"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PDF 解密完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        dec_path = OUT / view["output"]
+        doc = pymupdf.open(str(dec_path))
+        try:
+            check("Web 解密产物命名 -解密.pdf 且无密码",
+                  dec_path.name == f"{PREFIX}_网页加密-解密.pdf"
+                  and not doc.needs_pass, f"{dec_path.name} {doc.needs_pass}")
+        finally:
+            doc.close()
+
+    code, data, _ = post_convert(f"{PREFIX}_裁剪.pdf", pdf_blobs[0], "pdf-crop",
+                                 extra_fields={"crop": "10"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PDF 裁剪完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        crop_path = OUT / view["output"]
+        doc = pymupdf.open(str(crop_path))
+        try:
+            rect = doc[0].rect
+        finally:
+            doc.close()
+        check("Web 裁剪产物命名 -裁剪.pdf 且尺寸收窄",
+              crop_path.name == f"{PREFIX}_裁剪-裁剪.pdf"
+              and rect.width < 595 and rect.height < 842,
+              f"{crop_path.name} {rect}")
+
+    code, data, _ = post_convert(f"{PREFIX}_水印.pdf", pdf_blobs[0],
+                                 "pdf-watermark",
+                                 extra_fields={"watermark": "内部资料"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PDF 水印完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        mark_path = OUT / view["output"]
+        doc = pymupdf.open(str(mark_path))
+        try:
+            text = doc[0].get_text()
+        finally:
+            doc.close()
+        check("Web 水印产物命名 -水印.pdf 且含文字",
+              mark_path.name == f"{PREFIX}_水印-水印.pdf" and "内部资料" in text,
+              mark_path.name)
+
 print("\n=== 24. 目标不可达的中文原因 ===")
 if pdf_blobs:
     code, data, _ = post_convert(f"{PREFIX}_不可达.pdf", pdf_blobs[0], "ico")

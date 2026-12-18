@@ -190,6 +190,18 @@ class DocumentEngine:
                 return self._reorder_pdf_pages(
                     job, Path(src), Path(output), preset.get("pages")
                 )
+            if target_ext == "pdf-decrypt":
+                return self._decrypt_pdf(
+                    job, Path(src), Path(output), preset.get("password")
+                )
+            if target_ext == "pdf-crop":
+                return self._crop_pdf(
+                    job, Path(src), Path(output), preset.get("crop")
+                )
+            if target_ext == "pdf-watermark":
+                return self._watermark_pdf(
+                    job, Path(src), Path(output), preset.get("watermark")
+                )
             if target_ext == "pdf-images":
                 return self._extract_pdf_images(job, Path(src), Path(output))
             if target_ext == "pdf-rotate":
@@ -444,6 +456,151 @@ class DocumentEngine:
                 picked.save(str(output), garbage=3, deflate=True)
             finally:
                 picked.close()
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _decrypt_pdf(self, job: Job, src: Path, output: Path,
+                     password) -> Result:
+        """解除 PDF 密码保护：验证密码后以无加密方式重写。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 解密需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                pwd = str(password or "")
+                if not pwd:
+                    return Result.failure("这个 PDF 已加密，请填写打开密码后再解密。")
+                if not doc.authenticate(pwd):
+                    return Result.failure("PDF 密码不正确，无法解密。")
+            elif not doc.is_encrypted:
+                return Result.failure("这个 PDF 没有加密，无需解密。")
+            job.progress = 0.5
+            doc.save(str(output), garbage=3, deflate=True,
+                     encryption=fitz.PDF_ENCRYPT_NONE)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _crop_pdf(self, job: Job, src: Path, output: Path, spec) -> Result:
+        """按毫米边距裁剪页面：支持单值（四边相同）或 上,右,下,左 四个值。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 裁剪需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        raw = str(spec or "").strip().replace("，", ",")
+        parts = [p.strip() for p in raw.split(",") if p.strip()]
+        if not parts:
+            return Result.failure("请填写裁剪边距（毫米），例如 10 或 10,5,10,5。")
+        try:
+            values = [float(p) for p in parts]
+        except ValueError:
+            return Result.failure("裁剪边距必须是数字（单位毫米），例如 10 或 10,5,10,5。")
+        if len(values) not in (1, 4):
+            return Result.failure("裁剪边距请填 1 个值（四边相同）或 4 个值（上,右,下,左）。")
+        if any(v < 0 for v in values):
+            return Result.failure("裁剪边距不能为负数。")
+        if len(values) == 1:
+            values = values * 4
+        top, right, bottom, left = values
+        if max(values) <= 0:
+            return Result.failure("裁剪边距不能全为 0。")
+
+        factor = 72 / 25.4  # 毫米 → PDF 点
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再裁剪。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可裁剪的页面。")
+
+            for page_no in range(total):
+                page = doc.load_page(page_no)
+                # cropbox 使用未旋转的页面坐标；page.rect 已按 rotation 变换，
+                # 直接拿它算边距会让横版扫描件的上下左右错位。
+                rect = page.cropbox
+                new_rect = fitz.Rect(
+                    rect.x0 + left * factor,
+                    rect.y0 + top * factor,
+                    rect.x1 - right * factor,
+                    rect.y1 - bottom * factor,
+                )
+                if new_rect.width <= 1 or new_rect.height <= 1:
+                    return Result.failure(
+                        f"第 {page_no + 1} 页裁剪边距过大，裁剪后页面没有有效内容。"
+                    )
+                page.set_cropbox(new_rect)
+                job.progress = (page_no + 1) / total
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _watermark_pdf(self, job: Job, src: Path, output: Path, spec) -> Result:
+        """在每页中央叠加半透明文字水印，不改变原页面内容。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 加水印需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        text = str(spec or "").strip()
+        if not text:
+            return Result.failure("请填写水印文字，例如「内部资料」。")
+        if len(text) > 200:
+            return Result.failure("水印文字过长，请控制在 200 字以内。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再加水印。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可加水印的页面。")
+
+            for page_no in range(total):
+                page = doc.load_page(page_no)
+                rect = page.rect
+                # 初始字号按页高估计，再按可用宽度收紧，避免长文本溢出页面。
+                size = max(12.0, min(72.0, rect.height / 6))
+                width = fitz.get_text_length(
+                    text, fontname="china-s", fontsize=size
+                )
+                max_width = rect.width * 0.88
+                if width > max_width:
+                    size = max(6.0, size * max_width / width)
+                    width = fitz.get_text_length(
+                        text, fontname="china-s", fontsize=size
+                    )
+                point = fitz.Point(
+                    rect.x0 + (rect.width - width) / 2,
+                    rect.y0 + rect.height / 2 + size * 0.35,
+                )
+                page.insert_text(
+                    point, text, fontname="china-s", fontsize=size,
+                    color=(0.45, 0.45, 0.45), fill_opacity=0.18,
+                )
+                job.progress = (page_no + 1) / total
+            doc.save(str(output), garbage=3, deflate=True)
         finally:
             doc.close()
         return Result.success(output)
