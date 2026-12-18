@@ -168,7 +168,7 @@ def _parse_msg(src: Path) -> MailData:
     except ImportError as exc:
         raise RuntimeError(
             "读取 MSG 需要可选依赖 extract-msg（GPL-3.0）。主包默认不含它，"
-            "请执行：.venv\\Scripts\\python.exe -m pip install extract-msg==0.55.0"
+            "请执行：python -m pip install extract-msg==0.55.0"
         ) from exc
 
     msg = None
@@ -330,6 +330,8 @@ class MailEngine:
     """邮件格式引擎适配器；PDF 复用 DocumentEngine 的 LibreOffice 导出。"""
 
     def available(self) -> bool:
+        # EML 只依赖标准库；MSG 缺少可选依赖时由 run() 给出具体安装提示，
+        # 这里返回 False 会被 BaseConverter 改写成笼统的“引擎未就绪”。
         return True
 
     def run(self, job: Job, preset: dict, output: object) -> Result:
