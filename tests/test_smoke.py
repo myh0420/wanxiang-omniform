@@ -52,6 +52,18 @@ def test_paths_home_override_and_tool_roots(tmp_path, monkeypatch):
     assert len(roots) == len(set(roots))
 
 
+def test_linux_system_install_uses_xdg(tmp_path, monkeypatch):
+    import paths
+
+    monkeypatch.setattr(paths.sys, "platform", "linux")
+    monkeypatch.delenv("OMNIFORM_HOME", raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    assert paths._linux_system_install(Path("/opt/omniform/OmniForm"))
+    assert paths._linux_system_install(Path("/usr/bin/OmniForm"))
+    assert not paths._linux_system_install(Path("/home/user/OmniForm/OmniForm"))
+    assert paths._xdg_data_home() == tmp_path / "OmniForm"
+
+
 def test_engine_manager_missing_and_metadata(tmp_path):
     spec = EngineSpec("libreoffice", "LibreOffice", "test", "https://example.invalid/x.msi",
                       "0" * 64, "x.msi", 1)

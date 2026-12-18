@@ -59,8 +59,9 @@ def _copy_docs(dest_root: Path) -> None:
 def _make_macos_app() -> Path:
     """把 onedir 目录包成最小可用的 `.app`，不依赖 PyInstaller BUNDLE。
 
-    `Contents/MacOS` 里保留可执行文件、_internal 与 tools；`paths.py` 会把
-    可写数据放到 ~/Library/Application Support/OmniForm，避免写应用包。
+    `Contents/MacOS` 保留可执行文件与 tools；`Contents/Frameworks` 放 PyInstaller
+    的 `_internal`（引导器从这里找 Python）。`paths.py` 会把可写数据放到
+    ~/Library/Application Support/OmniForm，避免写应用包。
     """
     app = ROOT / "dist" / "OmniForm.app"
     contents = app / "Contents"

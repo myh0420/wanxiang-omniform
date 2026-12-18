@@ -22,16 +22,28 @@ def _mac_app_bundle(exe: Path) -> bool:
     return sys.platform == "darwin" and ".app/Contents/MacOS/" in exe.as_posix()
 
 
+def _linux_system_install(exe: Path) -> bool:
+    """`.deb` 装到 /opt 或 /usr 时，程序目录只读，数据必须放 XDG 目录。"""
+    if not sys.platform.startswith("linux"):
+        return False
+    return exe.as_posix().startswith(("/opt/", "/usr/", "/snap/"))
+
+
+def _xdg_data_home() -> Path:
+    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base).expanduser() / "OmniForm"
+
+
 def _writable_root(exe: Path) -> Path:
     override = os.environ.get("OMNIFORM_HOME")
     if override:
         return Path(override).expanduser().resolve()
     if _mac_app_bundle(exe):
         return Path.home() / "Library" / "Application Support" / "OmniForm"
-    # Linux AppImage 挂载点只读；有 APPIMAGE 环境变量时用 XDG 数据目录。
-    if sys.platform.startswith("linux") and os.environ.get("APPIMAGE"):
-        base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-        return Path(base).expanduser() / "OmniForm"
+    # Linux AppImage 挂载点、/opt 与 /usr 下的系统安装都只读，统一用 XDG 数据目录。
+    if sys.platform.startswith("linux") and (
+            os.environ.get("APPIMAGE") or _linux_system_install(exe)):
+        return _xdg_data_home()
     return exe.resolve().parent
 
 

@@ -90,8 +90,32 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
 
-      - name: Build onedir
+      - name: Install Linux GTK backend
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0 libwebkit2gtk-4.1-0 \
+            gir1.2-gtk-3.0 gir1.2-webkit2-4.1 python3-gi
+          PYTHONPATH=/usr/lib/python3/dist-packages python -c \
+            "import gi; print('PyGObject', gi.__version__)"
+
+      - name: Build onedir (Linux)
+        if: runner.os == 'Linux'
+        env:
+          PYTHONPATH: /usr/lib/python3/dist-packages
         run: python scripts/build_exe.py
+
+      - name: Build onedir (macOS)
+        if: runner.os == 'macOS'
+        run: python scripts/build_exe.py
+
+      - name: Download appimagetool
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL --retry 3 --retry-delay 2 \
+            -o /tmp/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
 
       - name: Smoke check engines
         shell: bash
@@ -103,7 +127,13 @@ jobs:
           fi
 
       - name: Package portable archive
-        run: python scripts/package_portable.py
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            python scripts/package_portable.py --appimage-tool /tmp/appimagetool
+          else
+            python scripts/package_portable.py
+          fi
 
       - name: Upload portable artifact
         uses: actions/upload-artifact@v4
@@ -112,5 +142,8 @@ jobs:
           path: |
             dist/OmniForm-*.zip
             dist/OmniForm-*.tar.gz
+            dist/OmniForm-*.deb
+            dist/OmniForm-*.dmg
+            dist/OmniForm-*.AppImage
             dist/OmniForm-*.sha256
           if-no-files-found: error

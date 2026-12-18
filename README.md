@@ -287,9 +287,9 @@
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP、TXT/MD、响度、截取、缩放、页码/图片/旋转/压缩、ICO、不可达原因（140 项）
 ```
 
-七套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 59 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；引擎缺失或启动异常时这些用例仍会失败，但不影响其他格式。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
+七套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 38 项；连同冒烟测试当前共 61 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；引擎缺失或启动异常时这些用例仍会失败，但不影响其他格式。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
 
-`.github/workflows/ci.yml` 在 Windows 上跑 Python 3.12/3.14：ruff、更新/签名/API 冒烟测试、全量编译，并额外构建一次 onedir 产物确认两个 exe 都在；另在 Ubuntu/macOS 上构建便携包、跑 `--check-engines` 并上传 zip/tar.gz 工件。
+`.github/workflows/ci.yml` 在 Windows 上跑 Python 3.12/3.14：ruff、更新/签名/API 冒烟测试、全量编译，并额外构建一次 onedir 产物确认两个 exe 都在；另在 Ubuntu/macOS 上构建便携包、跑 `--check-engines`，生成 zip / dmg / tar.gz / deb / AppImage 并上传工件。
 
 ## 打包
 
@@ -310,11 +310,11 @@ python scripts/build_exe.py
 python scripts/package_portable.py
 ```
 
-- macOS 产物是 `dist/OmniForm.app` 和 `dist/OmniForm-1.2.1-macos-<arch>.zip`；双击 `.app` 启动，用户数据写到 `~/Library/Application Support/OmniForm`。
-- Linux 产物是 `dist/OmniForm/` 和 `dist/OmniForm-1.2.1-linux-<arch>.tar.gz`；解压后运行 `OmniForm`（桌面）或 `OmniForm --web --port 8766`（浏览器）。
-- 两个平台都会生成同名 `.sha256`。Linux 桌面壳依赖系统 GTK/WebKit；没装时用 `--web` 或 `OmniForm-cli` 仍可完成全部转换。
-- 仓库不包含 `tools/ffmpeg`、`tools/unrar` 等大件，CI 工件只验证包结构；正式分发前要在构建机放好对应平台的二进制，`build_exe.py` 会把它们复制进包。
-- macOS `.app` 和 Linux 包目前都未签名；macOS 首次打开需右键“打开”，不能绕过 Gatekeeper 的企业策略仍需正式签名。
+- macOS 产物是 `dist/OmniForm.app`、`dist/OmniForm-1.2.1-macos-<arch>.zip` 和 `.dmg`；双击 `.app` 或把 dmg 里的应用拖进“应用程序”即可启动，用户数据写到 `~/Library/Application Support/OmniForm`。
+- Linux 产物是 `dist/OmniForm/`、`dist/OmniForm-1.2.1-linux-<arch>.tar.gz`、`.deb`，传入 `--appimage-tool` 时再生成 `.AppImage`。tar.gz 解压后运行 `OmniForm`；deb 用 `sudo dpkg -i` 安装后从应用菜单或终端 `omniform` 启动；AppImage `chmod +x` 后直接运行。
+- 所有产物都会生成同名 `.sha256`。Linux 桌面壳依赖系统 GTK/WebKit；没装时用 `--web` 或 `OmniForm-cli` 仍可完成全部转换。deb 会把程序装到 `/opt/omniform`，数据写到 `$XDG_DATA_HOME/OmniForm`（默认 `~/.local/share/OmniForm`），不会尝试写只读安装目录。
+- 仓库不包含 `tools/ffmpeg`、`tools/unrar` 等大件，CI 工件只验证包结构与启动；正式分发前要在构建机放好对应平台的二进制，`build_exe.py` 会把它们复制进包。
+- macOS `.app` / dmg 和 Linux 包目前都未签名；macOS 首次打开需右键“打开”，不能绕过 Gatekeeper 的企业策略仍需正式签名。
 
 更新和发布分三步：签名 → 生成并签名清单 → 上传 GitHub Releases。
 
