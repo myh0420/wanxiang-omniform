@@ -17,7 +17,10 @@ from domain.model import (
 )
 from domain.ports import Engine
 
-ARCHIVE_OUTPUTS = [Formats.ZIP, Formats.SEVEN_Z, Formats.TAR, Formats.TAR_GZ, Formats.TAR_XZ]
+ARCHIVE_OUTPUTS = [Formats.ZIP, Formats.SEVEN_Z, Formats.TAR,
+                   Formats.TAR_GZ, Formats.TAR_XZ, Formats.TAR_BZ2,
+                   Formats.GZ, Formats.XZ, Formats.BZ2]
+_STREAM_TARGETS = {"gz", "xz", "bz2"}
 
 
 class ArchiveConverter(BaseConverter):
@@ -37,6 +40,12 @@ class ArchiveConverter(BaseConverter):
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
         if job.target_format.ext == "unzip":
             output = self.storage.plan_output_dir(job.primary_source)
+        elif job.target_format.ext in _STREAM_TARGETS:
+            # gzip/xz/bz2 是单文件流，保留原文件名做前缀：报告.txt → 报告.txt.gz
+            output = self.storage.plan_output(
+                job.primary_source, job.target_format.ext,
+                name=job.primary_source.name,
+            )
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext,

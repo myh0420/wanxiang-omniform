@@ -34,6 +34,7 @@ class HeaderDetector:
         "tif": Formats.TIFF, "bmp": Formats.BMP,
         "heic": Formats.HEIC, "heif": Formats.HEIC, "avif": Formats.AVIF,
         "ico": Format("ico", "image"),
+        "svg": Format("svg", "image"),
         "mp4": Formats.MP4, "mkv": Formats.MKV, "mp3": Formats.MP3,
         "wav": Formats.WAV, "flac": Formats.FLAC, "zip": Formats.ZIP,
         # 音视频域扩展名（含目标扩展名，供接口层反查类别）
@@ -49,6 +50,22 @@ class HeaderDetector:
         "aif": Format("aif", MEDIA), "mka": Format("mka", MEDIA),
         "amr": Format("amr", MEDIA),
         "pdf": Format("pdf", "document"), "docx": Format("docx", "document"),
+        # Office/OpenDocument 源格式：统一交给 LibreOffice 转 PDF
+        "doc": Format("doc", "document"),
+        "ppt": Format("ppt", "document"),
+        "pptx": Format("pptx", "document"),
+        "odt": Format("odt", "document"),
+        "odp": Format("odp", "document"),
+        "rtf": Format("rtf", "document"),
+        "txt": Format("txt", "document"),
+        "html": Format("html", "document"), "htm": Format("html", "document"),
+        "xls": Format("xls", "data"),
+        "ods": Format("ods", "data"),
+        # 字幕域：SRT / WebVTT / ASS（SSA 归一到 ASS，输出仍用 ass 扩展名）
+        "srt": Format("srt", "subtitle"),
+        "vtt": Format("vtt", "subtitle"),
+        "ass": Format("ass", "subtitle"),
+        "ssa": Format("ass", "subtitle"),
         # PDF 拆分类伪目标（仅作为输出目标，不参与魔数探测）
         "pdf-split": Format("pdf-split", "document"),
         "pdf-pages": Format("pdf-pages", "document"),
@@ -62,7 +79,7 @@ class HeaderDetector:
         "json": Formats.JSON, "jsonl": Formats.JSONL, "ndjson": Formats.JSONL,
         "tar": Formats.TAR, "tar.gz": Formats.TAR_GZ, "tgz": Formats.TAR_GZ,
         "tar.xz": Formats.TAR_XZ, "txz": Formats.TAR_XZ,
-        "gz": Formats.TAR_GZ, "xz": Formats.TAR_XZ,
+        "gz": Format("gz", "archive"), "xz": Format("xz", "archive"),
         "bz2": Format("bz2", "archive"), "tar.bz2": Format("tar.bz2", "archive"),
         "7z": Formats.SEVEN_Z, "rar": Formats.RAR,
     }
@@ -85,6 +102,29 @@ class HeaderDetector:
 
         if head[:4] == b"%PDF":
             return Format("pdf", "document")
+
+        # 旧版 Office（.doc/.xls/.ppt）是 OLE 复合文档，必须读目录项才能区分
+        if head[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+            return self._detect_ole_family(path)
+
+        # RTF / HTML 是文本型文档，没有稳定魔数，按开头标记识别
+        if head[:5] == b"{\\rtf":
+            return Format("rtf", "document")
+        stripped = head.lstrip().lower()
+        if stripped.startswith(b"<svg") or (
+            stripped.startswith(b"<?xml") and b"<svg" in stripped
+        ):
+            return Format("svg", "image")
+        if stripped.startswith(b"<!doctype html") or stripped.startswith(b"<html"):
+            return Format("html", "document")
+
+        # 字幕：VTT / ASS 有稳定头，SRT 用时间轴箭头兜底
+        if stripped.startswith(b"webvtt"):
+            return Format("vtt", "subtitle")
+        if stripped.startswith(b"[script info]"):
+            return Format("ass", "subtitle")
+        if b"-->" in head and b":" in head:
+            return Format("srt", "subtitle")
 
         # ISO BMFF（MP4/MOV/M4A/3GP）：偏移 4 的 ftyp 盒 + 品牌码
         if len(head) >= 12 and head[4:8] == b"ftyp":
@@ -177,11 +217,15 @@ class HeaderDetector:
         return len(head) > 262 and head[257:262] == b"ustar"
 
     def _detect_zip_family(self, path: Path) -> Format:
-        """ZIP 包内部探测：docx / xlsx / pptx / 普通 zip。"""
+        """ZIP 包内部探测：docx / xlsx / pptx / ODF / 普通 zip。"""
         import zipfile
         try:
             with zipfile.ZipFile(path) as zf:
                 names = set(zf.namelist())
+                try:
+                    mimetype = zf.read("mimetype").decode("ascii", "ignore").strip()
+                except KeyError:
+                    mimetype = ""
         except Exception:
             return Format("zip", "archive")
         if "word/document.xml" in names:
@@ -190,4 +234,46 @@ class HeaderDetector:
             return Format("xlsx", "data")
         if "ppt/presentation.xml" in names:
             return Format("pptx", "document")
+
+        odf = {
+            "application/vnd.oasis.opendocument.text": ("odt", "document"),
+            "application/vnd.oasis.opendocument.spreadsheet": ("ods", "data"),
+            "application/vnd.oasis.opendocument.presentation": ("odp", "document"),
+        }
+        if mimetype in odf:
+            ext, category = odf[mimetype]
+            return Format(ext, category)
+        # 有些生成器不写 mimetype；用 ODF 固定结构 + 扩展名兜底
+        if "content.xml" in names and "META-INF/manifest.xml" in names:
+            suffix = path.suffix.lower().lstrip(".")
+            if suffix in ("odt", "ods", "odp"):
+                return Format(suffix, "data" if suffix == "ods" else "document")
         return Format("zip", "archive")
+
+    @staticmethod
+    def _detect_ole_family(path: Path) -> Format:
+        """区分旧版 Word / Excel / PowerPoint 的 OLE 复合文档。
+
+        只读 OLE 目录项，不解析正文；olefile 缺失时退回扩展名，避免
+        “装依赖前完全不可用”。
+        """
+        try:
+            import olefile
+            with olefile.OleFileIO(str(path)) as ole:
+                if ole.exists("WordDocument"):
+                    return Format("doc", "document")
+                if ole.exists("PowerPoint Document"):
+                    return Format("ppt", "document")
+                if ole.exists("Workbook") or ole.exists("Book"):
+                    return Format("xls", "data")
+        except Exception:
+            pass
+
+        suffix = path.suffix.lower().lstrip(".")
+        if suffix == "doc":
+            return Format("doc", "document")
+        if suffix == "ppt":
+            return Format("ppt", "document")
+        if suffix == "xls":
+            return Format("xls", "data")
+        return Format("ole", "unknown")

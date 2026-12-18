@@ -20,16 +20,22 @@ from infrastructure.config import ConfigStore  # noqa: E402
 from infrastructure.detector import HeaderDetector  # noqa: E402
 from infrastructure.engines.archive import ArchiveEngine  # noqa: E402
 from infrastructure.engines.document import DocumentEngine  # noqa: E402
+from infrastructure.engines.office import OfficeEngine  # noqa: E402
+from infrastructure.engines.subtitle import SubtitleEngine  # noqa: E402
 from infrastructure.engines.ffmpeg import MediaEngine  # noqa: E402
 from infrastructure.engines.pillow import PillowEngine  # noqa: E402
+from infrastructure.engines.svg import SvgEngine  # noqa: E402
 from infrastructure.engines.tabular import DataEngine  # noqa: E402
 from infrastructure.storage import OutputStorage  # noqa: E402
 from paths import BASE_ROOT  # noqa: E402
 from plugins.archive import ArchiveConverter  # noqa: E402
 from plugins.data import DataConverter  # noqa: E402
 from plugins.document import DocumentConverter  # noqa: E402
+from plugins.office import OfficeConverter  # noqa: E402
 from plugins.image import ImageConverter  # noqa: E402
 from plugins.media import MediaConverter  # noqa: E402
+from plugins.subtitle import SubtitleConverter  # noqa: E402
+from plugins.svg import SvgConverter  # noqa: E402
 
 ROOT = BASE_ROOT     # 打包后是 exe 同级目录；源码运行时是仓库根
 
@@ -57,9 +63,17 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
     pillow = PillowEngine()
     registry.register(ImageConverter(detector, pillow, storage))
 
+    # SVG：矢量图 → PNG/PDF，交给 LibreOffice Draw 渲染
+    svg_engine = SvgEngine()
+    registry.register(SvgConverter(detector, svg_engine, storage))
+
     # 文档域：PDF → docx（pdf2docx）
     doc_engine = DocumentEngine()
     registry.register(DocumentConverter(detector, doc_engine, storage))
+
+    # 办公文档域：Office/ODF/RTF/TXT/HTML → PDF（复用 LibreOffice）
+    office_engine = OfficeEngine()
+    registry.register(OfficeConverter(detector, office_engine, storage))
 
     # 压缩归档域：ZIP/TAR 压缩与解压（标准库）
     archive_engine = ArchiveEngine()
@@ -68,6 +82,10 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
     # 音视频域：FFmpeg 转码 / 提取音轨（容器 + 编码预设）
     media_engine = MediaEngine()
     registry.register(MediaConverter(detector, media_engine, storage))
+
+    # 字幕域：SRT / WebVTT / ASS 互转（纯文本解析）
+    subtitle_engine = SubtitleEngine()
+    registry.register(SubtitleConverter(detector, subtitle_engine, storage))
 
     # 数据表格域：CSV/TSV/JSON/JSONL/XLSX 互转（标准库 + openpyxl）
     data_engine = DataEngine()

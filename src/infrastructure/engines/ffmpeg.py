@@ -21,8 +21,14 @@ from pathlib import Path
 
 from domain.model import Job, Result
 
-VIDEO_CONTAINERS = ("mp4", "mkv", "webm", "mov")
-AUDIO_TARGETS = ("mp3", "wav", "flac", "m4a", "ogg")
+VIDEO_CONTAINERS = (
+    "mp4", "mkv", "webm", "mov",
+    "avi", "wmv", "flv", "ts", "mpg", "mpeg", "3gp", "m4v",
+)
+AUDIO_TARGETS = (
+    "mp3", "wav", "flac", "m4a", "ogg",
+    "aac", "opus", "wma", "aiff",
+)
 
 # 响度标准化目标：-16 LUFS 是播客/短视频平台的通用取值
 LOUDNORM_TARGET = "loudnorm=I=-16:TP=-1.5:LRA=11"
@@ -353,7 +359,7 @@ class MediaEngine:
         q = max(1, min(100, quality))
 
         # 音频目标：从任意音视频源提取/转码
-        if target in ("mp3", "wav", "flac", "m4a", "ogg"):
+        if target in AUDIO_TARGETS:
             if target == "mp3":
                 qa = max(0, min(9, round(6 - q * 0.05)))
                 return ["-vn", "-c:a", "libmp3lame", "-q:a", str(qa)], None
@@ -364,6 +370,15 @@ class MediaEngine:
             if target == "m4a":
                 br = max(64, min(320, int(q * 2.4)))
                 return ["-vn", "-c:a", "aac", "-b:a", f"{br}k"], None
+            if target == "aac":
+                br = max(64, min(320, int(q * 2.4)))
+                return ["-vn", "-c:a", "aac", "-b:a", f"{br}k", "-f", "adts"], None
+            if target == "opus":
+                return ["-vn", "-c:a", "libopus", "-b:a", "96k"], None
+            if target == "wma":
+                return ["-vn", "-c:a", "wmav2", "-b:a", "192k"], None
+            if target == "aiff":
+                return ["-vn", "-c:a", "pcm_s16be"], None
             return ["-vn", "-c:a", "libvorbis", "-q:a", "5"], None
 
         # 视频 → GIF：调色板两遍法，宽 480、12fps，去掉音轨
@@ -399,6 +414,46 @@ class MediaEngine:
                 "-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0",
                 "-deadline", "realtime", "-cpu-used", "5",
                 "-c:a", "libopus", "-b:a", "96k",
+            ], None
+
+        # 兼容型容器：编码选择优先考虑老播放器，而不是一味追 H.265
+        if target == "avi":
+            qv = "6" if profile == "compact" else "4"
+            return [
+                "-c:v", "mpeg4", "-q:v", qv,
+                "-c:a", "libmp3lame", "-q:a", "2",
+            ], None
+        if target == "wmv":
+            return [
+                "-c:v", "wmv2", "-b:v", "2M", "-pix_fmt", "yuv420p",
+                "-c:a", "wmav2", "-b:a", "192k",
+            ], None
+        if target == "flv":
+            return [
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+            ], None
+        if target == "ts":
+            return [
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+            ], None
+        if target in ("mpg", "mpeg"):
+            return [
+                "-c:v", "mpeg2video", "-q:v", "4",
+                "-c:a", "mp2", "-b:a", "192k",
+            ], None
+        if target == "3gp":
+            return [
+                "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.0",
+                "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "96k", "-ar", "44100",
+            ], None
+        if target == "m4v":
+            # M4V 按 Apple 的习惯只保留视频轨，音频另存或后续再封装
+            return [
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-an",
             ], None
 
         extra: list[str] = []
@@ -438,12 +493,17 @@ class MediaEngine:
 
         不写 -map 时 FFmpeg 每种类型只挑一路，双语音轨/字幕会静默丢失。
         """
-        if target in ("mp3", "wav", "flac", "m4a", "ogg"):
+        if target in AUDIO_TARGETS:
             return []                       # 音频目标靠 -vn 处理
         if target == "gif":
             return []                       # 映射由 filter_complex 的 [out] 指定
         if target == "webp":
             return []                       # 单路视频滤镜 + -an，交给默认选择
+        if target == "m4v":
+            return ["-map", "0:v:0?"]        # M4V 只输出视频轨
+        if target in ("avi", "wmv", "flv", "ts", "mpg", "mpeg", "3gp"):
+            # 老容器通常只认一条音轨，多音轨会导致其中一条“没收到包”而失败
+            return ["-map", "0:v:0?", "-map", "0:a:0?"]
 
         if profile == "fastcopy":
             return ["-map", "0:v:0?", "-map", "0:a?", "-map", "0:s?"]

@@ -1,4 +1,4 @@
-"""pytest 统一入口：把七套脚本式测试作为子进程逐个跑，任一失败即整体失败。
+"""pytest 统一入口：把十套脚本式测试作为子进程逐个跑，任一失败即整体失败。
 
 为什么要包一层：这些套件会真实拉起 FFmpeg / LibreOffice / 7z 解压，
 单跑一次各几十秒到几分钟，且各自维护自己的断言与清理逻辑，直接改写成
@@ -23,6 +23,9 @@ SUITES = [
     "test_data.py",
     "test_document_pdf.py",
     "test_archive7z.py",
+    "test_subtitle.py",
+    "test_office_archive.py",
+    "test_svg.py",
     "test_rar_password.py",
     "test_web_async.py",
 ]

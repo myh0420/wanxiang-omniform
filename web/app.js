@@ -10,12 +10,17 @@ const state = {
   pendingPreset: null,  // 从预设页套用后，等文件选好再自动选中目标
 };
 
-const ARCHIVE_OUTPUTS = ['zip', '7z', 'tar', 'tar.gz', 'tar.xz'];
-const VIDEO_TARGETS = ['mp4', 'mkv', 'webm', 'mov'];
-const AUDIO_TARGETS = ['mp3', 'wav', 'flac', 'm4a', 'ogg'];
+const ARCHIVE_OUTPUTS = ['zip', '7z', 'tar', 'tar.gz', 'tar.xz', 'tar.bz2',
+                         'gz', 'xz', 'bz2'];
+const VIDEO_TARGETS = ['mp4', 'mkv', 'webm', 'mov',
+                       'avi', 'wmv', 'flv', 'ts', 'mpg', 'mpeg', '3gp', 'm4v'];
+const AUDIO_TARGETS = ['mp3', 'wav', 'flac', 'm4a', 'ogg',
+                       'aac', 'opus', 'wma', 'aiff'];
 const MEDIA_TARGETS = [...VIDEO_TARGETS, ...AUDIO_TARGETS, 'gif'];
 const IMAGE_TARGETS = ['png', 'jpg', 'webp', 'tiff', 'bmp', 'heic', 'avif'];
-const MEDIA_ORDER = ['mp4', 'mkv', 'webm', 'mov', 'mp3', 'wav', 'flac', 'm4a', 'ogg'];
+const MEDIA_ORDER = ['mp4', 'mkv', 'webm', 'mov', 'avi', 'wmv', 'flv', 'ts',
+                     'mpg', 'mpeg', '3gp', 'm4v',
+                     'mp3', 'wav', 'flac', 'm4a', 'ogg', 'aac', 'opus', 'wma', 'aiff'];
 const TARGET_LABELS = {
   unzip: { zh: '解压到文件夹', en: 'Extract to folder' },
   'pdf-split': { zh: '每页拆分 PDF', en: 'Split into pages' },
@@ -28,6 +33,13 @@ const TARGET_LABELS = {
   pdf: { zh: 'PDF', en: 'PDF' },
   ico: { zh: '图标 ICO', en: 'Icon ICO' },
   md: { zh: 'Markdown', en: 'Markdown' },
+  srt: { zh: 'SRT 字幕', en: 'SRT subtitles' },
+  vtt: { zh: 'WebVTT 字幕', en: 'WebVTT subtitles' },
+  ass: { zh: 'ASS 字幕', en: 'ASS subtitles' },
+  gz: { zh: 'Gzip 压缩', en: 'Gzip' },
+  xz: { zh: 'XZ 压缩', en: 'XZ' },
+  bz2: { zh: 'Bzip2 压缩', en: 'Bzip2' },
+  'tar.bz2': { zh: 'TAR.BZ2 压缩', en: 'TAR.BZ2' },
 };
 
 // 合并类任务：多文件要一起提交，不能拆成每文件一个任务
@@ -158,9 +170,15 @@ function sortTargets(list) {
 function syncProfileOptions(target) {
   const sel = $('profile');
   const isWebm = target === 'webm';
-  [...sel.options].forEach(o => { o.disabled = isWebm && o.value !== 'web'; });
+  // 这些老容器按各自标准编码（MPEG-4/MPEG-2/WMV2 等），H.265 预设不适用
+  const legacy = ['avi', 'wmv', 'flv', 'ts', 'mpg', 'mpeg', '3gp', 'm4v'].includes(target);
+  [...sel.options].forEach(o => {
+    o.disabled = (isWebm && o.value !== 'web')
+      || (legacy && o.value === 'compact');
+  });
   if (isWebm) sel.value = 'web';
-  else if (sel.value === 'web') sel.value = 'compat';
+  else if (legacy && sel.value === 'compact') sel.value = 'compat';
+  else if (sel.value === 'web' && !isWebm) sel.value = 'compat';
 }
 
 function selectTarget(target) {

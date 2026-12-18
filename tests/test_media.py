@@ -147,8 +147,9 @@ def main() -> int:
     check("排除自身 mp4 但保留同容器重编码",
           "mp4" in targets and {"mkv", "webm", "mov"} <= targets, str(targets))
     audio_targets = {t.ext for t in svc.targets_for(mp3_probe_src) if t.category == MEDIA}
-    check("音频源只有音频目标（含自身）",
-          audio_targets == {"mp3", "wav", "flac", "m4a", "ogg"}, str(audio_targets))
+    check("音频源包含全部音频目标（含自身）",
+          audio_targets == {"mp3", "wav", "flac", "m4a", "ogg",
+                            "aac", "opus", "wma", "aiff"}, str(audio_targets))
 
     print("=== 3. MP4 → MKV（通用兼容） ===")
     _, status, out = convert(svc, src_mp4, "mkv")
@@ -575,6 +576,39 @@ def main() -> int:
         check("组合后淡入仍生效",
               head is not None and mid is not None and head < mid - 8,
               f"head={head} mid={mid}")
+
+    print("\n=== 19. 扩展输出格式（老容器 / 音频编码）===")
+    extended_video = {
+        "avi": {"video": "mpeg4", "audio": "mp3"},
+        "wmv": {"video": "wmv2", "audio": "wmav2"},
+        "flv": {"video": "h264", "audio": "aac"},
+        "ts": {"video": "h264", "audio": "aac"},
+        "mpg": {"video": "mpeg2video", "audio": "mp2"},
+        "3gp": {"video": "h264", "audio": "aac"},
+        "m4v": {"video": "h264"},
+    }
+    for ext, expected in extended_video.items():
+        _, status, out = convert(svc, src_mp4, ext)
+        check(f"MP4 → {ext.upper()} 成功",
+              status == "done" and out is not None and out.exists(), status)
+        if out and out.exists():
+            k = kinds(out)
+            check(f"{ext.upper()} 编码符合预期", k == expected, str(k))
+
+    extended_audio = {
+        "aac": "aac",
+        "opus": "opus",
+        "wma": "wmav2",
+        "aiff": "pcm_s16be",
+    }
+    for ext, codec in extended_audio.items():
+        _, status, out = convert(svc, src_mp4, ext)
+        check(f"MP4 → {ext.upper()} 成功",
+              status == "done" and out is not None and out.exists(), status)
+        if out and out.exists():
+            k = kinds(out)
+            check(f"{ext.upper()} 仅音频且编码为 {codec}",
+                  k == {"audio": codec}, str(k))
 
     # 清理测试产物（data/output 里以 mediasrc / probe 开头的文件）
     for p in list(OUTPUT.glob("mediasrc*")) + list(OUTPUT.glob("probe*")) \

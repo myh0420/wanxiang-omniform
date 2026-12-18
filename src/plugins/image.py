@@ -30,6 +30,9 @@ class ImageConverter(BaseConverter):
     def supported_targets(self, src: Format) -> list[Format]:
         if src.category != IMAGE:
             return []
+        # SVG 是矢量格式，渲染交给专门的 SvgConverter，避免 PIL 直接报错
+        if src.ext.lower() == "svg":
+            return []
         image_formats = [Formats.PNG, Formats.JPG, Formats.WEBP,
                          Formats.GIF, Formats.TIFF, Formats.BMP,
                          Formats.HEIC, Formats.AVIF,
@@ -43,6 +46,8 @@ class ImageConverter(BaseConverter):
 
     def supports(self, src: Format, dst: Format) -> bool:
         if src.category != IMAGE:
+            return False
+        if src.ext.lower() == "svg":
             return False
         if dst.ext.lower() == "pdf" and dst.category == DOCUMENT:
             return True

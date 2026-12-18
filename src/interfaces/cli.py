@@ -316,14 +316,7 @@ def cmd_targets(args) -> None:
         print(f"文件不存在：{src}")
         return
     targets = svc.targets_for(src)
-    # 与 Web 端一致：单个普通文件不展示压缩选项（未知类型除外，压缩始终成立）
-    if src.is_file():
-        try:
-            real = svc.detector.detect(src)
-        except Exception:
-            real = None
-        if real is not None and real.category not in (ARCHIVE, "unknown"):
-            targets = [t for t in targets if t.category != ARCHIVE]
+    # 压缩对所有普通文件都成立，单文件的 zip/7z 与 gz/xz/bz2 也应可见
     print(f"{src.name} 可转换为：")
     for f in targets:
         print(f"  - {f.ext}")

@@ -31,7 +31,8 @@ from infrastructure.archive_codec import (
     safe_parts,
 )
 
-TAR_MODES = {"tar": "w", "tar.gz": "w:gz", "tar.xz": "w:xz"}
+TAR_MODES = {"tar": "w", "tar.gz": "w:gz", "tar.xz": "w:xz",
+             "tar.bz2": "w:bz2"}
 SEVENZ_MAGIC = b"7z\xbc\xaf\x27\x1c"
 RAR_MAGIC = b"Rar!"
 ZIP_AES_METHOD = 99   # ZIP 规范里 AES 加密条目的压缩方式标记
@@ -190,6 +191,8 @@ class ArchiveEngine:
             n = self._write_7z(job, preset, output)
         elif ext in TAR_MODES:
             n = self._write_tar(job, preset, output, ext)
+        elif ext in ("gz", "xz", "bz2"):
+            n = self._write_stream(job, preset, output, ext)
         else:
             return Result.failure(f"不支持输出为 {ext} 的压缩格式")
         if n == 0:
@@ -246,6 +249,46 @@ class ArchiveEngine:
             # 流式写入：大文件不再整块读进内存
             with open(path, "rb") as rf, zf.open(zi, "w") as wf:
                 shutil.copyfileobj(rf, wf, 1 << 20)
+
+    def _write_stream(self, job: Job, preset: dict, output: Path,
+                      ext: str) -> int:
+        """单文件流压缩：gz / xz / bz2。
+
+        这不是“归档”，不能装多个文件或目录；多文件请用 tar.gz / tar.bz2 /
+        zip / 7z。保留原文件名做前缀，输出如 报告.txt.gz。
+        """
+        if len(job.sources) != 1:
+            raise _ArchiveProblem(
+                f"{ext} 只能压缩单个文件；多个文件请选择 tar.gz、tar.bz2、zip 或 7z。"
+            )
+        src = Path(job.sources[0])
+        if not src.is_file():
+            raise _ArchiveProblem(
+                f"{ext} 只能压缩单个文件；文件夹请选择 tar.gz、tar.bz2、zip 或 7z。"
+            )
+
+        level = max(0, min(9, int(preset.get("compress_level", 6))))
+        total = max(1, src.stat().st_size)
+        done = 0
+        try:
+            if ext == "gz":
+                writer = gzip.open(output, "wb", compresslevel=level)
+            elif ext == "xz":
+                writer = lzma.open(output, "wb", preset=level)
+            else:
+                writer = bz2.open(output, "wb", compresslevel=max(1, level))
+            with writer, open(src, "rb") as reader:
+                while True:
+                    chunk = reader.read(1 << 20)
+                    if not chunk:
+                        break
+                    writer.write(chunk)
+                    done += len(chunk)
+                    self._tick(job, done, total)
+        except Exception:
+            output.unlink(missing_ok=True)
+            raise
+        return 1
 
     def _write_tar(self, job: Job, preset: dict, output: Path, ext: str) -> int:
         rel_map = preset.get("relative_paths") or {}

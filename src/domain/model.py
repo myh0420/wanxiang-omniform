@@ -14,6 +14,7 @@ from typing import Any
 IMAGE = "image"
 DOCUMENT = "document"
 MEDIA = "media"
+SUBTITLE = "subtitle"
 DATA = "data"
 ARCHIVE = "archive"
 
@@ -103,6 +104,10 @@ class Formats:
     TAR = Format("tar", ARCHIVE)
     TAR_GZ = Format("tar.gz", ARCHIVE)
     TAR_XZ = Format("tar.xz", ARCHIVE)
+    TAR_BZ2 = Format("tar.bz2", ARCHIVE)
+    GZ = Format("gz", ARCHIVE)
+    XZ = Format("xz", ARCHIVE)
+    BZ2 = Format("bz2", ARCHIVE)
     # 解压到文件夹（伪目标格式，仅压缩域使用）
     UNZIP = Format("unzip", ARCHIVE)
 

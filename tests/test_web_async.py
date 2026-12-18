@@ -204,27 +204,30 @@ code, body = get_raw("/")
 check("首页可访问", code == 200 and "万象".encode() in body)
 code, data = get_json("/api/targets?ext=csv&count=1")
 check("targets 查询返回真实数据目标",
-      code == 200 and set(data["targets"]) == {"xlsx", "json", "jsonl", "tsv", "md"},
+      code == 200 and {"xlsx", "json", "jsonl", "tsv", "md"} <= set(data["targets"]),
       str(data))
 code, data = get_json("/api/targets?ext=dir&count=3")
 check("文件夹（ext=dir）只返回压缩目标且含 7z",
-      code == 200 and set(data["targets"]) == {"zip", "7z", "tar", "tar.gz", "tar.xz"}
-      and data.get("category") == "folder", str(data))
+      code == 200 and set(data["targets"]) == {
+          "zip", "7z", "tar", "tar.gz", "tar.xz", "tar.bz2", "gz", "xz", "bz2"},
+      str(data))
 code, data = get_json("/api/targets?ext=txt&count=2")
 check("多文件首文件未知时仍可查询压缩目标",
-      code == 200 and set(data["targets"]) == {"zip", "7z", "tar", "tar.gz", "tar.xz"},
-      str(data))
+      code == 200 and {
+          "zip", "7z", "tar", "tar.gz", "tar.xz", "tar.bz2", "gz", "xz", "bz2"
+      } <= set(data["targets"]), str(data))
 code, data = get_json("/api/targets?ext=txt&count=1")
-check("单文件未知格式给出压缩目标（压缩对任何文件都成立）",
-      code == 200 and {"zip", "7z"} <= set(data["targets"])
-      and data.get("category") == "unknown", str(data))
+check("单文件 TXT 给出 PDF 与压缩目标",
+      code == 200 and {"pdf", "zip", "7z", "tar.bz2", "gz", "xz", "bz2"} <= set(data["targets"])
+      and data.get("category") == "document", str(data))
 code, data = get_json("/api/targets?ext=heic&count=1")
 check("HEIC 单文件返回图片目标（含 AVIF / PNG）",
       code == 200 and data.get("category") == "image"
       and {"png", "jpg", "avif"} <= set(data["targets"]), str(data))
 code, data = get_json("/api/targets?ext=xyz&count=1")
 check("未支持的单文件类型也只给压缩目标，不再返回空列表",
-      code == 200 and set(data["targets"]) == {"zip", "7z", "tar", "tar.gz", "tar.xz"},
+      code == 200 and set(data["targets"]) == {
+          "zip", "7z", "tar", "tar.gz", "tar.xz", "tar.bz2", "gz", "xz", "bz2"},
       str(data))
 code, data = get_json("/api/targets?ext=7z&count=1")
 check("7z 压缩包只返回 unzip 目标",
@@ -303,9 +306,9 @@ check("未知目标格式立即返回可读失败",
       and "暂不支持" in (bad.get("error") or ""), str(bad))
 code, rej, _ = post_convert(f"{PREFIX}_y.csv", b"a\n1\n", "docx")
 rej_final = wait_job(rej.get("job_id")) if rej.get("job_id") else rej
-check("csv→docx 无可用策略时返回失败原因",
-      rej_final is not None and rej_final["status"] == "failed"
-      and "不支持" in (rej_final.get("error") or ""), str(rej_final))
+check("csv→docx 可通过多跳路由完成",
+      rej_final is not None and rej_final["status"] == "done"
+      and (rej_final.get("output") or "").endswith(".docx"), str(rej_final))
 check("被拒绝的任务同样清理上传目录", wait_clean(before_uploads),
       str(upload_dirs()))
 

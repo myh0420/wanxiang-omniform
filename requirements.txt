@@ -18,6 +18,10 @@ pywebview==6.2.1
 # fonttools、python-docx、lxml、fire、PyYAML、onnxruntime 等，约 130MB，首次安装较慢。
 pdf2docx==0.5.13
 
+# 文档域：旧版 Office（.doc/.xls/.ppt）OLE 复合文档识别（src/infrastructure/detector.py）
+# 纯 Python、约 114KB；只读取目录项，不解析正文，文件仍交给 LibreOffice 转换。
+olefile==0.47
+
 # 数据表格域：CSV / TSV / JSON / JSONL / XLSX 互转（src/infrastructure/engines/tabular.py）
 # 仅 xlsx 读写用到；纯 Python，约 270KB（含 et-xmlfile）。CSV/TSV/JSON 用标准库。
 openpyxl==3.1.5

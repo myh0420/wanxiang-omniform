@@ -699,11 +699,34 @@ class DocumentEngine:
             return Result.failure(
                 "源文件不是有效的 docx 文档（缺少 Word 正文结构），无法转换为 PDF。"
             )
+        return self._libreoffice_pdf(job, src, output, label="docx → pdf")
 
+    def convert_office_to_pdf(self, job: Job, src: Path, output: Path) -> Result:
+        """Office/ODF/RTF/TXT/HTML → PDF，统一走 LibreOffice。
+
+        与 docx 的差别只在入口校验：这些格式没有 OOXML 正文结构可查，
+        真实格式已由探测器确认，直接把文件交给 LibreOffice。
+        """
+        ext = src.suffix.lower().lstrip(".") or "office"
+        return self._libreoffice_pdf(job, src, output, label=f"{ext} → pdf")
+
+    def convert_svg_to_png(self, job: Job, src: Path, output: Path) -> Result:
+        """SVG → PNG：交给 LibreOffice Draw 导出，避免额外引入 Cairo 依赖。"""
+        return self._libreoffice_export(job, src, output, "png", label="svg → png")
+
+    def convert_svg_to_pdf(self, job: Job, src: Path, output: Path) -> Result:
+        return self._libreoffice_export(job, src, output, "pdf", label="svg → pdf")
+
+    def _libreoffice_pdf(self, job: Job, src: Path, output: Path,
+                         label: str) -> Result:
+        return self._libreoffice_export(job, src, output, "pdf", label=label)
+
+    def _libreoffice_export(self, job: Job, src: Path, output: Path,
+                            target_ext: str, label: str) -> Result:
         exe = _find_soffice()
         if exe is None:
             return Result.failure(
-                "未找到 LibreOffice（docx → pdf 需要它）：请安装 LibreOffice，"
+                f"未找到 LibreOffice（{label} 需要它）：请安装 LibreOffice，"
                 "或将便携版放到工程 tools/libreoffice/，或设置 SOFFICE_PATH 环境变量。"
             )
 
@@ -724,7 +747,7 @@ class DocumentEngine:
             "--headless", "--norestore", "--nolockcheck", "--nodefault",
             "--nofirststartwizard",
             f"-env:UserInstallation={profile.as_uri()}",
-            "--convert-to", "pdf",
+            "--convert-to", target_ext,
             "--outdir", str(workdir),
             str(src),
         ]
@@ -740,10 +763,12 @@ class DocumentEngine:
                 )
             job.progress = 0.85
 
-            produced = next((p for p in workdir.glob("*.pdf") if p.is_file()), None)
+            produced = next(
+                (p for p in workdir.glob(f"*.{target_ext}") if p.is_file()), None
+            )
             if produced is None or produced.stat().st_size == 0:
                 detail = _clean_detail(proc.stderr or proc.stdout)
-                return Result.failure(f"docx → pdf 转换失败：{detail}")
+                return Result.failure(f"{label} 转换失败：{detail}")
 
             output.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(produced), str(output))
@@ -752,7 +777,7 @@ class DocumentEngine:
             return Result.failure("LibreOffice 正被其他任务占用，等待超时，请稍后重试。")
         except subprocess.TimeoutExpired:
             return Result.failure(
-                "LibreOffice 转换超时（docx → pdf 超过 180 秒），请检查文档是否过大或损坏。"
+                f"LibreOffice 转换超时（{label} 超过 180 秒），请检查文档是否过大或损坏。"
             )
         except OSError as exc:
             return Result.failure(f"无法启动 LibreOffice：{exc}")

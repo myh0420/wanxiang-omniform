@@ -19,8 +19,11 @@ AUDIO_INPUTS = {
     "aiff", "aif", "mka", "amr",
 }
 
-VIDEO_OUTPUTS = ("mp4", "mkv", "webm", "mov")
-AUDIO_OUTPUTS = ("mp3", "wav", "flac", "m4a", "ogg")
+VIDEO_OUTPUTS = (
+    "mp4", "mkv", "webm", "mov",
+    "avi", "wmv", "flv", "ts", "mpg", "mpeg", "3gp", "m4v",
+)
+AUDIO_OUTPUTS = ("mp3", "wav", "flac", "m4a", "ogg", "aac", "opus", "wma", "aiff")
 
 
 class MediaConverter(BaseConverter):

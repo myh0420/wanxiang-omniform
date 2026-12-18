@@ -140,7 +140,7 @@ class OutputStorage:
         directory.mkdir(parents=True, exist_ok=True)
         if name:
             stem = name
-        elif target_ext.lower() in ("tar.gz", "tar.xz"):
+        elif target_ext.lower() in ("tar.gz", "tar.xz", "tar.bz2"):
             stem = _archive_stem(source.name) or source.stem
         else:
             stem = source.stem

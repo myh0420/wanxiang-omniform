@@ -2,9 +2,9 @@
 
 万般格式，一键万象。
 
-跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段、视频转动图）、文档 PDF ↔ docx 双向互转、PDF 拆分/逐页转图/合并、PDF 与 docx 提取纯文本、PDF 内嵌图片与整页旋转、PDF 无损压缩、数据表格互转（CSV / TSV / JSON / JSONL / XLSX，可导出 Markdown 表格）、跨平台压缩/解压（ZIP / 7Z / TAR 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 解压；加密包支持密码）。
+跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标、SVG → PNG/PDF）、音视频互转与提取音轨（保留多音轨与字幕、响度标准化、截取片段、视频转动图、AVI/WMV/FLV/TS/MPG/3GP/M4V 与 AAC/Opus/WMA/AIFF 输出）、文档 PDF ↔ docx 双向互转、Office/ODF/RTF/TXT/HTML → PDF、PDF 拆分/逐页转图/合并、PDF 与 docx 提取纯文本、PDF 内嵌图片与整页旋转、PDF 无损压缩、字幕 SRT/WebVTT/ASS 互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX，可导出 Markdown 表格）、跨平台压缩/解压（ZIP / 7Z / TAR / TAR.BZ2 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 压缩与解压；加密包支持密码）。
 
-依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pywebview（桌面壳）、pdf2docx（PDF→docx）、openpyxl（表格 xlsx）、py7zr（7Z）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP）、FFmpeg（音视频）、LibreOffice（docx→PDF）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装；macOS / Linux 用系统包管理器装到 `PATH` 也能被自动识别（1.2.3 起）。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。docx → PDF 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
+依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pywebview（桌面壳）、pdf2docx（PDF→docx）、openpyxl（表格 xlsx）、py7zr（7Z）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP）、olefile（旧版 Office 识别）、FFmpeg（音视频）、LibreOffice（Office/SVG → PDF、SVG → PNG）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装；macOS / Linux 用系统包管理器装到 `PATH` 也能被自动识别（1.2.3 起）。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。Office / SVG 转 PDF/PNG 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
 
 ## 下载
 
@@ -29,6 +29,16 @@
      ```
 
 输出默认在 `data/output/`，同名文件自动加 `-1`、`-2`，不覆盖原文件。
+
+常用新增示例：
+
+```
+.venv\Scripts\python.exe src\interfaces\cli.py convert 汇报.pptx pdf
+.venv\Scripts\python.exe src\interfaces\cli.py convert 字幕.srt vtt
+.venv\Scripts\python.exe src\interfaces\cli.py convert 图标.svg png
+.venv\Scripts\python.exe src\interfaces\cli.py convert 日志.txt gz
+.venv\Scripts\python.exe src\interfaces\cli.py convert 素材.mkv flv
+```
 
 图片目标可加 `--max-edge 1920`（界面「长边像素」同效）：按长边等比缩放，比目标小则保持原尺寸，动图逐帧处理。选 `ico` 会生成含 16/32/48/256 多尺寸的网站图标，原图小于某档时不放大；`.ico` 也能作为源再转 PNG/JPG 等格式。
 
