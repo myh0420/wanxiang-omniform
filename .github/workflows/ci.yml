@@ -137,15 +137,62 @@ jobs:
             python scripts/package_portable.py
           fi
 
-      - name: Upload portable artifact
+      - name: Upload Linux deb
+        if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: omniform-${{ runner.os }}-${{ runner.arch }}
+          name: omniform-deb-linux-${{ runner.arch }}
+          path: |
+            dist/OmniForm-*.deb
+            dist/OmniForm-*.deb.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload Linux AppImage
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: omniform-appimage-linux-${{ runner.arch }}
+          path: |
+            dist/OmniForm-*.AppImage
+            dist/OmniForm-*.AppImage.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload Linux tarball
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: omniform-tar-linux-${{ runner.arch }}
+          path: |
+            dist/OmniForm-*.tar.gz
+            dist/OmniForm-*.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload macOS dmg
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: omniform-dmg-macos-${{ runner.arch }}
+          path: |
+            dist/OmniForm-*.dmg
+            dist/OmniForm-*.dmg.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload macOS zip
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: omniform-zip-macos-${{ runner.arch }}
           path: |
             dist/OmniForm-*.zip
-            dist/OmniForm-*.tar.gz
-            dist/OmniForm-*.deb
-            dist/OmniForm-*.dmg
-            dist/OmniForm-*.AppImage
-            dist/OmniForm-*.sha256
+            dist/OmniForm-*.zip.sha256
           if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
