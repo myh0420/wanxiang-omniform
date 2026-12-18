@@ -315,7 +315,7 @@ def _text_document(data: MailData) -> str:
         lines.append("")
     text = data.text.strip()
     if not text and data.html:
-        text = _text_from_html(data.html).strip()
+        text = _text_from_html(_sanitize_html(data.html)).strip()
     lines.append(text or "（邮件没有可提取的正文）")
     if data.attachments:
         lines.append("")
