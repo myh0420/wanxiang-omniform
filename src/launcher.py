@@ -52,18 +52,40 @@ def _run_desktop() -> None:
         server.server_close()
 
 
+def _configure_stdio() -> None:
+    """Windows 控制台默认不是 UTF-8，中文版本号/引擎名会变乱码。"""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+        for stream in (sys.stdout, sys.stderr):
+            if stream is not None and hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, OSError):
+        pass
+
+
 def main() -> None:
     args = sys.argv[1:]
+    _configure_stdio()
+    if "--version" in args or "-V" in args:
+        from version import __version__
+
+        print(f"万象 OmniForm {__version__}")
+        return
+    if "--help" in args or "-h" in args:
+        print(
+            "万象 OmniForm\n\n"
+            "用法：\n"
+            "  OmniForm                         打开桌面窗口\n"
+            "  OmniForm --web [--host H] [--port P]  只启动 Web 服务\n"
+            "  OmniForm --check-engines         检查 FFmpeg / UnRAR / LibreOffice\n"
+            "  OmniForm targets <文件>           查看可转换目标\n"
+            "  OmniForm convert <文件...> <格式> 命令行转换\n"
+            "  OmniForm --version               显示版本\n"
+        )
+        return
     if is_cli_command(args):
-        try:
-            if sys.platform == "win32":
-                import ctypes
-                ctypes.windll.kernel32.SetConsoleOutputCP(65001)
-            for stream in (sys.stdout, sys.stderr):
-                if hasattr(stream, "reconfigure"):
-                    stream.reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, OSError):
-            pass
         from interfaces.cli import main as cli_main
         cli_main()
         return

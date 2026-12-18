@@ -92,7 +92,8 @@ StartupWMClass=OmniForm
 
 def _app_run() -> str:
     return """#!/bin/sh
-exec "${APPDIR}/usr/bin/OmniForm" "$@"
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "${APPDIR:-$HERE}/usr/bin/OmniForm" "$@"
 """
 
 

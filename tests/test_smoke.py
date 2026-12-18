@@ -64,6 +64,35 @@ def test_linux_system_install_uses_xdg(tmp_path, monkeypatch):
     assert paths._xdg_data_home() == tmp_path / "OmniForm"
 
 
+def test_engine_status_falls_back_to_path(tmp_path, monkeypatch):
+    """系统包管理器装的 ffmpeg 不在 tools/ 里，也必须显示为可用。"""
+    import paths
+    from interfaces import web_api
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setattr(paths, "tool_roots", lambda: [empty])
+    monkeypatch.delenv("FFMPEG_PATH", raising=False)
+    fake = tmp_path / "bin" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+    fake.parent.mkdir()
+    fake.write_bytes(b"")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake.parent))
+    status = {item["name"]: item for item in web_api.engine_status()}
+    assert status["FFmpeg"]["ready"] is True
+    assert status["FFmpeg"]["source"] == "PATH"
+
+
+def test_launcher_version_flag():
+    src = Path(__file__).resolve().parents[1] / "src"
+    proc = subprocess.run(
+        [sys.executable, "-m", "launcher", "--version"],
+        cwd=src, capture_output=True, text=True, timeout=60,
+    )
+    assert proc.returncode == 0
+    assert "万象 OmniForm" in proc.stdout
+
+
 def test_engine_manager_missing_and_metadata(tmp_path):
     spec = EngineSpec("libreoffice", "LibreOffice", "test", "https://example.invalid/x.msi",
                       "0" * 64, "x.msi", 1)
