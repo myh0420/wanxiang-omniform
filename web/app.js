@@ -32,6 +32,8 @@ const TARGET_LABELS = {
   'pdf-pages': { zh: '每页转 PNG', en: 'Pages to PNG' },
   'pdf-merge': { zh: '合并为一个 PDF', en: 'Merge into one PDF' },
   'pdf-range': { zh: '提取页码范围', en: 'Extract page range' },
+  'pdf-delete': { zh: '删除指定页', en: 'Delete pages' },
+  'pdf-reorder': { zh: '按新页序重排', en: 'Reorder pages' },
   'pdf-rotate': { zh: '旋转 PDF', en: 'Rotate PDF' },
   'pdf-images': { zh: '提取内嵌图片', en: 'Extract embedded images' },
   'pdf-compress': { zh: '压缩 PDF', en: 'Compress PDF' },
@@ -40,6 +42,7 @@ const TARGET_LABELS = {
   pdf: { zh: 'PDF', en: 'PDF' },
   ico: { zh: '图标 ICO', en: 'Icon ICO' },
   md: { zh: 'Markdown', en: 'Markdown' },
+  html: { zh: '网页 HTML', en: 'HTML page' },
   srt: { zh: 'SRT 字幕', en: 'SRT subtitles' },
   vtt: { zh: 'WebVTT 字幕', en: 'WebVTT subtitles' },
   ass: { zh: 'ASS 字幕', en: 'ASS subtitles' },
@@ -225,8 +228,18 @@ function selectTarget(target) {
     $('limit').value = '';
   }
   $('trimRow').hidden = !MEDIA_TARGETS.includes(target);
-  $('pageRangeRow').hidden = target !== 'pdf-range';
-  if (target !== 'pdf-range') $('pageRange').value = '';
+  const pageTargets = ['pdf-range', 'pdf-delete', 'pdf-reorder'];
+  $('pageRangeRow').hidden = !pageTargets.includes(target);
+  if (!pageTargets.includes(target)) {
+    $('pageRange').value = '';
+  } else {
+    const suffix = target === 'pdf-delete' ? '.delete'
+      : target === 'pdf-reorder' ? '.reorder' : '';
+    if (window.t) {
+      $('pageRangeLabel').textContent = window.t('label.pages' + suffix);
+      $('pageRange').placeholder = window.t('placeholder.pages' + suffix);
+    }
+  }
   $('rotateRow').hidden = target !== 'pdf-rotate';
   if (!MEDIA_TARGETS.includes(target)) {
     $('trimStart').value = '';

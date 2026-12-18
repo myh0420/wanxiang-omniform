@@ -31,6 +31,8 @@ _PSEUDO_CATEGORY = {
     "pdf-pages": "document",
     "pdf-rotate": "document",
     "pdf-compress": "document",
+    "pdf-delete": "document",
+    "pdf-reorder": "document",
     "pdf-images": "document",
     "unzip": "archive",
 }
@@ -428,7 +430,7 @@ def main() -> None:
     )
     p_conv.add_argument(
         "--pages", default=None,
-        help="pdf-range 目标：要提取的页码，如 1-3,5（从 1 开始）",
+        help="pdf-range 目标：要提取的页码，如 1-3,5；pdf-delete：要删除的页码；pdf-reorder：新页序，如 3,1,2（从 1 开始）",
     )
     p_conv.add_argument(
         "--rotate", type=int, default=None,

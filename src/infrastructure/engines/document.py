@@ -8,8 +8,11 @@ docx→pdf 用 LibreOffice 无头模式（工程内置 tools/libreoffice 便携�
 """
 from __future__ import annotations
 
+import base64
 import contextlib
+import mimetypes
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -17,6 +20,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from urllib.parse import unquote
 
 from domain.model import Job, Result
 
@@ -142,11 +146,12 @@ def _is_real_docx(src: Path) -> bool:
         return False
 
 
-def _clean_detail(text: str, limit: int = 200) -> str:
+def _clean_detail(text: str, limit: int = 200,
+                  default: str = "未生成 PDF 文件") -> str:
     """把 LibreOffice 输出压缩成一句可读的错误说明。"""
     lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
     joined = " / ".join(lines[-2:]) if lines else ""
-    return joined[:limit] if joined else "未生成 PDF 文件"
+    return joined[:limit] if joined else default
 
 
 class DocumentEngine:
@@ -177,6 +182,14 @@ class DocumentEngine:
                 return self._extract_pdf_pages(
                     job, Path(src), Path(output), preset.get("pages")
                 )
+            if target_ext == "pdf-delete":
+                return self._delete_pdf_pages(
+                    job, Path(src), Path(output), preset.get("pages")
+                )
+            if target_ext == "pdf-reorder":
+                return self._reorder_pdf_pages(
+                    job, Path(src), Path(output), preset.get("pages")
+                )
             if target_ext == "pdf-images":
                 return self._extract_pdf_images(job, Path(src), Path(output))
             if target_ext == "pdf-rotate":
@@ -189,6 +202,8 @@ class DocumentEngine:
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
                 return self._docx_markdown(Path(src), Path(output))
+            if target_ext == "html":
+                return self._docx_html(job, Path(src), Path(output))
             return Result.failure(
                 f"文档转换 {src.suffix.lstrip('.') or '未知'} → {target_ext} 暂未实现"
             )
@@ -278,8 +293,12 @@ class DocumentEngine:
         return Result.success(output)
 
     @staticmethod
-    def _parse_pages(spec, total: int) -> tuple[list[int], str | None]:
-        """解析「1-3,5」为 1 基页码列表；重复页码只保留首次出现。"""
+    def _parse_pages(spec, total: int,
+                     dedupe: bool = True) -> tuple[list[int], str | None]:
+        """解析「1-3,5」为 1 基页码列表；dedupe=True 时重复页码只保留首次出现。
+
+        页面重排需要保留重复页码并据此报错，因此调用方可以关闭去重。
+        """
         raw = str(spec or "").strip().replace("，", ",").replace("、", ",")
         if not raw:
             return [], "请填写要提取的页码，例如 1-3,5。"
@@ -301,7 +320,7 @@ class DocumentEngine:
             if start > total or end > total:
                 return [], f"页码超出范围：{token}（源共 {total} 页）"
             for page in range(start, end + 1):
-                if page not in seen:
+                if not dedupe or page not in seen:
                     seen.add(page)
                     pages.append(page)
         if not pages:
@@ -337,6 +356,91 @@ class DocumentEngine:
                 for i, page_no in enumerate(pages):
                     picked.insert_pdf(doc, from_page=page_no - 1, to_page=page_no - 1)
                     job.progress = (i + 1) / len(pages)
+                picked.save(str(output), garbage=3, deflate=True)
+            finally:
+                picked.close()
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _delete_pdf_pages(self, job: Job, src: Path, output: Path,
+                          spec) -> Result:
+        """按页码删除页面，保留其余页面的原始顺序。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 删页需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再删页。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可删除的页面。")
+            pages, err = self._parse_pages(spec, total)
+            if err:
+                return Result.failure(err)
+            removed = set(pages)
+            if len(removed) >= total:
+                return Result.failure("不能删除全部页面，请至少保留 1 页。")
+
+            kept = [i for i in range(1, total + 1) if i not in removed]
+            picked = fitz.open()
+            try:
+                for i, page_no in enumerate(kept):
+                    picked.insert_pdf(doc, from_page=page_no - 1,
+                                      to_page=page_no - 1)
+                    job.progress = (i + 1) / len(kept)
+                picked.save(str(output), garbage=3, deflate=True)
+            finally:
+                picked.close()
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _reorder_pdf_pages(self, job: Job, src: Path, output: Path,
+                           spec) -> Result:
+        """按用户给出的页序重排整份 PDF，必须恰好覆盖每一页一次。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 页面重排需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再重排。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可重排的页面。")
+            pages, err = self._parse_pages(spec, total, dedupe=False)
+            if err:
+                return Result.failure(err)
+            expected = set(range(1, total + 1))
+            if len(pages) != total or set(pages) != expected:
+                missing = sorted(expected - set(pages))
+                hint = f"，缺少第 {'、'.join(map(str, missing))} 页" if missing else ""
+                return Result.failure(
+                    f"新页序必须恰好包含全部 {total} 页、每页一次{hint}。"
+                )
+
+            picked = fitz.open()
+            try:
+                for i, page_no in enumerate(pages):
+                    picked.insert_pdf(doc, from_page=page_no - 1,
+                                      to_page=page_no - 1)
+                    job.progress = (i + 1) / total
                 picked.save(str(output), garbage=3, deflate=True)
             finally:
                 picked.close()
@@ -600,6 +704,137 @@ class DocumentEngine:
             return Result.failure("docx 中没有可转换的正文内容。")
         output.write_text(body + "\n", encoding="utf-8")
         return Result.success(output)
+
+    def _docx_html(self, job: Job, src: Path, output: Path) -> Result:
+        """docx → 单文件 HTML：LibreOffice 负责样式与结构，图片/CSS 内联进同一份文件。"""
+        if not _is_real_docx(src):
+            return Result.failure("源文件不是有效的 docx（缺少 word/document.xml）。")
+        exe = _find_soffice()
+        if exe is None:
+            return Result.failure(
+                "docx 转 HTML 需要 LibreOffice：请安装 LibreOffice，"
+                "或将便携版放到工程 tools/libreoffice/，或设置 SOFFICE_PATH 环境变量。"
+            )
+        try:
+            from bs4 import BeautifulSoup
+        except ImportError:
+            return Result.failure(
+                "docx 转 HTML 需要 beautifulsoup4，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        from paths import BASE_ROOT
+
+        root = BASE_ROOT
+        tmp_root = root / ".runtime" / "temp"
+        tmp_root.mkdir(parents=True, exist_ok=True)
+        workdir = Path(tempfile.mkdtemp(prefix="omniform_html_", dir=str(tmp_root)))
+        profile = root / ".runtime" / "lo_profile"
+        profile.mkdir(parents=True, exist_ok=True)
+        env = os.environ.copy()
+        env["TEMP"] = env["TMP"] = env["TMPDIR"] = str(workdir)
+        cmd = [
+            str(exe),
+            "--headless", "--norestore", "--nolockcheck", "--nodefault",
+            "--nofirststartwizard",
+            f"-env:UserInstallation={profile.as_uri()}",
+            "--convert-to", "html",
+            "--outdir", str(workdir),
+            str(src),
+        ]
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+        def data_uri(path: Path) -> str | None:
+            try:
+                raw = path.read_bytes()
+            except OSError:
+                return None
+            mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+
+        def resolve_asset(raw: str, base: Path | None = None) -> Path | None:
+            """只允许读取导出目录内的相对资源，避免 HTML 里的路径穿越。"""
+            if not raw or raw.startswith(("data:", "http:", "https:", "//", "#")):
+                return None
+            cleaned = unquote(raw.split("#", 1)[0].split("?", 1)[0])
+            if not cleaned or cleaned.startswith(("/", "\\")):
+                return None
+            candidate = ((base or workdir) / cleaned.replace("\\", "/")).resolve()
+            try:
+                candidate.relative_to(workdir.resolve())
+            except ValueError:
+                return None
+            return candidate if candidate.is_file() else None
+
+        def inline_css(css: str, base: Path) -> str:
+            def replace_url(match: re.Match) -> str:
+                target = match.group(2).strip().strip("'\"")
+                asset = resolve_asset(target, base)
+                uri = data_uri(asset) if asset else None
+                return f"url('{uri}')" if uri else match.group(0)
+
+            return re.sub(r"url\(\s*(['\"]?)([^)'\"]+)\1\s*\)", replace_url, css)
+
+        try:
+            job.progress = 0.15
+            with _soffice_run_lock(root):
+                proc = subprocess.run(
+                    cmd, capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=180, env=env,
+                    creationflags=creationflags,
+                )
+            job.progress = 0.6
+
+            produced = next(
+                (p for p in workdir.glob("*.html") if p.is_file()), None
+            )
+            if produced is None or produced.stat().st_size == 0:
+                detail = _clean_detail(
+                    proc.stderr or proc.stdout, default="未生成 HTML 文件"
+                )
+                return Result.failure(f"docx 转 HTML 失败：{detail}")
+
+            soup = BeautifulSoup(
+                produced.read_text(encoding="utf-8", errors="replace"),
+                "html.parser",
+            )
+            # 外链样式表合并成内联 <style>，图片转 data URI，确保产物只有一个文件。
+            for link in list(soup.find_all("link")):
+                rel = link.get("rel") or []
+                if "stylesheet" not in [str(v).lower() for v in rel]:
+                    continue
+                css_path = resolve_asset(link.get("href") or "")
+                if css_path is None:
+                    continue
+                style = soup.new_tag("style")
+                style.string = inline_css(
+                    css_path.read_text(encoding="utf-8", errors="replace"),
+                    css_path.parent,
+                )
+                link.replace_with(style)
+
+            for img in soup.find_all("img"):
+                asset = resolve_asset(img.get("src") or "")
+                uri = data_uri(asset) if asset else None
+                if uri:
+                    img["src"] = uri
+            job.progress = 0.9
+
+            output.parent.mkdir(parents=True, exist_ok=True)
+            body = str(soup)
+            if not body.lstrip().lower().startswith("<!doctype"):
+                body = "<!DOCTYPE html>\n" + body
+            output.write_text(body, encoding="utf-8")
+            return Result.success(output)
+        except TimeoutError:
+            return Result.failure("LibreOffice 正被其他任务占用，等待超时，请稍后重试。")
+        except subprocess.TimeoutExpired:
+            return Result.failure(
+                "LibreOffice 转换超时（docx → HTML 超过 180 秒），请检查文档是否过大或损坏。"
+            )
+        except OSError as exc:
+            return Result.failure(f"无法启动 LibreOffice：{exc}")
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
 
     def _pdf_to_docx(self, src: Path, output: Path) -> Result:
         try:

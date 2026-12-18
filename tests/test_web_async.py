@@ -190,13 +190,17 @@ def upload_dirs() -> set[str]:
 
 
 def wait_clean(before: set[str], timeout: float = 10.0) -> bool:
-    """清理发生在任务结束事件里，与状态轮询有毫秒级先后，稍等收敛。"""
+    """清理发生在任务结束事件里，与状态轮询有毫秒级先后，稍等收敛。
+
+    断言的是“没有本次新增的残留”：上一轮遗留目录若被一并清掉也算通过，
+    否则历史脏目录会让后续所有检查持续失败。
+    """
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if upload_dirs() == before:
+        if upload_dirs() <= before:
             return True
         time.sleep(0.05)
-    return upload_dirs() == before
+    return upload_dirs() <= before
 
 
 print("\n=== 1. 基础：静态资源与目标查询 ===")

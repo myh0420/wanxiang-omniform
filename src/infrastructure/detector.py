@@ -90,6 +90,8 @@ class HeaderDetector:
         "pdf-pages": Format("pdf-pages", "document"),
         "pdf-merge": Format("pdf-merge", "document"),   # 伪目标：合并 PDF
         "pdf-range": Format("pdf-range", "document"),   # 伪目标：按页码提取
+        "pdf-delete": Format("pdf-delete", "document"), # 伪目标：删除指定页
+        "pdf-reorder": Format("pdf-reorder", "document"), # 伪目标：按新页序重排
         "pdf-rotate": Format("pdf-rotate", "document"), # 伪目标：页面旋转
         "pdf-images": Format("pdf-images", "document"), # 伪目标：提取内嵌图片
         "pdf-compress": Format("pdf-compress", "document"), # 无损重写压缩

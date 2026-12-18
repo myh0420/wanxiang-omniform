@@ -27,6 +27,8 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-pages", DOCUMENT),   # 每页导出 PNG
                     Format("pdf-merge", DOCUMENT),   # 多份 PDF 合并为一份
                     Format("pdf-range", DOCUMENT),   # 提取指定页码为新 PDF
+                    Format("pdf-delete", DOCUMENT),  # 删除指定页码
+                    Format("pdf-reorder", DOCUMENT), # 按新页序重排
                     Format("pdf-rotate", DOCUMENT),  # 整份 PDF 旋转
                     Format("pdf-images", DOCUMENT),  # 提取页面内嵌图片
                     Format("pdf-compress", DOCUMENT),  # 无损重写、清理冗余对象
@@ -34,7 +36,8 @@ class DocumentConverter(BaseConverter):
         if src.ext == "docx":
             return [Format("pdf", DOCUMENT),
                     Format("txt", DOCUMENT),         # 提取段落与表格文本
-                    Format("md", DOCUMENT)]          # 标题/列表/表格转 Markdown
+                    Format("md", DOCUMENT),          # 标题/列表/表格转 Markdown
+                    Format("html", DOCUMENT)]        # 单文件 HTML（样式/图片内联）
         return []
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
@@ -52,6 +55,16 @@ class DocumentConverter(BaseConverter):
             output = self.storage.plan_output(
                 job.primary_source, "pdf",
                 name=f"{job.primary_source.stem}-提取",
+            )
+        elif target_ext == "pdf-delete":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf",
+                name=f"{job.primary_source.stem}-删页",
+            )
+        elif target_ext == "pdf-reorder":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf",
+                name=f"{job.primary_source.stem}-重排",
             )
         elif target_ext == "pdf-rotate":
             output = self.storage.plan_output(

@@ -19,6 +19,7 @@ from .registry import ConverterRegistry
 _PSEUDO = {
     "unzip", "pdf-split", "pdf-pages", "pdf-merge",
     "pdf-range", "pdf-rotate", "pdf-images", "pdf-compress",
+    "pdf-delete", "pdf-reorder",
 }
 _ALIASES = {"jpeg": "jpg", "heif": "heic", "tif": "tiff"}
 _PSEUDO_LABELS = {
@@ -27,6 +28,8 @@ _PSEUDO_LABELS = {
     "pdf-pages": "每页转 PNG",
     "pdf-merge": "合并 PDF",
     "pdf-range": "提取页码范围",
+    "pdf-delete": "删除指定页",
+    "pdf-reorder": "按新页序重排",
     "pdf-rotate": "旋转 PDF",
     "pdf-images": "提取内嵌图片",
     "pdf-compress": "压缩 PDF",
