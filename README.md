@@ -6,6 +6,16 @@
 
 依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pywebview（桌面壳）、pdf2docx（PDF→docx）、openpyxl（表格 xlsx）、py7zr（7Z）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP）、FFmpeg（音视频）、LibreOffice（docx→PDF）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。docx → PDF 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
 
+## 下载
+
+全部附件在 [v1.2.2 Release](https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.2.2)：
+
+- Windows：`OmniForm-Setup-1.2.2.exe`（未签名，含 FFmpeg / UnRAR）
+- macOS：`OmniForm-1.2.2-macos-arm64.dmg` 或 `.zip`（未签名，需自备 FFmpeg / UnRAR）
+- Linux：`OmniForm-1.2.2-linux-amd64.deb`、`OmniForm-1.2.2-linux-x86_64.AppImage` 或 `.tar.gz`（未签名，需自备 FFmpeg / UnRAR）
+
+每个平台包都附同名 `.sha256`，Windows 安装器与 macOS/Linux 包可在下载后直接核对。
+
 ## 快速开始（Windows）
 
 1. 双击 `安装依赖.bat`（首次运行，按 `requirements.txt` 装全部依赖到工程内 `.venv`，并自动验证）。
