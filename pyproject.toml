@@ -19,6 +19,7 @@ dependencies = [
   "pywebview==6.2.1",
   "pdf2docx==0.5.13",
   "openpyxl==3.1.5",
+  "xlrd==2.0.2",
   "py7zr==1.1.4",
   "rarfile==4.5",
   "cryptography==51.0.1",
@@ -52,7 +53,7 @@ include = ["domain*", "application*", "infrastructure*", "plugins*", "interfaces
 testpaths = ["tests"]
 addopts = "-q"
 pythonpath = ["src"]
-# 七套脚本式测试会自己跑完并 sys.exit，不能由 pytest 直接 import 收集；
+# 脚本式测试会自己跑完并 sys.exit，不能由 pytest 直接 import 收集；
 # 它们统一由 test_suites.py 以子进程调度。
 python_files = ["test_smoke.py", "test_suites.py"]
 markers = [

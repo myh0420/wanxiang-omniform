@@ -1,7 +1,7 @@
-"""数据表格引擎适配器：CSV / TSV / JSON / JSONL / XLSX 互转。
+"""数据表格引擎适配器：CSV / TSV / JSON / JSONL / XLSX / XLS / ODS 互转。
 
 思路：先把任意一种格式读成统一的 Table（表头 + 行），再按目标格式写出。
-CSV/TSV/JSON 用标准库；XLSX 用 openpyxl（纯 Python，仅在 xlsx 路径按需导入）。
+CSV/TSV/JSON/ODS 用标准库；XLSX 用 openpyxl、XLS 用 xlrd（仅对应路径按需导入）。
 表头命名、类型转换、编码探测、公式注入防护都在这一层收口。
 """
 from __future__ import annotations
@@ -10,6 +10,8 @@ import csv
 import io
 import json
 import re
+import xml.etree.ElementTree as ET
+import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from pathlib import Path
@@ -74,6 +76,16 @@ def _normalize(headers: list, rows: list[list]) -> Table:
 
 def _is_blank_row(row: list) -> bool:
     return all(v is None or (isinstance(v, str) and not v.strip()) for v in row)
+
+
+def _trim_trailing_blank(row: list[object]) -> list[object]:
+    """去掉行尾的空单元格：ODS/XLS 常把整行按工作表最大列数重复填充。"""
+    end = len(row)
+    while end and (row[end - 1] is None
+                   or (isinstance(row[end - 1], str)
+                       and not row[end - 1].strip())):
+        end -= 1
+    return row[:end]
 
 
 def _iso(value: object) -> str:
@@ -205,8 +217,246 @@ def _read_xlsx(path: Path, preset: dict) -> Table:
             ws = wb.active or wb.worksheets[0]
         raw = [list(r) for r in ws.iter_rows(values_only=True)
                if not _is_blank_row(r)]
+        raw = [_trim_trailing_blank(r) for r in raw]
     finally:
         wb.close()
+
+    if not raw:
+        raise ValueError("工作表为空，没有可转换的表格内容")
+    header = ["" if v is None else v for v in raw[0]]
+    max_width = max(len(r) for r in raw)
+    while len(header) < max_width:
+        header.append("")
+    return _normalize(header, raw[1:])
+
+
+def _read_xls(path: Path, preset: dict) -> Table:
+    """旧版 Excel（BIFF .xls）：用 xlrd 读缓存值，公式不求值。"""
+    try:
+        import xlrd
+    except ImportError as exc:  # pragma: no cover - 依赖缺失时的提示
+        raise RuntimeError(
+            "未安装 xlrd，无法处理 xls（请先运行 安装依赖）"
+        ) from exc
+
+    try:
+        wb = xlrd.open_workbook(filename=str(path), on_demand=True)
+    except Exception as exc:
+        raise ValueError(
+            "无法读取 .xls：文件可能已损坏、被加密，或并不是真正的 Excel 97-2003 文件。"
+        ) from exc
+
+    try:
+        sheet_name = preset.get("sheet")
+        if sheet_name:
+            if sheet_name not in wb.sheet_names():
+                raise ValueError(
+                    f"工作表「{sheet_name}」不存在，可选：{'、'.join(wb.sheet_names())}"
+                )
+            ws = wb.sheet_by_name(sheet_name)
+        else:
+            if wb.nsheets == 0:
+                raise ValueError("工作簿里没有工作表")
+            ws = wb.sheet_by_index(0)
+
+        raw: list[list[object]] = []
+        for r in range(ws.nrows):
+            row: list[object] = []
+            for c in range(ws.ncols):
+                cell = ws.cell(r, c)
+                row.append(_xls_cell(cell, wb.datemode))
+            row = _trim_trailing_blank(row)
+            if not _is_blank_row(row):
+                raw.append(row)
+    finally:
+        wb.release_resources()
+
+    if not raw:
+        raise ValueError("工作表为空，没有可转换的表格内容")
+    header = ["" if v is None else v for v in raw[0]]
+    max_width = max(len(r) for r in raw)
+    while len(header) < max_width:
+        header.append("")
+    return _normalize(header, raw[1:])
+
+
+def _xls_cell(cell, datemode: int) -> object:
+    """xlrd 单元格 → Python 值；日期/时间按 Excel 序列值还原。"""
+    import xlrd
+
+    if cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
+        return None
+    if cell.ctype == xlrd.XL_CELL_BOOLEAN:
+        return bool(cell.value)
+    if cell.ctype == xlrd.XL_CELL_DATE:
+        try:
+            parts = xlrd.xldate_as_tuple(cell.value, datemode)
+        except Exception:
+            return cell.value
+        year, month, day, hour, minute, second = parts
+        if (year, month, day) == (0, 0, 0):
+            return time(hour, minute, second)
+        if (hour, minute, second) == (0, 0, 0):
+            return date(year, month, day)
+        return datetime(year, month, day, hour, minute, second)
+    if cell.ctype == xlrd.XL_CELL_ERROR:
+        return xlrd.error_text_from_code.get(cell.value, "#ERR")
+    value = cell.value
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e16:
+        return int(value)
+    return value
+
+
+# ODS 的 XML 命名空间
+_ODS_TABLE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+_ODS_OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+_ODS_TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+
+
+def _ods_tag(ns: str, name: str) -> str:
+    return f"{{{ns}}}{name}"
+
+
+def _ods_inline(el: ET.Element) -> str:
+    """拼接 ODF 文本：text:s / tab / line-break 这些空元素必须显式还原。"""
+    out = [el.text or ""]
+    for child in el:
+        tag = child.tag
+        if tag == _ods_tag(_ODS_TEXT, "s"):
+            try:
+                count = max(1, int(child.get(_ods_tag(_ODS_TEXT, "c"), "1")))
+            except ValueError:
+                count = 1
+            out.append(" " * count)
+        elif tag == _ods_tag(_ODS_TEXT, "tab"):
+            out.append("\t")
+        elif tag == _ods_tag(_ODS_TEXT, "line-break"):
+            out.append("\n")
+        else:
+            out.append(_ods_inline(child))
+        out.append(child.tail or "")
+    return "".join(out)
+
+
+def _ods_cell_text(cell: ET.Element) -> str:
+    return "\n".join(
+        _ods_inline(p) for p in cell.findall(_ods_tag(_ODS_TEXT, "p"))
+    )
+
+
+def _ods_value(cell: ET.Element) -> object:
+    """读取 ODS 单元格的缓存值；公式单元格也优先用 office:value。"""
+    kind = cell.get(_ods_tag(_ODS_OFFICE, "value-type"))
+    raw = cell.get(_ods_tag(_ODS_OFFICE, "value"))
+    if kind in ("float", "percentage", "currency") and raw is not None:
+        try:
+            num = float(raw)
+            if num.is_integer() and abs(num) < 1e16:
+                return int(num)
+            return num
+        except ValueError:
+            return raw
+    if kind == "boolean":
+        return (cell.get(_ods_tag(_ODS_OFFICE, "boolean-value"), "")
+                .lower() == "true")
+    if kind == "date":
+        raw = cell.get(_ods_tag(_ODS_OFFICE, "date-value")) or ""
+        try:
+            if "T" in raw:
+                return datetime.fromisoformat(raw)
+            if raw:
+                return date.fromisoformat(raw)
+        except ValueError:
+            pass
+        return raw
+    if kind == "time":
+        # ODF 时间是 ISO 8601 duration（PT12H30M）；表格里保持文本更稳
+        return cell.get(_ods_tag(_ODS_OFFICE, "time-value")) or _ods_cell_text(cell)
+    if kind == "string":
+        return cell.get(_ods_tag(_ODS_OFFICE, "string-value")) or _ods_cell_text(cell)
+    text = _ods_cell_text(cell)
+    return text if text != "" else None
+
+
+def _read_ods(path: Path, preset: dict) -> Table:
+    """ODS：直接解析 content.xml，不依赖 LibreOffice / odfpy。
+
+    只展开普通单元格和覆盖单元格；合并单元格的覆盖区域按空值处理，
+    与 xlsx 读取时“左上角有值、其余为空”的行为一致。
+    """
+    try:
+        with zipfile.ZipFile(path) as zf:
+            info = zf.getinfo("content.xml")
+            # content.xml 是纯文本；超过 200MB 基本可判定为异常/压缩炸弹
+            if info.file_size > 200 * 1024 * 1024:
+                raise ValueError("ODS 的 content.xml 过大，已中止解析")
+            data = zf.read(info)
+    except KeyError as exc:
+        raise ValueError("无法读取 .ods：缺少 content.xml") from exc
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise ValueError("无法读取 .ods：文件不是有效的 OpenDocument 表格") from exc
+
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as exc:
+        raise ValueError(f"ODS 内容解析失败：{exc}") from exc
+
+    tables = root.findall(f".//{_ods_tag(_ODS_TABLE, 'table')}")
+    if not tables:
+        raise ValueError("ODS 中没有工作表")
+
+    sheet_name = preset.get("sheet")
+    if sheet_name:
+        table = next(
+            (t for t in tables
+             if t.get(_ods_tag(_ODS_TABLE, "name")) == sheet_name),
+            None,
+        )
+        if table is None:
+            names = [t.get(_ods_tag(_ODS_TABLE, "name"), "") for t in tables]
+            raise ValueError(
+                f"工作表「{sheet_name}」不存在，可选：{'、'.join(names)}"
+            )
+    else:
+        table = tables[0]
+
+    raw: list[list[object]] = []
+    max_rows = 200_000
+    for row in table.iter(_ods_tag(_ODS_TABLE, "table-row")):
+        try:
+            row_repeat = max(1, int(row.get(
+                _ods_tag(_ODS_TABLE, "number-rows-repeated"), "1")))
+        except ValueError:
+            row_repeat = 1
+        values: list[object] = []
+        for cell in row:
+            tag = cell.tag
+            if tag == _ods_tag(_ODS_TABLE, "covered-table-cell"):
+                try:
+                    repeat = max(1, int(cell.get(
+                        _ods_tag(_ODS_TABLE, "number-columns-repeated"), "1")))
+                except ValueError:
+                    repeat = 1
+                values.extend([None] * min(repeat, 16_384 - len(values)))
+                continue
+            if tag != _ods_tag(_ODS_TABLE, "table-cell"):
+                continue
+            try:
+                repeat = max(1, int(cell.get(
+                    _ods_tag(_ODS_TABLE, "number-columns-repeated"), "1")))
+            except ValueError:
+                repeat = 1
+            value = _ods_value(cell)
+            # 防止畸形文件用超大的重复列数把内存打满
+            values.extend([value] * min(repeat, 16_384 - len(values)))
+        values = _trim_trailing_blank(values)
+        if not values or _is_blank_row(values):
+            continue
+        # 空行不保留；重复行只在确实有内容时展开
+        for _ in range(min(row_repeat, max_rows - len(raw))):
+            raw.append(list(values))
+        if len(raw) >= max_rows:
+            raise ValueError(f"工作表行数超过上限（{max_rows} 行）")
 
     if not raw:
         raise ValueError("工作表为空，没有可转换的表格内容")
@@ -374,6 +624,10 @@ class DataEngine:
         path = job.primary_source
         if src_ext == "xlsx":
             return _read_xlsx(path, preset)
+        if src_ext == "xls":
+            return _read_xls(path, preset)
+        if src_ext == "ods":
+            return _read_ods(path, preset)
         text = _decode(path.read_bytes())
         if src_ext == "csv":
             return _read_delimited(text, None)

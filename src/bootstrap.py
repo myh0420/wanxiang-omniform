@@ -20,10 +20,10 @@ from infrastructure.config import ConfigStore  # noqa: E402
 from infrastructure.detector import HeaderDetector  # noqa: E402
 from infrastructure.engines.archive import ArchiveEngine  # noqa: E402
 from infrastructure.engines.document import DocumentEngine  # noqa: E402
-from infrastructure.engines.office import OfficeEngine  # noqa: E402
-from infrastructure.engines.subtitle import SubtitleEngine  # noqa: E402
 from infrastructure.engines.ffmpeg import MediaEngine  # noqa: E402
+from infrastructure.engines.office import OfficeEngine  # noqa: E402
 from infrastructure.engines.pillow import PillowEngine  # noqa: E402
+from infrastructure.engines.subtitle import SubtitleEngine  # noqa: E402
 from infrastructure.engines.svg import SvgEngine  # noqa: E402
 from infrastructure.engines.tabular import DataEngine  # noqa: E402
 from infrastructure.storage import OutputStorage  # noqa: E402
@@ -31,9 +31,9 @@ from paths import BASE_ROOT  # noqa: E402
 from plugins.archive import ArchiveConverter  # noqa: E402
 from plugins.data import DataConverter  # noqa: E402
 from plugins.document import DocumentConverter  # noqa: E402
-from plugins.office import OfficeConverter  # noqa: E402
 from plugins.image import ImageConverter  # noqa: E402
 from plugins.media import MediaConverter  # noqa: E402
+from plugins.office import OfficeConverter  # noqa: E402
 from plugins.subtitle import SubtitleConverter  # noqa: E402
 from plugins.svg import SvgConverter  # noqa: E402
 
@@ -87,7 +87,7 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
     subtitle_engine = SubtitleEngine()
     registry.register(SubtitleConverter(detector, subtitle_engine, storage))
 
-    # 数据表格域：CSV/TSV/JSON/JSONL/XLSX 互转（标准库 + openpyxl）
+    # 数据表格域：CSV/TSV/JSON/JSONL/XLSX/XLS/ODS（标准库 + openpyxl + xlrd）
     data_engine = DataEngine()
     registry.register(DataConverter(detector, data_engine, storage))
 

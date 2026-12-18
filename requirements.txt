@@ -22,9 +22,10 @@ pdf2docx==0.5.13
 # 纯 Python、约 114KB；只读取目录项，不解析正文，文件仍交给 LibreOffice 转换。
 olefile==0.47
 
-# 数据表格域：CSV / TSV / JSON / JSONL / XLSX 互转（src/infrastructure/engines/tabular.py）
-# 仅 xlsx 读写用到；纯 Python，约 270KB（含 et-xmlfile）。CSV/TSV/JSON 用标准库。
+# 数据表格域：CSV / TSV / JSON / JSONL / XLSX / XLS / ODS 互转（src/infrastructure/engines/tabular.py）
+# xlsx 读写用 openpyxl；xls 旧版二进制读取用 xlrd；ODS 直接解析 content.xml，无需额外依赖。
 openpyxl==3.1.5
+xlrd==2.0.2
 
 # 压缩归档域：7Z 压缩/解压（src/infrastructure/engines/archive.py）
 # 传递依赖：brotli / pybcj / pyppmd / inflate64 / pycryptodomex / multivolumefile / texttable，

@@ -1,4 +1,4 @@
-"""数据表格域插件：CSV / TSV / JSON / JSONL / XLSX 互转。
+"""数据表格域插件：CSV / TSV / JSON / JSONL / XLSX / XLS / ODS 互转。
 
 与其他域完全同构：策略只声明支持的格式对，差异步骤是
 "规划输出路径 + 调引擎"，探测、校验、产物检查由模板方法保证。
@@ -16,6 +16,8 @@ _TARGETS = {
     "json": ["xlsx", "csv", "tsv", "jsonl", "md"],
     "jsonl": ["xlsx", "csv", "tsv", "json", "md"],
     "xlsx": ["csv", "tsv", "json", "jsonl", "md"],
+    "xls": ["xlsx", "csv", "tsv", "json", "jsonl", "md"],
+    "ods": ["xlsx", "csv", "tsv", "json", "jsonl", "md"],
 }
 
 

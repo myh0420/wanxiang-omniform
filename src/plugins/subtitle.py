@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from domain.converter import BaseConverter
-from domain.model import Format, Job, Result, SUBTITLE
+from domain.model import SUBTITLE, Format, Job, Result
 from domain.ports import Engine
 
 _TARGETS = ("srt", "vtt", "ass")

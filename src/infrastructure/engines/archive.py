@@ -6,7 +6,8 @@
 - 读取：无标记 ZIP 用编码探测还原中文名；7Z / RAR 先校验安全路径再抽取；
   防 Zip Slip / 路径穿越；剥离 Mac 元数据；
 - 密码：ZIP（ZipCrypto 用标准库，AES 用 pyzipper）、7Z（py7zr）、RAR（rarfile）
-  均通过 preset["password"] 传入，缺密码或密码错误给出可读中文原因；
+  均通过 preset["password"] 传入；创建时 ZIP 写 AES-256、7Z 同时加密头部，
+  TAR/GZ 等不支持加密的目标会明确拒绝；解压缺密码或密码错误给出可读中文原因；
 - RAR 为专有格式，只提供解压（rarfile + UnRAR/unar 外部后端），不提供压缩输出；
 - 产物：压缩输出是文件，解压输出是目录（由存储层规划好传入）。
 """
@@ -58,6 +59,17 @@ def _py7zr():
             "缺少 7Z 支持库 py7zr，请先运行 安装依赖.bat / install.sh 安装依赖。"
         ) from exc
     return py7zr
+
+
+def _pyzipper():
+    """按需导入 pyzipper：仅加密 ZIP 需要，未安装不影响普通 ZIP。"""
+    try:
+        import pyzipper
+    except ImportError as exc:  # pragma: no cover
+        raise _ArchiveProblem(
+            "创建加密 ZIP 需要 pyzipper，请先运行 安装依赖.bat / install.sh。"
+        ) from exc
+    return pyzipper
 
 
 def _find_unrar() -> Path | None:
@@ -185,10 +197,15 @@ class ArchiveEngine:
     def _compress(self, job: Job, preset: dict, output: Path) -> Result:
         output.parent.mkdir(parents=True, exist_ok=True)
         ext = job.target_format.ext
+        password = str(preset.get("password") or "")
+        if password and ext not in ("zip", "7z"):
+            return Result.failure(
+                f"{ext.upper()} 不支持加密；需要密码保护请选择 ZIP（AES-256）或 7Z。"
+            )
         if ext == "zip":
-            n = self._write_zip(job, preset, output)
+            n = self._write_zip(job, preset, output, password)
         elif ext == "7z":
-            n = self._write_7z(job, preset, output)
+            n = self._write_7z(job, preset, output, password)
         elif ext in TAR_MODES:
             n = self._write_tar(job, preset, output, ext)
         elif ext in ("gz", "xz", "bz2"):
@@ -199,7 +216,8 @@ class ArchiveEngine:
             return Result.failure("没有可压缩的文件。")
         return Result.success(output)
 
-    def _write_zip(self, job: Job, preset: dict, output: Path) -> int:
+    def _write_zip(self, job: Job, preset: dict, output: Path,
+                   password: str = "") -> int:
         rel_map = preset.get("relative_paths") or {}
         level = int(preset.get("compress_level", 6))
         unique = _unique_namer()
@@ -220,8 +238,17 @@ class ArchiveEngine:
                 items.append((src, unique(rel_map.get(str(src)) or src.name)))
 
         total = len(items)
-        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED,
-                             compresslevel=level) as zf:
+        if password:
+            pyzipper = _pyzipper()
+            zf_ctx = pyzipper.AESZipFile(
+                output, "w", compression=pyzipper.ZIP_DEFLATED,
+                compresslevel=level, encryption=pyzipper.WZ_AES,
+            )
+            zf_ctx.setpassword(password.encode("utf-8"))
+        else:
+            zf_ctx = zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED,
+                                     compresslevel=level)
+        with zf_ctx as zf:
             for i, (path, arc) in enumerate(items, 1):
                 self._zip_add(zf, path, arc)
                 self._tick(job, i, total)
@@ -233,7 +260,7 @@ class ArchiveEngine:
             mtime = time.localtime(st.st_mtime)[:6]
         except (ValueError, OverflowError):
             mtime = time.localtime()[:6]
-        zi = zipfile.ZipInfo(arcname, date_time=mtime)
+        zi = getattr(zf, "zipinfo_cls", zipfile.ZipInfo)(arcname, date_time=mtime)
         zi.create_system = 3  # Unix：让权限位在 Mac/Linux 解压时生效
         if stat.S_ISLNK(st.st_mode):
             zi.compress_type = zipfile.ZIP_STORED
@@ -316,8 +343,12 @@ class ArchiveEngine:
                 self._tick(job, i, total)
         return count
 
-    def _write_7z(self, job: Job, preset: dict, output: Path) -> int:
-        """写 7Z：LZMA2 压缩，条目名 UTF-16（中文名三平台天然一致）。"""
+    def _write_7z(self, job: Job, preset: dict, output: Path,
+                  password: str = "") -> int:
+        """写 7Z：LZMA2 压缩，条目名 UTF-16（中文名三平台天然一致）。
+
+        传密码时同时开启头部加密：没有密码连文件名都看不到。
+        """
         py7zr = _py7zr()
         rel_map = preset.get("relative_paths") or {}
         # 复用界面/CLI 的质量滑杆作压缩等级 0-9（7z 默认 6 均衡）
@@ -349,7 +380,11 @@ class ArchiveEngine:
 
         total = len(items)
         try:
-            with py7zr.SevenZipFile(output, "w", filters=filters) as zf:
+            with py7zr.SevenZipFile(
+                output, "w", filters=filters,
+                password=password or None,
+                header_encryption=bool(password),
+            ) as zf:
                 for i, (path, arc, _is_dir) in enumerate(items, 1):
                     zf.write(path, arcname=arc)
                     self._tick(job, i, total)
@@ -604,13 +639,7 @@ class ArchiveEngine:
         with zipfile.ZipFile(src) as probe:
             uses_aes = any(i.compress_type == ZIP_AES_METHOD for i in probe.infolist())
         if uses_aes:
-            try:
-                import pyzipper
-            except ImportError as exc:  # pragma: no cover
-                raise _ArchiveProblem(
-                    "该 ZIP 使用 AES 加密，缺少支持库 pyzipper，"
-                    "请先运行 安装依赖.bat / install.sh。"
-                ) from exc
+            pyzipper = _pyzipper()
             zf_ctx = pyzipper.AESZipFile(src)
         else:
             zf_ctx = zipfile.ZipFile(src)

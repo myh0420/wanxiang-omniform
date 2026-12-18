@@ -187,7 +187,7 @@ function selectTarget(target) {
   state.selectedTarget = target;
   document.querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
   chip.classList.add('selected');
-  // 图片显示质量滑块，视频显示编码预设，解压显示密码框（可留空），其他隐藏
+  // 图片显示质量滑块，视频显示编码预设，ZIP/7Z/解压显示密码框（可留空），其他隐藏
   $('qualityRow').hidden = !['png', 'jpg', 'webp', 'gif', 'tiff', 'bmp', 'heic', 'avif'].includes(target);
   $('sizeRow').hidden = !IMAGE_TARGETS.includes(target);
   if (!IMAGE_TARGETS.includes(target)) $('maxEdge').value = '';
@@ -209,8 +209,9 @@ function selectTarget(target) {
     $('trimStart').value = '';
     $('trimEnd').value = '';
   }
-  $('passwordRow').hidden = target !== 'unzip';
-  if (target !== 'unzip') $('password').value = '';
+  const needsPassword = ['unzip', 'zip', '7z'].includes(target);
+  $('passwordRow').hidden = !needsPassword;
+  if (!needsPassword) $('password').value = '';
   if (VIDEO_TARGETS.includes(target)) syncProfileOptions(target);
   $('startBtn').disabled = false;
   return true;

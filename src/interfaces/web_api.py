@@ -526,10 +526,6 @@ class APIHandler(BaseHTTPRequestHandler):
         """
         qs = parse_qs(query)
         ext = qs.get("ext", [""])[0].lower().lstrip(".")
-        try:
-            count = int(qs.get("count", ["1"])[0] or 1)
-        except ValueError:
-            count = 1
 
         svc = get_service()
         # 文件夹（ext=dir）只能压缩：用非归档类别查询注册表，得到压缩域全部输出格式；
@@ -1061,7 +1057,7 @@ class APIHandler(BaseHTTPRequestHandler):
         }
         password = fields.get("password") or ""
         if password:
-            preset["password"] = password            # 加密压缩包解压密码（可留空）
+            preset["password"] = password            # 加密 ZIP/7Z 创建或加密包解压密码
         if fields.get("loudnorm") in ("1", "true", "on"):
             preset["loudnorm"] = True                # 音频目标：两遍响度标准化
         fade = (fields.get("fade") or "").strip()

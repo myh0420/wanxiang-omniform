@@ -452,11 +452,11 @@ def main() -> None:
     )
     p_conv.add_argument(
         "--sheet", default=None,
-        help="xlsx 源文件要读取的工作表名（默认活动工作表）",
+        help="xlsx / xls / ods 源文件要读取的工作表名（默认第一张/活动工作表）",
     )
     p_conv.add_argument(
         "--password", default=None,
-        help="加密压缩包（ZIP / 7Z / RAR）的解压密码，仅 unzip 使用",
+        help="密码：解压加密包，或创建加密 ZIP/7Z（ZIP 为 AES-256）",
     )
     p_conv.set_defaults(func=cmd_convert)
 

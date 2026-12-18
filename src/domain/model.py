@@ -117,6 +117,8 @@ class Formats:
     JSON = Format("json", DATA)
     JSONL = Format("jsonl", DATA)
     XLSX = Format("xlsx", DATA)
+    XLS = Format("xls", DATA)
+    ODS = Format("ods", DATA)
 
     @staticmethod
     def of(ext: str, category: str, codec: str | None = None) -> Format:

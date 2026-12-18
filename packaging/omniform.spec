@@ -36,6 +36,7 @@ a = Analysis(
     hiddenimports=[
         *PLATFORM_HIDDEN,
         "pillow_heif",
+        "xlrd",
     ],
     hookspath=[],
     hooksconfig={},
@@ -66,6 +67,7 @@ a_cli = Analysis(
         "pdf2docx",
         "fitz",
         "openpyxl",
+        "xlrd",
         "py7zr",
         "rarfile",
         "pyzipper",

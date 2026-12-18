@@ -159,7 +159,7 @@ def _parse_ass(text: str) -> list[_Cue]:
         values = stripped.split(":", 1)[1].split(",", len(fields) - 1)
         if len(values) < len(fields):
             values += [""] * (len(fields) - len(values))
-        row = dict(zip(fields, values))
+        row = dict(zip(fields, values, strict=True))
         start = _parse_time(row.get("Start", ""))
         end = _parse_time(row.get("End", ""))
         body = _ASS_TAG_RE.sub("", row.get("Text", ""))
