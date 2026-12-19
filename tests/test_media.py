@@ -19,6 +19,7 @@ from application.events import Events  # noqa: E402
 from bootstrap import build_service  # noqa: E402
 from domain.model import MEDIA, Format  # noqa: E402
 from infrastructure.engines.ffmpeg import find_tool  # noqa: E402
+from interfaces.cli import resolve_target  # noqa: E402
 
 FF = find_tool("ffmpeg")
 FP = find_tool("ffprobe")
@@ -148,10 +149,13 @@ def main() -> int:
           "mp4" in targets and {"mkv", "webm", "mov"} <= targets, str(targets))
     audio_targets = {t.ext for t in svc.targets_for(mp3_probe_src) if t.category == MEDIA}
     check("音频源包含全部音频目标（含自身）",
-          audio_targets == {"mp3", "wav", "flac", "m4a", "ogg",
+          audio_targets == {"mp3", "wav", "flac", "m4a", "alac", "ogg",
                             "aac", "opus", "wma", "aiff",
                             "mka", "amr", "ac3", "eac3", "dts", "wv"},
           str(audio_targets))
+    check("CLI alac 目标按媒体域解析",
+          resolve_target(svc, "alac", [mp3_probe_src]).category == MEDIA,
+          str(resolve_target(svc, "alac", [mp3_probe_src])))
 
     print("=== 3. MP4 → MKV（通用兼容） ===")
     _, status, out = convert(svc, src_mp4, "mkv")
@@ -607,6 +611,7 @@ def main() -> int:
 
     extended_audio = {
         "aac": "aac",
+        "alac": "alac",
         "opus": "opus",
         "wma": "wmav2",
         "aiff": "pcm_s16be",
@@ -626,6 +631,9 @@ def main() -> int:
             k = kinds(out)
             check(f"{ext.upper()} 仅音频且编码为 {codec}",
                   k == {"audio": codec}, str(k))
+            if ext == "alac":
+                check("ALAC 产物使用 M4A 封装", out.suffix.lower() == ".m4a",
+                      str(out))
 
     print("\n=== 20. 新容器/音频的魔数回读 ===")
     for ext in ("ogv", "vob", "asf", "mxf", "m2ts", "3g2",

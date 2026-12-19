@@ -1369,6 +1369,26 @@ if view and view.get("status") == "done":
     ).stdout.strip()
     check("Web DSF 产物采样率为 88.2kHz", info == "88200", info)
 
+print("\n=== 19e. ALAC 无损音频输出 ===")
+code, data = get_json("/api/targets?ext=mp3&count=1")
+check("音频目标含 alac",
+      code == 200 and "alac" in data.get("targets", []), str(data)[:160])
+code, data, _ = post_convert(f"{PREFIX}_quiet.mp3", quiet_mp3.read_bytes(), "alac")
+view = wait_job(data.get("job_id")) if data.get("job_id") else None
+check("Web MP3 转 ALAC 完成",
+      code == 200 and bool(view) and view.get("status") == "done"
+      and str(view.get("output", "")).endswith(".m4a"),
+      str(view or data)[:200])
+if view and view.get("status") == "done":
+    codec = subprocess.run(
+        [str(FFPROBE), "-v", "error", "-select_streams", "a:0",
+         "-show_entries", "stream=codec_name", "-of", "default=nw=1:nk=1",
+         str(OUT / view["output"])],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=30,
+    ).stdout.strip()
+    check("Web ALAC 产物编码为 alac", codec == "alac", codec)
+
 print("\n=== 20. PDF 提取内嵌图片 ===")
 code, data = get_json("/api/targets?ext=pdf&count=1")
 check("PDF 目标列表含 pdf-images",

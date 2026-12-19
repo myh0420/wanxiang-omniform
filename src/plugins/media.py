@@ -30,7 +30,7 @@ VIDEO_OUTPUTS = (
     "ogv", "vob", "asf", "mxf", "m2ts", "3g2",
 )
 AUDIO_OUTPUTS = (
-    "mp3", "wav", "flac", "m4a", "ogg", "aac", "opus", "wma", "aiff",
+    "mp3", "wav", "flac", "m4a", "alac", "ogg", "aac", "opus", "wma", "aiff",
     "mka", "amr", "ac3", "eac3", "dts", "wv",
 )
 
@@ -73,8 +73,10 @@ class MediaConverter(BaseConverter):
                 job.primary_source, "png", name=f"{job.primary_source.stem}-帧"
             )
         else:
+            # ALAC 是编码而不是容器：目标名用于界面选择，实际封装为 .m4a
+            out_ext = "m4a" if job.target_format.ext == "alac" else job.target_format.ext
             output = self.storage.plan_output(
-                job.primary_source, job.target_format.ext
+                job.primary_source, out_ext
             )
         try:
             return engine.run(job, job.preset, output)

@@ -44,6 +44,7 @@ _PSEUDO_CATEGORY = {
     "zip-split": "archive",
     "7z-split": "archive",
     "frame": "media",
+    "alac": "media",
 }
 
 

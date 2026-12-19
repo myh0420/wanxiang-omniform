@@ -1202,6 +1202,9 @@ class APIHandler(BaseHTTPRequestHandler):
         if ext == "frame" and src_category == "media":
             # 视频按时间点抽帧：产物固定 PNG，由媒体插件规划 -帧.png
             return Format("frame", "media")
+        if ext == "alac" and src_category == "media":
+            # ALAC 是编码目标而非扩展名，实际封装为 .m4a
+            return Format("alac", "media")
         if ext == "txt" and src_category == "document":
             # txt 作为输出目标时只有文档域认它；普通 .txt 源仍按未知格式处理
             return Format("txt", "document")

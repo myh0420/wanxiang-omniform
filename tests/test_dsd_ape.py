@@ -99,12 +99,12 @@ def main() -> int:
           str(svc.detector.detect(dsf)))
     check("DSF 头为 DSD ", dsf.read_bytes()[:4] == b"DSD ", dsf.read_bytes()[:4].hex())
     targets = {t.ext for t in svc.targets_for(dsf) if t.category == MEDIA}
-    check("DSF 目标含 wav/flac/mp3/m4a",
-          {"wav", "flac", "mp3", "m4a"} <= targets, str(targets))
+    check("DSF 目标含 wav/flac/mp3/m4a/alac",
+          {"wav", "flac", "mp3", "m4a", "alac"} <= targets, str(targets))
     check("DSF 不把 dsf 当输出目标", "dsf" not in targets, str(targets))
 
     print("\n=== 2. DSF → 无损音频 ===")
-    for ext, rate in (("wav", "88200"), ("flac", "88200")):
+    for ext, rate in (("wav", "88200"), ("flac", "88200"), ("alac", "88200")):
         status, out, err = convert(svc, dsf, ext)
         check(f"dsf → {ext} 完成", status == "done" and bool(out),
               f"{status} {err}")
@@ -113,6 +113,9 @@ def main() -> int:
             check(f"dsf → {ext} 采样率降到 {rate}",
                   info.get("sample_rate") == rate, str(info))
             check(f"dsf → {ext} 双声道", info.get("channels") == "2", str(info))
+            if ext == "alac":
+                check("dsf → alac 使用 M4A 封装",
+                      Path(out).suffix.lower() == ".m4a", str(out))
 
     print("\n=== 3. DSF → 有损音频 ===")
     for ext in ("mp3", "m4a"):

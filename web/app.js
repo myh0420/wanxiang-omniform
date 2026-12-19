@@ -15,7 +15,7 @@ const ARCHIVE_OUTPUTS = ['zip', '7z', 'tar', 'tar.gz', 'tar.xz', 'tar.bz2',
 const VIDEO_TARGETS = ['mp4', 'mkv', 'webm', 'mov',
                        'avi', 'wmv', 'flv', 'ts', 'mpg', 'mpeg', '3gp', 'm4v',
                        'ogv', 'vob', 'asf', 'mxf', 'm2ts', '3g2'];
-const AUDIO_TARGETS = ['mp3', 'wav', 'flac', 'm4a', 'ogg',
+const AUDIO_TARGETS = ['mp3', 'wav', 'flac', 'm4a', 'alac', 'ogg',
                        'aac', 'opus', 'wma', 'aiff',
                        'mka', 'amr', 'ac3', 'eac3', 'dts', 'wv'];
 const MEDIA_TARGETS = [...VIDEO_TARGETS, ...AUDIO_TARGETS, 'gif', 'frame'];
@@ -24,7 +24,7 @@ const IMAGE_TARGETS = ['png', 'jpg', 'webp', 'tiff', 'bmp', 'heic', 'avif',
 const MEDIA_ORDER = ['mp4', 'mkv', 'webm', 'mov', 'avi', 'wmv', 'flv', 'ts',
                      'mpg', 'mpeg', '3gp', 'm4v',
                      'ogv', 'vob', 'asf', 'mxf', 'm2ts', '3g2',
-                     'mp3', 'wav', 'flac', 'm4a', 'ogg', 'aac', 'opus', 'wma',
+                     'mp3', 'wav', 'flac', 'm4a', 'alac', 'ogg', 'aac', 'opus', 'wma',
                      'aiff', 'mka', 'amr', 'ac3', 'eac3', 'dts', 'wv'];
 const TARGET_LABELS = {
   unzip: { zh: '解压到文件夹', en: 'Extract to folder' },
@@ -45,6 +45,7 @@ const TARGET_LABELS = {
   'pdf-forms': { zh: '填写 PDF 表单', en: 'Fill PDF form' },
   'zip-split': { zh: 'ZIP 分卷压缩', en: 'Split ZIP volumes' },
   '7z-split': { zh: '7Z 分卷压缩', en: 'Split 7Z volumes' },
+  alac: { zh: 'ALAC 无损（M4A）', en: 'ALAC lossless (M4A)' },
   'slides-png': { zh: '逐页转 PNG', en: 'Slides to PNG' },
   'slides-jpg': { zh: '逐页转 JPG', en: 'Slides to JPG' },
   pdf: { zh: 'PDF', en: 'PDF' },

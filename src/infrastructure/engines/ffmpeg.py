@@ -27,7 +27,7 @@ VIDEO_CONTAINERS = (
     "ogv", "vob", "asf", "mxf", "m2ts", "3g2",
 )
 AUDIO_TARGETS = (
-    "mp3", "wav", "flac", "m4a", "ogg",
+    "mp3", "wav", "flac", "m4a", "alac", "ogg",
     "aac", "opus", "wma", "aiff",
     "mka", "amr", "ac3", "eac3", "dts", "wv",
 )
@@ -98,7 +98,7 @@ class MediaEngine:
         # DSF 是 1bit/2.8MHz DSD，FFmpeg 默认解成 352.8kHz PCM；无损目标降到
         # 88.2kHz，否则文件体积翻四倍；有损目标统一到 48kHz（AMR 固定 8kHz 除外）。
         if src.suffix.lower() == ".dsf" and target in AUDIO_TARGETS:
-            if target in ("wav", "flac", "aiff", "mka", "wv"):
+            if target in ("wav", "flac", "aiff", "mka", "wv", "alac"):
                 codec_args.extend(["-ar", "88200"])
             elif target != "amr":
                 codec_args.extend(["-ar", "48000"])
@@ -514,6 +514,9 @@ class MediaEngine:
             if target == "m4a":
                 br = max(64, min(320, int(q * 2.4)))
                 return ["-vn", "-c:a", "aac", "-b:a", f"{br}k"], None
+            if target == "alac":
+                # ALAC 是无损编码，不设码率；封装仍是 MP4/M4A
+                return ["-vn", "-c:a", "alac", "-movflags", "+faststart"], None
             if target == "aac":
                 br = max(64, min(320, int(q * 2.4)))
                 return ["-vn", "-c:a", "aac", "-b:a", f"{br}k", "-f", "adts"], None
