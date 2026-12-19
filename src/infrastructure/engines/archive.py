@@ -807,6 +807,12 @@ class ArchiveEngine:
                 "该 7Z 压缩包已加密，请输入密码后再解压。"
             ) from exc
         except py7zr.exceptions.Bad7zFile as exc:
+            if password:
+                # 头部加密时，部分 py7zr 版本把“密码错误”表现为 Bad7zFile；
+                # 不能直接断言文件损坏，否则用户会以为压缩包坏了。
+                raise _ArchiveProblem(
+                    "7Z 压缩包密码错误或压缩包损坏，无法解压。"
+                ) from exc
             raise _ArchiveProblem(f"7Z 压缩包损坏或无法解析：{exc}") from exc
         except _ArchiveProblem:
             raise

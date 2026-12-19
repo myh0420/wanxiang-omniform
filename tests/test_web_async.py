@@ -244,6 +244,34 @@ code, data = get_json("/api/targets?ext=psd&count=1")
 check("PSD 目标查询含 psd-layers",
       code == 200 and "psd-layers" in data.get("targets", []), str(data))
 
+code, data = get_json("/api/targets?ext=dbf&count=1")
+check("DBF 目标查询含表格目标且类别为 data",
+      code == 200 and data.get("category") == "data"
+      and {"csv", "xlsx", "json", "md"} <= set(data.get("targets", [])), str(data))
+
+
+def make_dbf_bytes() -> bytes:
+    """最小 DBF III：NAME/C、AGE/N 两个字段、一条记录。"""
+    import struct
+
+    def field(name: str, ftype: str, length: int) -> bytes:
+        return (name.encode("ascii").ljust(11, b"\x00") + ftype.encode("ascii")
+                + b"\x00" * 4 + bytes([length, 0]) + b"\x00" * 14)
+
+    fields = [("NAME", "C", 8), ("AGE", "N", 3)]
+    header_len = 32 + 32 * len(fields) + 1
+    record_len = 1 + sum(f[2] for f in fields)
+    head = bytearray(32)
+    head[0] = 0x03
+    head[1:4] = bytes([126, 12, 19])
+    head[4:8] = struct.pack("<I", 1)
+    head[8:10] = struct.pack("<H", header_len)
+    head[10:12] = struct.pack("<H", record_len)
+    head[29] = 0x7A
+    body = b"".join(field(*f) for f in fields) + b"\x0D"
+    row = b" " + "赵六".encode("gbk").ljust(8, b" ") + b" 31"
+    return bytes(head) + body + row
+
 print("\n=== 2. 异步提交：立即返回 job_id，轮询到完成 ===")
 before_uploads = upload_dirs()
 csv_name = f"{PREFIX}_table.csv"
@@ -267,6 +295,25 @@ check("产物可下载且非空", dl_code == 200 and len(dl_body) > 1000,
       f"{dl_code} / {len(dl_body)}B")
 check("任务结束后上传临时目录已清理", wait_clean(before_uploads),
       f"前 {before_uploads} 后 {upload_dirs()}")
+
+dbf_name = f"{PREFIX}_db.dbf"
+before_dbf = upload_dirs()
+code, data, _ = post_convert(dbf_name, make_dbf_bytes(), "json")
+dbf_job = data.get("job_id")
+dbf_final = wait_job(dbf_job, timeout=20) if dbf_job else None
+check("Web 上传 DBF 转 JSON 完成",
+      code == 200 and dbf_final is not None and dbf_final["status"] == "done",
+      str(dbf_final or data))
+if dbf_final and dbf_final.get("status") == "done":
+    dbf_path = OUT / dbf_final["output"]
+    check("DBF 产物名沿用源文件主名", dbf_final["output"] == f"{PREFIX}_db.json",
+          dbf_final["output"])
+    if dbf_path.is_file():
+        payload = json.loads(dbf_path.read_text(encoding="utf-8"))
+        check("DBF 中文与数字在 Web 链路保持",
+              payload == [{"NAME": "赵六", "AGE": 31}], str(payload))
+check("DBF 任务结束后上传目录已清理", wait_clean(before_dbf),
+      f"前 {before_dbf} 后 {upload_dirs()}")
 code, fin = get_json(f"/api/job?id={jid}")
 check("已完成任务可再次查询（状态保持）",
       code == 200 and fin["status"] == "done" and fin["progress"] == 100.0)

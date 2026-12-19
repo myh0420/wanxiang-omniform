@@ -10,6 +10,7 @@ import csv
 import io
 import json
 import re
+import struct
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
@@ -426,6 +427,146 @@ def _read_markdown_table(text: str) -> Table:
         raise RuntimeError("未安装 markdown，无法读取 Markdown 表格") from exc
     html = markdown.markdown(text, extensions=["tables"])
     return _read_html_table(html)
+
+
+# --------------------------------------------------------------------------
+# 读：dBASE / FoxPro DBF（不依赖第三方解析器）
+# --------------------------------------------------------------------------
+# DBF 第 29 字节是语言驱动（LDID）；只映射常见代码页，未命中时按 cp1252。
+_DBF_ENCODINGS = {
+    0x01: "cp437", 0x02: "cp850", 0x03: "cp1252", 0x04: "cp10000",
+    0x08: "cp865", 0x09: "cp437", 0x0A: "cp850", 0x0B: "cp437",
+    0x0D: "cp437", 0x0E: "cp850", 0x0F: "cp437", 0x10: "cp850",
+    0x11: "cp437", 0x12: "cp850", 0x13: "cp932", 0x14: "cp850",
+    0x15: "cp437", 0x16: "cp850", 0x17: "cp865", 0x18: "cp437",
+    0x19: "cp437", 0x1A: "cp850", 0x1B: "cp437", 0x1C: "cp863",
+    0x1D: "cp850", 0x1F: "cp852", 0x22: "cp852", 0x23: "cp852",
+    0x24: "cp860", 0x25: "cp850", 0x26: "cp866", 0x37: "cp850",
+    0x40: "cp852", 0x4D: "cp936", 0x4E: "cp949", 0x4F: "cp950",
+    0x50: "cp874", 0x57: "cp1257", 0x58: "cp1252", 0x59: "cp1252",
+    0x64: "cp852", 0x65: "cp866", 0x66: "cp865", 0x67: "cp861",
+    0x6A: "cp737", 0x6B: "cp857", 0x78: "cp950", 0x79: "cp949",
+    0x7A: "cp936", 0x7B: "cp932", 0x7C: "cp874", 0x7D: "cp1255",
+    0x7E: "cp1256", 0x96: "cp10007", 0x97: "cp10029", 0x98: "cp10006",
+    0xC8: "cp1250", 0xC9: "cp1251", 0xCA: "cp1254", 0xCB: "cp1253",
+    0xCC: "cp1257",
+}
+
+
+def _dbf_text(raw: bytes, encoding: str) -> str:
+    return raw.decode(encoding, errors="replace").rstrip(" \x00")
+
+
+def _dbf_number(raw: bytes) -> object:
+    text = raw.decode("ascii", errors="ignore").strip()
+    if not text:
+        return None
+    try:
+        return float(text) if ("." in text or "e" in text.lower()) else int(text)
+    except ValueError:
+        return text
+
+
+def _dbf_value(raw: bytes, ftype: str, decimals: int, encoding: str) -> object:
+    """按 DBF 字段类型转值；备注/二进制只保留占位，不假装读出了内容。"""
+    if ftype == "C":
+        return _dbf_text(raw, encoding)
+    if ftype in ("N", "F", "O"):
+        return _dbf_number(raw)
+    if ftype == "L":
+        mark = raw[:1].upper()
+        if mark in (b"T", b"Y"):
+            return True
+        if mark in (b"F", b"N"):
+            return False
+        return None
+    if ftype == "D":
+        text = raw.decode("ascii", errors="ignore").strip()
+        if len(text) == 8 and text.isdigit():
+            try:
+                return date(int(text[:4]), int(text[4:6]), int(text[6:]))
+            except ValueError:
+                return None
+        return None
+    if ftype in ("I", "+"):
+        return struct.unpack("<i", raw[:4])[0] if len(raw) >= 4 else None
+    if ftype == "B":
+        return struct.unpack("<d", raw[:8])[0] if len(raw) >= 8 else None
+    if ftype == "Y":
+        return struct.unpack("<q", raw[:8])[0] / 10000 if len(raw) >= 8 else None
+    if ftype in ("T", "@"):
+        if len(raw) < 8:
+            return None
+        julian, millis = struct.unpack("<II", raw[:8])
+        if not julian:
+            return None
+        try:
+            day = date.fromordinal(julian - 1721425)
+        except (ValueError, OverflowError):
+            return None
+        seconds, ms = divmod(millis, 1000)
+        if seconds >= 86400:
+            return None
+        return datetime.combine(
+            day, time(seconds // 3600, (seconds // 60) % 60, seconds % 60, ms * 1000)
+        )
+    if ftype == "M":
+        block = raw.decode("ascii", errors="ignore").strip()
+        return f"[备注块 {block}]" if block.isdigit() else "[备注字段]"
+    if ftype in ("G", "P"):
+        return "[二进制字段]"
+    # 未知类型按文本处理，尽量不丢列
+    return _dbf_text(raw, encoding)
+
+
+def _read_dbf(path: Path) -> Table:
+    data = path.read_bytes()
+    if len(data) < 33:
+        raise ValueError("DBF 文件过短，缺少表头")
+    header_len = int.from_bytes(data[8:10], "little")
+    record_len = int.from_bytes(data[10:12], "little")
+    count = int.from_bytes(data[4:8], "little")
+    if header_len < 33 or header_len > len(data):
+        raise ValueError("DBF 表头长度无效，文件可能损坏")
+    if record_len < 1:
+        raise ValueError("DBF 记录长度无效，文件可能损坏")
+
+    encoding = _DBF_ENCODINGS.get(data[29], "cp1252")
+    fields: list[tuple[str, str, int, int]] = []
+    pos = 32
+    while pos + 32 <= header_len and data[pos] != 0x0D:
+        desc = data[pos:pos + 32]
+        name = desc[:11].split(b"\x00", 1)[0].decode("ascii", "replace").strip()
+        ftype = chr(desc[11]).upper()
+        length = desc[16]
+        decimals = desc[17]
+        if name and length:
+            fields.append((name, ftype, length, decimals))
+        pos += 32
+    if not fields:
+        raise ValueError("DBF 中没有字段定义")
+
+    actual_len = sum(length for _, _, length, _ in fields) + 1
+    if record_len < actual_len:
+        raise ValueError(
+            f"DBF 记录长度与字段定义不一致（声明 {record_len}，字段合计 {actual_len}）"
+        )
+
+    rows: list[list[object]] = []
+    for index in range(count):
+        start = header_len + index * record_len
+        if start + record_len > len(data):
+            raise ValueError(f"DBF 记录不完整（第 {index + 1} 条超出文件末尾）")
+        if data[start] == 0x2A:      # * 删除标记
+            continue
+        cursor = start + 1
+        row: list[object] = []
+        for _, ftype, length, decimals in fields:
+            raw = data[cursor:cursor + length]
+            cursor += length
+            row.append(_dbf_value(raw, ftype, decimals, encoding))
+        rows.append(row)
+    return _normalize([name for name, _, _, _ in fields], rows)
 
 
 def _read_xlsx(path: Path, preset: dict) -> Table:
@@ -987,6 +1128,8 @@ class DataEngine:
             return _read_xls(path, preset)
         if src_ext == "ods":
             return _read_ods(path, preset)
+        if src_ext == "dbf":
+            return _read_dbf(path)
         text = decode_text(path.read_bytes())
         if src_ext == "csv":
             return _read_delimited(text, None)

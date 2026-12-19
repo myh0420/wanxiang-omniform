@@ -79,6 +79,7 @@ class HeaderDetector:
         "html": Format("html", "document"), "htm": Format("html", "document"),
         "xls": Format("xls", "data"),
         "ods": Format("ods", "data"),
+        "dbf": Format("dbf", "data"),
         # 字幕域：SRT / WebVTT / ASS（SSA 归一到 ASS，输出仍用 ass 扩展名）
         "srt": Format("srt", "subtitle"),
         "vtt": Format("vtt", "subtitle"),
@@ -134,7 +135,7 @@ class HeaderDetector:
             return Format("dir", "unknown")
 
         with open(path, "rb") as f:
-            head = f.read(512)
+            head = f.read(65536)
         # UTF-8 BOM 会挡在 ICS/VCF/HTML 等文本头前面，先去 BOM 再判断
         if head.startswith(b"\xef\xbb\xbf"):
             head = head[3:]
@@ -154,6 +155,10 @@ class HeaderDetector:
         # 旧版 Office（.doc/.xls/.ppt）是 OLE 复合文档，必须读目录项才能区分
         if head[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
             return self._detect_ole_family(path)
+
+        # dBASE / FoxPro：按版本、日期、表头/记录长度做结构校验，改名也能认
+        if self._looks_dbf(head):
+            return Format("dbf", "data")
 
         # RTF / HTML 是文本型文档，没有稳定魔数，按开头标记识别
         if head[:5] == b"{\\rtf":
@@ -313,6 +318,26 @@ class HeaderDetector:
         if ext in self.EXT_MAP:
             return self.EXT_MAP[ext]
         return Format(ext or "unknown", "unknown")
+
+    @staticmethod
+    def _looks_dbf(head: bytes) -> bool:
+        """DBF 头结构校验：版本、日期、表头长度、记录长度、字段区终止符。"""
+        if len(head) < 33:
+            return False
+        if head[0] not in (0x02, 0x03, 0x04, 0x05, 0x30, 0x31, 0x32,
+                           0x43, 0x63, 0x83, 0x8B, 0xCB, 0xF5):
+            return False
+        month, day = head[2], head[3]
+        if not (1 <= month <= 12 and 1 <= day <= 31):
+            return False
+        header_len = int.from_bytes(head[8:10], "little")
+        record_len = int.from_bytes(head[10:12], "little")
+        if not (33 <= header_len <= 65535 and 1 <= record_len <= 65535):
+            return False
+        if header_len > len(head):
+            # 探测头最多读 64 KiB，放不下完整字段区时不做魔数判定
+            return False
+        return head[header_len - 1] == 0x0D
 
     @staticmethod
     def _compressed_is_tar(path: Path, kind: str) -> bool:

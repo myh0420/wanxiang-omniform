@@ -18,6 +18,8 @@ _TARGETS = {
     "xlsx": ["xls", "ods", "csv", "tsv", "json", "jsonl", "md"],
     "xls": ["xlsx", "ods", "csv", "tsv", "json", "jsonl", "md"],
     "ods": ["xlsx", "xls", "csv", "tsv", "json", "jsonl", "md"],
+    # dBASE / FoxPro 单表数据库：读成统一 Table 后按普通表格写出
+    "dbf": ["xlsx", "xls", "ods", "csv", "tsv", "json", "jsonl", "md"],
     # 日历 / 名片：结构化文本 → 表格或 JSON
     "ics": ["xlsx", "xls", "ods", "csv", "json", "jsonl", "md"],
     "vcf": ["xlsx", "xls", "ods", "csv", "json", "jsonl", "md"],

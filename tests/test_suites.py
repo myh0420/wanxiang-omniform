@@ -23,6 +23,7 @@ SUITES = [
     "test_video_frame.py",
     "test_data.py",
     "test_data_formats.py",
+    "test_dbf.py",
     "test_document_pdf.py",
     "test_pdf_edit.py",
     "test_pdf_exports.py",
