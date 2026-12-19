@@ -19,6 +19,9 @@ AUDIO_INPUTS = {
     "mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma",
     "aiff", "aif", "mka", "amr",
     "ac3", "eac3", "dts", "wv",
+    # 只读源：Monkey's Audio 与 DSD（DSF）；FFmpeg 只提供解码器，
+    # 没有 APE 编码器，DSF 也只做输入，不放进 AUDIO_OUTPUTS。
+    "ape", "dsf",
 }
 
 VIDEO_OUTPUTS = (

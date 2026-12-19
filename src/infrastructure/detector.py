@@ -30,6 +30,8 @@ class HeaderDetector:
         (0, b"v/1\x01", Formats.EXR),
         (0, b"#?RADIANCE", Formats.HDR),
         (0, b"#?RGBE", Formats.HDR),
+        (0, b"MAC ", Format("ape", MEDIA)),
+        (0, b"DSD ", Format("dsf", MEDIA)),
         (0, b"\xff\x4f\xff\x51", Formats.JP2),
         (0, b"%PDF", None),  # PDF，特殊处理
         (0, b"PK\x03\x04", None),  # ZIP 家族：docx/xlsx/zip，需看内部结构
@@ -67,6 +69,8 @@ class HeaderDetector:
         "amr": Format("amr", MEDIA), "ac3": Format("ac3", MEDIA),
         "eac3": Format("eac3", MEDIA), "dts": Format("dts", MEDIA),
         "wv": Format("wv", MEDIA),
+        # 只读音频源：Monkey's Audio 与 DSD Stream File
+        "ape": Format("ape", MEDIA), "dsf": Format("dsf", MEDIA),
         "pdf": Format("pdf", "document"), "docx": Format("docx", "document"),
         "eml": Formats.EML, "msg": Formats.MSG,
         "epub": Formats.EPUB,

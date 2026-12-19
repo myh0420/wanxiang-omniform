@@ -10,6 +10,7 @@ import io
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import threading
@@ -33,6 +34,25 @@ PREFIX = "web_async_test"
 FFMPEG = ROOT / "tools" / "ffmpeg" / "ffmpeg.exe"
 FFPROBE = ROOT / "tools" / "ffmpeg" / "ffprobe.exe"
 TMP.mkdir(parents=True, exist_ok=True)
+
+
+def make_dsf_bytes(seconds: float = 0.03) -> bytes:
+    """生成双声道 DSF 静音文件，用于 Web 上传用例。"""
+    rate, channels, block = 2822400, 2, 4096
+    samples = int(rate * seconds)
+    blocks = ((samples + 7) // 8 + block - 1) // block
+    payload = bytes([0x69]) * (blocks * block * channels)
+    fmt_size = 52
+    data_size = 12 + len(payload)
+    file_size = 28 + fmt_size + data_size
+    out = bytearray()
+    out += b"DSD " + struct.pack("<QQQ", 28, file_size, 0)
+    out += b"fmt " + struct.pack(
+        "<QIIIIIIQII", fmt_size, 1, 0, 2, channels, rate, 1,
+        samples, block, 0,
+    )
+    out += b"data" + struct.pack("<Q", data_size) + payload
+    return bytes(out)
 
 for p in TMP.glob("*"):
     if p.is_file():
@@ -1324,6 +1344,30 @@ for _ext, _magic in (("exr", b"v/1\x01"), ("hdr", b"#?RADIANCE")):
             check("Web EXR 作为源转 PNG 完成",
                   code == 200 and bool(_view2) and _view2.get("status") == "done",
                   str(_view2 or data)[:200])
+
+print("\n=== 19d. DSD (DSF) / APE 只读音频源 ===")
+code, data = get_json("/api/targets?ext=dsf&count=1")
+check("DSF 目标含 flac 且不含 dsf",
+      code == 200 and "flac" in data.get("targets", [])
+      and "dsf" not in data.get("targets", []), str(data)[:160])
+code, data = get_json("/api/targets?ext=ape&count=1")
+check("APE 目标含 flac 且不含 ape",
+      code == 200 and "flac" in data.get("targets", [])
+      and "ape" not in data.get("targets", []), str(data)[:160])
+code, data, _ = post_convert(f"{PREFIX}_dsd.dsf", make_dsf_bytes(), "flac")
+view = wait_job(data.get("job_id")) if data.get("job_id") else None
+check("Web DSF 转 FLAC 完成",
+      code == 200 and bool(view) and view.get("status") == "done",
+      str(view or data)[:200])
+if view and view.get("status") == "done":
+    info = subprocess.run(
+        [str(FFPROBE), "-v", "error", "-select_streams", "a:0",
+         "-show_entries", "stream=sample_rate", "-of", "default=nw=1:nk=1",
+         str(OUT / view["output"])],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=30,
+    ).stdout.strip()
+    check("Web DSF 产物采样率为 88.2kHz", info == "88200", info)
 
 print("\n=== 20. PDF 提取内嵌图片 ===")
 code, data = get_json("/api/targets?ext=pdf&count=1")

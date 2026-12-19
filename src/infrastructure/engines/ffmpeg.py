@@ -95,6 +95,14 @@ class MediaEngine:
         if err:
             return Result.failure(err)
 
+        # DSF 是 1bit/2.8MHz DSD，FFmpeg 默认解成 352.8kHz PCM；无损目标降到
+        # 88.2kHz，否则文件体积翻四倍；有损目标统一到 48kHz（AMR 固定 8kHz 除外）。
+        if src.suffix.lower() == ".dsf" and target in AUDIO_TARGETS:
+            if target in ("wav", "flac", "aiff", "mka", "wv"):
+                codec_args.extend(["-ar", "88200"])
+            elif target != "amr":
+                codec_args.extend(["-ar", "48000"])
+
         duration = self._probe_duration(src)
         trim_args, clip_duration, trim_err = self._trim_span(preset, duration)
         if trim_err:
