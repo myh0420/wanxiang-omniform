@@ -39,6 +39,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-fields", DOCUMENT),  # 列出 AcroForm 字段
                     Format("pdf-forms", DOCUMENT),   # 填写 AcroForm 字段
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
+                    Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
+                    Format("xlsx", DOCUMENT),        # 提取页面中的表格
+                    Format("epub", DOCUMENT),        # 还原为可重排电子书
                     Format("txt", DOCUMENT)]         # 提取文本层
         if src.ext == "docx":
             return [Format("pdf", DOCUMENT),

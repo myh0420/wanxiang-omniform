@@ -28,6 +28,10 @@ pdf2docx==0.5.13
 # pypdf 只处理 AcroForm 文本字段；PDF 数字签名、PDF/A 仍不在本批范围。
 pypdf==6.21.4
 
+# 文档域：PDF → PPTX（每页作为一页幻灯片）
+# python-pptx 依赖 lxml/Pillow，均为已有传递依赖；包体增量小。
+python-pptx==1.0.2
+
 # 文档域：旧版 Office（.doc/.xls/.ppt）OLE 复合文档识别（src/infrastructure/detector.py）
 # 纯 Python、约 114KB；只读取目录项，不解析正文，文件仍交给 LibreOffice 转换。
 olefile==0.47

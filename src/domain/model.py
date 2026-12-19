@@ -103,6 +103,10 @@ class Formats:
     EML = Format("eml", DOCUMENT)
     MSG = Format("msg", DOCUMENT)
 
+    # 文档输出域：PDF 版面还原为幻灯片 / 表格 / 电子书
+    PPTX = Format("pptx", DOCUMENT)
+    EPUB = Format("epub", DOCUMENT)
+
     MP4 = Format("mp4", MEDIA)
     MKV = Format("mkv", MEDIA)
     MP3 = Format("mp3", MEDIA)

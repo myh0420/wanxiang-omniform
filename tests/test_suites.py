@@ -24,6 +24,7 @@ SUITES = [
     "test_data_formats.py",
     "test_document_pdf.py",
     "test_pdf_edit.py",
+    "test_pdf_exports.py",
     "test_archive7z.py",
     "test_archive_encrypt.py",
     "test_subtitle.py",

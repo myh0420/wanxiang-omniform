@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import html as html_lib
+import io
 import json
 import mimetypes
 import os
@@ -19,7 +21,9 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -230,6 +234,12 @@ class DocumentEngine:
                 if Path(src).suffix.lower() == ".pdf":
                     return self._pdf_html(job, Path(src), Path(output))
                 return self._docx_html(job, Path(src), Path(output))
+            if target_ext == "pptx":
+                return self._pdf_pptx(job, Path(src), Path(output))
+            if target_ext == "xlsx":
+                return self._pdf_xlsx(job, Path(src), Path(output))
+            if target_ext == "epub":
+                return self._pdf_epub(job, Path(src), Path(output))
             return Result.failure(
                 f"文档转换 {src.suffix.lstrip('.') or '未知'} → {target_ext} 暂未实现"
             )
@@ -1209,6 +1219,344 @@ class DocumentEngine:
             return self._docx_html(job, docx, output)
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
+
+    def _pdf_pptx(self, job: Job, src: Path, output: Path) -> Result:
+        """PDF → PPTX：每页渲染成图片，按页面比例铺满一页幻灯片。
+
+        这是“版面保真优先”的转换，不是可编辑文本框还原；文字层仍留在
+        原 PDF 中，PPTX 只负责把页面原样带到演示场景。
+        """
+        try:
+            import pymupdf as fitz
+            from pptx import Presentation
+        except ImportError:
+            return Result.failure(
+                "PDF 转 PPTX 需要 PyMuPDF 与 python-pptx，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再转 PPTX。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可转成幻灯片的页面。")
+
+            first = doc.load_page(0)
+            slide_w = max(1, int(first.rect.width * 12700))
+            slide_h = max(1, int(first.rect.height * 12700))
+            prs = Presentation()
+            prs.slide_width = slide_w
+            prs.slide_height = slide_h
+            blank = prs.slide_layouts[6]
+
+            for i in range(total):
+                page = doc.load_page(i)
+                pix = page.get_pixmap(
+                    matrix=fitz.Matrix(150 / 72, 150 / 72), alpha=False
+                )
+                slide = prs.slides.add_slide(blank)
+                # 页面比例与首页不同时按比例缩放并居中，避免拉伸变形
+                page_ratio = page.rect.width / max(page.rect.height, 1)
+                slide_ratio = slide_w / max(slide_h, 1)
+                if page_ratio >= slide_ratio:
+                    width = slide_w
+                    height = max(1, int(width / page_ratio))
+                else:
+                    height = slide_h
+                    width = max(1, int(height * page_ratio))
+                left = (slide_w - width) // 2
+                top = (slide_h - height) // 2
+                slide.shapes.add_picture(
+                    io.BytesIO(pix.tobytes("png")),
+                    left, top, width=width, height=height,
+                )
+                job.progress = (i + 1) / total
+
+            output.parent.mkdir(parents=True, exist_ok=True)
+            prs.save(str(output))
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _pdf_xlsx(self, job: Job, src: Path, output: Path) -> Result:
+        """PDF → XLSX：用 PyMuPDF 的表格识别，每个表格写成一个工作表。
+
+        只导出有边线/可识别的表格；纯文字页不会硬凑成单元格，扫描件
+        需要先做 OCR，否则会明确提示没有识别到表格。
+        """
+        try:
+            import pymupdf as fitz
+            from openpyxl import Workbook
+            from openpyxl.styles import Alignment, Font, PatternFill
+            from openpyxl.utils import get_column_letter
+        except ImportError:
+            return Result.failure(
+                "PDF 转 XLSX 需要 PyMuPDF 与 openpyxl，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        tables: list[tuple[int, list[list[object]]]] = []
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再转 XLSX。")
+            for page_index in range(doc.page_count):
+                page = doc.load_page(page_index)
+                try:
+                    finder = page.find_tables()
+                except Exception:
+                    continue
+                for table in finder.tables:
+                    try:
+                        raw_rows = table.extract()
+                    except Exception:
+                        continue
+                    rows = [
+                        ["" if cell is None else str(cell).strip() for cell in row]
+                        for row in (raw_rows or [])
+                    ]
+                    # PyMuPDF 在宽单元格里可能把文字间隙识别成空列/空行，
+                    # 这里先裁掉全空行列，避免导出成一张带空列的怪表。
+                    rows = [row for row in rows if any(row)]
+                    if not rows:
+                        continue
+                    width = max(len(row) for row in rows)
+                    rows = [row + [""] * (width - len(row)) for row in rows]
+                    keep = [
+                        c for c in range(width)
+                        if any(row[c] for row in rows)
+                    ]
+                    rows = [[row[c] for c in keep] for row in rows]
+                    if rows and any(any(row) for row in rows):
+                        tables.append((page_index + 1, rows))
+                job.progress = (page_index + 1) / max(doc.page_count, 1) * 0.8
+            if not tables:
+                return Result.failure(
+                    "PDF 中没有识别到可导出的表格；如果是扫描件，请先做 OCR 再转换。"
+                )
+
+            wb = Workbook()
+            wb.remove(wb.active)
+            header_font = Font(bold=True, color="FFFFFF")
+            header_fill = PatternFill("solid", fgColor="0F6E56")
+            page_counts: dict[int, int] = {}
+            for page_no, rows in tables:
+                page_counts[page_no] = page_counts.get(page_no, 0) + 1
+                title = f"第{page_no}页-表{page_counts[page_no]}"[:31]
+                ws = wb.create_sheet(title)
+                widths: list[int] = []
+                for r, row in enumerate(rows, 1):
+                    for c, value in enumerate(row, 1):
+                        cell = ws.cell(row=r, column=c, value=value or None)
+                        if r == 1:
+                            cell.font = header_font
+                            cell.fill = header_fill
+                            cell.alignment = Alignment(vertical="center")
+                        if c > len(widths):
+                            widths.append(0)
+                        widths[c - 1] = max(
+                            widths[c - 1],
+                            sum(2 if ord(ch) > 127 else 1 for ch in value) + 2,
+                        )
+                ws.freeze_panes = "A2"
+                for c, width in enumerate(widths, 1):
+                    ws.column_dimensions[get_column_letter(c)].width = min(
+                        max(width, 8), 48
+                    )
+            job.progress = 0.95
+            output.parent.mkdir(parents=True, exist_ok=True)
+            wb.save(str(output))
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _pdf_epub(self, job: Job, src: Path, output: Path) -> Result:
+        """PDF → EPUB：先复用 PDF→HTML 还原段落/表格/图片，再封装为 EPUB 3。"""
+        from paths import BASE_ROOT
+
+        title_hint = ""
+        try:
+            import pymupdf as fitz
+            pdf = fitz.open(str(src))
+            try:
+                title_hint = str((pdf.metadata or {}).get("title") or "").strip()
+            finally:
+                pdf.close()
+        except Exception:
+            title_hint = ""
+
+        tmp_root = BASE_ROOT / ".runtime" / "temp"
+        tmp_root.mkdir(parents=True, exist_ok=True)
+        workdir = Path(tempfile.mkdtemp(prefix="omniform_epub_", dir=str(tmp_root)))
+        try:
+            html_path = workdir / "content.html"
+            converted = self._pdf_html(job, src, html_path)
+            if not converted.ok:
+                return converted
+            return self._html_to_epub(
+                job, src, html_path, output, title_hint=title_hint
+            )
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    @staticmethod
+    def _html_to_epub(job: Job, src: Path, html_path: Path,
+                      output: Path, title_hint: str = "") -> Result:
+        """把单文件 HTML（图片为 data URI）打包成最小可用的 EPUB 3。"""
+        try:
+            from bs4 import BeautifulSoup
+            from lxml import etree
+            from lxml import html as lxml_html
+        except ImportError:
+            return Result.failure(
+                "PDF 转 EPUB 需要 beautifulsoup4 与 lxml，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            soup = BeautifulSoup(
+                html_path.read_text(encoding="utf-8", errors="replace"),
+                "html.parser",
+            )
+        except Exception as exc:
+            return Result.failure(f"读取 PDF 还原出的 HTML 失败：{exc}")
+
+        for tag in soup(["script", "iframe", "object", "embed", "form", "input", "button"]):
+            tag.decompose()
+        for tag in soup.find_all(True):
+            for attr in list(tag.attrs):
+                value = tag.get(attr)
+                if attr.lower().startswith("on"):
+                    del tag.attrs[attr]
+                elif isinstance(value, str) and value.strip().lower().startswith("javascript:"):
+                    del tag.attrs[attr]
+
+        images: list[tuple[str, bytes, str]] = []
+        for index, img in enumerate(soup.find_all("img"), 1):
+            source = str(img.get("src") or "")
+            match = re.match(r"data:(image/[^;,]+);base64,(.*)", source, re.S)
+            if not match:
+                continue
+            mime = match.group(1).lower()
+            try:
+                data = base64.b64decode(match.group(2))
+            except Exception:
+                continue
+            ext = mimetypes.guess_extension(mime) or ".png"
+            if ext == ".jpe":
+                ext = ".jpg"
+            name = f"img-{index:03d}{ext}"
+            images.append((name, data, mime))
+            img["src"] = f"../images/{name}"
+            img.attrs.pop("srcset", None)
+
+        styles = "\n".join(
+            style.get_text() for style in soup.find_all("style")
+        )
+        body = soup.body or soup
+        body_html = body.decode_contents()
+        try:
+            fragment = lxml_html.fragment_fromstring(
+                body_html, create_parent="div"
+            )
+            body_xml = etree.tostring(
+                fragment, encoding="unicode", method="xml"
+            )
+        except Exception:
+            # 极端破损 HTML 退化为纯文本，保证 EPUB 仍能打开
+            body_xml = f"<div><pre>{html_lib.escape(body.get_text())}</pre></div>"
+
+        title = title_hint.strip() or src.stem or "OmniForm 文档"
+        if not title_hint and soup.title and soup.title.get_text(strip=True):
+            title = soup.title.get_text(strip=True)
+        title = title[:200]
+        book_id = f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, str(src.resolve()))}"
+        modified = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        escaped_title = html_lib.escape(title)
+        css = styles.replace("]]>", "]]]]><![CDATA[>")
+
+        chapter = f"""<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN" lang="zh-CN">
+<head><meta charset="utf-8"/><title>{escaped_title}</title>
+<style type="text/css"><![CDATA[
+{css}
+body {{ margin: 0 5%; line-height: 1.65; }}
+img {{ max-width: 100%; height: auto; }}
+table {{ border-collapse: collapse; max-width: 100%; }}
+td, th {{ border: 1px solid #999; padding: 3px 5px; }}
+]]></style></head>
+<body>{body_xml}</body></html>
+"""
+        nav = """<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:epub="http://www.idpf.org/2007/ops"
+      xml:lang="zh-CN" lang="zh-CN">
+<head><meta charset="utf-8"/><title>目录</title></head>
+<body><nav epub:type="toc" id="toc"><h1>目录</h1>
+<ol><li><a href="text/chapter.xhtml">正文</a></li></ol>
+</nav></body></html>
+"""
+        manifest_images = "\n".join(
+            f'    <item id="img{index}" href="images/{name}" media-type="{mime}"/>'
+            for index, (name, _data, mime) in enumerate(images, 1)
+        )
+        opf = f"""<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0"
+         unique-identifier="bookid" xml:lang="zh-CN">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="bookid">{book_id}</dc:identifier>
+    <dc:title>{escaped_title}</dc:title>
+    <dc:language>zh-CN</dc:language>
+    <meta property="dcterms:modified">{modified}</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="chapter" href="text/chapter.xhtml" media-type="application/xhtml+xml"/>
+{manifest_images}
+  </manifest>
+  <spine toc="ncx"><itemref idref="chapter"/></spine>
+</package>
+"""
+        ncx = f"""<?xml version="1.0" encoding="utf-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+<head><meta name="dtb:uid" content="{book_id}"/></head>
+<docTitle><text>{escaped_title}</text></docTitle>
+<navMap><navPoint id="navpoint-1" playOrder="1">
+<navLabel><text>正文</text></navLabel>
+<content src="text/chapter.xhtml"/>
+</navPoint></navMap></ncx>
+"""
+        container = """<?xml version="1.0" encoding="utf-8"?>
+<container version="1.0"
+ xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf"
+      media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>
+"""
+        try:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(output, "w") as zf:
+                info = zipfile.ZipInfo("mimetype")
+                info.compress_type = zipfile.ZIP_STORED
+                zf.writestr(info, "application/epub+zip")
+                zf.writestr("META-INF/container.xml", container,
+                            zipfile.ZIP_DEFLATED)
+                zf.writestr("OEBPS/content.opf", opf, zipfile.ZIP_DEFLATED)
+                zf.writestr("OEBPS/nav.xhtml", nav, zipfile.ZIP_DEFLATED)
+                zf.writestr("OEBPS/toc.ncx", ncx, zipfile.ZIP_DEFLATED)
+                zf.writestr("OEBPS/text/chapter.xhtml", chapter,
+                            zipfile.ZIP_DEFLATED)
+                for name, data, _mime in images:
+                    zf.writestr(f"OEBPS/images/{name}", data,
+                                zipfile.ZIP_DEFLATED)
+        except OSError as exc:
+            return Result.failure(f"写入 EPUB 失败：{exc}")
+        job.progress = 1.0
+        return Result.success(output)
 
     def _pdf_to_docx(self, src: Path, output: Path) -> Result:
         try:

@@ -681,6 +681,92 @@ if pdf_blobs:
         check("提取文本内容正确", "Web merge 1" in text, repr(text[:80]))
     check("提取文本后上传目录已清理", wait_clean(before), str(upload_dirs()))
 
+# PDF → PPTX / XLSX / EPUB：目标应出现在 Web 目标列表，并能经异步接口真正产出
+code, data = get_json("/api/targets?ext=pdf&count=1")
+pdf_targets = set(data.get("targets", [])) if code == 200 else set()
+check("PDF 目标列表含 pptx / xlsx / epub",
+      {"pptx", "xlsx", "epub"} <= pdf_targets, str(pdf_targets))
+
+if pdf_blobs:
+    before = upload_dirs()
+    code, data, _ = post_convert(f"{PREFIX}_转PPTX.pdf", pdf_blobs[0], "pptx")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PDF 转 PPTX 完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        pptx_path = OUT / view["output"]
+        slides = 0
+        if pptx_path.is_file():
+            from pptx import Presentation
+            prs = Presentation(str(pptx_path))
+            slides = len(prs.slides)
+        check("Web PPTX 页数与 PDF 一致", slides == 1, str(slides))
+    check("PDF 转 PPTX 后上传目录已清理", wait_clean(before), str(upload_dirs()))
+
+    before = upload_dirs()
+    code, data, _ = post_convert(f"{PREFIX}_转EPUB.pdf", pdf_blobs[0], "epub")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PDF 转 EPUB 完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        epub_path = OUT / view["output"]
+        import zipfile
+        names = []
+        if epub_path.is_file():
+            with zipfile.ZipFile(epub_path) as zf:
+                names = zf.namelist()
+        check("Web EPUB 结构完整",
+              epub_path.is_file() and "mimetype" in names
+              and "OEBPS/content.opf" in names,
+              str(names[:6]))
+    check("PDF 转 EPUB 后上传目录已清理", wait_clean(before), str(upload_dirs()))
+
+# 带边框表格的 PDF：PDF → XLSX 应识别表头和数据
+try:
+    import pymupdf as _mu
+    table_pdf = TMP / f"{PREFIX}_表格.pdf"
+    d = _mu.open()
+    page = d.new_page()
+    rows = [["Name", "Score"], ["Alice", "88"], ["Bob", "95"]]
+    x0, y0, cw, rh = 72, 72, 110, 26
+    for r, row in enumerate(rows):
+        for c, text in enumerate(row):
+            rect = _mu.Rect(x0 + c * cw, y0 + r * rh,
+                            x0 + (c + 1) * cw, y0 + (r + 1) * rh)
+            page.draw_rect(rect, color=(0, 0, 0), width=0.8)
+            page.insert_text((rect.x0 + 8, rect.y0 + 18), text,
+                             fontsize=12, fontname="helv")
+    table_bytes = d.tobytes()
+    d.close()
+    check("生成带表格的测试 PDF", bool(table_bytes), str(len(table_bytes)))
+
+    before = upload_dirs()
+    code, data, _ = post_convert(f"{PREFIX}_转XLSX.pdf", table_bytes, "xlsx")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PDF 转 XLSX 完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        xlsx_path = OUT / view["output"]
+        values = []
+        if xlsx_path.is_file():
+            from openpyxl import load_workbook
+            wb = load_workbook(str(xlsx_path), read_only=True)
+            ws = wb.worksheets[0]
+            values = [list(row) for row in ws.iter_rows(values_only=True)]
+            wb.close()
+        check("Web XLSX 表头正确",
+              values and values[0][:2] == ["Name", "Score"], str(values[:2]))
+        check("Web XLSX 数据正确",
+              len(values) >= 3 and values[1][0] == "Alice"
+              and str(values[1][1]) == "88",
+              str(values[:3]))
+    check("PDF 转 XLSX 后上传目录已清理", wait_clean(before), str(upload_dirs()))
+except ImportError:
+    check("Web PDF 转 XLSX 环境可用（pymupdf/openpyxl）", False, "缺少依赖")
+
 # 视频 → GIF：gif 默认是图片目标，源为视频时必须解析成 MEDIA 目标
 gif_src = TMP / f"{PREFIX}_gif_src.mp4"
 r = subprocess.run([

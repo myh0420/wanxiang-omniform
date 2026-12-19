@@ -63,6 +63,7 @@ class HeaderDetector:
         "wv": Format("wv", MEDIA),
         "pdf": Format("pdf", "document"), "docx": Format("docx", "document"),
         "eml": Formats.EML, "msg": Formats.MSG,
+        "epub": Formats.EPUB,
         # 日历 / 名片：文本型结构化数据
         "ics": Format("ics", "data"), "ical": Format("ics", "data"),
         "vcf": Format("vcf", "data"), "vcard": Format("vcf", "data"),
@@ -345,6 +346,11 @@ class HeaderDetector:
                     mimetype = ""
         except Exception:
             return Format("zip", "archive")
+        if mimetype == "application/epub+zip":
+            return Formats.EPUB
+        if "META-INF/container.xml" in names and any(
+                name.startswith("OEBPS/") for name in names):
+            return Formats.EPUB
         if "word/document.xml" in names:
             return Format("docx", "document")
         if "xl/workbook.xml" in names:

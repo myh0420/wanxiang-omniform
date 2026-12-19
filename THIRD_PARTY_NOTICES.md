@@ -28,7 +28,7 @@
 
 ## Python 依赖
 
-Pillow、pillow-heif、pdf2docx、pypdf、markdown、markdownify、beautifulsoup4、openpyxl、xlrd、xlwt、PyYAML、py7zr、Brotli、lz4、rarfile、cryptography、pyzipper、pywebview 等 Python 包由各自 wheel 携带许可证，安装目录中保留原始 `*.dist-info` 许可证文件。pypdf 为 BSD-3-Clause，xlwt 为 BSD-3-Clause。
+Pillow、pillow-heif、pdf2docx、pypdf、python-pptx、markdown、markdownify、beautifulsoup4、openpyxl、xlrd、xlwt、PyYAML、py7zr、Brotli、lz4、rarfile、cryptography、pyzipper、pywebview 等 Python 包由各自 wheel 携带许可证，安装目录中保留原始 `*.dist-info` 许可证文件。pypdf 为 BSD-3-Clause，xlwt 为 BSD-3-Clause，python-pptx 为 MIT。
 
 ## 可选组件：extract-msg（默认不安装、不打包）
 

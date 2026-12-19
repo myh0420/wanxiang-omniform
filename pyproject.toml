@@ -19,6 +19,7 @@ dependencies = [
   "pywebview==6.2.1",
   "pdf2docx==0.5.13",
   "pypdf==6.21.4",
+  "python-pptx==1.0.2",
   "markdown==3.8.2",
   "markdownify==1.2.2",
   "beautifulsoup4==4.15.0",
@@ -39,7 +40,7 @@ dependencies = [
 # extract-msg 是 GPL-3.0：主包保持 MIT，默认不安装、不打包；
 # 需要 Outlook .msg 输入时再显式安装这一组。
 msg = ["extract-msg==0.55.0"]
-dev = ["pytest>=9.0", "pyinstaller>=6.22", "ruff>=0.6", "python-pptx==1.0.2"]
+dev = ["pytest>=9.0", "pyinstaller>=6.22", "ruff>=0.6"]
 
 [project.scripts]
 omniform = "interfaces.cli:main"
