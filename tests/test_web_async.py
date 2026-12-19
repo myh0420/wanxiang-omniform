@@ -710,6 +710,7 @@ if pdf_blobs:
     check("Web PDF 转 EPUB 完成",
           code == 200 and bool(view) and view.get("status") == "done",
           str(view or data)[:160])
+    epub_path = None
     if view and view.get("status") == "done":
         epub_path = OUT / view["output"]
         import zipfile
@@ -722,6 +723,28 @@ if pdf_blobs:
               and "OEBPS/content.opf" in names,
               str(names[:6]))
     check("PDF 转 EPUB 后上传目录已清理", wait_clean(before), str(upload_dirs()))
+
+    # EPUB 反向上传：目标列表与 EPUB → Markdown 都应走同一条 Web 路由
+    code, data = get_json("/api/targets?ext=epub&count=1")
+    epub_targets = set(data.get("targets", [])) if code == 200 else set()
+    check("EPUB 目标列表含 html / md / txt / pdf / docx",
+          {"html", "md", "txt", "pdf", "docx"} <= epub_targets,
+          str(epub_targets))
+    if epub_path and epub_path.is_file():
+        before = upload_dirs()
+        code, data, _ = post_convert(
+            f"{PREFIX}_回读.epub", epub_path.read_bytes(), "md"
+        )
+        view = wait_job(data.get("job_id")) if data.get("job_id") else None
+        check("Web EPUB 转 Markdown 完成",
+              code == 200 and bool(view) and view.get("status") == "done",
+              str(view or data)[:160])
+        if view and view.get("status") == "done":
+            md_path = OUT / view["output"]
+            md = md_path.read_text(encoding="utf-8") if md_path.is_file() else ""
+            check("Web EPUB 回读内容正确",
+                  "Web" in md and "merge 1" in md, repr(md[:120]))
+        check("EPUB 回读后上传目录已清理", wait_clean(before), str(upload_dirs()))
 
 # 带边框表格的 PDF：PDF → XLSX 应识别表头和数据
 try:

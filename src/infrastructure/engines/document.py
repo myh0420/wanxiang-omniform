@@ -176,8 +176,12 @@ class DocumentEngine:
         try:
             # 目标格式与源格式一一对应（探测已在模板方法里做完），按目标分派即可
             if target_ext == "docx":
+                if Path(src).suffix.lower() == ".epub":
+                    return self._epub_to_office(job, Path(src), Path(output), "docx")
                 return self._pdf_to_docx(Path(src), Path(output))
             if target_ext == "pdf":
+                if Path(src).suffix.lower() == ".epub":
+                    return self._epub_to_office(job, Path(src), Path(output), "pdf")
                 return self._docx_to_pdf(job, Path(src), Path(output))
             if target_ext in ("pdf-split", "pdf-pages"):
                 return self._split_pdf(job, Path(src), Path(output), target_ext)
@@ -229,10 +233,14 @@ class DocumentEngine:
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
+                if Path(src).suffix.lower() == ".epub":
+                    return self._epub_markdown(job, Path(src), Path(output))
                 return self._docx_markdown(Path(src), Path(output))
             if target_ext == "html":
                 if Path(src).suffix.lower() == ".pdf":
                     return self._pdf_html(job, Path(src), Path(output))
+                if Path(src).suffix.lower() == ".epub":
+                    return self._epub_html(job, Path(src), Path(output))
                 return self._docx_html(job, Path(src), Path(output))
             if target_ext == "pptx":
                 return self._pdf_pptx(job, Path(src), Path(output))
@@ -938,6 +946,8 @@ class DocumentEngine:
             return self._pdf_text(job, src, output)
         if suffix == "docx":
             return self._docx_text(src, output)
+        if suffix == "epub":
+            return self._epub_text(job, src, output)
         return Result.failure(f"暂不支持从 {suffix or '未知格式'} 提取文本")
 
     def _pdf_text(self, job: Job, src: Path, output: Path) -> Result:
@@ -1557,6 +1567,238 @@ td, th {{ border: 1px solid #999; padding: 3px 5px; }}
             return Result.failure(f"写入 EPUB 失败：{exc}")
         job.progress = 1.0
         return Result.success(output)
+
+    @staticmethod
+    def _epub_soup(src: Path):
+        """读取 EPUB 的 OPF 与 spine，合并章节为一份 HTML soup。
+
+        返回 ``(soup, title, error)``：成功时 error 为空；失败时 soup 为 None。
+        这里只读取 ZIP 内的相对资源，拒绝绝对路径和 ``..`` 穿越。
+        """
+        import posixpath
+        from xml.etree import ElementTree as ET
+
+        try:
+            from bs4 import BeautifulSoup
+        except ImportError:
+            return None, "", "EPUB 解析需要 beautifulsoup4，请先运行 安装依赖.bat / install.sh。"
+
+        try:
+            zf = zipfile.ZipFile(src)
+        except (zipfile.BadZipFile, OSError):
+            return None, "", "源文件不是有效的 EPUB（无法打开 ZIP 容器）。"
+        with zf:
+            names = set(zf.namelist())
+            if "META-INF/container.xml" not in names:
+                return None, "", "EPUB 缺少 META-INF/container.xml，不是有效的电子书。"
+            try:
+                container = ET.fromstring(zf.read("META-INF/container.xml"))
+                rootfile = container.find(
+                    ".//{urn:oasis:names:tc:opendocument:xmlns:container}rootfile"
+                )
+            except ET.ParseError:
+                return None, "", "EPUB 的 container.xml 已损坏。"
+            if rootfile is None or not rootfile.get("full-path"):
+                return None, "", "EPUB 的 container.xml 没有指向 OPF 包文件。"
+            opf_path = unquote(rootfile.get("full-path") or "")
+            if opf_path not in names:
+                return None, "", "EPUB 指向的 OPF 包文件不存在。"
+            try:
+                opf = ET.fromstring(zf.read(opf_path))
+            except ET.ParseError:
+                return None, "", "EPUB 的 OPF 包文件已损坏。"
+
+            opf_ns = "http://www.idpf.org/2007/opf"
+            dc_ns = "http://purl.org/dc/elements/1.1/"
+            title = (opf.findtext(f".//{{{dc_ns}}}title") or "").strip()
+            base = posixpath.dirname(opf_path)
+
+            def member(rel: str, chapter_base: str = base) -> str | None:
+                rel = unquote((rel or "").split("#", 1)[0].split("?", 1)[0])
+                if not rel or rel.startswith(("/", "\\", "data:", "http:", "https:")):
+                    return None
+                full = posixpath.normpath(posixpath.join(chapter_base, rel))
+                if full.startswith("../") or full not in names:
+                    return None
+                return full
+
+            manifest: dict[str, tuple[str, str]] = {}
+            for item in opf.findall(f".//{{{opf_ns}}}item"):
+                item_id, href = item.get("id"), item.get("href")
+                if not item_id or not href:
+                    continue
+                full = member(href)
+                if full:
+                    manifest[item_id] = (full, item.get("media-type") or "")
+            spine = []
+            for ref in opf.findall(f".//{{{opf_ns}}}spine/{{{opf_ns}}}itemref"):
+                item = manifest.get(ref.get("idref") or "")
+                if item and item[1] in ("application/xhtml+xml", "text/html"):
+                    spine.append(item[0])
+            if not spine:
+                spine = [path for path, media in manifest.values()
+                         if media in ("application/xhtml+xml", "text/html")]
+            if not spine:
+                return None, title, "EPUB 没有可读取的正文章节。"
+
+            css_parts: list[str] = []
+            chapters: list[tuple[str, object]] = []
+            chapter_pos = {path: i for i, path in enumerate(spine)}
+            for path in spine:
+                try:
+                    soup = BeautifulSoup(
+                        zf.read(path).decode("utf-8", errors="replace"),
+                        "html.parser",
+                    )
+                except (KeyError, OSError):
+                    continue
+                for tag in soup(["script", "iframe", "object", "embed", "form",
+                                 "input", "button", "noscript"]):
+                    tag.decompose()
+                for style in soup.find_all("style"):
+                    css_parts.append(style.get_text())
+                    style.decompose()
+                for link in list(soup.find_all("link")):
+                    rel = [str(v).lower() for v in (link.get("rel") or [])]
+                    if "stylesheet" not in rel:
+                        continue
+                    css_path = member(link.get("href") or "", posixpath.dirname(path))
+                    if css_path:
+                        css_parts.append(
+                            zf.read(css_path).decode("utf-8", errors="replace")
+                        )
+                    link.decompose()
+                for img in soup.find_all("img"):
+                    source = str(img.get("src") or "").strip()
+                    if not source.startswith("data:"):
+                        asset = member(source, posixpath.dirname(path))
+                        if asset:
+                            mime = mimetypes.guess_type(asset)[0] or "application/octet-stream"
+                            raw = zf.read(asset)
+                            source = (
+                                f"data:{mime};base64,"
+                                f"{base64.b64encode(raw).decode('ascii')}"
+                            )
+                            img["src"] = source
+                        else:
+                            img.decompose()
+                            continue
+                    img.attrs.pop("srcset", None)
+                    for attr in list(img.attrs):
+                        if attr.lower().startswith("on"):
+                            del img.attrs[attr]
+                for anchor in soup.find_all("a"):
+                    href = str(anchor.get("href") or "")
+                    if not href or href.startswith("#"):
+                        continue
+                    target = member(href, posixpath.dirname(path))
+                    if target is None:
+                        continue
+                    fragment = href.split("#", 1)[1] if "#" in href else ""
+                    anchor["href"] = f"#epub-ch-{chapter_pos[target] + 1}"
+                    if fragment:
+                        anchor["href"] += f"#{fragment}"
+                chapters.append((path, soup))
+            if not chapters:
+                return None, title, "EPUB 的章节都为空或无法读取。"
+
+        combined = BeautifulSoup(
+            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/></head>"
+            "<body></body></html>",
+            "html.parser",
+        )
+        if title:
+            title_tag = combined.new_tag("title")
+            title_tag.string = title
+            combined.head.append(title_tag)
+        style_tag = combined.new_tag("style")
+        style_tag.string = "\n".join(css_parts) + """
+body { margin: 0 6%; line-height: 1.7; color: #222; }
+img { max-width: 100%; height: auto; }
+table { border-collapse: collapse; max-width: 100%; }
+td, th { border: 1px solid #999; padding: 3px 5px; }
+section.epub-chapter + section.epub-chapter {
+  border-top: 1px solid #ddd; margin-top: 2.2em; padding-top: 1.2em;
+}
+"""
+        combined.head.append(style_tag)
+        for _path, soup in chapters:
+            index = chapter_pos[_path] + 1
+            section = combined.new_tag("section")
+            section["id"] = f"epub-ch-{index}"
+            section["class"] = "epub-chapter"
+            body = soup.body or soup
+            for child in list(body.contents):
+                section.append(child.extract())
+            combined.body.append(section)
+        return combined, title, ""
+
+    def _epub_html(self, job: Job, src: Path, output: Path) -> Result:
+        soup, _title, error = self._epub_soup(src)
+        if soup is None:
+            return Result.failure(error or "EPUB 解析失败。")
+        job.progress = 0.8
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(str(soup), encoding="utf-8")
+        return Result.success(output)
+
+    def _epub_markdown(self, job: Job, src: Path, output: Path) -> Result:
+        try:
+            from bs4 import BeautifulSoup
+            from markdownify import markdownify
+        except ImportError:
+            return Result.failure(
+                "EPUB 转 Markdown 需要 beautifulsoup4 与 markdownify，"
+                "请先运行 安装依赖.bat / install.sh。"
+            )
+        soup, _title, error = self._epub_soup(src)
+        if soup is None:
+            return Result.failure(error or "EPUB 解析失败。")
+        body = BeautifulSoup(str(soup.body or soup), "html.parser")
+        for img in body.find_all("img"):
+            img.replace_with(img.get("alt") or "")
+        text = markdownify(str(body), heading_style="ATX", bullets="-")
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()
+        if not text:
+            return Result.failure("EPUB 中没有可导出的文字内容。")
+        job.progress = 0.8
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(text + "\n", encoding="utf-8")
+        return Result.success(output)
+
+    def _epub_text(self, job: Job, src: Path, output: Path) -> Result:
+        soup, _title, error = self._epub_soup(src)
+        if soup is None:
+            return Result.failure(error or "EPUB 解析失败。")
+        body = soup.body or soup
+        lines = [
+            line.strip() for line in body.get_text("\n", strip=True).splitlines()
+            if line.strip()
+        ]
+        text = "\n".join(lines).strip()
+        if not text:
+            return Result.failure("EPUB 中没有可导出的文字内容。")
+        job.progress = 0.8
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(text + "\n", encoding="utf-8")
+        return Result.success(output)
+
+    def _epub_to_office(self, job: Job, src: Path, output: Path,
+                        target_ext: str) -> Result:
+        """EPUB → PDF/docx：先合并成单文件 HTML，再交给 LibreOffice。"""
+        from paths import BASE_ROOT
+
+        tmp_root = BASE_ROOT / ".runtime" / "temp"
+        tmp_root.mkdir(parents=True, exist_ok=True)
+        workdir = Path(tempfile.mkdtemp(prefix="omniform_epub_in_", dir=str(tmp_root)))
+        try:
+            html_path = workdir / "book.html"
+            converted = self._epub_html(job, src, html_path)
+            if not converted.ok:
+                return converted
+            return self.convert_office_to(job, html_path, output, target_ext)
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
 
     def _pdf_to_docx(self, src: Path, output: Path) -> Result:
         try:

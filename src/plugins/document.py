@@ -48,6 +48,12 @@ class DocumentConverter(BaseConverter):
                     Format("txt", DOCUMENT),         # 提取段落与表格文本
                     Format("md", DOCUMENT),          # 标题/列表/表格转 Markdown
                     Format("html", DOCUMENT)]        # 单文件 HTML（样式/图片内联）
+        if src.ext == "epub":
+            return [Format("html", DOCUMENT),        # 合并章节为单文件 HTML
+                    Format("md", DOCUMENT),          # 标题/列表/表格转 Markdown
+                    Format("txt", DOCUMENT),         # 纯文本
+                    Format("pdf", DOCUMENT),         # 经 HTML 交给 LibreOffice
+                    Format("docx", DOCUMENT)]        # 经 HTML 交给 LibreOffice
         return []
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
