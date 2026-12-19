@@ -18,7 +18,13 @@ from application.queue import JobQueue
 from application.watcher import FolderWatcher
 from bootstrap import build_service
 from domain.model import DATA, IMAGE, Format, Job, Result
-from infrastructure.engines.manager import EngineManager, EngineSpec, find_soffice, sha256_file
+from infrastructure.engines.manager import (
+    EngineManager,
+    EngineSpec,
+    PyArrowManager,
+    find_soffice,
+    sha256_file,
+)
 from infrastructure.storage import OutputStorage
 from launcher import is_cli_command
 
@@ -114,6 +120,25 @@ def test_engine_manager_finds_bundled_soffice(tmp_path):
     assert status["ready"] is True
     assert status["source"] == "bundled"
     assert status["progress"] == 100
+
+
+def test_pyarrow_engine_status_and_routing(tmp_path):
+    """可选列式引擎状态可展示，且按 id 能路由到独立管理器。"""
+    manager = PyArrowManager(tmp_path)
+    status = manager.status()
+    assert status["id"] == "pyarrow"
+    assert status["name"].startswith("PyArrow")
+    assert status["download_mb"] == 30
+    assert status["state"] in {"idle", "failed", "done"}
+    # 安装器只动 tools/pyarrow，不碰系统 Python
+    assert str(manager._target()) == str(tmp_path / "tools" / "pyarrow")
+
+    from interfaces import web_api
+
+    assert web_api.engine_manager("pyarrow") is web_api.PYARROW_MANAGER
+    assert web_api.engine_manager("") is web_api.ENGINE_MANAGER
+    names = {item["name"] for item in web_api.engine_status()}
+    assert any(name.startswith("PyArrow") for name in names)
 
 
 def test_find_soffice_prefers_console_launcher_on_windows(tmp_path, monkeypatch):

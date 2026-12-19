@@ -16,10 +16,12 @@ from application.events import Events  # noqa: E402
 from bootstrap import build_service  # noqa: E402
 from domain.model import Format, Formats  # noqa: E402
 from infrastructure.detector import HeaderDetector  # noqa: E402
+from infrastructure.engines.columnar import available as columnar_available  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_data"
 OUT = ROOT / "data" / "output"
 PREFIX = "data_test_"
+COLUMNAR_TARGETS = {"parquet", "orc"} if columnar_available() else set()
 TMP.mkdir(parents=True, exist_ok=True)
 
 # 清掉上轮残留（仅限本测试目录与 data_test_ 前缀产物）
@@ -105,19 +107,19 @@ def data_targets(path):
     return {t.ext for t in svc.targets_for(path) if t.category == "data"}
 
 csv_targets = data_targets(csv_src)
-check("csv 可转 xlsx/xls/ods/json/jsonl/tsv/avro/md，配置格式为两跳",
+check("csv 可转 xlsx/xls/ods/json/jsonl/tsv/avro/md（+可选列式），配置格式为两跳",
       csv_targets == {"xlsx", "xls", "ods", "json", "jsonl", "tsv", "avro", "md",
-                      "yaml", "toml", "ini", "properties", "xml"},
+                      "yaml", "toml", "ini", "properties", "xml"} | COLUMNAR_TARGETS,
       str(csv_targets))
 json_targets = data_targets(json_src)
-check("json 可转 xlsx/xls/ods/csv/tsv/jsonl/avro/md 与配置格式",
+check("json 可转 xlsx/xls/ods/csv/tsv/jsonl/avro/md（+可选列式）与配置格式",
       json_targets == {"xlsx", "xls", "ods", "csv", "tsv", "jsonl", "avro", "md",
-                       "yaml", "toml", "ini", "properties", "xml"},
+                       "yaml", "toml", "ini", "properties", "xml"} | COLUMNAR_TARGETS,
       str(json_targets))
 xlsx_targets = data_targets(xlsx_src)
-check("xlsx 可转 csv/tsv/xls/ods/json/jsonl/avro/md，配置格式为两跳",
+check("xlsx 可转 csv/tsv/xls/ods/json/jsonl/avro/md（+可选列式），配置格式为两跳",
       xlsx_targets == {"csv", "tsv", "xls", "ods", "json", "jsonl", "avro", "md",
-                       "yaml", "toml", "ini", "properties", "xml"},
+                       "yaml", "toml", "ini", "properties", "xml"} | COLUMNAR_TARGETS,
       str(xlsx_targets))
 check("不混入图片/文档/音视频目标",
       all(t.category not in ("image", "document", "media")

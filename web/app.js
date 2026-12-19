@@ -855,12 +855,14 @@ function renderEngines(engines) {
     const failed = e.state === 'failed';
     const row = document.createElement('div');
     row.className = 'engine-row';
-    let stateText = e.ready ? t('settings.ready') : t('settings.missing');
+    let stateText = e.ready ? t('settings.ready')
+      : t(e.optional ? 'settings.optional' : 'settings.missing');
     if (busy) stateText = `${e.progress || 0}%`;
     else if (failed) stateText = t('settings.installFailed');
     const detail = busy || failed ? (e.message || '') : (e.path || e.message || '—');
+    const dotClass = e.ready ? 'teal' : (busy ? 'amber' : (e.optional ? 'amber' : 'red'));
     row.innerHTML = `
-      <span class="dot ${e.ready ? 'teal' : (busy ? 'amber' : 'red')}"></span>
+      <span class="dot ${dotClass}"></span>
       <span class="engine-name">${escapeHtml(e.name)}</span>
       <span class="engine-state">${escapeHtml(stateText)}</span>
       <span class="engine-path" title="${escapeHtml(detail)}">${escapeHtml(detail)}</span>
@@ -869,22 +871,23 @@ function renderEngines(engines) {
       const btn = document.createElement('button');
       btn.className = 'link-btn engine-install';
       btn.textContent = t('settings.install');
-      btn.addEventListener('click', () => installEngine(btn));
+      btn.addEventListener('click', () => installEngine(e.id, btn));
       row.appendChild(btn);
     }
     list.appendChild(row);
   });
-  const allReady = (engines || []).every(e => e.ready);
+  const required = (engines || []).filter(e => !e.optional);
+  const allReady = required.every(e => e.ready);
   $('engineText').textContent = allReady ? t('engine.ready') : t('engine.partial');
   $('engineText').dataset.i18n = allReady ? 'engine.ready' : 'engine.partial';
   $('engineDot').className = `dot ${allReady ? 'teal' : 'amber'}`;
 }
 
-async function installEngine(btn) {
+async function installEngine(engineId, btn) {
   btn.disabled = true;
   btn.textContent = t('settings.installing');
   try {
-    const res = await fetch('/api/engines/install', { method: 'POST' });
+    const res = await fetch(`/api/engines/install?id=${encodeURIComponent(engineId || '')}`, { method: 'POST' });
     if (!res.ok) throw new Error('install request failed');
     await loadSettings();
   } catch (err) {

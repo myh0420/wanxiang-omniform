@@ -36,7 +36,7 @@ from application.events import Events  # noqa: E402
 from bootstrap import ROOT, build_config, build_service  # noqa: E402
 from domain.model import ARCHIVE, MEDIA, Format, Formats  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
-from infrastructure.engines.manager import EngineManager  # noqa: E402
+from infrastructure.engines.manager import EngineManager, PyArrowManager  # noqa: E402
 from infrastructure.signature import (  # noqa: E402
     SignatureError,
     inspect_signer,
@@ -70,6 +70,14 @@ MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 
 # 可选引擎：Web 进程内共用一个安装器，安装状态跨请求可见
 ENGINE_MANAGER = EngineManager(ROOT)
+PYARROW_MANAGER = PyArrowManager(ROOT)
+
+
+def engine_manager(engine_id: str = ""):
+    """按 id 选可选引擎；空值保持旧行为（LibreOffice）。"""
+    if (engine_id or "").strip().lower() == "pyarrow":
+        return PYARROW_MANAGER
+    return ENGINE_MANAGER
 
 # 设置与预设（JSON 落 data/config.json，与 CLI 共用同一个文件）
 _config_store = None
@@ -122,6 +130,7 @@ def engine_status() -> list[dict]:
         probe("FFMPEG_PATH", *ffmpeg, label="FFmpeg", commands=("ffmpeg",)),
         probe("UNRAR_PATH", *unrar, label="UnRAR", commands=("unrar", "UnRAR")),
         ENGINE_MANAGER.status(),
+        PYARROW_MANAGER.status(),
     ]
 
 
@@ -516,7 +525,8 @@ class APIHandler(BaseHTTPRequestHandler):
         elif route == "/api/settings":
             self._json(200, settings_view())
         elif route == "/api/engines/install":
-            self._json(200, ENGINE_MANAGER.status())
+            engine_id = parse_qs(parsed.query).get("id", [""])[0]
+            self._json(200, engine_manager(engine_id).status())
         elif route == "/api/update/check":
             self._api_update_check()
         elif route == "/api/update/status":
@@ -964,7 +974,8 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         parsed = urlparse(self.path)
         if parsed.path == "/api/engines/install":
-            self._json(200, ENGINE_MANAGER.start_install())
+            engine_id = parse_qs(parsed.query).get("id", [""])[0]
+            self._json(200, engine_manager(engine_id).start_install())
             return
         if parsed.path == "/api/update/download":
             self._api_update_download()

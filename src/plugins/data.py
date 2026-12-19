@@ -8,6 +8,7 @@ from __future__ import annotations
 from domain.converter import BaseConverter
 from domain.model import DATA, Format, Job, Result
 from domain.ports import Engine
+from infrastructure.engines.columnar import available as columnar_available
 
 # 源格式 → 可转目标（不列自身）
 _TARGETS = {
@@ -33,10 +34,19 @@ for _targets in _TARGETS.values():
         _targets.append("avro")
 _TARGETS["avro"] = ["xlsx", "xls", "ods", "csv", "tsv", "json", "jsonl", "md"]
 
+# Parquet / ORC 依赖可选 PyArrow；未安装时目标列表会隐藏，避免点了才报错
+_COLUMNAR = ("parquet", "orc")
+for _targets in _TARGETS.values():
+    for _ext in _COLUMNAR:
+        if _ext not in _targets:
+            _targets.append(_ext)
+for _ext in _COLUMNAR:
+    _TARGETS[_ext] = ["xlsx", "xls", "ods", "csv", "tsv", "json", "jsonl", "avro", "md"]
+
 # 文档里带的表格也能直接落到表格文件：Markdown 管道表格、HTML <table>
 _TABLE_DOC_SOURCES = {
-    "md": ["xlsx", "xls", "ods", "avro"],
-    "html": ["xlsx", "xls", "ods", "avro"],
+    "md": ["xlsx", "xls", "ods", "avro", *_COLUMNAR],
+    "html": ["xlsx", "xls", "ods", "avro", *_COLUMNAR],
 }
 
 
@@ -50,11 +60,18 @@ class DataConverter(BaseConverter):
 
     def supported_targets(self, src: Format) -> list[Format]:
         ext = src.ext.lower()
-        if ext in _TABLE_DOC_SOURCES:
-            return [Format(target, DATA) for target in _TABLE_DOC_SOURCES[ext]]
-        if src.category != DATA:
+        columnar = columnar_available()
+        if ext in _COLUMNAR and not columnar:
             return []
-        return [Format(ext, DATA) for ext in _TARGETS.get(ext, [])]
+        if ext in _TABLE_DOC_SOURCES:
+            targets = [Format(target, DATA) for target in _TABLE_DOC_SOURCES[ext]]
+        elif src.category != DATA:
+            return []
+        else:
+            targets = [Format(target, DATA) for target in _TARGETS.get(ext, [])]
+        if not columnar:
+            targets = [t for t in targets if t.ext not in _COLUMNAR]
+        return targets
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
         output = self.storage.plan_output(

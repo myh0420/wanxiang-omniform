@@ -2,7 +2,7 @@
 
 万般格式，一键万象。
 
-跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / DDS、PSD 只读与分层导出、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标、SVG → PNG/PDF）、音视频互转与提取音轨（保留多音轨与字幕、字幕烧录进画面、响度标准化、截取片段、视频转动图、视频按时间点抽帧，视频容器含 AVI/WMV/FLV/TS/MPG/3GP/M4V/OGV/VOB/ASF/MXF/M2TS/3G2，音频含 AAC/Opus/WMA/AIFF/MKA/AMR/AC3/EAC3/DTS/WV）、文档 PDF ↔ docx 双向互转、Office/ODF/RTF/TXT/HTML/MD → PDF、PDF 拆分/逐页转图/合并/删页/页面重排/插入其他 PDF 页面/解密/裁剪/文字水印/无损压缩/表单字段列出与填写/直接转单文件 HTML/PDF → PPTX 幻灯片、XLSX 表格、EPUB 电子书、EPUB → 单文件 HTML/Markdown/TXT/PDF/docx、PPT/PPTX/ODP 逐页转 PNG/JPG、PDF / docx / EPUB 提取纯文本、PDF 内嵌图片与整页旋转、docx → 单文件 HTML（样式与图片内联）、Markdown/HTML/TXT 互转（Markdown 可经 HTML 多跳转 PDF/docx）、邮件 EML/MSG → HTML/TXT/PDF、字幕 SRT/WebVTT/ASS/TTML/SBV/SAMI/LRC 互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro 双向，DBF / SQLite 只读，可转其余表格与 Markdown）、日历 ICS 与名片 VCF → CSV/JSON/表格、结构化配置互转（JSON ↔ YAML / TOML / INI / properties / XML）、跨平台压缩/解压（ZIP / 7Z / TAR / TAR.BZ2 / TAR.ZST 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 / ZST / BR / LZ4 压缩与解压；ZIP/7Z 分卷创建与拼接解压；加密 ZIP/7Z 创建，加密包支持密码）。
+跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / DDS、PSD 只读与分层导出、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标、SVG → PNG/PDF）、音视频互转与提取音轨（保留多音轨与字幕、字幕烧录进画面、响度标准化、截取片段、视频转动图、视频按时间点抽帧，视频容器含 AVI/WMV/FLV/TS/MPG/3GP/M4V/OGV/VOB/ASF/MXF/M2TS/3G2，音频含 AAC/Opus/WMA/AIFF/MKA/AMR/AC3/EAC3/DTS/WV）、文档 PDF ↔ docx 双向互转、Office/ODF/RTF/TXT/HTML/MD → PDF、PDF 拆分/逐页转图/合并/删页/页面重排/插入其他 PDF 页面/解密/裁剪/文字水印/无损压缩/表单字段列出与填写/直接转单文件 HTML/PDF → PPTX 幻灯片、XLSX 表格、EPUB 电子书、EPUB → 单文件 HTML/Markdown/TXT/PDF/docx、PPT/PPTX/ODP 逐页转 PNG/JPG、PDF / docx / EPUB 提取纯文本、PDF 内嵌图片与整页旋转、docx → 单文件 HTML（样式与图片内联）、Markdown/HTML/TXT 互转（Markdown 可经 HTML 多跳转 PDF/docx）、邮件 EML/MSG → HTML/TXT/PDF、字幕 SRT/WebVTT/ASS/TTML/SBV/SAMI/LRC 互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro 双向，Parquet / ORC 双向但需可选 PyArrow；DBF / SQLite 只读，可转其余表格与 Markdown）、日历 ICS 与名片 VCF → CSV/JSON/表格、结构化配置互转（JSON ↔ YAML / TOML / INI / properties / XML）、跨平台压缩/解压（ZIP / 7Z / TAR / TAR.BZ2 / TAR.ZST 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 / ZST / BR / LZ4 压缩与解压；ZIP/7Z 分卷创建与拼接解压；加密 ZIP/7Z 创建，加密包支持密码）。
 
 依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、psd-tools（PSD 分层导出）、pywebview（桌面壳）、pdf2docx（PDF→docx）、pypdf（PDF 表单字段与填写）、python-pptx（PDF → PPTX）、extract-msg（可选：Outlook .msg 读取，GPL-3.0，主包默认不安装不打包）、markdown + markdownify + beautifulsoup4（Markdown/HTML/TXT 互转）、openpyxl + xlrd + xlwt（表格 xlsx/xls 读写；xls 写出为 BIFF8；ODS 直接解析/生成 content.xml，不需要额外库）、PyYAML（YAML 配置）、py7zr + Brotli + lz4（7Z 与现代压缩）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP 创建/解压）、olefile（旧版 Office 识别）、FFmpeg（音视频）、LibreOffice（Office/SVG → PDF、PPT 逐页转图、docx → HTML、Markdown/HTML → docx）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装；macOS / Linux 用系统包管理器装到 `PATH` 也能被自动识别（1.2.3 起）。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。Office / SVG 转 PDF/PNG 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
 
@@ -256,7 +256,7 @@
 
 ### 数据表格转换
 
-支持十种格式读取；CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro 可读写，DBF / SQLite 作为只读源可转到这些目标，也可导出为 Markdown 表格：
+支持十二种格式读取；CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro 可读写，Parquet / ORC 在安装可选 PyArrow 后可读写，DBF / SQLite 作为只读源可转到这些目标，也可导出为 Markdown 表格：
 
 | 格式 | 读 | 写 | 说明 |
 | --- | --- | --- | --- |
@@ -268,10 +268,12 @@
 | XLS | ✓ | ✓ | 旧版 Excel 97-2003 二进制；读取数字、布尔、日期与公式缓存值，可指定工作表；写出为 BIFF8 |
 | ODS | ✓ | ✓ | OpenDocument 表格；直接解析/生成 content.xml，保留数字/布尔/日期、内联空格与换行，可指定工作表 |
 | Avro | ✓ | ✓ | Avro Object Container File（`.avro`，`Obj\x01` 魔数）；纯标准库读写，支持 null/deflate/bzip2/xz 压缩；中文列名存在自定义 `label` 里，嵌套结构转 JSON 文本；snappy 明确报错 |
+| Parquet | ✓ | ✓ | 列式表格（`.parquet` / `.pq`，头尾 `PAR1`）；需可选 PyArrow，写 snappy；整数/浮点/布尔/日期/时间/Decimal 保持类型，嵌套 list/struct 转 JSON 文本 |
+| ORC | ✓ | ✓ | 列式表格（`.orc`，头 `ORC`）；需可选 PyArrow，写默认压缩；类型处理与 Parquet 一致；ORC 魔数只有 3 字节，识别时配合扩展名 |
 | DBF | ✓ | — | dBASE / FoxPro 单表数据库（.dbf）；纯标准库解析，按语言驱动识别 cp936/cp932/cp950 等编码，保留字符/数字/逻辑/日期/时间戳，跳过删除标记记录 |
 | SQLite | ✓ | — | `.sqlite` / `.sqlite3` / `.db`；标准库只读打开，默认第一张表，可用 `--sheet` 指定表名；支持整数/浮点/文本/NULL，BLOB 转 `[BLOB N 字节]` 占位 |
 
-网页/桌面版：拖入表格文件，选择目标格式即可（如 `.csv` → `xlsx` / `json` / `tsv` / `avro`，或选 `Markdown` 导出管道表格；`.xls` / `.ods` / `.dbf` / `.sqlite` / `.avro` 同样可转 `xlsx` / `csv` / `json`；SQLite 可在「数据表」里填表名，留空用第一张表）。
+网页/桌面版：拖入表格文件，选择目标格式即可（如 `.csv` → `xlsx` / `json` / `tsv` / `avro` / `parquet`，或选 `Markdown` 导出管道表格；`.xls` / `.ods` / `.dbf` / `.sqlite` / `.avro` / `.parquet` / `.orc` 同样可转 `xlsx` / `csv` / `json`；SQLite 可在「数据表」里填表名，留空用第一张表）。Parquet / ORC 目标只在 PyArrow 就位时出现，未安装时不会给一个点了才报错的按钮。
 
 命令行：
 
@@ -288,6 +290,9 @@
 # 表格 → Avro / Avro → JSON
 .venv\Scripts\python.exe src\interfaces\cli.py convert 名单.csv avro
 .venv\Scripts\python.exe src\interfaces\cli.py convert 数据.avro json
+# 表格 → Parquet / ORC（需可选 PyArrow）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 名单.csv parquet
+.venv\Scripts\python.exe src\interfaces\cli.py convert 数据.parquet orc
 # JSON → CSV / JSONL
 .venv\Scripts\python.exe src\interfaces\cli.py convert 数据.json csv
 # TSV → CSV
@@ -296,7 +301,7 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 名单.csv md
 ```
 
-细节：CSV/TSV 输出带 UTF-8 BOM，Windows Excel 双击打开中文不乱码；纯数字文本转数字时保留 `0012` 这类前导零编号；嵌套对象/数组序列化为 JSON 文本写入单元格；写入 xlsx 时以 `=` 开头的文本强制按字符串保存，防止公式注入；Markdown 输出首行作表头，单元格里的 `|` 转义为 `\|`、换行转 `<br>`；空文件、坏 JSON、坏 JSONL（含出错行号）、不存在的工作表都给出中文原因。XLS 可读可写（写 BIFF8），ODS 直接解析/生成 XML，均不依赖 LibreOffice；ODS 合并单元格的覆盖区域按空值处理，超宽重复空列会被裁掉。DBF 只读：按第 29 字节语言驱动解码文本（0x7A → cp936、0x7B → cp932、0x78 → cp950 等），支持字符 C、数字 N/F/O、逻辑 L、日期 D、整数 I/+、双精度 B、货币 Y、时间戳 T/@；带 `*` 删除标记的记录会跳过，备注字段 M 与二进制字段 G/P 只留占位（不读取 .dbt/.fpt 正文），破损表头或记录截断给出中文原因。SQLite 只读：以 `mode=ro` 打开，不会创建或修改数据库；默认第一张用户表，`--sheet`（Web 为「数据表」输入框）可指定表名，表名不存在会列出可选表；整数/浮点/文本/NULL 保持原类型，BLOB 转 `[BLOB N 字节]`，不展开二进制内容；库中没有用户表或文件损坏时给中文原因。Avro 用纯标准库实现：读时解析 `avro.schema`，支持 record/enum/array/map/union/fixed 与 null/deflate/bzip2/xz；写时按整列推断类型（布尔、整数、长整数、双精度、字节、字符串），字段统一为可空 union，非法 Avro 字段名自动合法化并用 `label` 保留原中文列名；snappy / zstandard 压缩与顶层非 record 的 schema 会明确提示，不假装成功。
+细节：CSV/TSV 输出带 UTF-8 BOM，Windows Excel 双击打开中文不乱码；纯数字文本转数字时保留 `0012` 这类前导零编号；嵌套对象/数组序列化为 JSON 文本写入单元格；写入 xlsx 时以 `=` 开头的文本强制按字符串保存，防止公式注入；Markdown 输出首行作表头，单元格里的 `|` 转义为 `\|`、换行转 `<br>`；空文件、坏 JSON、坏 JSONL（含出错行号）、不存在的工作表都给出中文原因。XLS 可读可写（写 BIFF8），ODS 直接解析/生成 XML，均不依赖 LibreOffice；ODS 合并单元格的覆盖区域按空值处理，超宽重复空列会被裁掉。DBF 只读：按第 29 字节语言驱动解码文本（0x7A → cp936、0x7B → cp932、0x78 → cp950 等），支持字符 C、数字 N/F/O、逻辑 L、日期 D、整数 I/+、双精度 B、货币 Y、时间戳 T/@；带 `*` 删除标记的记录会跳过，备注字段 M 与二进制字段 G/P 只留占位（不读取 .dbt/.fpt 正文），破损表头或记录截断给出中文原因。SQLite 只读：以 `mode=ro` 打开，不会创建或修改数据库；默认第一张用户表，`--sheet`（Web 为「数据表」输入框）可指定表名，表名不存在会列出可选表；整数/浮点/文本/NULL 保持原类型，BLOB 转 `[BLOB N 字节]`，不展开二进制内容；库中没有用户表或文件损坏时给中文原因。Avro 用纯标准库实现：读时解析 `avro.schema`，支持 record/enum/array/map/union/fixed 与 null/deflate/bzip2/xz；写时按整列推断类型（布尔、整数、长整数、双精度、字节、字符串），字段统一为可空 union，非法 Avro 字段名自动合法化并用 `label` 保留原中文列名；snappy / zstandard 压缩与顶层非 record 的 schema 会明确提示，不假装成功。Parquet / ORC 走可选 PyArrow：写时按整列推断 bool / int64 / double / decimal128 / date32 / timestamp(us) / time64 / binary / string，超过 int64 的整数退为文本；读时保留标量类型，把 list/struct/map 转 JSON 文本，非有限浮点写为 `NaN` / `Infinity` 文本，bytes 能按 UTF-8 解码则按文本、否则占位；坏文件给“无法读取 Parquet/ORC”中文原因。PyArrow 未安装时目标列表自动隐藏，CLI 直接给出安装命令。
 
 HTML / Markdown 里的表格也能反向导入 XLSX：取第一张 `<table>`，`colspan` 展开为重复列，`<br>` 转单元格内换行，首行作表头；Markdown 表格先渲染成 HTML 再复用同一解析器。`rowspan` 暂不展开，复杂合并表建议先在表格软件里处理。页面里没有表格时直接给中文原因，不产出空表。
 
@@ -350,7 +355,7 @@ JSON 作为中间格式，可与常见配置文件互转：
 | 音视频 | MP4 / MKV / WebM / MOV / AVI / WMV / FLV / TS / MPG / MPEG / 3GP / M4V / OGV / VOB / ASF / MXF / M2TS / 3G2 互转；音频含 MP3 / WAV / FLAC / M4A / AAC / OGG / Opus / WMA / AIFF / MKA / AMR / AC3 / EAC3 / DTS / WV；同容器/同格式可重新编码；视频转 GIF / 动图 WebP；按时间点抽取单帧 PNG；提取音轨；四套编码预设；多音轨与字幕保留；字幕烧录进画面（SRT/VTT/ASS/SSA）；音频响度标准化（-16 LUFS）；音频淡入淡出；音量增益与峰值限制；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；烧录需重新编码并移除字幕轨；GIF/WebP 为 480px/12fps 无声；抽帧为原分辨率 PNG；MXF 固定 25fps + 48kHz） |
 | 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx，按 PDF 书签回填 Heading 1–6 标题样式）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取 / 删页 / 页面重排 / 插入页面 / 解密 / 裁剪 / 文字水印 / 提取内嵌图片 / 整页旋转 / 无损压缩；多份 PDF 合并；PPT/PPTX/ODP 逐页转 PNG/JPG（先进 PDF 再 150 DPI 渲染，输出 `<stem>-幻灯片/`）；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown / 单文件 HTML（样式与图片内联）；PDF 经 docx 中转导出 Markdown（多跳路由）；PDF → PPTX（每页一页幻灯片，页面图像保真）、PDF → XLSX（识别页面表格，逐表写工作表）、PDF → EPUB（复用 HTML 还原，图片单独打包）；EPUB → HTML/Markdown/TXT/PDF/docx（按 spine 合并章节，图片/CSS 内联） | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留；PPT 逐页转图依赖 LibreOffice + PyMuPDF，docx → HTML 依赖 LibreOffice；PDF→XLSX 只导出可识别表格，扫描件需先 OCR；PDF→PPTX 为页面图像，不是可编辑文本框；EPUB→PDF/docx 依赖 LibreOffice） |
 | 文本 | Markdown → HTML / TXT；HTML → Markdown / TXT；TXT → Markdown；Markdown 经 HTML 多跳转 PDF/docx；HTML/TXT/RTF/ODT → docx | 已可用（纯 Python 做文本互转，docx/pdf 依赖 LibreOffice） |
-| 数据 | CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro 双向，DBF / SQLite 只读；也可导出 Markdown 表格；HTML / Markdown 中的表格可导入 XLSX；编码探测、表头样式、多工作表 | 已可用（openpyxl + xlrd + xlwt；XLS 写 BIFF8，ODS 直接生成 content.xml，DBF/SQLite/Avro 纯标准库；Markdown 表格先渲染为 HTML 再复用解析器） |
+| 数据 | CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro 双向，Parquet / ORC 双向往返（可选 PyArrow），DBF / SQLite 只读；也可导出 Markdown 表格；HTML / Markdown 中的表格可导入 XLSX；编码探测、表头样式、多工作表 | 已可用（openpyxl + xlrd + xlwt；XLS 写 BIFF8，ODS 直接生成 content.xml，DBF/SQLite/Avro 纯标准库；Parquet/ORC 按需装 PyArrow；Markdown 表格先渲染为 HTML 再复用解析器） |
 | 配置 | JSON ↔ YAML / TOML / INI / properties / XML（`.yml` / `.cfg` 作为读入别名）；嵌套对象、数组、类型与中文往返 | 已可用（YAML 用 PyYAML，TOML 读用标准库、写为自实现，XML 用 `@attr` / `#text` 约定，拒绝 DTD/实体声明） |
 | 字幕 | SRT / WebVTT / ASS / TTML / SBV / SAMI / LRC 七种互转；SSA 归一到 ASS，DFXP 归一到 TTML，SMI 归一到 SAMI；TTML 支持 `begin/end`、`begin/dur` 与秒/毫秒单位，LRC 支持多时间标签与 `[offset:]` | 已可用（纯文本 Cue 模型，不保留 TTML/ASS 样式与定位；坏时间轴、空字幕给中文原因） |
 | 压缩 | ZIP / 7Z / TAR / TAR.GZ / TAR.XZ / TAR.BZ2 / TAR.ZST 压缩与解压；单文件 GZ / XZ / BZ2 / ZST / BR / LZ4 压缩与解压；RAR 只读解压；加密 ZIP/7Z 创建；加密包密码（ZIP ZipCrypto/AES、7Z、RAR） | 已可用（ZST 依赖 Python 3.14+ 标准库，旧版本执行时给中文提示；BR 用 Brotli，LZ4 用 lz4.frame；流式解压边写边限体积，跨平台中文名互通、Zip Slip/路径穿越防护、Mac 元数据剥离、失败不残留） |
@@ -370,7 +375,7 @@ JSON 作为中间格式，可与常见配置文件互转：
 ```
 
 ```
-# 统一入口（推荐）：冒烟 + 十八套真实引擎测试
+# 统一入口（推荐）：冒烟 + 二十九套真实引擎测试
 .venv\Scripts\python.exe -m pytest
 
 # 只跑快的
@@ -386,6 +391,7 @@ JSON 作为中间格式，可与常见配置文件互转：
 .venv\Scripts\python.exe tests\test_dbf.py        # DBF 魔数/改扩展名识别、cp936 中文、C/N/L/D/I/B/Y/T 类型、删除记录、CSV/JSON/XLSX、坏文件（21 项）
 .venv\Scripts\python.exe tests\test_sqlite.py     # SQLite 魔数/改扩展名识别、目标、单表/多表、sheet 指定、BLOB/NULL、空库与坏文件（19 项）
 .venv\Scripts\python.exe tests\test_avro.py       # Avro 魔数/改扩展名、双向读写、中文列名、空表、deflate/null、嵌套类型、snappy/截断/坏魔数、服务链路（24 项）
+.venv\Scripts\python.exe tests\test_columnar.py   # Parquet/ORC 魔数与目标、类型往返、Decimal/日期、嵌套转文本、坏文件、缺 PyArrow 提示（30 项；未装引擎时 SKIP）
 .venv\Scripts\python.exe tests\test_text.py      # Markdown/HTML/TXT 互转与 md→docx/pdf 路由（31 项）
 .venv\Scripts\python.exe tests\test_image_formats.py # TGA/PPM/PGM/PCX/JP2/DDS/PSD 探测、往返与坏文件（40 项）
 .venv\Scripts\python.exe tests\test_psd_layers.py # PSD 分层导出：每层 PNG、透明度/bbox、layers.json、preview、坏文件清理（19 项）
@@ -400,10 +406,10 @@ JSON 作为中间格式，可与常见配置文件互转：
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_archive_encrypt.py # 加密 ZIP（AES-256）/7Z 创建与解压（20 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
-.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP/抽帧、字幕烧录、TXT/MD、响度、截取、缩放、页码/删页/重排/插入/解密/裁剪/水印、图片/旋转/压缩、PDF→PPTX/XLSX/EPUB、EPUB 回读、PSD 分层目标、DBF/SQLite/Avro 目标与上传、ICO、不可达原因（193 项）
+.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP/抽帧、字幕烧录、TXT/MD、响度、截取、缩放、页码/删页/重排/插入/解密/裁剪/水印、图片/旋转/压缩、PDF→PPTX/XLSX/EPUB、EPUB 回读、PSD 分层目标、DBF/SQLite/Avro/Parquet/ORC 目标与上传、ICO、不可达原因（202 项）
 ```
 
-二十八套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 38 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；引擎缺失或启动异常时这些用例仍会失败，但不影响其他格式。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
+二十九套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 38 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；Parquet / ORC 实体用例在未装 PyArrow 时会自动 SKIP，不把缺可选引擎算成失败。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
 
 `.github/workflows/ci.yml` 在 Windows 上跑 Python 3.12/3.14：ruff、更新/签名/API 冒烟测试、全量编译，并额外构建一次 onedir 产物确认两个 exe 都在；另在 Ubuntu/macOS 上构建便携包、跑 `--check-engines`，生成 zip / dmg / tar.gz / deb / AppImage 并上传工件。
 
@@ -479,7 +485,7 @@ GitHub 的网页/下载域名在部分网络下会超时，但 `api.github.com` 
 
 ## 外部引擎
 
-FFmpeg / UnRAR 不随仓库分发（体积大），放到 `tools/` 下或用环境变量指定；LibreOffice 在 Windows 可由设置页按需下载，macOS / Linux 用系统安装包。获取渠道、许可证与缺失影响见 `tools/README.md`，就位状态可用 `python scripts/check_engines.py --versions` 或设置页查看。
+FFmpeg / UnRAR 不随仓库分发（体积大），放到 `tools/` 下或用环境变量指定；LibreOffice 在 Windows 可由设置页按需下载，macOS / Linux 用系统安装包。PyArrow 是 Parquet / ORC 的可选引擎：源码环境执行 `pip install -e ".[columnar]"`；打包版在设置页点「安装」，会把官方 wheel 解到 `tools/pyarrow`，不改系统 Python。获取渠道、许可证与缺失影响见 `tools/README.md`，就位状态可用 `python scripts/check_engines.py --versions` 或设置页查看。
 
 
 ## 安全与资源上限

@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime, time
+from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -1010,6 +1011,8 @@ def _write_xls(table: Table, output: Path, job: Job) -> None:
             value = _coerce_number(raw)
             if isinstance(value, (dict, list)):
                 value = json.dumps(value, ensure_ascii=False)
+            elif isinstance(value, Decimal):
+                value = float(value)
             elif isinstance(value, (datetime, date, time)):
                 value = _iso(value)
             if isinstance(value, str):
@@ -1043,8 +1046,9 @@ def _ods_cell(value: object, header: bool = False) -> str:
         return (f'<table:table-cell{style} office:value-type="boolean" '
                 f'office:boolean-value="{text}"><text:p>{text}</text:p>'
                 "</table:table-cell>")
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        text = _to_text(value)
+    if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
+        number = float(value) if isinstance(value, Decimal) else value
+        text = _to_text(number)
         return (f'<table:table-cell{style} office:value-type="float" '
                 f'office:value="{text}"><text:p>{text}</text:p>'
                 "</table:table-cell>")
@@ -1147,6 +1151,8 @@ def _write_xlsx(table: Table, output: Path, job: Job) -> None:
     for r, row in enumerate(table.rows, 2):
         for c, raw in enumerate(row, 1):
             value = _coerce_number(raw)
+            if isinstance(value, Decimal):
+                value = float(value)
             if isinstance(value, (datetime, date, time)):
                 value = _iso(value)
             elif isinstance(value, (dict, list)):
@@ -1209,6 +1215,10 @@ class DataEngine:
         if src_ext == "avro":
             headers, rows = read_avro(path)
             return _normalize(headers, rows)
+        if src_ext in ("parquet", "orc"):
+            from .columnar import read_orc, read_parquet
+
+            return read_parquet(path) if src_ext == "parquet" else read_orc(path)
         text = decode_text(path.read_bytes())
         if src_ext == "csv":
             return _read_delimited(text, None)
@@ -1247,5 +1257,11 @@ class DataEngine:
             _write_markdown(table, output)
         elif target_ext == "avro":
             write_avro(table.headers, table.rows, output)
+        elif target_ext in ("parquet", "orc"):
+            from .columnar import write_orc, write_parquet
+
+            (write_parquet if target_ext == "parquet" else write_orc)(
+                table.headers, table.rows, output
+            )
         else:
             raise ValueError(f"不支持写出 .{target_ext} 文件")

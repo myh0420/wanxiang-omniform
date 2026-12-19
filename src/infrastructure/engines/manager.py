@@ -12,6 +12,7 @@ administrative install 解包到 tools/libreoffice/，不需要管理员权限�
 from __future__ import annotations
 
 import hashlib
+import importlib
 import os
 import platform
 import shutil
@@ -20,6 +21,7 @@ import sys
 import threading
 import time
 import uuid
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -48,6 +50,20 @@ LIBREOFFICE = EngineSpec(
     sha256="0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94",
     filename="LibreOffice_26.8.3_Win_x86-64.msi",
     download_mb=359,
+)
+
+# PyArrow 官方 wheel：cp314 / Windows x86-64，和发布用 Python 版本一致。
+# 只解包，不跑 pip；安装到 tools/pyarrow，运行时由 columnar 模块挂到 sys.path。
+PYARROW = EngineSpec(
+    key="pyarrow",
+    name="PyArrow（Parquet / ORC）",
+    version="26.0.1",
+    url=("https://files.pythonhosted.org/packages/1c/18/"
+         "2cd453cc2e282d465e9c9b60834d6ca17601dc08e2d402751cb40af92356/"
+         "pyarrow-26.0.1-cp314-cp314-win_amd64.whl"),
+    sha256="492dc499097968e51cac46e03e0054c68dd3c5f39d75098343f5ad05ec79f7df",
+    filename="pyarrow-26.0.1-cp314-cp314-win_amd64.whl",
+    download_mb=30,
 )
 
 _ACTIVE = {"downloading", "verifying", "extracting"}
@@ -285,3 +301,187 @@ class EngineManager:
                     size = f"/{total / (1 << 20):.0f}MB" if total else ""
                     self._set("downloading", pct, f"正在下载 {got}{size}")
         part.replace(msi)
+
+
+class PyArrowManager:
+    """PyArrow 可选引擎：下载官方 wheel、解包到 tools/pyarrow。
+
+    不执行 pip，也不改系统 Python：只把 wheel 里的包目录解出来，
+    转换进程启动时由 ``columnar._ensure_tool_path`` 加进 ``sys.path``。
+    这样主包不带 Arrow，需要 Parquet / ORC 的用户再按需装。
+    """
+
+    def __init__(self, root: Path | None = None, spec: EngineSpec = PYARROW) -> None:
+        self.root = Path(root) if root is not None else BASE_ROOT
+        self.spec = spec
+        self._lock = threading.Lock()
+        self._state = "idle"
+        self._progress = 0
+        self._message = ""
+
+    def _target(self) -> Path:
+        return self.root / "tools" / "pyarrow"
+
+    def _installable(self) -> bool:
+        return (sys.platform == "win32"
+                and platform.machine().lower() in ("amd64", "x86_64")
+                and sys.version_info[:2] == (3, 14))
+
+    def _set(self, state: str, progress: int, message: str) -> None:
+        with self._lock:
+            self._state = state
+            self._progress = max(0, min(100, int(progress)))
+            self._message = message
+
+    def _snapshot(self) -> tuple[str, int, str]:
+        with self._lock:
+            return self._state, self._progress, self._message
+
+    def status(self) -> dict:
+        from .columnar import available, module_path, version
+
+        ready = available()
+        state, progress, message = self._snapshot()
+        if ready and state not in _ACTIVE:
+            path = module_path()
+            progress = 100
+            if state != "done":
+                state = "idle"
+                message = "已就位"
+            source = "bundled" if self._target() in Path(path).parents else "python"
+        elif not ready and state == "idle":
+            path = ""
+            source = "missing"
+            message = ("未安装，可下载官方 wheel" if self._installable()
+                       else "请执行 pip install \"wanxiang-omniform[columnar]\"")
+        else:
+            path = module_path()
+            source = "bundled" if path and self._target() in Path(path).parents else "missing"
+        if not ready and state == "done":
+            state, message = "failed", "安装结束但无法导入 pyarrow，请重试"
+        return {
+            "id": self.spec.key,
+            "name": self.spec.name,
+            "path": path,
+            "ready": ready,
+            "optional": True,
+            "source": source,
+            "version": version() or self.spec.version,
+            "installable": self._installable(),
+            "download_mb": self.spec.download_mb,
+            "state": state if not ready else ("done" if state == "done" else "idle"),
+            "progress": progress,
+            "message": message,
+        }
+
+    def start_install(self) -> dict:
+        from .columnar import available
+
+        if available():
+            return self.status()
+        if not self._installable():
+            self._set("failed", 0,
+                      "自动安装仅支持 Windows x86-64 + Python 3.14；"
+                      "其它环境请执行 pip install \"wanxiang-omniform[columnar]\"")
+            return self.status()
+        with self._lock:
+            active = self._state in _ACTIVE
+            if not active:
+                self._state = "downloading"
+                self._progress = 0
+                self._message = "准备下载官方 wheel"
+        if active:
+            return self.status()
+        threading.Thread(target=self._worker, name="pyarrow-installer", daemon=True).start()
+        return self.status()
+
+    def _worker(self) -> None:
+        downloads = self.root / "data" / "downloads" / "pyarrow"
+        staging = self.root / "tools" / f".pyarrow-staging-{uuid.uuid4().hex[:8]}"
+        wheel = downloads / self.spec.filename
+        part = downloads / f"{self.spec.filename}.part"
+        verified = False
+        try:
+            downloads.mkdir(parents=True, exist_ok=True)
+            if shutil.disk_usage(self.root).free < 350_000_000:
+                raise RuntimeError("磁盘剩余空间不足 350MB，无法解压 PyArrow")
+            if wheel.is_file() and sha256_file(wheel) == self.spec.sha256:
+                verified = True
+                self._set("verifying", 72, "安装包已存在，校验通过")
+            else:
+                self._download(wheel, part)
+                self._set("verifying", 72, "正在校验安装包")
+                if sha256_file(wheel) != self.spec.sha256:
+                    wheel.unlink(missing_ok=True)
+                    raise RuntimeError("安装包 SHA-256 校验失败，已删除，请重试")
+                verified = True
+            self._set("extracting", 82, "正在解包 PyArrow")
+            staging.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(wheel) as zf:
+                base = staging.resolve()
+                for info in zf.infolist():
+                    dest = (staging / info.filename).resolve()
+                    if base != dest and base not in dest.parents:
+                        raise RuntimeError("wheel 内含越界路径，已中止")
+                zf.extractall(staging)
+            if not (staging / "pyarrow" / "__init__.py").is_file():
+                raise RuntimeError("wheel 解包后没有找到 pyarrow 包")
+            target = self._target()
+            backup = None
+            if target.exists():
+                backup = self.root / "tools" / f".pyarrow-old-{uuid.uuid4().hex[:8]}"
+                target.rename(backup)
+            try:
+                shutil.move(str(staging), str(target))
+            except Exception:
+                if backup is not None and backup.exists() and not target.exists():
+                    backup.rename(target)
+                raise
+            if backup is not None:
+                shutil.rmtree(backup, ignore_errors=True)
+            if str(target) not in sys.path:
+                sys.path.insert(0, str(target))
+            try:
+                importlib.import_module("pyarrow")
+            except Exception as exc:
+                shutil.rmtree(target, ignore_errors=True)
+                raise RuntimeError(f"安装包已解压但无法导入：{type(exc).__name__}") from exc
+            self._set("done", 100, "PyArrow 安装完成")
+        except (HTTPError, URLError, TimeoutError, OSError, RuntimeError,
+                zipfile.BadZipFile) as exc:
+            detail = str(exc).strip() or type(exc).__name__
+            self._set("failed", self._snapshot()[1], f"安装失败：{detail}")
+            part.unlink(missing_ok=True)
+        except Exception as exc:  # 兜底，不让后台线程静默死掉
+            self._set("failed", self._snapshot()[1],
+                      f"安装失败：{type(exc).__name__}: {exc}")
+            part.unlink(missing_ok=True)
+        finally:
+            if verified and self._snapshot()[0] == "done":
+                wheel.unlink(missing_ok=True)
+            shutil.rmtree(staging, ignore_errors=True)
+
+    def _download(self, wheel: Path, part: Path) -> None:
+        self._set("downloading", 1, "正在连接 PyPI 官方文件站")
+        req = Request(self.spec.url, headers={
+            "User-Agent": "OmniForm/1.0 (+https://github.com/)",
+            "Accept": "application/octet-stream",
+        })
+        with urlopen(req, timeout=60) as resp, open(part, "wb") as out:
+            total = int(resp.headers.get("Content-Length") or 0)
+            done = 0
+            last = 0.0
+            while True:
+                chunk = resp.read(1 << 20)
+                if not chunk:
+                    break
+                out.write(chunk)
+                done += len(chunk)
+                pct = 5 + int(65 * done / total) if total else min(70, 5 + done // (1 << 20))
+                now = time.time()
+                if now - last >= 0.5:
+                    last = now
+                    got = f"{done / (1 << 20):.0f}MB"
+                    size = f"/{total / (1 << 20):.0f}MB" if total else ""
+                    self._set("downloading", pct, f"正在下载 {got}{size}")
+        part.replace(wheel)

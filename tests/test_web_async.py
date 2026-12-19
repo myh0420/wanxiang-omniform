@@ -22,6 +22,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import interfaces.web_api as wa  # noqa: E402
 from infrastructure.engines.avro import read_avro, write_avro  # noqa: E402
+from infrastructure.engines.columnar import available as columnar_available  # noqa: E402
+from infrastructure.engines.columnar import read_parquet  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_web_async"
 OUT = ROOT / "data" / "output"
@@ -423,6 +425,57 @@ if csv_avro and csv_avro.get("status") == "done":
               == [["甲", "1"], ["乙", "2"]], str(read_avro(out_avro)))
 check("Avro 任务结束后上传目录已清理", wait_clean(before_avro),
       f"前 {before_avro} 后 {upload_dirs()}")
+
+print("\n=== 1d. Parquet / ORC 列式表格（可选 PyArrow）===")
+if columnar_available():
+    code, data = get_json("/api/targets?ext=parquet&count=1")
+    check("Parquet 目标查询含表格目标且类别为 data",
+          code == 200 and "csv" in data.get("targets", [])
+          and data.get("category") == "data", str(data)[:160])
+    code, data = get_json("/api/targets?ext=csv&count=1")
+    check("Web CSV 目标列表含 parquet / orc",
+          code == 200 and {"parquet", "orc"} <= set(data.get("targets", [])),
+          str(data)[:160])
+
+    typed = TMP / f"{PREFIX}_列式样本.json"
+    typed.write_text(json.dumps([
+        {"城市": "天津", "人口": 1364, "直辖市": True},
+        {"城市": "北京", "人口": 2185, "直辖市": True},
+    ], ensure_ascii=False), encoding="utf-8")
+    before_pq = upload_dirs()
+    code, data, _ = post_convert(f"{PREFIX}_列式.json", typed.read_bytes(), "parquet")
+    pq_job = wait_job(data.get("job_id"), timeout=20) if data.get("job_id") else None
+    check("Web 上传 JSON 转 Parquet 完成",
+          code == 200 and bool(pq_job) and pq_job.get("status") == "done",
+          str(pq_job or data)[:160])
+    if pq_job and pq_job.get("status") == "done":
+        pq_file = OUT / pq_job["output"]
+        check("Web Parquet 产物带 PAR1 魔数",
+              pq_file.is_file() and pq_file.read_bytes()[:4] == b"PAR1")
+        check("Web Parquet 类型与中文正确",
+              read_parquet(pq_file).rows[0] == ["天津", 1364, True],
+              str(read_parquet(pq_file).rows[:1]))
+        code, data, _ = post_convert(f"{PREFIX}_列式.parquet",
+                                     pq_file.read_bytes(), "csv")
+        pq_csv = wait_job(data.get("job_id"), timeout=20) if data.get("job_id") else None
+        check("Web 上传 Parquet 转 CSV 完成",
+              code == 200 and bool(pq_csv) and pq_csv.get("status") == "done",
+              str(pq_csv or data)[:160])
+    check("Parquet 任务结束后上传目录已清理", wait_clean(before_pq),
+          f"前 {before_pq} 后 {upload_dirs()}")
+
+    code, data, _ = post_convert(f"{PREFIX}_转orc.csv",
+                                 "名称,数量\n甲,1\n乙,2\n".encode("utf-8-sig"), "orc")
+    orc_job = wait_job(data.get("job_id"), timeout=20) if data.get("job_id") else None
+    check("Web CSV 转 ORC 完成",
+          code == 200 and bool(orc_job) and orc_job.get("status") == "done",
+          str(orc_job or data)[:160])
+    if orc_job and orc_job.get("status") == "done":
+        orc_file = OUT / orc_job["output"]
+        check("Web ORC 产物以 ORC 开头",
+              orc_file.is_file() and orc_file.read_bytes()[:3] == b"ORC")
+else:
+    print("  [跳过] PyArrow 未安装，跳过 Parquet / ORC Web 用例")
 code, fin = get_json(f"/api/job?id={jid}")
 check("已完成任务可再次查询（状态保持）",
       code == 200 and fin["status"] == "done" and fin["progress"] == 100.0)
@@ -718,7 +771,7 @@ check("大文件任务结束后上传目录已清理",
       wait_clean(before_uploads), str(upload_dirs()))
 
 print("\n=== 10. 历史 / 预设 / 设置接口 ===")
-code, hist = get_json("/api/history?limit=20")
+code, hist = get_json("/api/history?limit=100")
 items = (hist or {}).get("items", [])
 check("历史接口返回已完成任务", code == 200 and any(
     it.get("source") == csv_name for it in items), str(hist)[:160])
@@ -737,9 +790,9 @@ check("预设删除生效", code == 200 and not any(
     p["name"] == "test-preset" for p in deleted.get("presets", [])), str(deleted)[:160])
 
 code, settings = get_json("/api/settings")
-check("设置接口给出输出目录与三个引擎",
+check("设置接口给出输出目录与四个引擎",
       code == 200 and settings.get("output_dir")
-      and len(settings.get("engines", [])) == 3, str(settings)[:200])
+      and len(settings.get("engines", [])) == 4, str(settings)[:200])
 lo = next((e for e in settings.get("engines", []) if e.get("id") == "libreoffice"), {})
 check("LibreOffice 状态含按需安装元数据",
       lo.get("version") and "installable" in lo and "download_mb" in lo

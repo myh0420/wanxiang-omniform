@@ -86,6 +86,10 @@ class HeaderDetector:
         "db": Format("sqlite", "data"),
         # Avro Object Container File：Obj\x01 魔数，扩展名 .avro
         "avro": Format("avro", "data"),
+        # 列式表格：Parquet / ORC 依赖可选 PyArrow 引擎
+        "parquet": Format("parquet", "data"),
+        "pq": Format("parquet", "data"),
+        "orc": Format("orc", "data"),
         # 字幕域：SRT / WebVTT / ASS（SSA 归一到 ASS，输出仍用 ass 扩展名）
         "srt": Format("srt", "subtitle"),
         "vtt": Format("vtt", "subtitle"),
@@ -165,6 +169,14 @@ class HeaderDetector:
         # Avro Object Container File 以 Obj\x01 开头，改扩展名仍能识别
         if head.startswith(b"Obj\x01"):
             return Format("avro", "data")
+
+        # Parquet 文件头尾都是 PAR1；ORC 头只有 3 字节，必须配合扩展名，
+        # 否则任何以 ORC 开头的普通文本都会误判。
+        if head[:4] == b"PAR1":
+            return Format("parquet", "data")
+        if (head[:3] == b"ORC"
+                and path.suffix.lower().lstrip(".") in ("orc",)):
+            return Format("orc", "data")
 
         # 旧版 Office（.doc/.xls/.ppt）是 OLE 复合文档，必须读目录项才能区分
         if head[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":

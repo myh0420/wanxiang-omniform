@@ -1,12 +1,13 @@
-"""检查外部引擎（FFmpeg / UnRAR / LibreOffice）是否就位。
+"""检查外部引擎（FFmpeg / UnRAR / LibreOffice / PyArrow）是否就位。
 
 用法：
     python scripts/check_engines.py            # 表格输出
     python scripts/check_engines.py --json     # 给安装脚本/CI 用
-    python scripts/check_engines.py --strict   # 有缺失就以退出码 1 结束
+    python scripts/check_engines.py --strict   # 必需引擎缺失时退出码为 1
 
-三类引擎都是可选的：缺 FFmpeg 只影响音视频，缺 LibreOffice 只影响 docx→PDF，
-缺 UnRAR 只影响 RAR 解压。源码运行时从 tools/ 找，也可用环境变量指定。
+四类引擎都是可选的：缺 FFmpeg 只影响音视频，缺 LibreOffice 只影响 docx→PDF，
+缺 UnRAR 只影响 RAR 解压，缺 PyArrow 只影响 Parquet / ORC。源码运行时从
+tools/ 找，也可用环境变量指定；--strict 不把 PyArrow 这种可选引擎算作失败。
 """
 from __future__ import annotations
 
@@ -50,25 +51,37 @@ def main() -> int:
     items = engine_status()
     if args.versions:
         for item in items:
-            if item["ready"]:
+            # PyArrow 是 Python 包，路径是 .py，不能当可执行文件跑 --version
+            if item["ready"] and not item.get("optional"):
                 item["version"] = probe_version(item["name"], item["path"])
 
     if args.json:
         print(json.dumps(items, ensure_ascii=False, indent=2))
     else:
         for item in items:
-            flag = "OK     " if item["ready"] else "MISSING"
+            if item["ready"]:
+                flag = "OK      "
+            elif item.get("optional"):
+                flag = "OPTIONAL"
+            else:
+                flag = "MISSING "
             extra = f"  [{item.get('version', '')}]" if item.get("version") else ""
             print(f"[{flag}] {item['name']:<12} {item['path'] or '未找到'}{extra}")
-        missing = [i["name"] for i in items if not i["ready"]]
-        if missing:
-            print(f"\n缺失：{', '.join(missing)}")
+        required = [i["name"] for i in items
+                    if not i["ready"] and not i.get("optional")]
+        optional = [i["name"] for i in items
+                    if not i["ready"] and i.get("optional")]
+        if required:
+            print(f"\n缺失：{', '.join(required)}")
             print("Windows 版可在网页/桌面版「设置 → 引擎状态」按需下载 LibreOffice；"
                   "FFmpeg / UnRAR 也可放到 tools/ 下，其它平台见 README「外部引擎」。")
-        else:
+        if optional:
+            print(f"可选未装：{', '.join(optional)}（不影响其他格式）")
+        if not required and not optional:
             print("\n全部就位。")
 
-    if args.strict and any(not i["ready"] for i in items):
+    if args.strict and any(
+            not i["ready"] and not i.get("optional") for i in items):
         return 1
     return 0
 

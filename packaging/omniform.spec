@@ -72,6 +72,8 @@ a = Analysis(
         "notebook",
         # GPL-3.0 可选依赖，主包不打包；需要 MSG 请用源码环境自行安装
         "extract_msg",
+        # 可选列式引擎，设置页按需下载；开发环境装了也不打进主包
+        "pyarrow",
     ],
     noarchive=False,
 )
@@ -129,6 +131,8 @@ a_cli = Analysis(
         "notebook",
         # GPL-3.0 可选依赖，主包不打包；需要 MSG 请用源码环境自行安装
         "extract_msg",
+        # 可选列式引擎，设置页按需下载；开发环境装了也不打进主包
+        "pyarrow",
     ],
     noarchive=False,
 )
