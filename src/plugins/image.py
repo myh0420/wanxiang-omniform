@@ -14,6 +14,16 @@ from domain.ports import Engine
 _ALIASES = {"jpeg": "jpg", "heif": "heic", "j2k": "jp2"}
 
 
+def _jxl_ready() -> bool:
+    """JPEG XL 是可选引擎：未装时不给源码用户展示 JXL 目标。"""
+    try:
+        from infrastructure.engines.jxl import available
+
+        return available()
+    except Exception:
+        return False
+
+
 def _canon(ext: str) -> str:
     ext = ext.lower()
     return _ALIASES.get(ext, ext)
@@ -39,6 +49,10 @@ class ImageConverter(BaseConverter):
                          Formats.TGA, Formats.PPM, Formats.PGM,
                          Formats.JP2, Formats.PCX, Formats.DDS,
                          Format("ico", IMAGE)]   # 网站图标：多尺寸单文件
+        # JPEG XL 依赖可选插件：未安装时不把目标放出去，
+        # 避免用户点了才看到安装提示；JXL 作为源仍会给出读取提示。
+        if src.ext.lower() == "jxl" or _jxl_ready():
+            image_formats.append(Formats.JXL)
         # 同格式也保留：质量、长边缩放、EXIF 转正都需要重新编码，
         # 不能因为扩展名相同就一律判成“无需转换”。
         targets = list(image_formats)

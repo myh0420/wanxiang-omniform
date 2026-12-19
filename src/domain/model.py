@@ -95,6 +95,7 @@ class Formats:
     PPM = Format("ppm", IMAGE)
     PGM = Format("pgm", IMAGE)
     JP2 = Format("jp2", IMAGE)
+    JXL = Format("jxl", IMAGE)
     PCX = Format("pcx", IMAGE)
     PSD = Format("psd", IMAGE)
     DDS = Format("dds", IMAGE)

@@ -1,13 +1,14 @@
-"""检查外部引擎（FFmpeg / UnRAR / LibreOffice / PyArrow）是否就位。
+"""检查外部引擎（FFmpeg / UnRAR / LibreOffice / PyArrow / JPEG XL）是否就位。
 
 用法：
     python scripts/check_engines.py            # 表格输出
     python scripts/check_engines.py --json     # 给安装脚本/CI 用
     python scripts/check_engines.py --strict   # 必需引擎缺失时退出码为 1
 
-四类引擎都是可选的：缺 FFmpeg 只影响音视频，缺 LibreOffice 只影响 docx→PDF，
-缺 UnRAR 只影响 RAR 解压，缺 PyArrow 只影响 Parquet / ORC。源码运行时从
-tools/ 找，也可用环境变量指定；--strict 不把 PyArrow 这种可选引擎算作失败。
+五类引擎都是可选的：缺 FFmpeg 只影响音视频，缺 LibreOffice 只影响 docx→PDF，
+缺 UnRAR 只影响 RAR 解压，缺 PyArrow 只影响 Parquet / ORC，缺 JPEG XL 插件
+只影响 .jxl 读写。源码运行时从 tools/ 找，也可用环境变量指定；--strict 不把
+可选引擎算作失败。
 """
 from __future__ import annotations
 

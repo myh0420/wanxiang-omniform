@@ -1174,7 +1174,8 @@ document.querySelectorAll('.quick-card').forEach(card => {
 if (window.applyI18n) window.applyI18n();
 fetch('/api/settings').then(r => r.json()).then((s) => {
   state.settings = s;
-  const allReady = (s.engines || []).every(e => e.ready);
+  const required = (s.engines || []).filter(e => !e.optional);
+  const allReady = required.every(e => e.ready);
   $('engineText').textContent = allReady ? t('engine.ready') : t('engine.partial');
   $('engineText').dataset.i18n = allReady ? 'engine.ready' : 'engine.partial';
   $('engineDot').className = `dot ${allReady ? 'teal' : 'amber'}`;

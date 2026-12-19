@@ -141,6 +141,35 @@ def test_pyarrow_engine_status_and_routing(tmp_path):
     assert any(name.startswith("PyArrow") for name in names)
 
 
+def test_jxl_engine_status_and_routing(tmp_path):
+    """JPEG XL 也走可选引擎：独立目录、独立 id、独立管理器。"""
+    from infrastructure.engines.manager import JxlManager
+
+    manager = JxlManager(tmp_path)
+    status = manager.status()
+    assert status["id"] == "jxl"
+    assert "JPEG XL" in status["name"]
+    assert status["optional"] is True
+    assert status["download_mb"] == 5
+    assert str(manager._target()) == str(tmp_path / "tools" / "jxl")
+
+    from interfaces import web_api
+
+    assert web_api.engine_manager("jxl") is web_api.JXL_MANAGER
+    names = {item["name"] for item in web_api.engine_status()}
+    assert any("JPEG XL" in name for name in names)
+
+
+def test_optional_engines_excluded_from_binary():
+    """开发环境装了可选引擎也不能被打进主包；注释掉的排除项不算数。"""
+    spec = (Path(__file__).resolve().parents[1] / "packaging" / "omniform.spec")
+    active = {line.strip().strip('",')
+              for line in spec.read_text(encoding="utf-8").splitlines()
+              if line.strip().startswith('"')}
+    assert "pyarrow" in active
+    assert "pillow_jxl" in active
+
+
 def test_find_soffice_prefers_console_launcher_on_windows(tmp_path, monkeypatch):
     """Windows 的 soffice.exe 会立即返回，必须优先用会等待转换完成的 soffice.com。"""
     if os.name != "nt":

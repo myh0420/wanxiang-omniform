@@ -26,6 +26,7 @@ class HeaderDetector:
         (0, b"8BPS", Formats.PSD),
         (0, b"DDS ", Formats.DDS),
         (0, b"\x00\x00\x00\x0cjP  \r\n\x87\n", Formats.JP2),
+        (0, b"\x00\x00\x00\x0cJXL \r\n\x87\n", Formats.JXL),
         (0, b"\xff\x4f\xff\x51", Formats.JP2),
         (0, b"%PDF", None),  # PDF，特殊处理
         (0, b"PK\x03\x04", None),  # ZIP 家族：docx/xlsx/zip，需看内部结构
@@ -40,6 +41,7 @@ class HeaderDetector:
         "heic": Formats.HEIC, "heif": Formats.HEIC, "avif": Formats.AVIF,
         "tga": Formats.TGA, "ppm": Formats.PPM, "pgm": Formats.PGM,
         "pnm": Formats.PPM, "jp2": Formats.JP2, "j2k": Formats.JP2,
+        "jxl": Formats.JXL,
         "pcx": Formats.PCX, "psd": Formats.PSD, "dds": Formats.DDS,
         "ico": Format("ico", "image"),
         "svg": Format("svg", "image"),

@@ -2,9 +2,9 @@
 
 万般格式，一键万象。
 
-跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / DDS、PSD 只读与分层导出、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标、SVG → PNG/PDF）、音视频互转与提取音轨（保留多音轨与字幕、字幕烧录进画面、响度标准化、截取片段、视频转动图、视频按时间点抽帧，视频容器含 AVI/WMV/FLV/TS/MPG/3GP/M4V/OGV/VOB/ASF/MXF/M2TS/3G2，音频含 AAC/Opus/WMA/AIFF/MKA/AMR/AC3/EAC3/DTS/WV）、文档 PDF ↔ docx 双向互转、Office/ODF/RTF/TXT/HTML/MD → PDF、PDF 拆分/逐页转图/合并/删页/页面重排/插入其他 PDF 页面/解密/裁剪/文字水印/无损压缩/表单字段列出与填写/直接转单文件 HTML/PDF → PPTX 幻灯片、XLSX 表格、EPUB 电子书、EPUB → 单文件 HTML/Markdown/TXT/PDF/docx、PPT/PPTX/ODP 逐页转 PNG/JPG、PDF / docx / EPUB 提取纯文本、PDF 内嵌图片与整页旋转、docx → 单文件 HTML（样式与图片内联）、Markdown/HTML/TXT 互转（Markdown 可经 HTML 多跳转 PDF/docx）、邮件 EML/MSG → HTML/TXT/PDF、字幕 SRT/WebVTT/ASS/TTML/SBV/SAMI/LRC 互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro 双向，Parquet / ORC 双向但需可选 PyArrow；DBF / SQLite 只读，可转其余表格与 Markdown）、日历 ICS 与名片 VCF → CSV/JSON/表格、结构化配置互转（JSON ↔ YAML / TOML / INI / properties / XML）、跨平台压缩/解压（ZIP / 7Z / TAR / TAR.BZ2 / TAR.ZST 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 / ZST / BR / LZ4 压缩与解压；ZIP/7Z 分卷创建与拼接解压；加密 ZIP/7Z 创建，加密包支持密码）。
+跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / JPEG XL / DDS、PSD 只读与分层导出、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标、SVG → PNG/PDF）、音视频互转与提取音轨（保留多音轨与字幕、字幕烧录进画面、响度标准化、截取片段、视频转动图、视频按时间点抽帧，视频容器含 AVI/WMV/FLV/TS/MPG/3GP/M4V/OGV/VOB/ASF/MXF/M2TS/3G2，音频含 AAC/Opus/WMA/AIFF/MKA/AMR/AC3/EAC3/DTS/WV）、文档 PDF ↔ docx 双向互转、Office/ODF/RTF/TXT/HTML/MD → PDF、PDF 拆分/逐页转图/合并/删页/页面重排/插入其他 PDF 页面/解密/裁剪/文字水印/无损压缩/表单字段列出与填写/直接转单文件 HTML/PDF → PPTX 幻灯片、XLSX 表格、EPUB 电子书、EPUB → 单文件 HTML/Markdown/TXT/PDF/docx、PPT/PPTX/ODP 逐页转 PNG/JPG、PDF / docx / EPUB 提取纯文本、PDF 内嵌图片与整页旋转、docx → 单文件 HTML（样式与图片内联）、Markdown/HTML/TXT 互转（Markdown 可经 HTML 多跳转 PDF/docx）、邮件 EML/MSG → HTML/TXT/PDF、字幕 SRT/WebVTT/ASS/TTML/SBV/SAMI/LRC 互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro 双向，Parquet / ORC 双向但需可选 PyArrow；DBF / SQLite 只读，可转其余表格与 Markdown）、日历 ICS 与名片 VCF → CSV/JSON/表格、结构化配置互转（JSON ↔ YAML / TOML / INI / properties / XML）、跨平台压缩/解压（ZIP / 7Z / TAR / TAR.BZ2 / TAR.ZST 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 / ZST / BR / LZ4 压缩与解压；ZIP/7Z 分卷创建与拼接解压；加密 ZIP/7Z 创建，加密包支持密码）。
 
-依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、psd-tools（PSD 分层导出）、pywebview（桌面壳）、pdf2docx（PDF→docx）、pypdf（PDF 表单字段与填写）、python-pptx（PDF → PPTX）、extract-msg（可选：Outlook .msg 读取，GPL-3.0，主包默认不安装不打包）、markdown + markdownify + beautifulsoup4（Markdown/HTML/TXT 互转）、openpyxl + xlrd + xlwt（表格 xlsx/xls 读写；xls 写出为 BIFF8；ODS 直接解析/生成 content.xml，不需要额外库）、PyYAML（YAML 配置）、py7zr + Brotli + lz4（7Z 与现代压缩）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP 创建/解压）、olefile（旧版 Office 识别）、FFmpeg（音视频）、LibreOffice（Office/SVG → PDF、PPT 逐页转图、docx → HTML、Markdown/HTML → docx）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装；macOS / Linux 用系统包管理器装到 `PATH` 也能被自动识别（1.2.3 起）。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。Office / SVG 转 PDF/PNG 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
+依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pillow-jxl-plugin（可选：JPEG XL 读写）、psd-tools（PSD 分层导出）、pywebview（桌面壳）、pdf2docx（PDF→docx）、pypdf（PDF 表单字段与填写）、python-pptx（PDF → PPTX）、extract-msg（可选：Outlook .msg 读取，GPL-3.0，主包默认不安装不打包）、markdown + markdownify + beautifulsoup4（Markdown/HTML/TXT 互转）、openpyxl + xlrd + xlwt（表格 xlsx/xls 读写；xls 写出为 BIFF8；ODS 直接解析/生成 content.xml，不需要额外库）、PyYAML（YAML 配置）、py7zr + Brotli + lz4（7Z 与现代压缩）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP 创建/解压）、olefile（旧版 Office 识别）、FFmpeg（音视频）、LibreOffice（Office/SVG → PDF、PPT 逐页转图、docx → HTML、Markdown/HTML → docx）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装；macOS / Linux 用系统包管理器装到 `PATH` 也能被自动识别（1.2.3 起）。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。Office / SVG 转 PDF/PNG 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
 
 ## 下载
 
@@ -351,7 +351,7 @@ JSON 作为中间格式，可与常见配置文件互转：
 
 | 域 | 支持 | 状态 |
 | --- | --- | --- |
-| 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / DDS 互转，PSD 只读与分层导出；同格式可重新压缩/缩放；可输出多尺寸 ICO 图标；质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | 已可用（HEIC / AVIF 依赖 pillow-heif；PSD 分层导出依赖 psd-tools，每层 PNG + layers.json + preview.png） |
+| 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / JPEG XL / DDS 互转，PSD 只读与分层导出；同格式可重新压缩/缩放；可输出多尺寸 ICO 图标；质量可调；按长边批量缩放（等比、小图不放大、动图逐帧）；多张图片合成一个 PDF；动图 GIF ↔ WebP 保留全部帧；手机竖拍照按 EXIF 方向转正 | 已可用（HEIC / AVIF 依赖 pillow-heif；JPEG XL 依赖可选 pillow-jxl-plugin，未装时目标自动隐藏；PSD 分层导出依赖 psd-tools，每层 PNG + layers.json + preview.png） |
 | 音视频 | MP4 / MKV / WebM / MOV / AVI / WMV / FLV / TS / MPG / MPEG / 3GP / M4V / OGV / VOB / ASF / MXF / M2TS / 3G2 互转；音频含 MP3 / WAV / FLAC / M4A / AAC / OGG / Opus / WMA / AIFF / MKA / AMR / AC3 / EAC3 / DTS / WV；同容器/同格式可重新编码；视频转 GIF / 动图 WebP；按时间点抽取单帧 PNG；提取音轨；四套编码预设；多音轨与字幕保留；字幕烧录进画面（SRT/VTT/ASS/SSA）；音频响度标准化（-16 LUFS）；音频淡入淡出；音量增益与峰值限制；按起止秒截取片段 | 已可用（MKV 字幕原样保留，MP4/MOV 文本字幕转 mov_text，WebM 不带字幕；烧录需重新编码并移除字幕轨；GIF/WebP 为 480px/12fps 无声；抽帧为原分辨率 PNG；MXF 固定 25fps + 48kHz） |
 | 文档 | PDF ↔ docx 双向：PDF → docx（pdf2docx，按 PDF 书签回填 Heading 1–6 标题样式）、docx → PDF（LibreOffice 无头模式）；PDF 每页拆分 / 每页转 PNG / 按页码提取 / 删页 / 页面重排 / 插入页面 / 解密 / 裁剪 / 文字水印 / 提取内嵌图片 / 整页旋转 / 无损压缩；多份 PDF 合并；PPT/PPTX/ODP 逐页转 PNG/JPG（先进 PDF 再 150 DPI 渲染，输出 `<stem>-幻灯片/`）；PDF、docx 提取纯文本 TXT（扫描件提示 OCR）；docx 转 Markdown / 单文件 HTML（样式与图片内联）；PDF 经 docx 中转导出 Markdown（多跳路由）；PDF → PPTX（每页一页幻灯片，页面图像保真）、PDF → XLSX（识别页面表格，逐表写工作表）、PDF → EPUB（复用 HTML 还原，图片单独打包）；EPUB → HTML/Markdown/TXT/PDF/docx（按 spine 合并章节，图片/CSS 内联） | 已可用（中文/表格排版还原，损坏文件拦截、失败不残留；PPT 逐页转图依赖 LibreOffice + PyMuPDF，docx → HTML 依赖 LibreOffice；PDF→XLSX 只导出可识别表格，扫描件需先 OCR；PDF→PPTX 为页面图像，不是可编辑文本框；EPUB→PDF/docx 依赖 LibreOffice） |
 | 文本 | Markdown → HTML / TXT；HTML → Markdown / TXT；TXT → Markdown；Markdown 经 HTML 多跳转 PDF/docx；HTML/TXT/RTF/ODT → docx | 已可用（纯 Python 做文本互转，docx/pdf 依赖 LibreOffice） |
@@ -375,7 +375,7 @@ JSON 作为中间格式，可与常见配置文件互转：
 ```
 
 ```
-# 统一入口（推荐）：冒烟 + 二十九套真实引擎测试
+# 统一入口（推荐）：冒烟 + 三十套真实引擎测试
 .venv\Scripts\python.exe -m pytest
 
 # 只跑快的
@@ -392,6 +392,7 @@ JSON 作为中间格式，可与常见配置文件互转：
 .venv\Scripts\python.exe tests\test_sqlite.py     # SQLite 魔数/改扩展名识别、目标、单表/多表、sheet 指定、BLOB/NULL、空库与坏文件（19 项）
 .venv\Scripts\python.exe tests\test_avro.py       # Avro 魔数/改扩展名、双向读写、中文列名、空表、deflate/null、嵌套类型、snappy/截断/坏魔数、服务链路（24 项）
 .venv\Scripts\python.exe tests\test_columnar.py   # Parquet/ORC 魔数与目标、类型往返、Decimal/日期、嵌套转文本、坏文件、缺 PyArrow 提示（30 项；未装引擎时 SKIP）
+.venv\Scripts\python.exe tests\test_jxl.py        # JPEG XL 目标/引擎状态、PNG↔JXL、长边缩放、坏文件、容器魔数（18 项；未装插件时 SKIP）
 .venv\Scripts\python.exe tests\test_text.py      # Markdown/HTML/TXT 互转与 md→docx/pdf 路由（31 项）
 .venv\Scripts\python.exe tests\test_image_formats.py # TGA/PPM/PGM/PCX/JP2/DDS/PSD 探测、往返与坏文件（40 项）
 .venv\Scripts\python.exe tests\test_psd_layers.py # PSD 分层导出：每层 PNG、透明度/bbox、layers.json、preview、坏文件清理（19 项）
@@ -406,10 +407,10 @@ JSON 作为中间格式，可与常见配置文件互转：
 .venv\Scripts\python.exe tests\test_archive7z.py # 7Z 压缩/解压与安全（39 项）
 .venv\Scripts\python.exe tests\test_archive_encrypt.py # 加密 ZIP（AES-256）/7Z 创建与解压（20 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
-.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP/抽帧、字幕烧录、TXT/MD、响度、截取、缩放、页码/删页/重排/插入/解密/裁剪/水印、图片/旋转/压缩、PDF→PPTX/XLSX/EPUB、EPUB 回读、PSD 分层目标、DBF/SQLite/Avro/Parquet/ORC 目标与上传、ICO、不可达原因（202 项）
+.venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP/抽帧、字幕烧录、TXT/MD、响度、截取、缩放、页码/删页/重排/插入/解密/裁剪/水印、图片/旋转/压缩、PDF→PPTX/XLSX/EPUB、EPUB 回读、PSD 分层目标、DBF/SQLite/Avro/Parquet/ORC 目标与上传、JXL 目标与上传、ICO、不可达原因（207 项）
 ```
 
-二十九套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 38 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；Parquet / ORC 实体用例在未装 PyArrow 时会自动 SKIP，不把缺可选引擎算成失败。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
+三十套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 38 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；Parquet / ORC 实体用例在未装 PyArrow 时会自动 SKIP，JPEG XL 实体用例在未装插件时自动 SKIP，不把缺可选引擎算成失败。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
 
 `.github/workflows/ci.yml` 在 Windows 上跑 Python 3.12/3.14：ruff、更新/签名/API 冒烟测试、全量编译，并额外构建一次 onedir 产物确认两个 exe 都在；另在 Ubuntu/macOS 上构建便携包、跑 `--check-engines`，生成 zip / dmg / tar.gz / deb / AppImage 并上传工件。
 
@@ -485,7 +486,7 @@ GitHub 的网页/下载域名在部分网络下会超时，但 `api.github.com` 
 
 ## 外部引擎
 
-FFmpeg / UnRAR 不随仓库分发（体积大），放到 `tools/` 下或用环境变量指定；LibreOffice 在 Windows 可由设置页按需下载，macOS / Linux 用系统安装包。PyArrow 是 Parquet / ORC 的可选引擎：源码环境执行 `pip install -e ".[columnar]"`；打包版在设置页点「安装」，会把官方 wheel 解到 `tools/pyarrow`，不改系统 Python。获取渠道、许可证与缺失影响见 `tools/README.md`，就位状态可用 `python scripts/check_engines.py --versions` 或设置页查看。
+FFmpeg / UnRAR 不随仓库分发（体积大），放到 `tools/` 下或用环境变量指定；LibreOffice 在 Windows 可由设置页按需下载，macOS / Linux 用系统安装包。PyArrow 是 Parquet / ORC 的可选引擎：源码环境执行 `pip install -e ".[columnar]"`；打包版在设置页点「安装」，会把官方 wheel 解到 `tools/pyarrow`，不改系统 Python。JPEG XL 同理：源码执行 `pip install -e ".[jxl]"`，打包版按需把 pillow-jxl-plugin 解到 `tools/jxl`。获取渠道、许可证与缺失影响见 `tools/README.md`，就位状态可用 `python scripts/check_engines.py --versions` 或设置页查看。
 
 
 ## 安全与资源上限

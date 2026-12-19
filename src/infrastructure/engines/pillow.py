@@ -16,10 +16,11 @@ from domain.model import Job, Result
 # 支持多帧保存的目标格式
 _ANIMATED_TARGETS = ("gif", "webp")
 # 可以携带 EXIF 的目标格式
-_EXIF_TARGETS = ("jpg", "jpeg", "webp", "tiff")
+_EXIF_TARGETS = ("jpg", "jpeg", "webp", "tiff", "jxl")
 # 需要 pillow-heif 注册读写器的格式
 _HEIF_EXTS = ("heic", "heif", "avif")
 _heif_ready: bool | None = None
+_jxl_ready: bool | None = None
 
 
 def heif_available() -> bool:
@@ -33,6 +34,19 @@ def heif_available() -> bool:
         except Exception:
             _heif_ready = False
     return _heif_ready
+
+
+def jxl_available() -> bool:
+    """pillow-jxl-plugin 是否可用（JXL 依赖它，属于可选依赖）。"""
+    global _jxl_ready
+    if _jxl_ready is None:
+        try:
+            from .jxl import available
+
+            _jxl_ready = available()
+        except Exception:
+            _jxl_ready = False
+    return _jxl_ready
 
 
 class PillowEngine:
@@ -73,6 +87,14 @@ class PillowEngine:
             return Result.failure(
                 "读取 HEIC/AVIF 需要 pillow-heif：pip install pillow-heif 后重试。"
             )
+        if target_ext == "jxl" and not jxl_available():
+            from .jxl import hint
+
+            return Result.failure(hint())
+        if src.suffix.lower().lstrip(".") == "jxl" and not jxl_available():
+            from .jxl import hint
+
+            return Result.failure(hint())
 
         try:
             with Image.open(src) as opened:
@@ -112,8 +134,14 @@ class PillowEngine:
                 if target_ext == "pgm" and img.mode != "L":
                     img = img.convert("L")
 
+                # JPEG XL 只接受 RGB/RGBA/L/LA/I;16/F，CMYK 等先转普通模式
+                if target_ext == "jxl" and img.mode not in (
+                    "RGB", "RGBA", "L", "LA", "I;16", "F"
+                ):
+                    img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+
                 save_kwargs: dict = {}
-                if target_ext in ("webp", "jpg", "jpeg", "heic", "heif", "avif"):
+                if target_ext in ("webp", "jpg", "jpeg", "heic", "heif", "avif", "jxl"):
                     save_kwargs["quality"] = quality
                 if target_ext in ("jpg", "jpeg"):
                     save_kwargs["optimize"] = True

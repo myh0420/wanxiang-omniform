@@ -44,6 +44,7 @@ msg = ["extract-msg==0.55.0"]
 # Parquet / ORC 为可选列式引擎，不打进主包；源码环境用这一组，
 # 打包版可在设置页按需安装官方 wheel。
 columnar = ["pyarrow==26.0.1"]
+jxl = ["pillow-jxl-plugin==1.3.8"]
 dev = ["pytest>=9.0", "pyinstaller>=6.22", "ruff>=0.6"]
 
 [project.scripts]

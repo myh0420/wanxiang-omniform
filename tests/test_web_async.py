@@ -24,6 +24,7 @@ import interfaces.web_api as wa  # noqa: E402
 from infrastructure.engines.avro import read_avro, write_avro  # noqa: E402
 from infrastructure.engines.columnar import available as columnar_available  # noqa: E402
 from infrastructure.engines.columnar import read_parquet  # noqa: E402
+from infrastructure.engines.jxl import available as jxl_available  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_web_async"
 OUT = ROOT / "data" / "output"
@@ -790,13 +791,17 @@ check("预设删除生效", code == 200 and not any(
     p["name"] == "test-preset" for p in deleted.get("presets", [])), str(deleted)[:160])
 
 code, settings = get_json("/api/settings")
-check("设置接口给出输出目录与四个引擎",
+check("设置接口给出输出目录与五个引擎",
       code == 200 and settings.get("output_dir")
-      and len(settings.get("engines", [])) == 4, str(settings)[:200])
+      and len(settings.get("engines", [])) == 5, str(settings)[:200])
 lo = next((e for e in settings.get("engines", []) if e.get("id") == "libreoffice"), {})
 check("LibreOffice 状态含按需安装元数据",
       lo.get("version") and "installable" in lo and "download_mb" in lo
       and "progress" in lo, str(lo)[:200])
+jxl = next((e for e in settings.get("engines", []) if e.get("id") == "jxl"), {})
+check("JPEG XL 作为可选引擎展示",
+      jxl.get("optional") is True and jxl.get("download_mb") == 5
+      and "installable" in jxl, str(jxl)[:200])
 code, install_state = get_json("/api/engines/install")
 check("引擎安装状态接口可查询",
       code == 200 and install_state.get("id") == "libreoffice"
@@ -1262,6 +1267,36 @@ if view and view.get("status") == "done":
     check("ICO 可作为源转其他图片",
           code == 200 and "png" in data.get("targets", [])
           and "ico" in data.get("targets", []), str(data)[:160])
+
+print("\n=== 19b. JPEG XL（可选 pillow-jxl-plugin）===")
+if jxl_available():
+    code, data = get_json("/api/targets?ext=png&count=1")
+    check("PNG 目标列表含 jxl",
+          code == 200 and "jxl" in data.get("targets", []), str(data)[:160])
+    buf = io.BytesIO()
+    Image.new("RGBA", (40, 30), (30, 180, 120, 200)).save(buf, format="PNG")
+    code, data, _ = post_convert(f"{PREFIX}_jxl.png", buf.getvalue(), "jxl")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PNG 转 JXL 完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:200])
+    if view and view.get("status") == "done":
+        out_path = OUT / view["output"]
+        ok = out_path.is_file()
+        head = out_path.read_bytes()[:12] if ok else b""
+        check("Web JXL 产物与魔数",
+              ok and (head[:2] == b"\xff\x0a"
+                      or head == b"\x00\x00\x00\x0cJXL \r\n\x87\n"),
+              f"{out_path} {head.hex()}")
+        if ok:
+            code, data, _ = post_convert(f"{PREFIX}_jxl_src.jxl",
+                                         out_path.read_bytes(), "png")
+            view2 = wait_job(data.get("job_id")) if data.get("job_id") else None
+            check("Web JXL 作为源转 PNG 完成",
+                  code == 200 and bool(view2) and view2.get("status") == "done",
+                  str(view2 or data)[:200])
+else:
+    print("  [跳过] pillow-jxl-plugin 未安装，跳过 JPEG XL Web 用例")
 
 print("\n=== 20. PDF 提取内嵌图片 ===")
 code, data = get_json("/api/targets?ext=pdf&count=1")

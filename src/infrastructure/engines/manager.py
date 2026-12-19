@@ -66,6 +66,20 @@ PYARROW = EngineSpec(
     download_mb=30,
 )
 
+# JPEG XL 官方插件 wheel：cp314 / Windows x86-64；只解包到 tools/jxl，
+# 导入 pillow_jxl 时会把读写器注册给 Pillow。
+JXL = EngineSpec(
+    key="jxl",
+    name="JPEG XL（pillow-jxl-plugin）",
+    version="1.3.8",
+    url=("https://files.pythonhosted.org/packages/47/77/"
+         "0f0297c265f1743784b6d1df719e62e49dabd1d9ede8efb0a9ba93174293/"
+         "pillow_jxl_plugin-1.3.8-cp314-cp314-win_amd64.whl"),
+    sha256="6b23c83aabf4615b92ae609293d8597ca1a8d14d01ab16c703bb3a3df359796b",
+    filename="pillow_jxl_plugin-1.3.8-cp314-cp314-win_amd64.whl",
+    download_mb=5,
+)
+
 _ACTIVE = {"downloading", "verifying", "extracting"}
 
 
@@ -304,23 +318,32 @@ class EngineManager:
 
 
 class PyArrowManager:
-    """PyArrow 可选引擎：下载官方 wheel、解包到 tools/pyarrow。
+    """可选 wheel 引擎：下载官方 wheel、解包到 tools/<target>。
 
     不执行 pip，也不改系统 Python：只把 wheel 里的包目录解出来，
-    转换进程启动时由 ``columnar._ensure_tool_path`` 加进 ``sys.path``。
-    这样主包不带 Arrow，需要 Parquet / ORC 的用户再按需装。
+    转换进程启动时由对应的引擎模块（columnar / jxl）加进 ``sys.path``。
+    这样主包不带大依赖，需要该格式的用户再按需装。
     """
 
-    def __init__(self, root: Path | None = None, spec: EngineSpec = PYARROW) -> None:
+    spec_default = PYARROW
+    package = "pyarrow"
+    target_name = "pyarrow"
+    label = "PyArrow"
+    extra = "columnar"
+    need_mb = 350
+    status_module = "infrastructure.engines.columnar"
+
+    def __init__(self, root: Path | None = None,
+                 spec: EngineSpec | None = None) -> None:
         self.root = Path(root) if root is not None else BASE_ROOT
-        self.spec = spec
+        self.spec = spec or self.spec_default
         self._lock = threading.Lock()
         self._state = "idle"
         self._progress = 0
         self._message = ""
 
     def _target(self) -> Path:
-        return self.root / "tools" / "pyarrow"
+        return self.root / "tools" / self.target_name
 
     def _installable(self) -> bool:
         return (sys.platform == "win32"
@@ -337,28 +360,28 @@ class PyArrowManager:
         with self._lock:
             return self._state, self._progress, self._message
 
-    def status(self) -> dict:
-        from .columnar import available, module_path, version
+    def _probe(self) -> tuple[bool, str, str]:
+        module = importlib.import_module(self.status_module)
+        return module.available(), module.module_path(), module.version()
 
-        ready = available()
+    def status(self) -> dict:
+        ready, path, version = self._probe()
         state, progress, message = self._snapshot()
         if ready and state not in _ACTIVE:
-            path = module_path()
             progress = 100
             if state != "done":
                 state = "idle"
                 message = "已就位"
-            source = "bundled" if self._target() in Path(path).parents else "python"
+            source = "bundled" if path and self._target() in Path(path).parents else "python"
         elif not ready and state == "idle":
             path = ""
             source = "missing"
             message = ("未安装，可下载官方 wheel" if self._installable()
-                       else "请执行 pip install \"wanxiang-omniform[columnar]\"")
+                       else f'请执行 pip install "wanxiang-omniform[{self.extra}]"')
         else:
-            path = module_path()
             source = "bundled" if path and self._target() in Path(path).parents else "missing"
         if not ready and state == "done":
-            state, message = "failed", "安装结束但无法导入 pyarrow，请重试"
+            state, message = "failed", f"安装结束但无法导入 {self.package}，请重试"
         return {
             "id": self.spec.key,
             "name": self.spec.name,
@@ -366,7 +389,7 @@ class PyArrowManager:
             "ready": ready,
             "optional": True,
             "source": source,
-            "version": version() or self.spec.version,
+            "version": version or self.spec.version,
             "installable": self._installable(),
             "download_mb": self.spec.download_mb,
             "state": state if not ready else ("done" if state == "done" else "idle"),
@@ -375,14 +398,14 @@ class PyArrowManager:
         }
 
     def start_install(self) -> dict:
-        from .columnar import available
+        ready, _, _ = self._probe()
 
-        if available():
+        if ready:
             return self.status()
         if not self._installable():
             self._set("failed", 0,
                       "自动安装仅支持 Windows x86-64 + Python 3.14；"
-                      "其它环境请执行 pip install \"wanxiang-omniform[columnar]\"")
+                      f'其它环境请执行 pip install "wanxiang-omniform[{self.extra}]"')
             return self.status()
         with self._lock:
             active = self._state in _ACTIVE
@@ -392,19 +415,23 @@ class PyArrowManager:
                 self._message = "准备下载官方 wheel"
         if active:
             return self.status()
-        threading.Thread(target=self._worker, name="pyarrow-installer", daemon=True).start()
+        threading.Thread(target=self._worker,
+                         name=f"{self.target_name}-installer",
+                         daemon=True).start()
         return self.status()
 
     def _worker(self) -> None:
-        downloads = self.root / "data" / "downloads" / "pyarrow"
-        staging = self.root / "tools" / f".pyarrow-staging-{uuid.uuid4().hex[:8]}"
+        downloads = self.root / "data" / "downloads" / self.target_name
+        staging = self.root / "tools" / f".{self.target_name}-staging-{uuid.uuid4().hex[:8]}"
         wheel = downloads / self.spec.filename
         part = downloads / f"{self.spec.filename}.part"
         verified = False
         try:
             downloads.mkdir(parents=True, exist_ok=True)
-            if shutil.disk_usage(self.root).free < 350_000_000:
-                raise RuntimeError("磁盘剩余空间不足 350MB，无法解压 PyArrow")
+            if shutil.disk_usage(self.root).free < self.need_mb * 1_000_000:
+                raise RuntimeError(
+                    f"磁盘剩余空间不足 {self.need_mb}MB，无法解压 {self.label}"
+                )
             if wheel.is_file() and sha256_file(wheel) == self.spec.sha256:
                 verified = True
                 self._set("verifying", 72, "安装包已存在，校验通过")
@@ -415,7 +442,7 @@ class PyArrowManager:
                     wheel.unlink(missing_ok=True)
                     raise RuntimeError("安装包 SHA-256 校验失败，已删除，请重试")
                 verified = True
-            self._set("extracting", 82, "正在解包 PyArrow")
+            self._set("extracting", 82, f"正在解包 {self.label}")
             staging.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(wheel) as zf:
                 base = staging.resolve()
@@ -424,12 +451,13 @@ class PyArrowManager:
                     if base != dest and base not in dest.parents:
                         raise RuntimeError("wheel 内含越界路径，已中止")
                 zf.extractall(staging)
-            if not (staging / "pyarrow" / "__init__.py").is_file():
-                raise RuntimeError("wheel 解包后没有找到 pyarrow 包")
+            if not (staging / self.package / "__init__.py").is_file():
+                raise RuntimeError(f"wheel 解包后没有找到 {self.package} 包")
             target = self._target()
             backup = None
             if target.exists():
-                backup = self.root / "tools" / f".pyarrow-old-{uuid.uuid4().hex[:8]}"
+                backup = (self.root / "tools"
+                          / f".{self.target_name}-old-{uuid.uuid4().hex[:8]}")
                 target.rename(backup)
             try:
                 shutil.move(str(staging), str(target))
@@ -442,11 +470,11 @@ class PyArrowManager:
             if str(target) not in sys.path:
                 sys.path.insert(0, str(target))
             try:
-                importlib.import_module("pyarrow")
+                importlib.import_module(self.package)
             except Exception as exc:
                 shutil.rmtree(target, ignore_errors=True)
                 raise RuntimeError(f"安装包已解压但无法导入：{type(exc).__name__}") from exc
-            self._set("done", 100, "PyArrow 安装完成")
+            self._set("done", 100, f"{self.label} 安装完成")
         except (HTTPError, URLError, TimeoutError, OSError, RuntimeError,
                 zipfile.BadZipFile) as exc:
             detail = str(exc).strip() or type(exc).__name__
@@ -485,3 +513,15 @@ class PyArrowManager:
                     size = f"/{total / (1 << 20):.0f}MB" if total else ""
                     self._set("downloading", pct, f"正在下载 {got}{size}")
         part.replace(wheel)
+
+
+class JxlManager(PyArrowManager):
+    """JPEG XL 可选引擎：解包 pillow-jxl-plugin 到 tools/jxl。"""
+
+    spec_default = JXL
+    package = "pillow_jxl"
+    target_name = "jxl"
+    label = "JPEG XL"
+    extra = "jxl"
+    need_mb = 50
+    status_module = "infrastructure.engines.jxl"
