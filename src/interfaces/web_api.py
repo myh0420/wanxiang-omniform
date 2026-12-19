@@ -1087,6 +1087,9 @@ class APIHandler(BaseHTTPRequestHandler):
         at = (fields.get("at") or "").strip()
         if at:
             preset["at"] = at                        # PDF 插入位置
+        frame_at = (fields.get("frame_at") or "").strip()
+        if frame_at:
+            preset["frame_at"] = frame_at            # 视频抽帧时间点
         form = (fields.get("form") or "").strip()
         if form:
             preset["form"] = form                    # PDF 表单字段，每行 字段名=值
@@ -1163,6 +1166,9 @@ class APIHandler(BaseHTTPRequestHandler):
         if ext == "webp" and src_category == "media":
             # 视频转动态 WebP：webp 默认是图片目标，源为音视频时改走媒体引擎
             return Format("webp", "media")
+        if ext == "frame" and src_category == "media":
+            # 视频按时间点抽帧：产物固定 PNG，由媒体插件规划 -帧.png
+            return Format("frame", "media")
         if ext == "txt" and src_category == "document":
             # txt 作为输出目标时只有文档域认它；普通 .txt 源仍按未知格式处理
             return Format("txt", "document")

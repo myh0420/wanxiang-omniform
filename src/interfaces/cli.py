@@ -43,6 +43,7 @@ _PSEUDO_CATEGORY = {
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
+    "frame": "media",
 }
 
 
@@ -379,6 +380,8 @@ def cmd_convert(args) -> None:
         preset["watermark"] = args.watermark
     if getattr(args, "at", None) is not None:
         preset["at"] = args.at
+    if getattr(args, "frame_at", None) is not None:
+        preset["frame_at"] = args.frame_at
     if getattr(args, "form", None):
         preset["form"] = args.form
     if getattr(args, "flatten", False):
@@ -471,6 +474,10 @@ def main() -> None:
     p_conv.add_argument(
         "--at", type=int, default=None,
         help="pdf-insert 目标：插入位置，0 表示最前，N 表示第 N 页之后，省略则追加到末尾",
+    )
+    p_conv.add_argument(
+        "--frame-at", default=None,
+        help="frame 目标：抽帧时间点，秒数或 HH:MM:SS，默认第 0 秒",
     )
     p_conv.add_argument(
         "--form", action="append", default=None,

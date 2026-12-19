@@ -45,7 +45,7 @@ class MediaConverter(BaseConverter):
             return []
         ext = src.ext.lower()
         if ext in VIDEO_INPUTS:
-            outs = list(VIDEO_OUTPUTS) + list(AUDIO_OUTPUTS) + ["gif", "webp"]
+            outs = list(VIDEO_OUTPUTS) + list(AUDIO_OUTPUTS) + ["gif", "webp", "frame"]
             if ext in VIDEO_OUTPUTS:
                 outs.insert(0, ext)      # 同容器重新编码（压缩/截取/换预设）
         elif ext in AUDIO_INPUTS:
@@ -64,9 +64,15 @@ class MediaConverter(BaseConverter):
         return out
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
-        output = self.storage.plan_output(
-            job.primary_source, job.target_format.ext
-        )
+        if job.target_format.ext == "frame":
+            # 抽帧产物固定 PNG，用 -帧 与普通图片转换区分开
+            output = self.storage.plan_output(
+                job.primary_source, "png", name=f"{job.primary_source.stem}-帧"
+            )
+        else:
+            output = self.storage.plan_output(
+                job.primary_source, job.target_format.ext
+            )
         try:
             return engine.run(job, job.preset, output)
         finally:

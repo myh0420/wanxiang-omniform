@@ -20,6 +20,7 @@ if not PY.exists():                       # 非 Windows 或未建 venv 时退回
 SUITES = [
     "test_e2e.py",
     "test_media.py",
+    "test_video_frame.py",
     "test_data.py",
     "test_data_formats.py",
     "test_document_pdf.py",

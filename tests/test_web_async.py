@@ -818,6 +818,21 @@ if r.returncode == 0:
             frames, size = im.n_frames, im.size
         check("Web GIF 多帧且宽 480", frames >= 15 and size[0] == 480,
               f"{frames} {size}")
+    code, data, _ = post_convert(
+        f"{PREFIX}_转帧.mp4", gif_src.read_bytes(), "frame",
+        extra_fields={"frame_at": "1"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 视频抽帧完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        frame_path = OUT / view["output"]
+        check("Web 抽帧产物为 -帧.png",
+              frame_path.suffix == ".png" and frame_path.name.endswith("-帧.png")
+              and frame_path.is_file(), str(frame_path))
+        with Image.open(frame_path) as im:
+            check("Web 抽帧尺寸 240×180", im.size == (240, 180), str(im.size))
 
 print("\n=== 14. 音频响度标准化 ===")
 code, page = 0, ""

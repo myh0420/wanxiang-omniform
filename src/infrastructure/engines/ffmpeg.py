@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from domain.model import Job, Result
@@ -87,6 +88,9 @@ class MediaEngine:
         target = job.target_format.ext.lower()
         profile = (preset.get("profile") or "compat").lower()
         quality = int(preset.get("quality", 85) or 85)
+
+        if target == "frame":
+            return self._extract_frame(job, preset, output)
 
         codec_args, err = self._build_codec_args(target, profile, quality)
         if err:
@@ -194,6 +198,98 @@ class MediaEngine:
         return Result.success(output)
 
     # ---------------------------------------------------------------- 参数
+    # ---------------------------------------------------------------- 抽帧
+    def _extract_frame(self, job: Job, preset: dict, output: Path) -> Result:
+        """按时间点抽取一帧为 PNG。
+
+        时间用输出侧 -ss，落到精确帧而不是最近关键帧；长视频会从头上解码，
+        但只解一帧就停，代价可接受。frame_at 支持秒数或 HH:MM:SS(.ms)。
+        """
+        raw = preset.get("frame_at", 0)
+        at, err = self._parse_timestamp(raw)
+        if err:
+            return Result.failure(err)
+
+        duration = self._probe_duration(job.primary_source)
+        if duration is not None:
+            if at >= duration:
+                return Result.failure(
+                    f"抽帧时间超出视频时长（源仅 {duration:.1f} 秒）。"
+                )
+        if at < 0:
+            return Result.failure("抽帧时间不能为负数。")
+
+        output.parent.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-y", "-i", str(job.primary_source),
+            "-map", "0:v:0", "-ss", f"{at:.3f}",
+            "-frames:v", "1", "-an", "-sn", "-dn",
+            "-update", "1", str(output),
+        ]
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=creationflags,
+            )
+        except OSError as exc:
+            return Result.failure(f"无法启动 FFmpeg：{exc}")
+
+        cancel = preset.get("cancel_event")
+        job.progress = 0.2
+        while proc.poll() is None:
+            if cancel is not None and cancel.is_set():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                output.unlink(missing_ok=True)
+                return Result.failure("已取消")
+            try:
+                proc.wait(timeout=0.1)
+            except subprocess.TimeoutExpired:
+                pass
+        _, stderr = proc.communicate()
+        if proc.returncode != 0:
+            output.unlink(missing_ok=True)
+            tail = (stderr or "").strip().splitlines()[-1:] or ["FFmpeg 返回非零退出码"]
+            return Result.failure(f"抽取视频帧失败：{tail[0]}")
+        if not output.exists() or output.stat().st_size == 0:
+            output.unlink(missing_ok=True)
+            return Result.failure("未抽取到视频帧，请检查时间点是否在视频范围内。")
+        job.progress = 1.0
+        return Result.success(output)
+
+    @staticmethod
+    def _parse_timestamp(raw: object) -> tuple[float, str | None]:
+        """解析秒数或 HH:MM:SS(.ms)，返回 (秒, 错误)。"""
+        if raw in (None, ""):
+            return 0.0, None
+        text = str(raw).strip()
+        try:
+            if ":" in text:
+                parts = text.split(":")
+                if len(parts) > 3:
+                    raise ValueError
+                total = 0.0
+                for part in parts:
+                    total = total * 60 + float(part)
+                at = total
+            else:
+                at = float(text)
+        except (TypeError, ValueError):
+            return 0.0, "抽帧时间格式无效，请填秒数（如 12.5）或 HH:MM:SS。"
+        if not math.isfinite(at):
+            return 0.0, "抽帧时间必须是有限数字。"
+        return at, None
+
     @staticmethod
     def _trim_span(preset: dict, duration: float | None):
         """解析起止秒，返回 (FFmpeg 参数, 片段时长, 错误)。

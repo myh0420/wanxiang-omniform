@@ -18,7 +18,7 @@ const VIDEO_TARGETS = ['mp4', 'mkv', 'webm', 'mov',
 const AUDIO_TARGETS = ['mp3', 'wav', 'flac', 'm4a', 'ogg',
                        'aac', 'opus', 'wma', 'aiff',
                        'mka', 'amr', 'ac3', 'eac3', 'dts', 'wv'];
-const MEDIA_TARGETS = [...VIDEO_TARGETS, ...AUDIO_TARGETS, 'gif'];
+const MEDIA_TARGETS = [...VIDEO_TARGETS, ...AUDIO_TARGETS, 'gif', 'frame'];
 const IMAGE_TARGETS = ['png', 'jpg', 'webp', 'tiff', 'bmp', 'heic', 'avif',
                        'tga', 'ppm', 'pgm', 'pcx', 'jp2', 'dds'];
 const MEDIA_ORDER = ['mp4', 'mkv', 'webm', 'mov', 'avi', 'wmv', 'flv', 'ts',
@@ -52,6 +52,7 @@ const TARGET_LABELS = {
   xlsx: { zh: 'XLSX 表格', en: 'XLSX workbook' },
   epub: { zh: 'EPUB 电子书', en: 'EPUB book' },
   'psd-layers': { zh: 'PSD 分层导出', en: 'PSD layers' },
+  frame: { zh: '抽取视频帧', en: 'Video frame' },
   ico: { zh: '图标 ICO', en: 'Icon ICO' },
   md: { zh: 'Markdown', en: 'Markdown' },
   html: { zh: '网页 HTML', en: 'HTML page' },
@@ -239,7 +240,9 @@ function selectTarget(target) {
     $('gain').value = '';
     $('limit').value = '';
   }
-  $('trimRow').hidden = !MEDIA_TARGETS.includes(target);
+  $('trimRow').hidden = !MEDIA_TARGETS.includes(target) || target === 'frame';
+  $('frameAtRow').hidden = target !== 'frame';
+  if (target !== 'frame') $('frameAt').value = '';
   const pageTargets = ['pdf-range', 'pdf-delete', 'pdf-reorder'];
   $('pageRangeRow').hidden = !pageTargets.includes(target);
   if (!pageTargets.includes(target)) {
@@ -263,7 +266,7 @@ function selectTarget(target) {
   if (target !== 'pdf-forms') $('formValues').value = '';
   $('flattenRow').hidden = target !== 'pdf-forms';
   if (target !== 'pdf-forms') $('flatten').checked = false;
-  if (!MEDIA_TARGETS.includes(target)) {
+  if (!MEDIA_TARGETS.includes(target) || target === 'frame') {
     $('trimStart').value = '';
     $('trimEnd').value = '';
   }
@@ -290,6 +293,7 @@ function renderTargets() {
   $('gainRow').hidden = true;
   $('limitRow').hidden = true;
   $('trimRow').hidden = true;
+  $('frameAtRow').hidden = true;
   $('pageRangeRow').hidden = true;
   $('rotateRow').hidden = true;
   $('passwordRow').hidden = true;
@@ -390,6 +394,7 @@ function capturePayload(entries, target) {
       limit: $('limit') && $('limit').value.trim(),
       trimStart: $('trimStart') && $('trimStart').value.trim(),
       trimEnd: $('trimEnd') && $('trimEnd').value.trim(),
+      frameAt: $('frameAt') && $('frameAt').value.trim(),
       maxEdge: $('maxEdge') && $('maxEdge').value.trim(),
       pages: $('pageRange') && $('pageRange').value.trim(),
       crop: $('cropMargins') && $('cropMargins').value.trim(),
@@ -422,6 +427,7 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.limit) form.append('limit', payload.fields.limit);
     if (payload.fields.trimStart) form.append('trim_start', payload.fields.trimStart);
     if (payload.fields.trimEnd) form.append('trim_end', payload.fields.trimEnd);
+    if (payload.fields.frameAt) form.append('frame_at', payload.fields.frameAt);
     if (payload.fields.maxEdge) form.append('max_edge', payload.fields.maxEdge);
     if (payload.fields.pages) form.append('pages', payload.fields.pages);
     if (payload.fields.rotate) form.append('rotate', payload.fields.rotate);
