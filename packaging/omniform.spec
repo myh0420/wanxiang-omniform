@@ -36,6 +36,8 @@ a = Analysis(
     hiddenimports=[
         *PLATFORM_HIDDEN,
         "pillow_heif",
+        "OpenEXR",
+        "Imath",
         "xlrd",
         "xlwt",
         "pypdf",
@@ -91,6 +93,8 @@ a_cli = Analysis(
            (str(ROOT / "src" / "resources"), "resources")],
     hiddenimports=[
         "pillow_heif",
+        "OpenEXR",
+        "Imath",
         "pdf2docx",
         "fitz",
         "openpyxl",

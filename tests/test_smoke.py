@@ -42,6 +42,13 @@ def test_image_domain_targets():
     assert {"jpg", "webp", "gif", "bmp", "tiff"} <= exts
 
 
+def test_hdr_domain_targets():
+    """HDR / EXR 是主包能力，不依赖设置页安装。"""
+    svc = build_service()
+    exts = {t.ext for t in svc.registry.targets_for(Format("png", IMAGE))}
+    assert {"exr", "hdr"} <= exts
+
+
 def test_archive_folder_targets():
     svc = build_service()
     exts = {t.ext for t in svc.registry.targets_for(Format("dir", "folder"))}
@@ -163,11 +170,15 @@ def test_jxl_engine_status_and_routing(tmp_path):
 def test_optional_engines_excluded_from_binary():
     """开发环境装了可选引擎也不能被打进主包；注释掉的排除项不算数。"""
     spec = (Path(__file__).resolve().parents[1] / "packaging" / "omniform.spec")
+    text = spec.read_text(encoding="utf-8")
     active = {line.strip().strip('",')
-              for line in spec.read_text(encoding="utf-8").splitlines()
+              for line in text.splitlines()
               if line.strip().startswith('"')}
     assert "pyarrow" in active
     assert "pillow_jxl" in active
+    # PowerShell 的 `r`n 曾把两行合并成一行字面量，导致隐藏导入/排除项失效。
+    assert "`r`n" not in text
+    assert "OpenEXR" in active and "Imath" in active
 
 
 def test_find_soffice_prefers_console_launcher_on_windows(tmp_path, monkeypatch):

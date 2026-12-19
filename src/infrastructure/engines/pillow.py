@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+from contextlib import ExitStack
 from pathlib import Path
 
 from domain.model import Job, Result
@@ -17,6 +19,8 @@ from domain.model import Job, Result
 _ANIMATED_TARGETS = ("gif", "webp")
 # 可以携带 EXIF 的目标格式
 _EXIF_TARGETS = ("jpg", "jpeg", "webp", "tiff", "jxl")
+# 需要专用读写器的高动态范围图片
+_HDR_EXTS = ("exr", "hdr")
 # 需要 pillow-heif 注册读写器的格式
 _HEIF_EXTS = ("heic", "heif", "avif")
 _heif_ready: bool | None = None
@@ -68,11 +72,30 @@ class PillowEngine:
 
         src = job.primary_source
         target_ext = job.target_format.ext.lower()
+        src_ext = src.suffix.lower().lstrip(".")
         quality = preset.get("quality", 85)
 
         max_edge, edge_err = self._parse_max_edge(preset.get("max_edge"))
         if edge_err:
             return Result.failure(edge_err)
+
+        if target_ext in _HDR_EXTS or src_ext in _HDR_EXTS:
+            from .hdr import available as hdr_available
+
+            for ext in (target_ext, src_ext):
+                if ext in _HDR_EXTS and not hdr_available(ext):
+                    label = "OpenEXR" if ext == "exr" else "OpenCV"
+                    return Result.failure(
+                        f"{ext.upper()} 需要 {label}：请安装完整依赖后重试。"
+                    )
+
+        # 同格式 HDR/EXR 且不缩放时直接复制：重新编码会把高动态范围压成 8 位。
+        if src_ext == target_ext and src_ext in _HDR_EXTS and not max_edge:
+            try:
+                shutil.copyfile(src, output)
+            except OSError as exc:
+                return Result.failure(f"复制 {src_ext.upper()} 失败：{exc}")
+            return Result.success(output)
 
         if target_ext == "pdf":
             return self._save_pdf(job, output)
@@ -97,23 +120,43 @@ class PillowEngine:
             return Result.failure(hint())
 
         try:
-            with Image.open(src) as opened:
-                # 1) 动图：多帧且目标支持动画时逐帧写出（必须在 exif_transpose 之前判断，
-                #    transpose 返回的是当前帧的副本，会把 n_frames 丢掉）
-                frames = getattr(opened, "n_frames", 1) or 1
-                if frames > 1 and target_ext in _ANIMATED_TARGETS:
-                    return self._save_animated(
-                        opened, ImageSequence, output, target_ext, quality, max_edge
-                    )
+            with ExitStack() as stack:
+                if src_ext in _HDR_EXTS:
+                    from .hdr import load_image
 
-                # 2) EXIF 方向转正（手机竖拍照片不处理会躺倒）
-                try:
-                    img = ImageOps.exif_transpose(opened) or opened
-                except Exception:
-                    img = opened
+                    try:
+                        img = load_image(src)
+                    except Exception as exc:
+                        return Result.failure(f"{src_ext.upper()} 读取失败：{exc}")
+                    stack.callback(img.close)
+                else:
+                    opened = stack.enter_context(Image.open(src))
+                    # 1) 动图：多帧且目标支持动画时逐帧写出（必须在 exif_transpose 之前判断，
+                    #    transpose 返回的是当前帧的副本，会把 n_frames 丢掉）
+                    frames = getattr(opened, "n_frames", 1) or 1
+                    if frames > 1 and target_ext in _ANIMATED_TARGETS:
+                        return self._save_animated(
+                            opened, ImageSequence, output, target_ext, quality, max_edge
+                        )
+
+                    # 2) EXIF 方向转正（手机竖拍照片不处理会躺倒）
+                    try:
+                        img = ImageOps.exif_transpose(opened) or opened
+                    except Exception:
+                        img = opened
 
                 # 2.5) 指定长边时等比缩放（小图不放大，避免插值糊化）
                 img = self._resize_long_edge(img, max_edge)
+
+                # 2.55) HDR / EXR 目标：转换器自己写，不走 Pillow
+                if target_ext in _HDR_EXTS:
+                    from .hdr import save_image
+
+                    try:
+                        save_image(img, output, target_ext)
+                    except Exception as exc:
+                        return Result.failure(f"{target_ext.upper()} 写出失败：{exc}")
+                    return Result.success(output)
 
                 # 2.6) ICO 图标：居中放进透明正方形画布，再写多尺寸
                 if target_ext == "ico":
@@ -346,6 +389,24 @@ class PillowEngine:
         pages = []
         try:
             for path in sources:
+                ext = Path(path).suffix.lower().lstrip(".")
+                if ext in _HDR_EXTS:
+                    from .hdr import load_image
+
+                    img = load_image(path)
+                    try:
+                        if img.mode in ("RGBA", "LA"):
+                            background = Image.new("RGB", img.size, (255, 255, 255))
+                            mask = img.getchannel("A") if "A" in img.getbands() else None
+                            background.paste(img, mask=mask)
+                            img = background
+                        elif img.mode != "RGB":
+                            img = img.convert("RGB")
+                        pages.append(img.copy())
+                    finally:
+                        img.close()
+                    continue
+
                 with Image.open(path) as opened:
                     try:
                         img = ImageOps.exif_transpose(opened) or opened

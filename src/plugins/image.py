@@ -24,6 +24,16 @@ def _jxl_ready() -> bool:
         return False
 
 
+def _hdr_ready(ext: str) -> bool:
+    """HDR / EXR 读写器是否就位；缺失时只隐藏对应的目标。"""
+    try:
+        from infrastructure.engines.hdr import available
+
+        return available(ext)
+    except Exception:
+        return False
+
+
 def _canon(ext: str) -> str:
     ext = ext.lower()
     return _ALIASES.get(ext, ext)
@@ -49,6 +59,10 @@ class ImageConverter(BaseConverter):
                          Formats.TGA, Formats.PPM, Formats.PGM,
                          Formats.JP2, Formats.PCX, Formats.DDS,
                          Format("ico", IMAGE)]   # 网站图标：多尺寸单文件
+        # HDR / EXR 走独立读写器；缺失时只隐藏对应目标，不影响普通图片。
+        for fmt, ext in ((Formats.EXR, "exr"), (Formats.HDR, "hdr")):
+            if _hdr_ready(ext):
+                image_formats.append(fmt)
         # JPEG XL 依赖可选插件：未安装时不把目标放出去，
         # 避免用户点了才看到安装提示；JXL 作为源仍会给出读取提示。
         if src.ext.lower() == "jxl" or _jxl_ready():

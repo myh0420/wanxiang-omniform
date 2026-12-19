@@ -1298,6 +1298,33 @@ if jxl_available():
 else:
     print("  [跳过] pillow-jxl-plugin 未安装，跳过 JPEG XL Web 用例")
 
+print("\n=== 19c. HDR / EXR 高动态范围图片 ===")
+code, data = get_json("/api/targets?ext=png&count=1")
+check("PNG 目标列表含 exr / hdr",
+      code == 200 and {"exr", "hdr"} <= set(data.get("targets", [])),
+      str(data)[:160])
+
+_buf = _io.BytesIO()
+Image.new("RGB", (40, 30), (20, 100, 200)).save(_buf, format="PNG")
+for _ext, _magic in (("exr", b"v/1\x01"), ("hdr", b"#?RADIANCE")):
+    code, data, _ = post_convert(f"{PREFIX}_hdr.png", _buf.getvalue(), _ext)
+    _view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check(f"Web PNG 转 {_ext.upper()} 完成",
+          code == 200 and bool(_view) and _view.get("status") == "done",
+          str(_view or data)[:200])
+    if _view and _view.get("status") == "done":
+        _path = OUT / _view["output"]
+        _head = _path.read_bytes()[:12] if _path.is_file() else b""
+        check(f"Web {_ext.upper()} 产物魔数",
+              _path.is_file() and _head.startswith(_magic), f"{_path} {_head!r}")
+        if _ext == "exr" and _path.is_file():
+            code, data, _ = post_convert(f"{PREFIX}_exr_src.exr",
+                                         _path.read_bytes(), "png")
+            _view2 = wait_job(data.get("job_id")) if data.get("job_id") else None
+            check("Web EXR 作为源转 PNG 完成",
+                  code == 200 and bool(_view2) and _view2.get("status") == "done",
+                  str(_view2 or data)[:200])
+
 print("\n=== 20. PDF 提取内嵌图片 ===")
 code, data = get_json("/api/targets?ext=pdf&count=1")
 check("PDF 目标列表含 pdf-images",

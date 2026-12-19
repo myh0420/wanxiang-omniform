@@ -28,7 +28,7 @@
 
 ## Python 依赖
 
-Pillow、pillow-heif、pillow-jxl-plugin、pyarrow、pdf2docx、pypdf、python-pptx、psd-tools、markdown、markdownify、beautifulsoup4、openpyxl、xlrd、xlwt、PyYAML、py7zr、Brotli、lz4、rarfile、cryptography、pyzipper、pywebview 等 Python 包由各自 wheel 携带许可证，安装目录中保留原始 `*.dist-info` 许可证文件。pypdf 为 BSD-3-Clause，xlwt 为 BSD-3-Clause，python-pptx 为 MIT，psd-tools 为 MIT，pillow-jxl-plugin 为 Apache-2.0（内含 libjxl BSD-3-Clause），pyarrow 为 Apache-2.0。
+Pillow、pillow-heif、pillow-jxl-plugin、pyarrow、pdf2docx、pypdf、python-pptx、psd-tools、markdown、markdownify、beautifulsoup4、openpyxl、xlrd、xlwt、PyYAML、py7zr、Brotli、lz4、rarfile、cryptography、pyzipper、pywebview 等 Python 包由各自 wheel 携带许可证，安装目录中保留原始 `*.dist-info` 许可证文件。pypdf 为 BSD-3-Clause，xlwt 为 BSD-3-Clause，python-pptx 为 MIT，psd-tools 为 MIT，pillow-jxl-plugin 为 Apache-2.0（内含 libjxl BSD-3-Clause），pyarrow 为 Apache-2.0。OpenEXR 3.5.5 为 BSD-3-Clause（内含 Imath BSD-3-Clause），用于 `.exr` 读写；OpenCV（opencv-python-headless，Apache-2.0）由 pdf2docx 传递引入，同时用于 Radiance `.hdr` 读写。
 
 ## 可选组件：extract-msg（默认不安装、不打包）
 
