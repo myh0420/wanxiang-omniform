@@ -294,12 +294,16 @@ function renderTargets() {
   $('limitRow').hidden = true;
   $('trimRow').hidden = true;
   $('frameAtRow').hidden = true;
+  $('dbTableRow').hidden = true;
   $('pageRangeRow').hidden = true;
   $('rotateRow').hidden = true;
   $('passwordRow').hidden = true;
   $('formRow').hidden = true;
   $('flattenRow').hidden = true;
   $('volumeRow').hidden = true;
+  const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
+  $('dbTableRow').hidden = !sqliteSource;
+  if (!sqliteSource) $('dbTable').value = '';
   if (!state.targets.length) {
     box.innerHTML = `<span style="font-size:12px;color:var(--ink-3)">${escapeHtml(state.reason || (state.lang === 'en' ? 'Unsupported format' : '暂不支持该格式'))}</span>`;
     $('startBtn').disabled = true;
@@ -395,6 +399,7 @@ function capturePayload(entries, target) {
       trimStart: $('trimStart') && $('trimStart').value.trim(),
       trimEnd: $('trimEnd') && $('trimEnd').value.trim(),
       frameAt: $('frameAt') && $('frameAt').value.trim(),
+      sheet: $('dbTable') && $('dbTable').value.trim(),
       maxEdge: $('maxEdge') && $('maxEdge').value.trim(),
       pages: $('pageRange') && $('pageRange').value.trim(),
       crop: $('cropMargins') && $('cropMargins').value.trim(),
@@ -428,6 +433,7 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.trimStart) form.append('trim_start', payload.fields.trimStart);
     if (payload.fields.trimEnd) form.append('trim_end', payload.fields.trimEnd);
     if (payload.fields.frameAt) form.append('frame_at', payload.fields.frameAt);
+    if (payload.fields.sheet) form.append('sheet', payload.fields.sheet);
     if (payload.fields.maxEdge) form.append('max_edge', payload.fields.maxEdge);
     if (payload.fields.pages) form.append('pages', payload.fields.pages);
     if (payload.fields.rotate) form.append('rotate', payload.fields.rotate);

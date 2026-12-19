@@ -249,6 +249,31 @@ check("DBF 目标查询含表格目标且类别为 data",
       code == 200 and data.get("category") == "data"
       and {"csv", "xlsx", "json", "md"} <= set(data.get("targets", [])), str(data))
 
+code, data = get_json("/api/targets?ext=sqlite&count=1")
+check("SQLite 目标查询含表格目标且类别为 data",
+      code == 200 and data.get("category") == "data"
+      and {"csv", "xlsx", "json", "md"} <= set(data.get("targets", [])), str(data))
+
+
+def make_sqlite_bytes() -> bytes:
+    """两张表的 SQLite 样本，用来验证默认第一张与 sheet 指定。"""
+    import sqlite3
+
+    path = TMP / f"{PREFIX}_sample.sqlite"
+    path.unlink(missing_ok=True)
+    con = sqlite3.connect(path)
+    try:
+        con.execute("CREATE TABLE alpha (id INTEGER, name TEXT)")
+        con.execute("CREATE TABLE beta (id INTEGER, name TEXT)")
+        con.execute("INSERT INTO alpha VALUES (1, '甲')")
+        con.execute("INSERT INTO beta VALUES (2, '乙')")
+        con.commit()
+    finally:
+        con.close()
+    raw = path.read_bytes()
+    path.unlink(missing_ok=True)
+    return raw
+
 
 def make_dbf_bytes() -> bytes:
     """最小 DBF III：NAME/C、AGE/N 两个字段、一条记录。"""
@@ -314,6 +339,39 @@ if dbf_final and dbf_final.get("status") == "done":
               payload == [{"NAME": "赵六", "AGE": 31}], str(payload))
 check("DBF 任务结束后上传目录已清理", wait_clean(before_dbf),
       f"前 {before_dbf} 后 {upload_dirs()}")
+
+sqlite_blob = make_sqlite_bytes()
+sqlite_name = f"{PREFIX}_db.sqlite"
+before_sqlite = upload_dirs()
+code, data, _ = post_convert(sqlite_name, sqlite_blob, "json")
+sqlite_job = data.get("job_id")
+sqlite_final = wait_job(sqlite_job, timeout=20) if sqlite_job else None
+check("Web 上传 SQLite 转 JSON 完成",
+      code == 200 and sqlite_final is not None and sqlite_final["status"] == "done",
+      str(sqlite_final or data))
+if sqlite_final and sqlite_final.get("status") == "done":
+    sqlite_path = OUT / sqlite_final["output"]
+    if sqlite_path.is_file():
+        payload = json.loads(sqlite_path.read_text(encoding="utf-8"))
+        check("SQLite 未指定表时读取 alpha",
+              payload == [{"id": 1, "name": "甲"}], str(payload))
+
+code, data, _ = post_convert(
+    f"{PREFIX}_db-sheet.sqlite", sqlite_blob, "json",
+    extra_fields={"sheet": "beta"},
+)
+sheet_job = data.get("job_id")
+sheet_final = wait_job(sheet_job, timeout=20) if sheet_job else None
+if sheet_final and sheet_final.get("status") == "done":
+    sheet_path = OUT / sheet_final["output"]
+    if sheet_path.is_file():
+        payload = json.loads(sheet_path.read_text(encoding="utf-8"))
+        check("Web 表单 sheet=beta 生效",
+              payload == [{"id": 2, "name": "乙"}], str(payload))
+else:
+    check("Web 指定 SQLite 数据表完成", False, str(sheet_final or data))
+check("SQLite 任务结束后上传目录已清理", wait_clean(before_sqlite),
+      f"前 {before_sqlite} 后 {upload_dirs()}")
 code, fin = get_json(f"/api/job?id={jid}")
 check("已完成任务可再次查询（状态保持）",
       code == 200 and fin["status"] == "done" and fin["progress"] == 100.0)

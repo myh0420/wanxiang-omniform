@@ -505,7 +505,8 @@ def main() -> None:
     )
     p_conv.add_argument(
         "--sheet", default=None,
-        help="xlsx / xls / ods 源文件要读取的工作表名（默认第一张/活动工作表）",
+        help="xlsx / xls / ods / sqlite 源文件要读取的工作表或数据表名"
+             "（表格默认活动表，SQLite 默认第一张表）",
     )
     p_conv.add_argument(
         "--password", default=None,

@@ -1090,6 +1090,9 @@ class APIHandler(BaseHTTPRequestHandler):
         frame_at = (fields.get("frame_at") or "").strip()
         if frame_at:
             preset["frame_at"] = frame_at            # 视频抽帧时间点
+        sheet = (fields.get("sheet") or "").strip()
+        if sheet:
+            preset["sheet"] = sheet                  # SQLite 数据表名
         form = (fields.get("form") or "").strip()
         if form:
             preset["form"] = form                    # PDF 表单字段，每行 字段名=值

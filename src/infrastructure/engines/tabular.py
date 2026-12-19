@@ -569,6 +569,78 @@ def _read_dbf(path: Path) -> Table:
     return _normalize([name for name, _, _, _ in fields], rows)
 
 
+# --------------------------------------------------------------------------
+# 读：SQLite 单文件数据库（标准库 sqlite3，只读打开）
+# --------------------------------------------------------------------------
+def _sqlite_table_names(con) -> list[str]:
+    rows = con.execute(
+        "SELECT name FROM sqlite_master "
+        "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' "
+        "ORDER BY name COLLATE NOCASE"
+    ).fetchall()
+    return [str(row[0]) for row in rows]
+
+
+def _sqlite_quote(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _sqlite_value(value: object) -> object:
+    if isinstance(value, memoryview):
+        value = value.tobytes()
+    if isinstance(value, (bytes, bytearray)):
+        return f"[BLOB {len(value)} 字节]"
+    return value
+
+
+def _read_sqlite(path: Path, preset: dict) -> Table:
+    """读取一张表；默认第一张，preset["sheet"] 可指定表名。
+
+    SQLite 是单文件多表数据库，而输出是单个表格文件，因此一次只取一张表。
+    多表时保留 `sqlite_master` 的名字序，避免结果随文件内部页序变化。
+    """
+    import sqlite3
+
+    uri = f"{path.resolve().as_uri()}?mode=ro"
+    try:
+        con = sqlite3.connect(uri, uri=True)
+    except sqlite3.DatabaseError as exc:
+        raise ValueError(f"SQLite 数据库无法打开：{exc}") from exc
+    try:
+        con.execute("PRAGMA query_only = ON")
+        tables = _sqlite_table_names(con)
+        if not tables:
+            raise ValueError("SQLite 数据库中没有可读的数据表")
+        requested = str(preset.get("sheet") or "").strip()
+        if requested:
+            table = next((name for name in tables if name == requested), None)
+            if table is None:
+                table = next(
+                    (name for name in tables if name.casefold() == requested.casefold()),
+                    None,
+                )
+            if table is None:
+                preview = "、".join(tables[:12])
+                more = " 等" if len(tables) > 12 else ""
+                raise ValueError(
+                    f"未找到数据表“{requested}”；可选：{preview}{more}"
+                )
+        else:
+            table = tables[0]
+
+        cursor = con.execute(f"SELECT * FROM {_sqlite_quote(table)}")
+        headers = [str(item[0]) for item in (cursor.description or [])]
+        rows = [
+            [_sqlite_value(value) for value in row]
+            for row in cursor.fetchall()
+        ]
+        return _normalize(headers, rows)
+    except sqlite3.DatabaseError as exc:
+        raise ValueError(f"SQLite 数据库损坏或无法读取：{exc}") from exc
+    finally:
+        con.close()
+
+
 def _read_xlsx(path: Path, preset: dict) -> Table:
     try:
         from openpyxl import load_workbook
@@ -1130,6 +1202,8 @@ class DataEngine:
             return _read_ods(path, preset)
         if src_ext == "dbf":
             return _read_dbf(path)
+        if src_ext == "sqlite":
+            return _read_sqlite(path, preset)
         text = decode_text(path.read_bytes())
         if src_ext == "csv":
             return _read_delimited(text, None)

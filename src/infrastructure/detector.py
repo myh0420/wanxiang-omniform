@@ -80,6 +80,10 @@ class HeaderDetector:
         "xls": Format("xls", "data"),
         "ods": Format("ods", "data"),
         "dbf": Format("dbf", "data"),
+        # SQLite 单文件数据库：db / sqlite / sqlite3 都归一到 sqlite
+        "sqlite": Format("sqlite", "data"),
+        "sqlite3": Format("sqlite", "data"),
+        "db": Format("sqlite", "data"),
         # 字幕域：SRT / WebVTT / ASS（SSA 归一到 ASS，输出仍用 ass 扩展名）
         "srt": Format("srt", "subtitle"),
         "vtt": Format("vtt", "subtitle"),
@@ -151,6 +155,10 @@ class HeaderDetector:
 
         if head[:4] == b"%PDF":
             return Format("pdf", "document")
+
+        # SQLite 有固定 16 字节文件头；.db 常被改名或复用，魔数优先于扩展名
+        if head.startswith(b"SQLite format 3\x00"):
+            return Format("sqlite", "data")
 
         # 旧版 Office（.doc/.xls/.ppt）是 OLE 复合文档，必须读目录项才能区分
         if head[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":

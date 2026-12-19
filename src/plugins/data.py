@@ -20,6 +20,8 @@ _TARGETS = {
     "ods": ["xlsx", "xls", "csv", "tsv", "json", "jsonl", "md"],
     # dBASE / FoxPro 单表数据库：读成统一 Table 后按普通表格写出
     "dbf": ["xlsx", "xls", "ods", "csv", "tsv", "json", "jsonl", "md"],
+    # SQLite 单文件数据库：默认第一张表，可用 --sheet / preset["sheet"] 指定表名
+    "sqlite": ["xlsx", "xls", "ods", "csv", "tsv", "json", "jsonl", "md"],
     # 日历 / 名片：结构化文本 → 表格或 JSON
     "ics": ["xlsx", "xls", "ods", "csv", "json", "jsonl", "md"],
     "vcf": ["xlsx", "xls", "ods", "csv", "json", "jsonl", "md"],
