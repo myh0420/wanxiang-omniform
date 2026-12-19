@@ -105,18 +105,18 @@ def data_targets(path):
     return {t.ext for t in svc.targets_for(path) if t.category == "data"}
 
 csv_targets = data_targets(csv_src)
-check("csv 可转 xlsx/xls/ods/json/jsonl/tsv/md，配置格式为两跳",
-      csv_targets == {"xlsx", "xls", "ods", "json", "jsonl", "tsv", "md",
+check("csv 可转 xlsx/xls/ods/json/jsonl/tsv/avro/md，配置格式为两跳",
+      csv_targets == {"xlsx", "xls", "ods", "json", "jsonl", "tsv", "avro", "md",
                       "yaml", "toml", "ini", "properties", "xml"},
       str(csv_targets))
 json_targets = data_targets(json_src)
-check("json 可转 xlsx/xls/ods/csv/tsv/jsonl/md 与配置格式",
-      json_targets == {"xlsx", "xls", "ods", "csv", "tsv", "jsonl", "md",
+check("json 可转 xlsx/xls/ods/csv/tsv/jsonl/avro/md 与配置格式",
+      json_targets == {"xlsx", "xls", "ods", "csv", "tsv", "jsonl", "avro", "md",
                        "yaml", "toml", "ini", "properties", "xml"},
       str(json_targets))
 xlsx_targets = data_targets(xlsx_src)
-check("xlsx 可转 csv/tsv/xls/ods/json/jsonl/md，配置格式为两跳",
-      xlsx_targets == {"csv", "tsv", "xls", "ods", "json", "jsonl", "md",
+check("xlsx 可转 csv/tsv/xls/ods/json/jsonl/avro/md，配置格式为两跳",
+      xlsx_targets == {"csv", "tsv", "xls", "ods", "json", "jsonl", "avro", "md",
                        "yaml", "toml", "ini", "properties", "xml"},
       str(xlsx_targets))
 check("不混入图片/文档/音视频目标",

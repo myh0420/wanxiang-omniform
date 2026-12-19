@@ -26,6 +26,7 @@ SUITES = [
     "test_data_formats.py",
     "test_dbf.py",
     "test_sqlite.py",
+    "test_avro.py",
     "test_document_pdf.py",
     "test_pdf_edit.py",
     "test_pdf_exports.py",

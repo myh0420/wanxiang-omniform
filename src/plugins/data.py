@@ -27,10 +27,16 @@ _TARGETS = {
     "vcf": ["xlsx", "xls", "ods", "csv", "json", "jsonl", "md"],
 }
 
+# 所有二维表源都能写 Avro；Avro 源也能读成其他表格
+for _targets in _TARGETS.values():
+    if "avro" not in _targets:
+        _targets.append("avro")
+_TARGETS["avro"] = ["xlsx", "xls", "ods", "csv", "tsv", "json", "jsonl", "md"]
+
 # 文档里带的表格也能直接落到表格文件：Markdown 管道表格、HTML <table>
 _TABLE_DOC_SOURCES = {
-    "md": ["xlsx", "xls", "ods"],
-    "html": ["xlsx", "xls", "ods"],
+    "md": ["xlsx", "xls", "ods", "avro"],
+    "html": ["xlsx", "xls", "ods", "avro"],
 }
 
 

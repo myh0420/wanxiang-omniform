@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import interfaces.web_api as wa  # noqa: E402
+from infrastructure.engines.avro import read_avro, write_avro  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_web_async"
 OUT = ROOT / "data" / "output"
@@ -380,6 +381,48 @@ else:
     check("Web 指定 SQLite 数据表完成", False, str(sheet_final or data))
 check("SQLite 任务结束后上传目录已清理", wait_clean(before_sqlite),
       f"前 {before_sqlite} 后 {upload_dirs()}")
+
+print("\n=== 1c. Avro 表格 ===")
+code, data = get_json("/api/targets?ext=avro&count=1")
+check("Avro 目标查询含表格目标且类别为 data",
+      code == 200 and data.get("category") == "data"
+      and {"json", "csv", "xlsx"} <= set(data.get("targets", [])),
+      str(data)[:160])
+code, data = get_json("/api/targets?ext=csv&count=1")
+check("CSV 目标列表含 avro", "avro" in data.get("targets", []), str(data)[:160])
+
+avro_src = TMP / f"{PREFIX}_sample.avro"
+write_avro(["名称", "数量"], [["甲", 1], ["乙", 2]], avro_src)
+before_avro = upload_dirs()
+code, data, _ = post_convert(f"{PREFIX}_表.avro", avro_src.read_bytes(), "json")
+avro_final = wait_job(data.get("job_id"), timeout=20) if data.get("job_id") else None
+check("Web 上传 Avro 转 JSON 完成",
+      code == 200 and bool(avro_final) and avro_final.get("status") == "done",
+      str(avro_final or data)[:160])
+if avro_final and avro_final.get("status") == "done":
+    avro_json = OUT / avro_final["output"]
+    check("Avro 产物名沿用主名", avro_final["output"] == f"{PREFIX}_表.json",
+          avro_final["output"])
+    if avro_json.is_file():
+        payload = json.loads(avro_json.read_text(encoding="utf-8"))
+        check("Web Avro 中文列名与值正确",
+              payload == [{"名称": "甲", "数量": 1}, {"名称": "乙", "数量": 2}],
+              str(payload))
+
+code, data, _ = post_convert(
+    f"{PREFIX}_转avro.csv", "名称,数量\n甲,1\n乙,2\n".encode("utf-8-sig"), "avro")
+csv_avro = wait_job(data.get("job_id"), timeout=20) if data.get("job_id") else None
+check("Web CSV 转 Avro 完成",
+      code == 200 and bool(csv_avro) and csv_avro.get("status") == "done",
+      str(csv_avro or data)[:160])
+if csv_avro and csv_avro.get("status") == "done":
+    out_avro = OUT / csv_avro["output"]
+    if out_avro.is_file():
+        check("Web 产物是 Avro 容器", out_avro.read_bytes().startswith(b"Obj\x01"))
+        check("Web Avro 回读内容正确", read_avro(out_avro)[1]
+              == [["甲", "1"], ["乙", "2"]], str(read_avro(out_avro)))
+check("Avro 任务结束后上传目录已清理", wait_clean(before_avro),
+      f"前 {before_avro} 后 {upload_dirs()}")
 code, fin = get_json(f"/api/job?id={jid}")
 check("已完成任务可再次查询（状态保持）",
       code == 200 and fin["status"] == "done" and fin["progress"] == 100.0)

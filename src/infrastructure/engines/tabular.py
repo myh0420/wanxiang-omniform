@@ -22,6 +22,8 @@ from xml.sax.saxutils import escape
 from domain.model import Job, Result
 from infrastructure.textio import decode_text
 
+from .avro import read_avro, write_avro
+
 
 @dataclass
 class Table:
@@ -1204,6 +1206,9 @@ class DataEngine:
             return _read_dbf(path)
         if src_ext == "sqlite":
             return _read_sqlite(path, preset)
+        if src_ext == "avro":
+            headers, rows = read_avro(path)
+            return _normalize(headers, rows)
         text = decode_text(path.read_bytes())
         if src_ext == "csv":
             return _read_delimited(text, None)
@@ -1240,5 +1245,7 @@ class DataEngine:
             _write_ods(table, output, job)
         elif target_ext == "md":
             _write_markdown(table, output)
+        elif target_ext == "avro":
+            write_avro(table.headers, table.rows, output)
         else:
             raise ValueError(f"不支持写出 .{target_ext} 文件")

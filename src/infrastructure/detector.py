@@ -84,6 +84,8 @@ class HeaderDetector:
         "sqlite": Format("sqlite", "data"),
         "sqlite3": Format("sqlite", "data"),
         "db": Format("sqlite", "data"),
+        # Avro Object Container File：Obj\x01 魔数，扩展名 .avro
+        "avro": Format("avro", "data"),
         # 字幕域：SRT / WebVTT / ASS（SSA 归一到 ASS，输出仍用 ass 扩展名）
         "srt": Format("srt", "subtitle"),
         "vtt": Format("vtt", "subtitle"),
@@ -159,6 +161,10 @@ class HeaderDetector:
         # SQLite 有固定 16 字节文件头；.db 常被改名或复用，魔数优先于扩展名
         if head.startswith(b"SQLite format 3\x00"):
             return Format("sqlite", "data")
+
+        # Avro Object Container File 以 Obj\x01 开头，改扩展名仍能识别
+        if head.startswith(b"Obj\x01"):
+            return Format("avro", "data")
 
         # 旧版 Office（.doc/.xls/.ppt）是 OLE 复合文档，必须读目录项才能区分
         if head[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
