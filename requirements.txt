@@ -15,8 +15,9 @@ pillow-heif==1.9.0
 
 # 图片域：OpenEXR 高动态范围图片读写（.exr）。
 # 官方 wheel 约 1.3MB，内含 OpenEXR/Imath 与 MSVC 运行库，不依赖系统库。
+# 3.5.5 的 wheel 从 cp311 起；Python 3.10 不装，EXR 目标自动隐藏，HDR 不受影响。
 # Radiance HDR（.hdr）复用 pdf2docx 已带的 opencv-python-headless，不额外占体积。
-OpenEXR==3.5.5
+OpenEXR==3.5.5; python_version >= "3.11"
 
 # 桌面壳：复用系统 WebView2 渲染前端（src/interfaces/desktop.py）
 # Windows 下经 pythonnet / clr_loader 调用；macOS 用 Cocoa，Linux 用 GTK。

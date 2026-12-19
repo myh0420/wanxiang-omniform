@@ -16,7 +16,7 @@ classifiers = [
 dependencies = [
   "Pillow==13.0.0",
   "pillow-heif==1.9.0",
-  "OpenEXR==3.5.5",
+  "OpenEXR==3.5.5; python_version >= '3.11'",
   "psd-tools==1.28.0",
   "pywebview==6.2.1",
   "pdf2docx==0.5.13",
