@@ -243,6 +243,10 @@ function selectTarget(target) {
   $('trimRow').hidden = !MEDIA_TARGETS.includes(target) || target === 'frame';
   $('frameAtRow').hidden = target !== 'frame';
   if (target !== 'frame') $('frameAt').value = '';
+  const canBurn = VIDEO_TARGETS.includes(target)
+    && VIDEO_TARGETS.includes(state.sourceExt);
+  $('subtitleRow').hidden = !canBurn;
+  if (!canBurn) $('subtitleFile').value = '';
   const pageTargets = ['pdf-range', 'pdf-delete', 'pdf-reorder'];
   $('pageRangeRow').hidden = !pageTargets.includes(target);
   if (!pageTargets.includes(target)) {
@@ -294,6 +298,8 @@ function renderTargets() {
   $('limitRow').hidden = true;
   $('trimRow').hidden = true;
   $('frameAtRow').hidden = true;
+  $('subtitleRow').hidden = true;
+  $('subtitleFile').value = '';
   $('dbTableRow').hidden = true;
   $('pageRangeRow').hidden = true;
   $('rotateRow').hidden = true;
@@ -399,6 +405,7 @@ function capturePayload(entries, target) {
       trimStart: $('trimStart') && $('trimStart').value.trim(),
       trimEnd: $('trimEnd') && $('trimEnd').value.trim(),
       frameAt: $('frameAt') && $('frameAt').value.trim(),
+      subtitleFile: ($('subtitleFile') && $('subtitleFile').files[0]) || null,
       sheet: $('dbTable') && $('dbTable').value.trim(),
       maxEdge: $('maxEdge') && $('maxEdge').value.trim(),
       pages: $('pageRange') && $('pageRange').value.trim(),
@@ -433,6 +440,9 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.trimStart) form.append('trim_start', payload.fields.trimStart);
     if (payload.fields.trimEnd) form.append('trim_end', payload.fields.trimEnd);
     if (payload.fields.frameAt) form.append('frame_at', payload.fields.frameAt);
+    if (payload.fields.subtitleFile) {
+      form.append('subtitle', payload.fields.subtitleFile, payload.fields.subtitleFile.name);
+    }
     if (payload.fields.sheet) form.append('sheet', payload.fields.sheet);
     if (payload.fields.maxEdge) form.append('max_edge', payload.fields.maxEdge);
     if (payload.fields.pages) form.append('pages', payload.fields.pages);

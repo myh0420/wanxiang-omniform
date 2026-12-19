@@ -142,6 +142,11 @@
               <label data-i18n="label.frameAt">抽帧时间</label>
               <input type="text" id="frameAt" class="text-input" data-i18n-placeholder="placeholder.frameAt" placeholder="秒数或 HH:MM:SS，默认 0" autocomplete="off">
             </div>
+            <div class="quality-row" id="subtitleRow" hidden>
+              <label data-i18n="label.subtitle">字幕烧录</label>
+              <input type="file" id="subtitleFile" class="text-input" accept=".srt,.vtt,.ass,.ssa">
+            </div>
+
             <div class="quality-row" id="dbTableRow" hidden>
               <label data-i18n="label.dbTable">数据表</label>
               <input type="text" id="dbTable" class="text-input" data-i18n-placeholder="placeholder.dbTable" placeholder="留空使用第一张表，可填表名" autocomplete="off">

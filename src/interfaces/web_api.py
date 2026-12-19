@@ -271,6 +271,17 @@ def _retain_failed_upload(job_id: str, job) -> None:
         except (OSError, ValueError):
             moved.append(Path(source))
     job.sources = moved
+    # 字幕同样落在批目录里，路径要跟着搬，否则重试时找不到字幕
+    for holder in (job.preset, job.retry_preset):
+        if not isinstance(holder, dict):
+            continue
+        sub = holder.get("subtitle")
+        if not sub:
+            continue
+        try:
+            holder["subtitle"] = str(dest / Path(sub).resolve().relative_to(resolved))
+        except (OSError, ValueError):
+            pass
     job.preset["upload_dir"] = str(dest)
     if isinstance(job.retry_preset, dict):
         job.retry_preset["upload_dir"] = str(dest)
@@ -1090,6 +1101,9 @@ class APIHandler(BaseHTTPRequestHandler):
         frame_at = (fields.get("frame_at") or "").strip()
         if frame_at:
             preset["frame_at"] = frame_at            # 视频抽帧时间点
+        subtitle = (fields.get("subtitle") or "").strip()
+        if subtitle:
+            preset["subtitle"] = subtitle            # 视频字幕烧录（上传后的临时路径）
         sheet = (fields.get("sheet") or "").strip()
         if sheet:
             preset["sheet"] = sheet                  # SQLite 数据表名
@@ -1239,6 +1253,10 @@ class APIHandler(BaseHTTPRequestHandler):
             dest = self._unique_dest(batch_dir.joinpath(*seg))
             dest.parent.mkdir(parents=True, exist_ok=True)
             reader.stream_to_file(dest)
+            if name == "subtitle":
+                # 字幕是附属文件，不参与源文件探测，只把落盘路径交给引擎
+                fields["subtitle"] = str(dest)
+                continue
             sources.append(dest)
             rel_map[str(dest)] = "/".join(dest.relative_to(batch_dir).parts)
         return fields, sources, rel_map

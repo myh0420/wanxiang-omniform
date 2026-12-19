@@ -104,6 +104,17 @@ class MediaEngine:
             duration = clip_duration or duration
 
         filters: list[str] = []
+        video_filters: list[str] = []
+        subtitle_path = preset.get("subtitle")
+        if subtitle_path not in (None, ""):
+            if target not in VIDEO_CONTAINERS:
+                return Result.failure("字幕烧录只支持视频输出，请选择 mp4 / mkv / mov 等视频格式。")
+            if profile == "fastcopy":
+                return Result.failure("字幕烧录需要重新编码，不能使用「极速换容器」预设。")
+            sub_err = self._check_subtitle_file(Path(str(subtitle_path)))
+            if sub_err:
+                return Result.failure(sub_err)
+            video_filters.append(self._subtitle_filter(Path(str(subtitle_path))))
         if preset.get("loudnorm") and target in AUDIO_TARGETS:
             filt = self._loudnorm_filter(src, trim_args)
             if filt:
@@ -127,6 +138,9 @@ class MediaEngine:
             # 响度与淡入淡出共用一条 -af，避免后一个 -af 覆盖前一个
             codec_args = ["-af", ",".join(filters), *codec_args]
 
+        if video_filters:
+            codec_args = ["-vf", ",".join(video_filters), *codec_args]
+
         streams = self._probe_streams(src)
         cancel = preset.get("cancel_event")
 
@@ -135,7 +149,8 @@ class MediaEngine:
             self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-y", "-i", str(src),
             *trim_args,
-            *self._mapping_args(target, profile, streams),
+            *self._mapping_args(target, profile, streams,
+                                burn=bool(video_filters)),
             *codec_args,
             "-map_metadata", "0",
             "-progress", "pipe:1", "-nostats",
@@ -288,6 +303,30 @@ class MediaEngine:
         if not math.isfinite(at):
             return 0.0, "抽帧时间必须是有限数字。"
         return at, None
+
+    # ---------------------------------------------------------------- 字幕烧录
+    SUBTITLE_EXTS = {".srt", ".vtt", ".ass", ".ssa"}
+
+    @classmethod
+    def _check_subtitle_file(cls, path: Path) -> str | None:
+        if not path.is_file():
+            return f"字幕文件不存在：{path}"
+        if path.suffix.lower() not in cls.SUBTITLE_EXTS:
+            return "字幕烧录仅支持 SRT / WebVTT / ASS / SSA；其他字幕请先转换为这几种格式。"
+        try:
+            if path.stat().st_size == 0:
+                return "字幕文件是空的，无法烧录。"
+        except OSError as exc:
+            return f"无法读取字幕文件：{exc}"
+        return None
+
+    @staticmethod
+    def _subtitle_filter(path: Path) -> str:
+        """构造 libass 字幕滤镜；Windows 盘符与单引号都要按 FFmpeg 规则转义。"""
+        raw = str(path.resolve()).replace("\\", "/")
+        raw = raw.replace(":", r"\:").replace("'", r"\'")
+        style = "FontSize=20,Outline=2,Shadow=0,MarginV=24,Alignment=2"
+        return f"subtitles=filename='{raw}':force_style='{style}'"
 
     @staticmethod
     def _trim_span(preset: dict, duration: float | None):
@@ -616,7 +655,8 @@ class MediaEngine:
         except (OSError, ValueError, subprocess.SubprocessError):
             return []
 
-    def _mapping_args(self, target: str, profile: str, streams: list[dict]) -> list[str]:
+    def _mapping_args(self, target: str, profile: str, streams: list[dict],
+                      burn: bool = False) -> list[str]:
         """显式映射：视频取第一路，音频全保留，字幕按容器能力保留。
 
         不写 -map 时 FFmpeg 每种类型只挑一路，双语音轨/字幕会静默丢失。
@@ -638,6 +678,8 @@ class MediaEngine:
             return ["-map", "0:v:0?", "-map", "0:a?", "-map", "0:s?"]
 
         args = ["-map", "0:v:0?", "-map", "0:a?"]
+        if burn:
+            return args                     # 字幕已烧进画面，不再保留字幕轨
         subs = [s for s in streams if s.get("codec_type") == "subtitle"]
         if not subs or target == "webm":
             return args                     # WebM 不带字幕
@@ -690,8 +732,12 @@ class MediaEngine:
             or "only VP8 or VP9" in low
         ):
             return "所选容器与源编码不兼容，极速换容器失败；请改用「通用兼容」预设重新编码。"
+        if "no such filter" in low and "subtitles" in low:
+            return "当前 FFmpeg 未编译 libass，无法烧录字幕；请更换完整版本的 FFmpeg。"
         if "does not contain any stream" in low:
             return "源文件不包含所需的内容流，请检查文件是否完整。"
+        if ("error opening input" in low or "unable to open" in low) and "subtitle" not in low:
+            return "字幕文件无法读取，请确认文件未损坏且路径可访问。"
         if "invalid data found" in low or "moov atom not found" in low:
             return "源文件已损坏或不是有效的音视频文件。"
         if "unknown encoder" in low:

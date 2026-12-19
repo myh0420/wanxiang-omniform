@@ -21,6 +21,7 @@ SUITES = [
     "test_e2e.py",
     "test_media.py",
     "test_video_frame.py",
+    "test_subtitle_burn.py",
     "test_data.py",
     "test_data_formats.py",
     "test_dbf.py",

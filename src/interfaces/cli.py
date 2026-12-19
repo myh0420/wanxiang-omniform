@@ -382,6 +382,8 @@ def cmd_convert(args) -> None:
         preset["at"] = args.at
     if getattr(args, "frame_at", None) is not None:
         preset["frame_at"] = args.frame_at
+    if getattr(args, "subtitle", None):
+        preset["subtitle"] = args.subtitle
     if getattr(args, "form", None):
         preset["form"] = args.form
     if getattr(args, "flatten", False):
@@ -478,6 +480,10 @@ def main() -> None:
     p_conv.add_argument(
         "--frame-at", default=None,
         help="frame 目标：抽帧时间点，秒数或 HH:MM:SS，默认第 0 秒",
+    )
+    p_conv.add_argument(
+        "--subtitle", default=None,
+        help="视频目标：把 SRT / VTT / ASS / SSA 字幕烧录进画面（会重新编码）",
     )
     p_conv.add_argument(
         "--form", action="append", default=None,

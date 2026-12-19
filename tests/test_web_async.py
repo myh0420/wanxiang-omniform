@@ -109,7 +109,8 @@ def post_json_body(path: str, payload: dict):
 
 
 def post_convert(filename: str, content: bytes, target: str, profile: str = "compat",
-                 extra_fields: dict | None = None):
+                 extra_fields: dict | None = None,
+                 subtitle: tuple[str, bytes] | None = None):
     boundary = "----wba" + uuid.uuid4().hex
     parts = []
     fields = [("target", target), ("quality", "85"), ("profile", profile)]
@@ -124,6 +125,13 @@ def post_convert(filename: str, content: bytes, target: str, profile: str = "com
          f"filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode()
         + content + b"\r\n"
     )
+    if subtitle is not None:
+        sub_name, sub_bytes = subtitle
+        parts.append(
+            (f"--{boundary}\r\nContent-Disposition: form-data; name=\"subtitle\"; "
+             f"filename=\"{sub_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode()
+            + sub_bytes + b"\r\n"
+        )
     parts.append(f"--{boundary}--\r\n".encode())
     body = b"".join(parts)
     conn = _conn()
@@ -938,6 +946,31 @@ if r.returncode == 0:
               and frame_path.is_file(), str(frame_path))
         with Image.open(frame_path) as im:
             check("Web 抽帧尺寸 240×180", im.size == (240, 180), str(im.size))
+
+    srt_bytes = "1\n00:00:00,000 --> 00:00:01,500\n网页烧录字幕\n".encode()
+    before = upload_dirs()
+    code, data, _ = post_convert(
+        f"{PREFIX}_烧字幕.mp4", gif_src.read_bytes(), "mp4",
+        subtitle=("网页字幕.srt", srt_bytes),
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 字幕烧录完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        check("烧录产物为 mp4 且存在",
+              (OUT / view["output"]).suffix == ".mp4" and (OUT / view["output"]).is_file(),
+              str(view["output"]))
+    check("字幕上传目录被清理", wait_clean(before), str(upload_dirs() - before))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_坏字幕.mp4", gif_src.read_bytes(), "mp4",
+        subtitle=("字幕.txt", b"not a subtitle"),
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 字幕扩展名不支持给中文原因",
+          bool(view) and view.get("status") == "failed"
+          and "仅支持" in view.get("error", ""), str(view)[:160])
 
 print("\n=== 14. 音频响度标准化 ===")
 code, page = 0, ""
