@@ -51,6 +51,7 @@ const TARGET_LABELS = {
   pptx: { zh: 'PPTX 幻灯片', en: 'PPTX slides' },
   xlsx: { zh: 'XLSX 表格', en: 'XLSX workbook' },
   epub: { zh: 'EPUB 电子书', en: 'EPUB book' },
+  'psd-layers': { zh: 'PSD 分层导出', en: 'PSD layers' },
   ico: { zh: '图标 ICO', en: 'Icon ICO' },
   md: { zh: 'Markdown', en: 'Markdown' },
   html: { zh: '网页 HTML', en: 'HTML page' },

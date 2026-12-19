@@ -44,6 +44,9 @@ class ImageConverter(BaseConverter):
         targets = list(image_formats)
         # 多张图片可合成一个多页 PDF（单张也成立，产物是单页 PDF）
         targets.append(Format("pdf", DOCUMENT))
+        # PSD 额外支持分层导出：每层 PNG + layers.json
+        if src.ext.lower() == "psd":
+            targets.append(Format("psd-layers", IMAGE))
         return targets
 
     def supports(self, src: Format, dst: Format) -> bool:
@@ -65,12 +68,28 @@ class ImageConverter(BaseConverter):
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
         # 基础设施职责：规划输出路径（命名冲突处理）
-        output = self.storage.plan_output(
-            job.primary_source, job.target_format.ext
-        )
+        if job.target_format.ext == "psd-layers":
+            output = self.storage.plan_output_dir(
+                job.primary_source, suffix="-图层"
+            )
+        else:
+            output = self.storage.plan_output(
+                job.primary_source, job.target_format.ext
+            )
         # 引擎适配器执行；图片引擎不涉及进度回调，进度由队列兜底
         try:
-            return engine.run(job, job.preset, output)
+            result = engine.run(job, job.preset, output)
+            if not result.ok:
+                # 失败不残留半成品（PSD 分层可能已经写了前几层）
+                try:
+                    if output.is_dir():
+                        import shutil
+                        shutil.rmtree(output, ignore_errors=True)
+                    elif output.is_file():
+                        output.unlink()
+                except OSError:
+                    pass
+            return result
         finally:
             # 预约只覆盖本次转换，成功后文件名已存在，失败时允许下次复用
             self.storage.release_reservation(output)

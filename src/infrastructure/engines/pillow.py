@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 
 from domain.model import Job, Result
@@ -60,6 +62,8 @@ class PillowEngine:
 
         if target_ext == "pdf":
             return self._save_pdf(job, output)
+        if target_ext == "psd-layers":
+            return self._save_psd_layers(job, src, Path(output))
 
         if target_ext in _HEIF_EXTS and not heif_available():
             return Result.failure(
@@ -130,6 +134,128 @@ class PillowEngine:
         return Result.success(output)
 
     # ------------------------------------------------------------------ 内部
+    @staticmethod
+    def _save_psd_layers(job: Job, src: Path, output: Path) -> Result:
+        """PSD 分层导出：每层一张透明 PNG，并写 layers.json 清单。
+
+        PSD 的图层顺序、组层级、可见性、透明度和混合模式都在清单里保留；
+        文本/矢量/调整层没有可直接读取的像素时只记清单，不硬造图片。
+        """
+        try:
+            from psd_tools import PSDImage
+        except ImportError:
+            return Result.failure(
+                "PSD 分层导出需要 psd-tools：pip install psd-tools 后重试。"
+            )
+
+        try:
+            psd = PSDImage.open(str(src))
+        except Exception as exc:
+            return Result.failure(f"PSD 解析失败：{exc}")
+
+        def safe_name(raw: str) -> str:
+            name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(raw or "图层"))
+            name = name.strip(" .")[:48].strip(" .")
+            return name or "图层"
+
+        try:
+            width, height = psd.size
+            output.mkdir(parents=True, exist_ok=True)
+            layers = list(psd.descendants())
+            entries: list[dict] = []
+            exported = 0
+            total = max(len(layers), 1)
+            for index, layer in enumerate(layers, 1):
+                name = str(layer.name or f"图层{index}")
+                kind = str(getattr(layer.kind, "name", layer.kind) or "unknown").lower()
+                blend = getattr(layer.blend_mode, "name", layer.blend_mode)
+                blend = str(blend or "normal").lower()
+                parent = layer.parent
+                groups: list[str] = []
+                while parent is not None and parent is not psd:
+                    groups.append(str(parent.name or ""))
+                    parent = parent.parent
+                bbox = tuple(int(v) for v in (layer.bbox or (0, 0, 0, 0)))
+                entry = {
+                    "index": index,
+                    "name": name,
+                    "group_path": "/".join(reversed([g for g in groups if g])),
+                    "kind": kind,
+                    "visible": bool(layer.visible),
+                    "opacity": round(float(layer.opacity or 0) / 255.0, 3),
+                    "blend_mode": blend,
+                    "bbox": list(bbox),
+                    "file": None,
+                    "empty": True,
+                }
+                if kind == "group" or bool(getattr(layer, "is_group", lambda: False)()):
+                    entry["group"] = True
+                    entries.append(entry)
+                    job.progress = index / total
+                    continue
+
+                img = None
+                if bool(getattr(layer, "has_pixels", lambda: False)()):
+                    try:
+                        img = layer.topil()
+                    except Exception:
+                        img = None
+                if img is None:
+                    entry["note"] = "无像素（文本/矢量/调整层或空层）"
+                    entries.append(entry)
+                    job.progress = index / total
+                    continue
+
+                filename = f"{index:02d}_{safe_name(name)}.png"
+                try:
+                    img.save(output / filename, format="PNG")
+                except Exception as exc:
+                    entry["note"] = f"保存图层失败：{exc}"
+                else:
+                    entry["file"] = filename
+                    entry["empty"] = False
+                    exported += 1
+                finally:
+                    if hasattr(img, "close"):
+                        img.close()
+                entries.append(entry)
+                job.progress = index / total
+
+            # 合并预览：psd-tools 的 topil 优先使用 PSD 自带的合成图；没有就现算
+            preview_error = ""
+            try:
+                preview = psd.topil()
+                if preview is None:
+                    preview = psd.composite()
+                if preview is not None:
+                    preview.save(output / "preview.png", format="PNG")
+                    preview.close()
+            except Exception as exc:
+                preview_error = str(exc)
+
+            manifest = {
+                "source": src.name,
+                "width": int(width),
+                "height": int(height),
+                "color_mode": str(getattr(psd, "color_mode", "")),
+                "depth": int(getattr(psd, "depth", 0) or 0),
+                "layer_count": len(entries),
+                "exported_count": exported,
+                "layers": entries,
+            }
+            if preview_error:
+                manifest["preview_error"] = preview_error
+            (output / "layers.json").write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        finally:
+            close = getattr(psd, "close", None)
+            if callable(close):
+                close()
+        job.progress = 1.0
+        return Result.success(output)
+
     @staticmethod
     def _save_ico(img, output: object) -> Result:
         """写 ICO：透明正方形画布居中，包含 16/32/48/256 中不超过原图的尺寸。"""

@@ -240,6 +240,10 @@ check("7z 压缩包只返回 unzip 目标",
       code == 200 and data["targets"] == ["unzip"] and data.get("category") == "archive",
       str(data))
 
+code, data = get_json("/api/targets?ext=psd&count=1")
+check("PSD 目标查询含 psd-layers",
+      code == 200 and "psd-layers" in data.get("targets", []), str(data))
+
 print("\n=== 2. 异步提交：立即返回 job_id，轮询到完成 ===")
 before_uploads = upload_dirs()
 csv_name = f"{PREFIX}_table.csv"

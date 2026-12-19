@@ -5,6 +5,10 @@
 # 图片域：JPG / PNG / WebP / GIF / TIFF / BMP 互转（src/infrastructure/engines/pillow.py）
 Pillow==13.0.0
 
+# 图片域：PSD 分层导出（每层 PNG + layers.json）；读取合并图仍由 Pillow 负责。
+# psd-tools 为 MIT，依赖 Pillow / numpy / attrs，numpy 已是 pdf2docx 的传递依赖。
+psd-tools==1.28.0
+
 # 图片域可选：HEIC / AVIF 读写（iPhone 照片、新一代网页图片）。
 # 引擎里做了懒加载，装不上时 HEIC/AVIF 目标会给出明确提示，其他格式不受影响。
 pillow-heif==1.9.0
