@@ -24,7 +24,13 @@ from application.events import Events  # noqa: E402
 from application.watcher import FolderWatcher  # noqa: E402
 from bootstrap import build_service  # noqa: E402
 from domain.model import ARCHIVE, Format, Formats  # noqa: E402
-from paths import BASE_ROOT  # noqa: E402
+from infrastructure.locale_packs import (  # noqa: E402
+    build_pack,
+    install_pack,
+    verify_pack,
+)
+from infrastructure.locales import LocaleService  # noqa: E402
+from paths import BASE_ROOT, EXTERNAL_LOCALES_DIR  # noqa: E402
 
 _PSEUDO_CATEGORY = {
     "pdf-merge": "document",
@@ -427,6 +433,61 @@ def cmd_convert(args) -> None:
         sys.exit(1)
 
 
+def cmd_locales_check(args) -> None:
+    service = LocaleService()
+    failed = 0
+    for info in service.languages:
+        audit = service.audit(info.code)
+        coverage = audit["coverage"]
+        print(f"{info.code}: {coverage['overall']:.1%} "
+              f"(ui {audit['ui']['present']}/{audit['ui']['total']}, "
+              f"messages {audit['messages']['present']}/{audit['messages']['total']})")
+        for name in ("ui", "messages"):
+            for mismatch in audit[name]["placeholder_mismatches"]:
+                failed += 1
+                print(f"  占位符不一致 {name}.{mismatch['key']}: "
+                      f"{mismatch['source']} != {mismatch['target']}")
+            if args.strict and audit[name]["missing"]:
+                failed += 1
+    if failed:
+        raise SystemExit(1)
+
+
+def cmd_locales_pack(args) -> None:
+    service = LocaleService()
+    code = service.normalize(args.code)
+    info = service.get(code) if code else None
+    if code is None or info is None:
+        raise SystemExit(f"未注册语言：{args.code}")
+    data = build_pack(code, service.ui(code), service.messages(code),
+                      info.as_dict(), version=args.version,
+                      author=args.author)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(data)
+    print(f"已打包 {code} 到 {out}（{len(data)} 字节）")
+
+
+def cmd_locales_install(args) -> None:
+    root = Path(args.root) if args.root else EXTERNAL_LOCALES_DIR
+    try:
+        result = install_pack(Path(args.zip).read_bytes(), root,
+                              force=args.force)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"安装失败：{exc}") from exc
+    print(f"已安装 {result['code']} 到 {result['path']}；重启应用后生效")
+
+
+def cmd_locales_verify(args) -> None:
+    try:
+        pack = verify_pack(Path(args.zip).read_bytes())
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"校验失败：{exc}") from exc
+    manifest = pack["manifest"]
+    print(f"{manifest['code']} {manifest.get('version', '')}："
+          f"UI {len(pack['ui'])} 条，消息 {len(pack['messages'])} 条，校验通过")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="万象 OmniForm", description="跨平台文件格式转换器"
@@ -579,6 +640,29 @@ def main() -> None:
     p_watch.add_argument("--retry-max-delay", type=float, default=300.0,
                          help="重试最大等待秒数，默认 300")
     p_watch.set_defaults(func=cmd_watch)
+
+    p_locales = sub.add_parser("locales", help="语言包：检查、打包、校验、安装")
+    locales_sub = p_locales.add_subparsers(dest="locales_command",
+                                           required=True)
+    p_loc_check = locales_sub.add_parser("check", help="检查现有语言包")
+    p_loc_check.add_argument("--strict", action="store_true",
+                             help="缺词也按失败处理")
+    p_loc_check.set_defaults(func=cmd_locales_check)
+    p_loc_pack = locales_sub.add_parser("pack", help="打包语言包 zip")
+    p_loc_pack.add_argument("--code", required=True, help="语言代码")
+    p_loc_pack.add_argument("--out", required=True, help="输出 zip 路径")
+    p_loc_pack.add_argument("--version", default="1.0.0")
+    p_loc_pack.add_argument("--author", default="")
+    p_loc_pack.set_defaults(func=cmd_locales_pack)
+    p_loc_verify = locales_sub.add_parser("verify", help="校验语言包 zip")
+    p_loc_verify.add_argument("--zip", required=True)
+    p_loc_verify.set_defaults(func=cmd_locales_verify)
+    p_loc_install = locales_sub.add_parser("install", help="安装语言包 zip")
+    p_loc_install.add_argument("--zip", required=True)
+    p_loc_install.add_argument("--root", default="",
+                               help="外部语言包目录，默认 data/locales")
+    p_loc_install.add_argument("--force", action="store_true")
+    p_loc_install.set_defaults(func=cmd_locales_install)
 
     args = parser.parse_args()
     if hasattr(args, "func"):

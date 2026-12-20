@@ -1,15 +1,24 @@
 """国际化底座验收：语言注册、别名归一化、回退链、内置/外部语言包。"""
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from infrastructure.locale_packs import (  # noqa: E402
+    LocalePackError,
+    build_pack,
+    install_pack,
+    read_pack,
+    verify_pack,
+)
 from infrastructure.locales import LocaleService  # noqa: E402
 
 FAILED = 0
@@ -118,6 +127,13 @@ proc = subprocess.run([str(py_exe), str(tool), "check"],
                       encoding="utf-8")
 check("语言包工具 check 通过", proc.returncode == 0,
       (proc.stdout or "") + (proc.stderr or ""))
+proc = subprocess.run(
+    [str(py_exe), str(ROOT / "src" / "interfaces" / "cli.py"),
+     "locales", "check"],
+    cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+check("应用 CLI locales check 可用",
+      proc.returncode == 0 and "100.0%" in (proc.stdout or ""),
+      (proc.stdout or "") + (proc.stderr or ""))
 
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp) / "en.csv"
@@ -147,6 +163,84 @@ with tempfile.TemporaryDirectory() as tmp:
     check("语言包工具拒绝占位符不一致的导入",
           proc.returncode == 2 and "占位符不一致" in (proc.stderr or ""),
           (proc.stdout or "") + (proc.stderr or ""))
+
+    pack_zip = Path(tmp) / "en.zip"
+    proc = subprocess.run(
+        [str(py_exe), str(tool), "pack", "--code", "en",
+         "--out", str(pack_zip), "--version", "2.0.0"],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    check("语言包工具 pack 可生成安装包",
+          proc.returncode == 0 and pack_zip.is_file(), proc.stderr)
+    proc = subprocess.run(
+        [str(py_exe), str(tool), "verify", "--zip", str(pack_zip)],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    check("语言包工具 verify 可校验安装包",
+          proc.returncode == 0 and "校验通过" in (proc.stdout or ""),
+          (proc.stdout or "") + (proc.stderr or ""))
+    installed_root = Path(tmp) / "cli-installed"
+    proc = subprocess.run(
+        [str(py_exe), str(tool), "install", "--zip", str(pack_zip),
+         "--root", str(installed_root)],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    check("语言包工具 install 可写入外部目录",
+          proc.returncode == 0
+          and (installed_root / "en" / "ui.json").is_file()
+          and (installed_root / "registry.json").is_file(),
+          (proc.stdout or "") + (proc.stderr or ""))
+
+pack = build_pack("en", en_ui, en_msg, service.get("en").as_dict(),
+                  version="9.9.9", author="test")
+parsed = verify_pack(pack, service)
+check("语言包可打包并通过结构/占位符校验",
+      parsed["manifest"]["version"] == "9.9.9"
+      and len(parsed["ui"]) == len(en_ui)
+      and len(parsed["messages"]) == len(en_msg),
+      str(parsed["manifest"]))
+
+with zipfile.ZipFile(io.BytesIO(pack)) as zf:
+    files = {name: zf.read(name) for name in zf.namelist()}
+files["ui.json"] = b'{"meta.title": "tampered"}'
+tampered = io.BytesIO()
+with zipfile.ZipFile(tampered, "w", zipfile.ZIP_DEFLATED) as zf:
+    for name, data in files.items():
+        zf.writestr(name, data)
+try:
+    read_pack(tampered.getvalue())
+except LocalePackError as exc:
+    check("语言包拒绝校验和不匹配的篡改", "校验和不匹配" in str(exc), str(exc))
+else:
+    check("语言包拒绝校验和不匹配的篡改", False, "未报错")
+
+extra = io.BytesIO()
+with zipfile.ZipFile(extra, "w", zipfile.ZIP_DEFLATED) as zf:
+    for name, data in files.items():
+        zf.writestr(name, data)
+    zf.writestr("../evil.txt", b"x")
+try:
+    read_pack(extra.getvalue())
+except LocalePackError as exc:
+    check("语言包拒绝未声明文件与路径穿越", "只能包含" in str(exc), str(exc))
+else:
+    check("语言包拒绝未声明文件与路径穿越", False, "未报错")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp) / "locales"
+    result = install_pack(pack, root)
+    installed = LocaleService(external_root=root)
+    check("语言包可安装并被运行时识别",
+          result["code"] == "en"
+          and installed.ui("en").get("meta.title") == en_ui["meta.title"]
+          and installed.get("en").version == "9.9.9"
+          and installed.audit("en")["coverage"]["overall"] == 1.0,
+          str(result))
+    try:
+        install_pack(pack, root)
+    except LocalePackError as exc:
+        check("同 code 重复安装默认拒绝覆盖", "已存在" in str(exc), str(exc))
+    else:
+        check("同 code 重复安装默认拒绝覆盖", False, "未报错")
+    install_pack(pack, root, force=True)
+    check("加 force 后可覆盖安装", True)
 
 if FAILED:
     print(f"\n{FAILED} 项失败")

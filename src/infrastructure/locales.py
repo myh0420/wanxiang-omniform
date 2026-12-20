@@ -36,6 +36,7 @@ class LocaleInfo:
     status: str = "stable"
     fallback: str | None = None
     aliases: tuple[str, ...] = ()
+    version: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -48,6 +49,7 @@ class LocaleInfo:
             "status": self.status,
             "fallback": self.fallback,
             "aliases": list(self.aliases),
+            "version": self.version,
         }
 
 
@@ -326,6 +328,7 @@ class LocaleService:
             status = "stable"
         fallback = cls._clean_code(item.get("fallback"))
         aliases = cls._clean_code_list(item.get("aliases"))
+        version = str(item.get("version") or "").strip()[:32] or None
         return LocaleInfo(
             code=code,
             native_name=native[:80],
@@ -336,6 +339,7 @@ class LocaleService:
             status=status,
             fallback=fallback,
             aliases=tuple(aliases),
+            version=version,
         )
 
     @classmethod

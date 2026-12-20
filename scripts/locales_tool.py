@@ -21,7 +21,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from infrastructure.locale_packs import (  # noqa: E402
+    build_pack,
+    install_pack,
+    verify_pack,
+)
 from infrastructure.locales import LocaleService  # noqa: E402
+from paths import EXTERNAL_LOCALES_DIR  # noqa: E402
 
 
 def _bundle_map(service: LocaleService, code: str) -> dict[str, dict[str, str]]:
@@ -144,6 +150,53 @@ def command_import(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_pack(args: argparse.Namespace) -> int:
+    service = LocaleService()
+    code = service.normalize(args.code)
+    info = service.get(code) if code else None
+    if code is None or info is None:
+        print(f"未注册语言：{args.code}", file=sys.stderr)
+        return 2
+    data = build_pack(
+        code,
+        service.ui(code),
+        service.messages(code),
+        info.as_dict(),
+        version=args.version,
+        author=args.author,
+    )
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(data)
+    print(f"已打包 {code} 到 {out}（{len(data)} 字节）")
+    return 0
+
+
+def command_verify(args: argparse.Namespace) -> int:
+    try:
+        pack = verify_pack(Path(args.zip).read_bytes())
+    except (OSError, ValueError) as exc:
+        print(f"校验失败：{exc}", file=sys.stderr)
+        return 2
+    manifest = pack["manifest"]
+    print(f"{manifest['code']} {manifest.get('version', '')}："
+          f"UI {len(pack['ui'])} 条，消息 {len(pack['messages'])} 条，校验通过")
+    return 0
+
+
+def command_install(args: argparse.Namespace) -> int:
+    root = Path(args.root) if args.root else EXTERNAL_LOCALES_DIR
+    try:
+        result = install_pack(
+            Path(args.zip).read_bytes(), root, force=args.force)
+    except (OSError, ValueError) as exc:
+        print(f"安装失败：{exc}", file=sys.stderr)
+        return 2
+    print(f"已安装 {result['code']} 到 {result['path']}；"
+          "重启应用后可在语言菜单选择")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="万象 OmniForm 语言包工具")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -164,6 +217,25 @@ def main() -> int:
     imp.add_argument("--write", action="store_true",
                      help="写入 data/locales/<code>/，不加时只校验")
     imp.set_defaults(func=command_import)
+
+    pack = sub.add_parser("pack", help="打包 .omniform-locale.zip")
+    pack.add_argument("--code", required=True, help="要打包的语言代码")
+    pack.add_argument("--out", required=True, help="输出 zip 路径")
+    pack.add_argument("--version", default="1.0.0", help="语言包版本")
+    pack.add_argument("--author", default="", help="作者/维护者")
+    pack.set_defaults(func=command_pack)
+
+    verify = sub.add_parser("verify", help="校验语言包结构与占位符")
+    verify.add_argument("--zip", required=True, help="语言包 zip 路径")
+    verify.set_defaults(func=command_verify)
+
+    install = sub.add_parser("install", help="安装语言包到外部语言目录")
+    install.add_argument("--zip", required=True, help="语言包 zip 路径")
+    install.add_argument("--root", default="",
+                         help="外部语言包根目录，默认 data/locales")
+    install.add_argument("--force", action="store_true",
+                         help="覆盖同 code 的已安装包")
+    install.set_defaults(func=command_install)
 
     args = parser.parse_args()
     return args.func(args)
