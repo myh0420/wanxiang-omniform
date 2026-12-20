@@ -53,11 +53,16 @@ def check(name: str, condition: bool, detail: str = "") -> None:
 
 service = LocaleService()
 check("默认语言为 zh-CN", service.default == "zh-CN", service.default)
-check("注册表包含中英两种语言",
-      {item.code for item in service.languages} == {"zh-CN", "en"},
+check("注册表包含中、英、阿三种语言",
+      {item.code for item in service.languages} == {"zh-CN", "en", "ar"},
       str([item.code for item in service.languages]))
 check("zh 归一化到 zh-CN", service.normalize("zh") == "zh-CN", str(service.normalize("zh")))
 check("en-US 归一化到 en", service.normalize("en-US") == "en", str(service.normalize("en-US")))
+check("ar-EG 归一化到 ar", service.normalize("ar-EG") == "ar",
+      str(service.normalize("ar-EG")))
+check("阿拉伯语方向为 RTL",
+      service.get("ar") is not None and service.get("ar").direction == "rtl",
+      str(service.get("ar")))
 check("zh_Hans 归一化到 zh-CN",
       service.normalize("zh_Hans") == "zh-CN", str(service.normalize("zh_Hans")))
 check("未注册语言返回 None", service.normalize("fr-CA") is None,
@@ -75,6 +80,25 @@ check("中英语言包 key 数量一致", len(zh_ui) == len(en_ui),
 check("中英语言包 key 集合一致", set(zh_ui) == set(en_ui))
 check("UI 词条可读取", zh_ui.get("meta.title", "").startswith("万象"),
       zh_ui.get("meta.title", ""))
+ar_ui = service.ui("ar")
+ar_msg = service.messages("ar")
+ar_audit = service.audit("ar")
+check("阿拉伯语 UI 与默认语言 key 集合一致", set(ar_ui) == set(zh_ui),
+      f"ar={len(ar_ui)} zh={len(zh_ui)}")
+check("阿拉伯语消息与默认语言 key 集合一致",
+      set(ar_msg) == set(service.messages("zh-CN")),
+      f"ar={len(ar_msg)} zh={len(service.messages('zh-CN'))}")
+check("阿拉伯语语言包覆盖率 100%",
+      ar_audit["coverage"]["overall"] == 1.0
+      and not ar_audit["ui"]["placeholder_mismatches"]
+      and not ar_audit["messages"]["placeholder_mismatches"],
+      str(ar_audit["coverage"]))
+check("阿拉伯语词条可读取并带 RTL 文案",
+      ar_ui.get("nav.home") == "الرئيسية"
+      and service.translate("ar", "http.upload_too_large", {"limit": 20})
+      == "يتجاوز الرفع الحد 20 ميغابايت",
+      f"{ar_ui.get('nav.home')} / "
+      f"{service.translate('ar', 'http.upload_too_large', {'limit': 20})}")
 check("后端翻译带占位符替换",
       service.translate("en", "ui.files.count.one", {"count": 1}) == "1 file",
       service.translate("en", "ui.files.count.one", {"count": 1}))

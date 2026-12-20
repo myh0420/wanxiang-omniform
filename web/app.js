@@ -7,6 +7,9 @@ const state = {
   jobPayloads: new Map(),   // taskId -> 失败重试所需的原始文件与参数
   lang: window.OMNI_LANG || 'zh-CN',
   settings: null,
+  localePackItems: null,      // 已渲染的语言包行，切换语言时原地重画
+  localePackFromCatalog: false,
+  localeCatalog: null,        // 最近一次在线目录结果，用于语言切换后重算提示
   pendingPreset: null,  // 从预设页套用后，等文件选好再自动选中目标
 };
 
@@ -585,6 +588,10 @@ function refreshSettingsLabels() {
     ? t('settings.allowUnsignedOn')
     : t('settings.allowUnsignedHint');
   if (!s.update_configured) $('updateHint').textContent = t('settings.updateNotConfigured');
+  updateLocaleStoreHint();
+  if (state.localePackItems) {
+    renderLocalePacks(state.localePackItems, state.localePackFromCatalog);
+  }
   renderEngines(s.engines || []);
 }
 
@@ -959,9 +966,8 @@ async function loadSettings() {
     $('localeCatalogUrl').value = s.locale_catalog_url || '';
     $('localeRequireSignature').checked = !!s.locale_require_signature;
     $('localeAutoUpdate').checked = !!s.locale_auto_update;
-    $('localeStoreHint').textContent = t('settings.localeTrustedKeys', {
-      count: (s.locale_trusted_keys || []).length,
-    });
+    state.localeCatalog = null;
+    updateLocaleStoreHint();
     renderLocalePacks((s.locale_packs || []).map(item => ({
       ...item,
       installed: true,
@@ -993,6 +999,8 @@ function localeBadge(text, warn = false) {
 function renderLocalePacks(items, fromCatalog = true) {
   const list = $('localePackList');
   if (!list) return;
+  state.localePackItems = items;
+  state.localePackFromCatalog = fromCatalog;
   list.innerHTML = '';
   if (!items.length) {
     if (fromCatalog) {
@@ -1057,6 +1065,22 @@ function renderLocalePacks(items, fromCatalog = true) {
   }
 }
 
+function updateLocaleStoreHint() {
+  const hint = $('localeStoreHint');
+  if (!hint) return;
+  if (state.localeCatalog) {
+    hint.textContent = `${t('settings.localeCatalogMeta', {
+      count: (state.localeCatalog.locales || []).length,
+    })} · ${t('settings.localeTrustedKeys', {
+      count: (state.localeCatalog.trusted_keys || []).length,
+    })}`;
+    return;
+  }
+  hint.textContent = t('settings.localeTrustedKeys', {
+    count: (state.settings?.locale_trusted_keys || []).length,
+  });
+}
+
 async function loadLocaleCatalog(saveUrl = false) {
   const hint = $('localeStoreHint');
   const status = $('localeStoreStatus');
@@ -1084,14 +1108,13 @@ async function loadLocaleCatalog(saveUrl = false) {
     const res = await fetch('/api/locales/catalog');
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || t('settings.localeCatalogError'));
-    if (hint) {
-      hint.textContent = `${t('settings.localeCatalogMeta', { count: data.locales.length })} · `
-        + t('settings.localeTrustedKeys', { count: (data.trusted_keys || []).length });
-    }
+    state.localeCatalog = data;
+    updateLocaleStoreHint();
     if (status) status.textContent = '';
     $('localeRequireSignature').checked = !!data.require_signature;
     renderLocalePacks(data.locales || [], true);
   } catch (err) {
+    state.localeCatalog = null;
     if (hint) hint.textContent = `${t('settings.localeCatalogError')}：${err.message}`;
     renderLocalePacks([], false);
   } finally {

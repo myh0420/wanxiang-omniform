@@ -22,6 +22,17 @@
       "completeness": 1.0,
       "status": "stable",
       "aliases": ["en-US", "en-GB"]
+    },
+    {
+      "code": "ar",
+      "nativeName": "العربية",
+      "englishName": "Arabic",
+      "shortName": "AR",
+      "dir": "rtl",
+      "completeness": 1.0,
+      "status": "stable",
+      "fallback": "en",
+      "aliases": ["ar-SA", "ar-EG", "ar-AE"]
     }
   ]
 }
