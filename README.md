@@ -8,7 +8,7 @@
 
 ## 下载
 
-当前源码版本为 1.17.1；下面附件仍是已发布的 v1.2.3 安装器，1.17.1 尚未生成/发布安装器，源码用户可按「快速开始」自行运行或打包。
+当前源码版本为 1.18.0；下面附件仍是已发布的 v1.2.3 安装器，1.18.0 尚未生成/发布安装器，源码用户可按「快速开始」自行运行或打包。
 
 全部附件在 [v1.2.3 Release](https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.2.3)：
 
@@ -44,6 +44,9 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 大目录 zip-split --volume-size 100
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报名表.pdf pdf-forms --form 姓名=张三 --form 日期=2026-12-19
 .venv\Scripts\python.exe src\interfaces\cli.py convert 空白.pdf pdf-form-create --form-spec 表单.json
+.venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-info
+.venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-metadata --meta title=季度报告 --meta author=张三
+.venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-stamp --stamp-text 已审阅 --stamp-at 120,240
 .venv\Scripts\python.exe src\interfaces\cli.py convert 会议邀请.ics csv
 # 产物命名与完成/失败提示跟随英文（zh-CN / en / ar，支持 en-US 等别名）
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报告.pdf pdf-compress --language en -o D:\out
@@ -56,6 +59,12 @@
 `pdf-form-create` 的规格是一个 JSON：`{"page":1,"fields":[{"name":"姓名","type":"text","rect":[72,120,200,24],"label":"姓名","value":"张三"}]}`。`rect` 为 `[左, 上, 宽, 高]`，单位 pt，以页面左上角为原点；`type` 可用 `text` / `checkbox` / `radio` / `dropdown` / `listbox`。单选组的 `rect` 指整组区域，选项从左到右均分宽度，每个选项至少要 24 pt，不够会直接报错而不是画出重叠的圆点和文字。
 
 `pdf-forms` 填空时既能填本工具新建的 `/0`、`/1` 单选组，也能填历史 PDF 里状态名直接是中文（如 `/男`、被写成 `/#E7#94#B7`）的单选组：程序会先把状态名还原成文本再比对，不再出现“填了值但所有圆点都变空”。
+
+`pdf-info` 输出一份 JSON（`<文件名>-PDF信息.json`）：页数、首页 pt/mm 尺寸、首页旋转角、是否加密、文档元数据、书签数与书签标题（最多 20 条）、内嵌附件名、是否有 AcroForm（`has_form`）、是否有文字层（`has_text`，抽样前 5 页判断，扫描件因此会显示 `false`）。
+
+`pdf-metadata` 写文档元数据（`<文件名>-元数据.pdf`），`--meta 键=值` 可重复，键只开放 `title` / `author` / `subject` / `keywords` / `creator` / `producer`；未指定的键保留原值，单个值上限 500 字且不允许换行等控制字符，遇到未知键会整体拒绝而不是只写一半。
+
+`pdf-stamp` 做视觉盖章（`<文件名>-盖章.pdf`），**不是数字签名**：`--stamp-image` 放签名/印章图片（PNG/JPG/WebP/BMP），`--stamp-text` 放文字（≤100 字），`--stamp-at "左,上"` 指定毫米坐标（默认右下角、留 15 mm 边距，越界自动向内钳制），`--stamp-width` 为宽度毫米（默认 40，范围 5–300，图片按原比例缩高），`--stamp-opacity` 为不透明度 1–100。图片透明度是先用 Pillow 把 alpha 乘下去再插入，文字则用 `insert_textbox` 逐档缩字号直到放得下，因此再长的文字也不会糊出页面。
 
 图片目标可加 `--max-edge 1920`（界面「长边像素」同效）：按长边等比缩放，比目标小则保持原尺寸，动图逐帧处理。选 `ico` 会生成含 16/32/48/256 多尺寸的网站图标，原图小于某档时不放大；`.ico` 也能作为源再转 PNG/JPG 等格式。`.exr` / `.hdr` 可作为源或目标：读写按线性光处理，读入时自动曝光并把高光软肩压回 sRGB，EXR 保留透明通道，HDR 没有透明通道、透明区域按黑底合成；同格式 EXR/HDR 且不缩放时直接复制，避免把高动态范围压成 8 位。
 

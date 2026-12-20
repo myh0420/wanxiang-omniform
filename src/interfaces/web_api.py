@@ -461,17 +461,20 @@ def _retain_failed_upload(job_id: str, job) -> None:
         except (OSError, ValueError):
             moved.append(Path(source))
     job.sources = moved
-    # 字幕同样落在批目录里，路径要跟着搬，否则重试时找不到字幕
+    # 字幕、签名图片同样落在批目录里，路径要跟着搬，否则重试时找不到
     for holder in (job.preset, job.retry_preset):
         if not isinstance(holder, dict):
             continue
-        sub = holder.get("subtitle")
-        if not sub:
-            continue
-        try:
-            holder["subtitle"] = str(dest / Path(sub).resolve().relative_to(resolved))
-        except (OSError, ValueError):
-            pass
+        for extra in ("subtitle", "stamp_image"):
+            value = holder.get(extra)
+            if not value:
+                continue
+            try:
+                holder[extra] = str(
+                    dest / Path(value).resolve().relative_to(resolved)
+                )
+            except (OSError, ValueError):
+                pass
     job.preset["upload_dir"] = str(dest)
     if isinstance(job.retry_preset, dict):
         job.retry_preset["upload_dir"] = str(dest)
@@ -1601,6 +1604,16 @@ class APIHandler(BaseHTTPRequestHandler):
             preset["form_spec"] = form_spec          # PDF 新建表单规格（JSON）
         if fields.get("flatten") in ("1", "true", "on"):
             preset["flatten"] = True                 # PDF 表单填写后压平
+        meta = (fields.get("meta") or "").strip()
+        if meta:
+            preset["meta"] = meta                    # PDF 元数据，每行 键=值
+        stamp_image = (fields.get("stamp") or "").strip()
+        if stamp_image:
+            preset["stamp_image"] = stamp_image       # PDF 盖章图片（上传后的临时路径）
+        for key in ("stamp_text", "stamp_at", "stamp_width", "stamp_opacity"):
+            raw = (fields.get(key) or "").strip()
+            if raw:
+                preset[key] = raw                    # PDF 盖章文字/位置/宽度/透明度
         volume_size = (fields.get("volume_size") or "").strip()
         if volume_size.isdigit():
             preset["volume_size"] = int(volume_size) # 分卷大小（MB）
@@ -1756,6 +1769,10 @@ class APIHandler(BaseHTTPRequestHandler):
             if name == "subtitle":
                 # 字幕是附属文件，不参与源文件探测，只把落盘路径交给引擎
                 fields["subtitle"] = str(dest)
+                continue
+            if name == "stamp":
+                # 签名/印章图片同样是附属文件
+                fields["stamp"] = str(dest)
                 continue
             sources.append(dest)
             rel_map[str(dest)] = "/".join(dest.relative_to(batch_dir).parts)

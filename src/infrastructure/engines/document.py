@@ -246,6 +246,16 @@ class DocumentEngine:
                     job, Path(src), Path(output), preset.get("form"),
                     preset.get("flatten"),
                 )
+            if target_ext == "pdf-info":
+                return self._pdf_info(Path(src), Path(output))
+            if target_ext == "pdf-metadata":
+                return self._set_pdf_metadata(
+                    job, Path(src), Path(output), preset.get("meta")
+                )
+            if target_ext == "pdf-stamp":
+                return self._stamp_pdf(
+                    job, Path(src), Path(output), preset or {}
+                )
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -1005,6 +1015,316 @@ class DocumentEngine:
             return Result.success(output)
         except Exception as exc:
             return Result.failure(f"填写 PDF 表单失败：{exc}")
+
+    def _pdf_info(self, src: Path, output: Path) -> Result:
+        """输出 PDF 结构概览：页数、尺寸、元数据、书签、附件、是否可填。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "读取 PDF 信息需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再读取信息。")
+            if doc.page_count == 0:
+                return Result.failure("PDF 没有页面。")
+            first = doc.load_page(0)
+            width_pt, height_pt = first.rect.width, first.rect.height
+            # 大文件逐页取文本很慢，抽样前 5 页判断“有没有文字层”足够
+            sampled = min(doc.page_count, 5)
+            has_text = any(
+                doc.load_page(index).get_text("text").strip()
+                for index in range(sampled)
+            )
+            outline = doc.get_toc(simple=True) or []
+            info = {
+                "file": src.name,
+                "pages": doc.page_count,
+                "page_size": {
+                    "width_pt": round(width_pt, 2),
+                    "height_pt": round(height_pt, 2),
+                    "width_mm": round(width_pt / 72 * 25.4, 1),
+                    "height_mm": round(height_pt / 72 * 25.4, 1),
+                },
+                "first_page_rotation": first.rotation,
+                "encrypted": False,
+                "metadata": {
+                    str(key): str(value)
+                    for key, value in (doc.metadata or {}).items() if value
+                },
+                "bookmarks": len(outline),
+                "outline_titles": [str(item[1]) for item in outline[:20]],
+                "attachments": list(doc.embfile_names() or []),
+                "has_form": bool(doc.is_form_pdf),
+                "has_text": has_text,
+                "text_sampled_pages": sampled,
+            }
+        finally:
+            doc.close()
+        output.write_text(
+            json.dumps(info, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return Result.success(output)
+
+    # 元数据只开放这六项：其余键（creationDate/format/encryption）由阅读器
+    # 或本次重写决定，让用户改容易出现自相矛盾的文件头。
+    _META_KEYS = ("title", "author", "subject", "keywords",
+                  "creator", "producer")
+
+    def _set_pdf_metadata(self, job: Job, src: Path, output: Path,
+                          raw_meta: object) -> Result:
+        """写入 PDF 文档元数据；未指定的键保持原值。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "写入 PDF 元数据需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            pairs = self._form_pairs(raw_meta)
+        except ValueError as exc:
+            return Result.failure(str(exc))
+        if not pairs:
+            return Result.failure(
+                "没有要写入的元数据。请用 --meta 标题=... 指定，"
+                "可用键：title / author / subject / keywords / creator / producer。"
+            )
+
+        updates: dict[str, str] = {}
+        for key, value in pairs.items():
+            name = str(key).strip().lower()
+            if name not in self._META_KEYS:
+                return Result.failure(
+                    f"不支持的元数据键：{key}；可用键："
+                    + " / ".join(self._META_KEYS)
+                )
+            text = str(value)
+            if len(text) > 500:
+                return Result.failure(f"元数据「{name}」过长，请控制在 500 字以内。")
+            if any(ch in text for ch in "\r\n\x00"):
+                return Result.failure(f"元数据「{name}」不能包含换行或控制字符。")
+            updates[name] = text
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再写入元数据。")
+            if doc.page_count == 0:
+                return Result.failure("PDF 没有页面。")
+            meta = {str(k): v for k, v in (doc.metadata or {}).items()}
+            for name, text in updates.items():
+                meta[name] = text
+            doc.set_metadata(meta)
+            job.progress = 0.7
+            doc.save(str(output), garbage=3, deflate=True)
+            job.progress = 0.95
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    @staticmethod
+    def _stamp_mm(raw: object, default: float, label: str) -> tuple[float, str | None]:
+        text = str(raw if raw is not None else "").strip()
+        if not text:
+            return default, None
+        try:
+            value = float(text)
+        except ValueError:
+            return 0.0, f"{label}必须是数字（毫米），当前：{text}"
+        return value, None
+
+    @staticmethod
+    def _draw_stamp_text(page, text: str, fitz, anchor, opacity: float) -> bool:
+        """在 anchor 内右对齐画盖章文字，放不下就逐档缩小。
+
+        `get_text_length` 测的是内置 CJK 字体名义宽度，和真正落笔的替代字体
+        有偏差（实测「已审阅」在 36pt 下名义 108pt、实际 154pt），所以这里
+        用 `insert_textbox` 的返回值判断是否真的放得下。
+        """
+        # 内置 CJK 字体的行高约为字号的 1.57 倍，盒子留到 1.75 倍才放得下
+        size = max(7.0, min(20.0, anchor.height / 1.75))
+        while size >= 5.5:
+            box = fitz.Rect(anchor.x0, anchor.y1 - size * 1.75,
+                            anchor.x1, anchor.y1)
+            options = {"fontname": "china-s", "fontsize": size, "align": 2,
+                       "color": (0.72, 0.10, 0.12)}
+            try:
+                leftover = page.insert_textbox(box, text,
+                                               fill_opacity=opacity, **options)
+            except TypeError:
+                leftover = page.insert_textbox(box, text, **options)
+            except Exception:
+                return False
+            if leftover >= 0:
+                return True
+            size -= 0.5
+        return False
+
+    def _stamp_pdf(self, job: Job, src: Path, output: Path,
+                   preset: dict) -> Result:
+        """把签名图片 / 文字盖到指定页面；这是视觉叠加，不是数字签名。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 盖章需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        image_raw = str(preset.get("stamp_image") or "").strip()
+        text = str(preset.get("stamp_text") or "").strip()
+        if not image_raw and not text:
+            return Result.failure(
+                "请提供签名图片（--stamp-image）或盖章文字（--stamp-text）。"
+            )
+        if len(text) > 100:
+            return Result.failure("盖章文字过长，请控制在 100 字以内。")
+        width_mm, error = self._stamp_mm(preset.get("stamp_width"), 40.0,
+                                         "盖章宽度")
+        if error:
+            return Result.failure(error)
+        if width_mm < 5 or width_mm > 300:
+            return Result.failure("盖章宽度需在 5-300 毫米之间。")
+        opacity_raw, error = self._stamp_mm(preset.get("stamp_opacity"), 100.0,
+                                            "不透明度")
+        if error:
+            return Result.failure(error)
+        if opacity_raw <= 0 or opacity_raw > 100:
+            return Result.failure("不透明度需在 1-100 之间。")
+        opacity = opacity_raw / 100
+
+        at_raw = str(preset.get("stamp_at") or "").strip()
+        at: tuple[float, float] | None = None
+        if at_raw:
+            parts = [p.strip() for p in at_raw.replace("，", ",").split(",")]
+            if len(parts) != 2:
+                return Result.failure("盖章位置应写成「左,上」，单位毫米，例如 120,260。")
+            try:
+                at = (float(parts[0]), float(parts[1]))
+            except ValueError:
+                return Result.failure(f"盖章位置不是数字：{at_raw}")
+            if at[0] < 0 or at[1] < 0:
+                return Result.failure("盖章位置不能是负数。")
+
+        image_path: Path | None = None
+        if image_raw:
+            image_path = Path(image_raw).expanduser()
+            if not image_path.is_file():
+                return Result.failure(f"找不到签名图片：{image_raw}")
+            if image_path.suffix.lower() not in (".png", ".jpg", ".jpeg",
+                                                 ".webp", ".bmp"):
+                return Result.failure("签名图片只支持 PNG / JPG / WebP / BMP。")
+
+        doc = fitz.open(str(src))
+        tmp_image: Path | None = None
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再盖章。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可盖章的页面。")
+            pages_spec = str(preset.get("pages") or "").strip()
+            if pages_spec:
+                pages, error = self._parse_pages(pages_spec, total)
+                if error:
+                    return Result.failure(error)
+            else:
+                pages = list(range(1, total + 1))
+
+            # 图片透明度：PyMuPDF 插图不带 opacity，先用 Pillow 把 alpha 乘下去
+            stamp_png: Path | None = None
+            if image_path is not None:
+                if opacity >= 0.999:
+                    stamp_png = image_path
+                else:
+                    from PIL import Image
+
+                    with Image.open(image_path) as img:
+                        rgba = img.convert("RGBA")
+                        alpha = rgba.getchannel("A").point(
+                            lambda value: int(value * opacity)
+                        )
+                        rgba.putalpha(alpha)
+                        tmp_image = output.with_name(
+                            f".{output.stem}.{uuid.uuid4().hex}.stamp.png"
+                        )
+                        rgba.save(tmp_image, format="PNG")
+                    stamp_png = tmp_image
+
+            # 图片宽高比只探一次，避免每页都开一遍图片
+            image_ratio = 1.0
+            if stamp_png is not None:
+                probe = fitz.open(str(stamp_png))
+                try:
+                    image_rect = probe[0].rect
+                    if image_rect.width:
+                        image_ratio = image_rect.height / image_rect.width
+                finally:
+                    probe.close()
+
+            offset = 15 / 25.4 * 72
+            for index, page_no in enumerate(pages):
+                page = doc.load_page(page_no - 1)
+                rect = page.rect
+                box_w = min(width_mm / 25.4 * 72, max(rect.width - offset * 2, 1.0))
+                box_h = box_w * image_ratio if stamp_png is not None else 0.0
+                if at is None:
+                    x0 = rect.x1 - offset - box_w
+                    y0 = rect.y1 - offset - box_h
+                else:
+                    x0 = at[0] / 25.4 * 72
+                    y0 = at[1] / 25.4 * 72
+                # 越界时向内钳制，保证整枚章都落在页边距以内
+                margin = min(offset, rect.width / 4, rect.height / 4)
+                x0 = min(max(x0, rect.x0 + margin),
+                         max(rect.x0 + margin, rect.x1 - margin - box_w))
+                if stamp_png is not None:
+                    y0 = min(max(y0, rect.y0 + margin),
+                             max(rect.y0 + margin, rect.y1 - margin - box_h))
+                    page.insert_image(
+                        fitz.Rect(x0, y0, x0 + box_w, y0 + box_h),
+                        filename=str(stamp_png), overlay=True,
+                    )
+                if text:
+                    anchor_h = max(14.0, min(46.0, box_w * 0.4))
+                    if stamp_png is not None:
+                        anchor = fitz.Rect(x0, y0 - anchor_h - 2,
+                                           x0 + box_w, y0 - 2)
+                        if anchor.y0 < rect.y0 + margin:
+                            anchor = fitz.Rect(x0, y0 + box_h + 2, x0 + box_w,
+                                               y0 + box_h + 2 + anchor_h)
+                    else:
+                        anchor = fitz.Rect(x0, y0 - anchor_h, x0 + box_w, y0)
+                    # 文字框同样必须完整落在页边距内，否则 insert_textbox 会直接放弃
+                    if anchor.y1 > rect.y1 - margin:
+                        anchor = fitz.Rect(anchor.x0, rect.y1 - margin - anchor_h,
+                                           anchor.x1, rect.y1 - margin)
+                    if anchor.y0 < rect.y0 + margin:
+                        anchor = fitz.Rect(anchor.x0, rect.y0 + margin,
+                                           anchor.x1,
+                                           rect.y0 + margin + anchor_h)
+                    self._draw_stamp_text(page, text, fitz, anchor, opacity)
+                job.progress = (index + 1) / len(pages)
+
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+            if tmp_image is not None:
+                tmp_image.unlink(missing_ok=True)
+        return Result.success(output)
 
     @staticmethod
     def _form_font(text: str) -> tuple[str, str | None]:

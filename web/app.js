@@ -217,7 +217,7 @@ function selectTarget(target) {
     && VIDEO_TARGETS.includes(state.sourceExt);
   $('subtitleRow').hidden = !canBurn;
   if (!canBurn) $('subtitleFile').value = '';
-  const pageTargets = ['pdf-range', 'pdf-delete', 'pdf-reorder'];
+  const pageTargets = ['pdf-range', 'pdf-delete', 'pdf-reorder', 'pdf-stamp'];
   $('pageRangeRow').hidden = !pageTargets.includes(target);
   if (!pageTargets.includes(target)) {
     $('pageRange').value = '';
@@ -242,6 +242,21 @@ function selectTarget(target) {
   if (target !== 'pdf-form-create') $('formSpec').value = '';
   $('flattenRow').hidden = target !== 'pdf-forms';
   if (target !== 'pdf-forms') $('flatten').checked = false;
+  $('metaRow').hidden = target !== 'pdf-metadata';
+  if (target !== 'pdf-metadata') $('metaValues').value = '';
+  const isStamp = target === 'pdf-stamp';
+  $('stampRow').hidden = !isStamp;
+  $('stampTextRow').hidden = !isStamp;
+  $('stampOptsRow').hidden = !isStamp;
+  if (!isStamp) {
+    $('stampFile').value = '';
+    $('stampText').value = '';
+  }
+  if (!isStamp) {
+    $('stampAt').value = '';
+    $('stampWidth').value = '';
+    $('stampOpacity').value = '';
+  }
   if (!MEDIA_TARGETS.includes(target) || target === 'frame') {
     $('trimStart').value = '';
     $('trimEnd').value = '';
@@ -280,6 +295,10 @@ function renderTargets() {
   $('formRow').hidden = true;
   $('formSpecRow').hidden = true;
   $('flattenRow').hidden = true;
+  $('metaRow').hidden = true;
+  $('stampRow').hidden = true;
+  $('stampTextRow').hidden = true;
+  $('stampOptsRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -390,6 +409,12 @@ function capturePayload(entries, target) {
       form: $('formValues') && $('formValues').value.trim(),
       formSpec: $('formSpec') && $('formSpec').value.trim(),
       flatten: $('flatten') && $('flatten').checked ? '1' : '0',
+      meta: $('metaValues') && $('metaValues').value.trim(),
+      stampFile: ($('stampFile') && $('stampFile').files[0]) || null,
+      stampText: $('stampText') && $('stampText').value.trim(),
+      stampAt: $('stampAt') && $('stampAt').value.trim(),
+      stampWidth: $('stampWidth') && $('stampWidth').value.trim(),
+      stampOpacity: $('stampOpacity') && $('stampOpacity').value.trim(),
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
@@ -431,6 +456,14 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.form) form.append('form', payload.fields.form);
     if (payload.fields.formSpec) form.append('form_spec', payload.fields.formSpec);
     form.append('flatten', payload.fields.flatten);
+    if (payload.fields.meta) form.append('meta', payload.fields.meta);
+    if (payload.fields.stampFile) {
+      form.append('stamp', payload.fields.stampFile, payload.fields.stampFile.name);
+    }
+    if (payload.fields.stampText) form.append('stamp_text', payload.fields.stampText);
+    if (payload.fields.stampAt) form.append('stamp_at', payload.fields.stampAt);
+    if (payload.fields.stampWidth) form.append('stamp_width', payload.fields.stampWidth);
+    if (payload.fields.stampOpacity) form.append('stamp_opacity', payload.fields.stampOpacity);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);

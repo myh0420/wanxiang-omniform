@@ -40,6 +40,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-fields", DOCUMENT),  # 列出 AcroForm 字段
                     Format("pdf-form-create", DOCUMENT), # 新建 AcroForm 字段
                     Format("pdf-forms", DOCUMENT),   # 填写 AcroForm 字段
+                    Format("pdf-info", DOCUMENT),    # 结构概览 JSON
+                    Format("pdf-metadata", DOCUMENT), # 写入元数据
+                    Format("pdf-stamp", DOCUMENT),   # 签名图片/文字盖章
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -112,6 +115,15 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-forms":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("forms", "表单"))
+        elif target_ext == "pdf-info":
+            output = self.storage.plan_output(
+                job.primary_source, "json", name=name("info", "PDF信息"))
+        elif target_ext == "pdf-metadata":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("metadata", "元数据"))
+        elif target_ext == "pdf-stamp":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("stamp", "盖章"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

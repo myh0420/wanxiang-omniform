@@ -68,6 +68,9 @@ _PSEUDO_CATEGORY = {
     "pdf-fields": "document",
     "pdf-form-create": "document",
     "pdf-forms": "document",
+    "pdf-info": "document",
+    "pdf-metadata": "document",
+    "pdf-stamp": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -492,6 +495,18 @@ def cmd_convert(args) -> None:
         preset["form"] = args.form
     if getattr(args, "form_spec", None):
         preset["form_spec"] = args.form_spec
+    if getattr(args, "meta", None):
+        preset["meta"] = args.meta
+    if getattr(args, "stamp_image", None):
+        preset["stamp_image"] = args.stamp_image
+    if getattr(args, "stamp_text", None):
+        preset["stamp_text"] = args.stamp_text
+    if getattr(args, "stamp_at", None):
+        preset["stamp_at"] = args.stamp_at
+    if getattr(args, "stamp_width", None) is not None:
+        preset["stamp_width"] = args.stamp_width
+    if getattr(args, "stamp_opacity", None) is not None:
+        preset["stamp_opacity"] = args.stamp_opacity
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -866,6 +881,31 @@ def main() -> None:
     p_conv.add_argument(
         "--flatten", action="store_true",
         help="pdf-forms 目标：填写后压平表单，字段值变成普通页面内容",
+    )
+    p_conv.add_argument(
+        "--meta", action="append", default=None,
+        help="pdf-metadata 目标：写入元数据，可重复，如 --meta title=报告 "
+             "--meta author=张三；可用键 title/author/subject/keywords/creator/producer",
+    )
+    p_conv.add_argument(
+        "--stamp-image", default=None,
+        help="pdf-stamp 目标：签名或印章图片（PNG/JPG/WebP/BMP）",
+    )
+    p_conv.add_argument(
+        "--stamp-text", default=None,
+        help="pdf-stamp 目标：盖章文字，如「已审阅」「财务专用章」",
+    )
+    p_conv.add_argument(
+        "--stamp-at", default=None,
+        help="pdf-stamp 目标：盖章位置「左,上」（毫米，从页面左上角），默认右下角",
+    )
+    p_conv.add_argument(
+        "--stamp-width", type=float, default=None,
+        help="pdf-stamp 目标：盖章宽度（毫米），默认 40",
+    )
+    p_conv.add_argument(
+        "--stamp-opacity", type=float, default=None,
+        help="pdf-stamp 目标：不透明度 1-100，默认 100",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

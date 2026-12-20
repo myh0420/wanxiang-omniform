@@ -140,6 +140,7 @@ def post_json_body(path: str, payload: dict, lang: str | None = None):
 def post_convert(filename: str, content: bytes, target: str, profile: str = "compat",
                  extra_fields: dict | None = None,
                  subtitle: tuple[str, bytes] | None = None,
+                 extra_file: tuple[str, str, bytes] | None = None,
                  lang: str | None = None):
     boundary = "----wba" + uuid.uuid4().hex
     parts = []
@@ -161,6 +162,14 @@ def post_convert(filename: str, content: bytes, target: str, profile: str = "com
             (f"--{boundary}\r\nContent-Disposition: form-data; name=\"subtitle\"; "
              f"filename=\"{sub_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode()
             + sub_bytes + b"\r\n"
+        )
+    if extra_file is not None:
+        field_name, file_name, file_bytes = extra_file
+        parts.append(
+            (f"--{boundary}\r\nContent-Disposition: form-data; "
+             f"name=\"{field_name}\"; filename=\"{file_name}\"\r\n"
+             "Content-Type: application/octet-stream\r\n\r\n").encode()
+            + file_bytes + b"\r\n"
         )
     parts.append(f"--{boundary}--\r\n".encode())
     body = b"".join(parts)
@@ -1842,6 +1851,114 @@ if pdf_blobs:
           bool(narrow_view) and narrow_view.get("status") == "failed"
           and "rect 太窄" in narrow_view.get("error", ""),
           str(narrow_view or data)[:220])
+
+print("\n=== 27. Web PDF 信息 / 元数据 / 盖章 ===")
+if pdf_blobs:
+    from urllib.parse import quote
+
+    import pymupdf
+
+    def download_json(name: str):
+        code, body = get_raw(f"/api/download?name={quote(name)}")
+        return code, body
+
+    code, data, _ = post_convert(f"{PREFIX}_信息.pdf", pdf_blobs[0], "pdf-info")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-info 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    info_name = (view or {}).get("output") or ""
+    check("Web pdf-info 产物命名带 -PDF信息",
+          info_name.endswith("-PDF信息.json"), info_name)
+    if info_name:
+        dl_code, dl_body = download_json(info_name)
+        web_info = json.loads(dl_body.decode("utf-8")) if dl_code == 200 else {}
+        check("Web pdf-info 内容可读回",
+              web_info.get("pages") == 1 and web_info.get("has_text") is True,
+              str(web_info)[:200])
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_元数据.pdf", pdf_blobs[0], "pdf-metadata",
+        extra_fields={"meta": "title=网页标题\nauthor=王五"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-metadata 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    meta_name = (view or {}).get("output") or ""
+    check("Web pdf-metadata 产物命名带 -元数据",
+          meta_name.endswith("-元数据.pdf"), meta_name)
+    if meta_name:
+        dl_code, dl_body = download_json(meta_name)
+        pymupdf_meta = {}
+        if dl_code == 200:
+            tmp_pdf = TMP / f"{PREFIX}_meta_dl.pdf"
+            tmp_pdf.write_bytes(dl_body)
+            doc = pymupdf.open(tmp_pdf)
+            pymupdf_meta = doc.metadata or {}
+            doc.close()
+        check("Web 元数据写入可读回",
+              pymupdf_meta.get("title") == "网页标题"
+              and pymupdf_meta.get("author") == "王五",
+              f"{dl_code} {pymupdf_meta}")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_坏键.pdf", pdf_blobs[0], "pdf-metadata",
+        extra_fields={"meta": "format=PDF 2.0"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 元数据未知键返回可读原因",
+          bool(view) and view.get("status") == "failed"
+          and "不支持的元数据键" in view.get("error", ""),
+          str(view or data)[:220])
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_盖章.pdf", pdf_blobs[0], "pdf-stamp",
+        extra_fields={"stamp_text": "网页盖章", "stamp_at": "20,40"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-stamp 文字完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    stamp_name = (view or {}).get("output") or ""
+    check("Web pdf-stamp 产物命名带 -盖章",
+          stamp_name.endswith("-盖章.pdf"), stamp_name)
+    if stamp_name:
+        dl_code, dl_body = download_json(stamp_name)
+        text_ok = False
+        if dl_code == 200:
+            tmp_pdf = TMP / f"{PREFIX}_stamp_dl.pdf"
+            tmp_pdf.write_bytes(dl_body)
+            doc = pymupdf.open(tmp_pdf)
+            text_ok = "网页盖章" in doc[0].get_text()
+            doc.close()
+        check("Web 盖章文字已落到页面上", text_ok, f"{dl_code}")
+
+    try:
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGBA", (300, 100), (200, 30, 40, 255)).save(buf, format="PNG")
+        seal_bytes = buf.getvalue()
+    except ImportError:
+        seal_bytes = b""
+    if seal_bytes:
+        code, data, _ = post_convert(
+            f"{PREFIX}_签名.pdf", pdf_blobs[0], "pdf-stamp",
+            extra_fields={"stamp_width": "30", "stamp_opacity": "60"},
+            extra_file=("stamp", "签名.png", seal_bytes),
+        )
+        view = wait_job(data.get("job_id")) if data.get("job_id") else None
+        check("Web 上传签名图片可盖章",
+              bool(view) and view.get("status") == "done", str(view or data)[:220])
+        seal_name = (view or {}).get("output") or ""
+        if seal_name:
+            dl_code, dl_body = download_json(seal_name)
+            pics = []
+            if dl_code == 200:
+                tmp_pdf = TMP / f"{PREFIX}_seal_dl.pdf"
+                tmp_pdf.write_bytes(dl_body)
+                doc = pymupdf.open(tmp_pdf)
+                pics = doc[0].get_image_info()
+                doc.close()
+            check("Web 签名图片已插入页面", len(pics) == 1, f"{dl_code} {len(pics)}")
 
 print(f"\n结果：{passed} 通过，{failed} 失败")
 

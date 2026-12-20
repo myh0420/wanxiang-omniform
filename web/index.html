@@ -165,6 +165,26 @@
               <label data-i18n="label.subtitle">字幕烧录</label>
               <input type="file" id="subtitleFile" class="text-input" accept=".srt,.vtt,.ass,.ssa">
             </div>
+            <div class="quality-row" id="metaRow" hidden>
+              <label data-i18n="label.meta">元数据</label>
+              <textarea id="metaValues" class="text-input" rows="3" data-i18n-placeholder="placeholder.meta" placeholder="每行一个：title=报告、author=张三" autocomplete="off"></textarea>
+            </div>
+            <div class="quality-row" id="stampRow" hidden>
+              <label data-i18n="label.stampImage">签名/印章图片</label>
+              <input type="file" id="stampFile" class="text-input" accept=".png,.jpg,.jpeg,.webp,.bmp">
+            </div>
+            <div class="quality-row" id="stampTextRow" hidden>
+              <label data-i18n="label.stampText">盖章文字</label>
+              <input type="text" id="stampText" class="text-input" data-i18n-placeholder="placeholder.stampText" placeholder="如 已审阅" autocomplete="off">
+            </div>
+            <div class="quality-row" id="stampOptsRow" hidden>
+              <label data-i18n="label.stampAt">位置(mm)</label>
+              <input type="text" id="stampAt" class="text-input" data-i18n-placeholder="placeholder.stampAt" placeholder="左,上；留空为右下角" autocomplete="off">
+              <label data-i18n="label.stampWidth">宽度(mm)</label>
+              <input type="number" id="stampWidth" class="text-input" min="5" max="300" step="1" data-i18n-placeholder="placeholder.stampWidth" placeholder="默认 40" autocomplete="off">
+              <label data-i18n="label.stampOpacity">不透明度</label>
+              <input type="number" id="stampOpacity" class="text-input" min="1" max="100" step="1" data-i18n-placeholder="placeholder.stampOpacity" placeholder="默认 100" autocomplete="off">
+            </div>
 
             <div class="quality-row" id="dbTableRow" hidden>
               <label data-i18n="label.dbTable">数据表</label>

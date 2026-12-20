@@ -129,6 +129,9 @@ class HeaderDetector:
         "pdf-fields": Format("pdf-fields", "document"),     # 伪目标：列出表单字段
         "pdf-form-create": Format("pdf-form-create", "document"), # 伪目标：新建表单
         "pdf-forms": Format("pdf-forms", "document"),       # 伪目标：填写表单
+        "pdf-info": Format("pdf-info", "document"),         # 伪目标：输出结构概览 JSON
+        "pdf-metadata": Format("pdf-metadata", "document"), # 伪目标：写入元数据
+        "pdf-stamp": Format("pdf-stamp", "document"),       # 伪目标：签名图片/文字盖章
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),
         "slides-jpg": Format("slides-jpg", "document"),
