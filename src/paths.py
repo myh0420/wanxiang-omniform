@@ -56,6 +56,10 @@ else:
     RESOURCE_ROOT = BASE_ROOT
     BUNDLE_ROOT = BASE_ROOT
 
+# 内置语言包随前端资源发布；外部语言包放在可写数据目录，便于用户自行扩展。
+LOCALES_DIR = RESOURCE_ROOT / "locales"
+EXTERNAL_LOCALES_DIR = BASE_ROOT / "data" / "locales"
+
 
 def tool_roots() -> list[Path]:
     """返回可能包含 `tools/` 的根，按“可写覆盖包内”的顺序去重。"""

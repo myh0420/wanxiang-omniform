@@ -5,7 +5,7 @@ const state = {
   sourceExt: null,      // 第一个文件的扩展名，用于标注“同格式重新编码”
   jobs: new Map(),
   jobPayloads: new Map(),   // taskId -> 失败重试所需的原始文件与参数
-  lang: window.OMNI_LANG || 'zh',
+  lang: window.OMNI_LANG || 'zh-CN',
   settings: null,
   pendingPreset: null,  // 从预设页套用后，等文件选好再自动选中目标
 };
@@ -28,62 +28,15 @@ const MEDIA_ORDER = ['mp4', 'mkv', 'webm', 'mov', 'avi', 'wmv', 'flv', 'ts',
                      'mp3', 'wav', 'flac', 'm4a', 'alac', 'ogg', 'aac', 'opus', 'wma',
                      'aiff', 'mka', 'amr', 'ac3', 'eac3', 'dts', 'wv',
                      'frames', 'storyboard'];
-const TARGET_LABELS = {
-  unzip: { zh: '解压到文件夹', en: 'Extract to folder' },
-  'pdf-split': { zh: '每页拆分 PDF', en: 'Split into pages' },
-  'pdf-pages': { zh: '每页转 PNG', en: 'Pages to PNG' },
-  'pdf-merge': { zh: '合并为一个 PDF', en: 'Merge into one PDF' },
-  'pdf-insert': { zh: '插入其他 PDF 页面', en: 'Insert PDF pages' },
-  'pdf-range': { zh: '提取页码范围', en: 'Extract page range' },
-  'pdf-delete': { zh: '删除指定页', en: 'Delete pages' },
-  'pdf-reorder': { zh: '按新页序重排', en: 'Reorder pages' },
-  'pdf-decrypt': { zh: '解除密码保护', en: 'Remove password' },
-  'pdf-crop': { zh: '按边距裁剪', en: 'Crop margins' },
-  'pdf-watermark': { zh: '添加文字水印', en: 'Add text watermark' },
-  'pdf-rotate': { zh: '旋转 PDF', en: 'Rotate PDF' },
-  'pdf-images': { zh: '提取内嵌图片', en: 'Extract embedded images' },
-  'pdf-compress': { zh: '压缩 PDF', en: 'Compress PDF' },
-  'pdf-fields': { zh: '列出 PDF 表单字段', en: 'List PDF form fields' },
-  'pdf-forms': { zh: '填写 PDF 表单', en: 'Fill PDF form' },
-  'zip-split': { zh: 'ZIP 分卷压缩', en: 'Split ZIP volumes' },
-  '7z-split': { zh: '7Z 分卷压缩', en: 'Split 7Z volumes' },
-  alac: { zh: 'ALAC 无损（M4A）', en: 'ALAC lossless (M4A)' },
-  'slides-png': { zh: '逐页转 PNG', en: 'Slides to PNG' },
-  'slides-jpg': { zh: '逐页转 JPG', en: 'Slides to JPG' },
-  pdf: { zh: 'PDF', en: 'PDF' },
-  pptx: { zh: 'PPTX 幻灯片', en: 'PPTX slides' },
-  xlsx: { zh: 'XLSX 表格', en: 'XLSX workbook' },
-  epub: { zh: 'EPUB 电子书', en: 'EPUB book' },
-  'psd-layers': { zh: 'PSD 分层导出', en: 'PSD layers' },
-  frame: { zh: '抽取视频帧', en: 'Video frame' },
-  frames: { zh: '均匀抽帧（PNG 序列）', en: 'Even frames (PNG)' },
-  storyboard: { zh: '缩略图拼版', en: 'Contact sheet' },
-  ico: { zh: '图标 ICO', en: 'Icon ICO' },
-  md: { zh: 'Markdown', en: 'Markdown' },
-  html: { zh: '网页 HTML', en: 'HTML page' },
-  srt: { zh: 'SRT 字幕', en: 'SRT subtitles' },
-  vtt: { zh: 'WebVTT 字幕', en: 'WebVTT subtitles' },
-  ass: { zh: 'ASS 字幕', en: 'ASS subtitles' },
-  ttml: { zh: 'TTML 字幕', en: 'TTML subtitles' },
-  sbv: { zh: 'SBV 字幕', en: 'SBV subtitles' },
-  sami: { zh: 'SAMI 字幕', en: 'SAMI subtitles' },
-  lrc: { zh: 'LRC 歌词', en: 'LRC lyrics' },
-  gz: { zh: 'Gzip 压缩', en: 'Gzip' },
-  xz: { zh: 'XZ 压缩', en: 'XZ' },
-  bz2: { zh: 'Bzip2 压缩', en: 'Bzip2' },
-  'tar.bz2': { zh: 'TAR.BZ2 压缩', en: 'TAR.BZ2' },
-  'tar.zst': { zh: 'TAR.ZST 压缩', en: 'TAR.ZST' },
-  zst: { zh: 'Zstandard 压缩', en: 'Zstandard' },
-  br: { zh: 'Brotli 压缩', en: 'Brotli' },
-  lz4: { zh: 'LZ4 压缩', en: 'LZ4' },
-  yaml: { zh: 'YAML', en: 'YAML' },
-  yml: { zh: 'YAML', en: 'YAML' },
-  toml: { zh: 'TOML', en: 'TOML' },
-  ini: { zh: 'INI 配置', en: 'INI' },
-  cfg: { zh: 'INI 配置', en: 'INI' },
-  properties: { zh: 'Properties 配置', en: 'Properties' },
-  xml: { zh: 'XML', en: 'XML' },
-};
+function t(key, params, fallback) {
+  if (window.OmniI18n) return window.OmniI18n.t(key, params, fallback);
+  if (window.t) return window.t(key, params, fallback);
+  return fallback !== undefined ? fallback : key;
+}
+
+function targetLabel(target) {
+  return t(`ui.target.${target}`, null, target);
+}
 
 // 合并类任务：多文件要一起提交，不能拆成每文件一个任务
 const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'tiff', 'tif',
@@ -91,7 +44,6 @@ const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'tiff', 'tif',
                     'tga', 'ppm', 'pgm', 'pnm', 'pcx', 'jp2', 'j2k', 'dds'];
 const isImageEntry = (e) => IMAGE_EXTS.includes(
   (e.file.name.split('.').pop() || '').toLowerCase());
-const t = (k) => (window.t ? window.t(k) : k);
 
 const $ = (id) => document.getElementById(id);
 
@@ -177,12 +129,8 @@ async function addEntries(newEntries) {
   const first = state.entries[0];
   const folder = first.rel.includes('/') ? first.rel.split('/')[0] : null;
   $('selectedCount').textContent = folder
-    ? (state.lang === 'en'
-      ? `Folder ${folder} (${state.entries.length} files)`
-      : `文件夹 ${folder}（${state.entries.length} 个文件）`)
-    : (state.lang === 'en'
-      ? `${state.entries.length} file(s)`
-      : `${state.entries.length} 个文件`);
+    ? t('ui.files.folder', { folder, count: state.entries.length })
+    : t('ui.files.count', { count: state.entries.length });
   $('convertPanel').hidden = false;
 
   // 智能过滤：文件夹固定走压缩域；普通文件用第一个文件后缀 + 文件数向后端查询真实可用目标
@@ -196,9 +144,7 @@ async function addEntries(newEntries) {
     renderTargets();
   } catch (err) {
     state.targets = [];
-    state.reason = state.lang === 'en'
-      ? 'Cannot query formats, check the service.'
-      : '无法查询可用格式，请检查服务是否正常';
+    state.reason = t('ui.targets.queryFailed');
     renderTargets();
   }
 }
@@ -324,18 +270,18 @@ function renderTargets() {
   $('dbTableRow').hidden = !sqliteSource;
   if (!sqliteSource) $('dbTable').value = '';
   if (!state.targets.length) {
-    box.innerHTML = `<span style="font-size:12px;color:var(--ink-3)">${escapeHtml(state.reason || (state.lang === 'en' ? 'Unsupported format' : '暂不支持该格式'))}</span>`;
+    box.innerHTML = `<span style="font-size:12px;color:var(--ink-3)">${escapeHtml(state.reason || t('ui.targets.unsupported'))}</span>`;
     $('startBtn').disabled = true;
     return;
   }
   state.targets.forEach(target => {
     const chip = document.createElement('button');
     chip.className = 'chip';
-    let label = TARGET_LABELS[target] ? TARGET_LABELS[target][state.lang] : target;
-    if (target === state.sourceExt && !TARGET_LABELS[target]) {
+    let label = targetLabel(target);
+    if (target === state.sourceExt && !window.OmniI18n?.has?.(`ui.target.${target}`)) {
       const suffix = IMAGE_TARGETS.includes(target)
-        ? (state.lang === 'en' ? ' (re-encode)' : '（重新压缩）')
-        : (state.lang === 'en' ? ' (re-encode)' : '（重新编码）');
+        ? t('ui.targets.reencode.image')
+        : t('ui.targets.reencode.media');
       label = String(target).toUpperCase() + suffix;
     }
     chip.textContent = label;
@@ -525,10 +471,10 @@ $('startBtn').addEventListener('click', async () => {
     // 合并：多份 PDF（或一张/多张图片）合成一个产物
     const tid = `local-${Date.now()}-m-${suffix()}`;
     const title = target === 'pdf-merge'
-      ? `${state.entries.length} 份 PDF → 合并`
+      ? t('ui.merge.pdfCount', { count: state.entries.length })
       : (state.entries.length === 1
         ? state.entries[0].file.name
-        : `${state.entries.length} 张图片 → PDF`);
+        : t('ui.merge.imagesToPdf', { count: state.entries.length }));
     addTaskCard(tid, title, target);
     tasks = [submitJob(tid, state.entries, target)];
   } else {
@@ -551,10 +497,10 @@ function addTaskCard(id, filename, target) {
   const card = document.createElement('div');
   card.className = 'task-card';
   card.id = `task-${id}`;
-  const targetLabel = TARGET_LABELS[target] ? TARGET_LABELS[target][state.lang] : String(target || '').toUpperCase();
+  const jobTargetLabel = target ? targetLabel(target) : '';
   card.innerHTML = `
     <div class="task-file">${escapeHtml(filename)}</div>
-    ${target ? `<div class="task-arrow">→ ${escapeHtml(targetLabel)}</div>` : ''}
+    ${target ? `<div class="task-arrow" data-job-target="${escapeHtml(target)}">→ ${escapeHtml(jobTargetLabel)}</div>` : ''}
     <div class="task-status running" id="status-${id}">
       <span class="dot amber"></span><span>${t('task.pending')}</span>
     </div>
@@ -580,6 +526,46 @@ function addTaskCard(id, filename, target) {
   });
   $('taskList').prepend(card);
   updateTaskCount();
+}
+
+/* 语言切换后刷新已渲染的动态文案（不重建任务、不丢状态） */
+function refreshDynamicLabels() {
+  if (state.entries.length) {
+    const first = state.entries[0];
+    const folder = first.rel.includes('/') ? first.rel.split('/')[0] : null;
+    $('selectedCount').textContent = folder
+      ? t('ui.files.folder', { folder, count: state.entries.length })
+      : t('ui.files.count', { count: state.entries.length });
+  }
+  document.querySelectorAll('#targetChips .chip[data-target]').forEach(chip => {
+    const target = chip.dataset.target;
+    let label = targetLabel(target);
+    if (target === state.sourceExt && !window.OmniI18n?.has?.(`ui.target.${target}`)) {
+      const suffix = IMAGE_TARGETS.includes(target)
+        ? t('ui.targets.reencode.image')
+        : t('ui.targets.reencode.media');
+      label = String(target).toUpperCase() + suffix;
+    }
+    chip.textContent = label;
+  });
+  document.querySelectorAll('.task-arrow[data-job-target]').forEach(el => {
+    el.textContent = `→ ${targetLabel(el.dataset.jobTarget)}`;
+  });
+  if (!state.targets.length && state.reason) renderTargets();
+  refreshSettingsLabels();
+}
+
+function refreshSettingsLabels() {
+  const s = state.settings;
+  if (!s) return;
+  $('outputHint').textContent = `${t('settings.outputHint')}${s.default_output_dir}`;
+  $('limitHint').textContent = t('settings.limitValue', { mb: s.limits.max_upload_mb });
+  $('updateVersion').textContent = t('settings.updateCurrentValue', { version: s.version || '—' });
+  $('allowUnsignedHint').textContent = s.allow_unsigned_updates
+    ? t('settings.allowUnsignedOn')
+    : t('settings.allowUnsignedHint');
+  if (!s.update_configured) $('updateHint').textContent = t('settings.updateNotConfigured');
+  renderEngines(s.engines || []);
 }
 
 /* 更新进度条宽度与状态文字（status: pending / running） */
@@ -877,10 +863,11 @@ function renderEngines(engines) {
     if (busy) stateText = `${e.progress || 0}%`;
     else if (failed) stateText = t('settings.installFailed');
     const detail = busy || failed ? (e.message || '') : (e.path || e.message || '—');
+    const displayName = t(`engine.name.${e.id}`, null, e.name);
     const dotClass = e.ready ? 'teal' : (busy ? 'amber' : (e.optional ? 'amber' : 'red'));
     row.innerHTML = `
       <span class="dot ${dotClass}"></span>
-      <span class="engine-name">${escapeHtml(e.name)}</span>
+      <span class="engine-name">${escapeHtml(displayName)}</span>
       <span class="engine-state">${escapeHtml(stateText)}</span>
       <span class="engine-path" title="${escapeHtml(detail)}">${escapeHtml(detail)}</span>
     `;
@@ -936,9 +923,12 @@ async function loadSettings() {
     const s = state.settings;
     $('outputDir').value = s.output_dir || '';
     $('outputHint').textContent = `${t('settings.outputHint')}${s.default_output_dir}`;
-    $('languageSelect').value = s.language || 'zh';
-    $('limitHint').textContent = `${t('settings.limit')}：${s.limits.max_upload_mb} MB`;
-    $('updateVersion').textContent = `${t('settings.updateCurrent')}：${s.version || '—'}`;
+    const activeLanguage = window.OmniI18n?.auto
+      ? 'auto'
+      : (window.OmniI18n?.code || s.language || s.default_language || 'zh-CN');
+    $('languageSelect').value = activeLanguage;
+    $('limitHint').textContent = t('settings.limitValue', { mb: s.limits.max_upload_mb });
+    $('updateVersion').textContent = t('settings.updateCurrentValue', { version: s.version || '—' });
     $('allowUnsigned').checked = !!s.allow_unsigned_updates;
     $('allowUnsignedHint').textContent = s.allow_unsigned_updates
       ? t('settings.allowUnsignedOn')
@@ -1156,26 +1146,7 @@ $('saveOutputBtn').addEventListener('click', async () => {
   }
 });
 
-$('languageSelect').addEventListener('change', async (e) => {
-  const lang = e.target.value;
-  try { localStorage.setItem('omniform.lang', lang); } catch (err) { /* 忽略隐私模式 */ }
-  await fetch('/api/settings', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ language: lang }),
-  }).catch(() => {});
-  location.reload();
-});
-
-$('langBtn').addEventListener('click', () => {
-  const next = state.lang === 'en' ? 'zh' : 'en';
-  try { localStorage.setItem('omniform.lang', next); } catch (err) { /* 忽略 */ }
-  fetch('/api/settings', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ language: next }),
-  }).catch(() => {}).finally(() => location.reload());
-});
+/* 语言切换由 i18n.js 统一处理（菜单 / 设置页共用同一套逻辑） */
 
 /* ---------- 快捷卡 ---------- */
 document.querySelectorAll('.quick-card').forEach(card => {
@@ -1188,12 +1159,22 @@ document.querySelectorAll('.quick-card').forEach(card => {
 });
 
 /* ---------- 启动 ---------- */
-if (window.applyI18n) window.applyI18n();
-fetch('/api/settings').then(r => r.json()).then((s) => {
-  state.settings = s;
-  const required = (s.engines || []).filter(e => !e.optional);
-  const allReady = required.every(e => e.ready);
-  $('engineText').textContent = allReady ? t('engine.ready') : t('engine.partial');
-  $('engineText').dataset.i18n = allReady ? 'engine.ready' : 'engine.partial';
-  $('engineDot').className = `dot ${allReady ? 'teal' : 'amber'}`;
-}).catch(() => {});
+(async function boot() {
+  try { await window.i18nReady; } catch (err) { /* 语言包失败也继续启动 */ }
+  state.lang = (window.OmniI18n && window.OmniI18n.code) || window.OMNI_LANG || 'zh-CN';
+  try {
+    const res = await fetch('/api/settings');
+    const s = await res.json();
+    state.settings = s;
+    const required = (s.engines || []).filter(e => !e.optional);
+    const allReady = required.every(e => e.ready);
+    $('engineText').textContent = allReady ? t('engine.ready') : t('engine.partial');
+    $('engineText').dataset.i18n = allReady ? 'engine.ready' : 'engine.partial';
+    $('engineDot').className = `dot ${allReady ? 'teal' : 'amber'}`;
+  } catch (err) { /* 静态打开时没有本地服务 */ }
+})();
+
+document.addEventListener('omniform:languagechange', (event) => {
+  state.lang = event.detail.code;
+  refreshDynamicLabels();
+});

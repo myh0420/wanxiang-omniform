@@ -1,341 +1,402 @@
-/* 轻量中英词条：只覆盖界面固定文案，业务错误信息仍由后端给出中文原文。 */
+/* 运行时语言包：内置/外部 JSON 词条，支持无刷新切换与回退。 */
 (function () {
-  const DICT = {
-    zh: {
-      'nav.home': '主页',      'nav.presets': '格式预设',
-      'nav.history': '转换历史',
-      'nav.settings': '设置',
-      'foot.local': '本地运行 · 不上传',
-      'cat.image': '图片',
-      'cat.document': '文档',
-      'cat.media': '音视频',
-      'cat.data': '数据',
-      'cat.archive': '压缩',
-      'desc.image': 'JPG · PNG · WebP',
-      'desc.document': 'PDF · Word · MD',
-      'desc.media': 'MP4 · MP3 · FLAC',
-      'desc.data': 'CSV · Excel · JSON',
-      'desc.archive': 'ZIP · 7z · TAR',
-      'opt.compat': '通用兼容（H.264 + AAC）',
-      'opt.compact': '高清省空间（H.265 + AAC）',
-      'opt.web': '网页优先（VP9 + Opus）',
-      'opt.fastcopy': '极速换容器（不重编码）',
-      'common.comma': '、',
-      'title.home': '主页',
-      'title.presets': '格式预设',
-      'title.history': '转换历史',
-      'title.settings': '设置',
-      'sub.home': '拖入文件，选好格式，完成。',
-      'sub.presets': '把常用的目标格式与参数存成预设，下次一键套用。',
-      'sub.history': '最近完成与失败的转换，可直接下载产物。',
-      'sub.settings': '输出目录、界面语言与外部引擎状态。',
-      'engine.ready': '引擎就绪',
-      'engine.partial': '引擎部分缺失',
-      'drop.title': '把文件或文件夹拖到这里',
-      'drop.sub': '或',
-      'btn.browse': '点击选择文件',
-      'btn.folder': '选择文件夹',
-      'btn.clear': '清空',
-      'btn.start': '开始转换',
-      'btn.converting': '转换中…',
-      'label.target': '转换为',
-      'label.quality': '质量',
-      'label.profile': '编码预设',
-  'label.loudnorm': '音量标准化（-16 LUFS）',
-  'label.fade': '淡入淡出',
-  'placeholder.fade': '首尾各几秒，如 1.5',
-  'label.gain': '音量增益（dB）',
-  'placeholder.gain': '整体加减音量，如 3 或 -6',
-  'label.limit': '峰值限制（dB）',
-  'placeholder.limit': '上限，如 -1，防止削波',
-  'label.trim': '截取片段',
-  'label.frameAt': '抽帧时间',
-  'placeholder.frameAt': '秒数或 HH:MM:SS，默认 0',
-  'label.frameCount': '帧数量',
-  'placeholder.frameCount': '默认 12',
-  'label.frameColumns': '每行帧数',
-  'placeholder.frameColumns': '默认 4',
-  'label.subtitle': '字幕烧录',
-  'label.dbTable': '数据表',
-  'placeholder.dbTable': '留空使用第一张表，可填表名',
-  'hint.trim': '留空为整段',
-  'label.maxEdge': '长边像素',
-  'label.pages': '页码范围',
-  'label.pages.delete': '要删除的页码',
-  'label.pages.reorder': '新页序',
-  'placeholder.pages.delete': '如 2,5-7',
-  'placeholder.pages.reorder': '如 3,1,2（须包含全部页）',
-  'label.rotate': '旋转角度',
-  'label.crop': '裁剪边距（毫米）',
-  'label.watermark': '水印文字',
-  'label.form': '表单字段',
-  'label.flatten': '填写后压平表单',
-  'label.insertAt': '插入位置',
-  'placeholder.insertAt': '0 为最前，N 为第 N 页后；留空追加',
-  'placeholder.crop': '如 10 或 10,5,10,5（上右下左）',
-  'placeholder.watermark': '如 内部资料 禁止外传',
-  'placeholder.form': '每行一个：字段名=值',
-  'label.volumeSize': '每卷大小（MB）',
-  'placeholder.volumeSize': '默认 100，如 100',
-  'placeholder.pages': '如 1-3,5',
-  'placeholder.maxEdge': '留空保持原尺寸',
-      'label.password': '密码（可选）',
-      'placeholder.password': 'ZIP/7Z 加解密或 PDF 解密时填写，留空表示不加密',
-      'section.quick': '快捷转换',
-      'task.title': '任务队列',
-      'task.empty': '还没有任务',
-      'task.emptySub': '转换后会出现在这里',
-      'task.done': '完成',
-      'task.failed': '失败',
-      'task.canceled': '已取消',
-      'task.cancel': '取消任务',
-      'task.retry': '重试',
-      'task.pending': '排队中',
-      'task.running': '进行中',
-      'task.retrying': '自动重试中',
-      'task.download': '下载',
-      'task.outDir': '输出文件夹',
-      'presets.new': '新建预设',
-      'presets.name': '预设名称，如「网页配图」',
-      'presets.target': '目标格式，如 webp / mp4 / xlsx',
-      'presets.save': '保存预设',
-      'presets.empty': '还没有预设。',
-      'presets.apply': '套用',
-      'presets.delete': '删除',
-      'presets.saved': '已保存',
-      'presets.applied': '已切换到主页，选择目标格式即可看到效果。',
-      'history.title': '转换历史',
-      'history.empty': '还没有已结束的任务。',
-      'history.source': '源文件',
-      'history.target': '目标',
-      'history.status': '状态',
-      'history.time': '时间',
-      'history.action': '产物',
-      'history.retrySubmitted': '已提交重试',
-      'settings.output': '输出目录',
-      'settings.outputHint': '留空则使用默认目录：',
-      'settings.save': '保存',
-      'settings.saved': '已保存',
-      'settings.language': '界面语言',
-      'settings.update': '软件更新',
-      'settings.updateCurrent': '当前版本',
-      'settings.updateCheck': '检查更新',
-      'settings.updateChecking': '正在检查…',
-      'settings.updateLatest': '当前已是最新版本。',
-      'settings.updateAvailable': '发现新版本',
-      'settings.updateNotConfigured': '未配置更新源（update_manifest_url）。',
-      'settings.updateDownload': '下载安装包',
-      'settings.updateDownloading': '正在下载并校验…',
-      'settings.updateDownloaded': '安装包已下载并校验，点击保存：',
-      'settings.updateInstall': '安装并重启',
-      'settings.updateInstalling': '正在退出并安装…',
-      'settings.updateInstallConfirm': '将退出当前程序，静默安装 {version} 并重启。继续？',
-      'settings.updateRestarting': '安装器已接手，程序即将退出并重启。',
-      'settings.updateInstallBlocked': '自动安装被拒绝',
-      'settings.updatePortable': '便携版或源码运行不支持自动安装，请手动运行安装包。',
-      'settings.updateError': '检查更新失败',
-      'settings.updateRollback': '回滚上一版',
-      'settings.updateRollbackConfirm': '将退出当前程序，静默安装上一版 {version} 并重启。继续？',
-      'settings.updateLastFailed': '上次自动更新失败：{msg}',
-      'settings.updateLastInstalled': '已更新到 {version}',
-      'settings.allowUnsigned': '允许安装未签名版本（Beta）',
-      'settings.allowUnsignedHint': '仅使用清单签名和 SHA-256 校验；Windows 无法验证发布者，请只在你信任发布来源时开启。',
-      'settings.allowUnsignedConfirm': '开启后，未签名安装包也会被自动安装。Windows 无法验证发布者，确定继续？',
-      'settings.allowUnsignedOn': '未签名通道已开启；仅建议用于测试或自托管发布。',
-      'settings.engines': '引擎状态',
-      'settings.ready': '就位',
-      'settings.missing': '缺失',
-      'settings.optional': '未装（可选）',
-      'settings.install': '下载安装',
-      'settings.installing': '安装中…',
-      'settings.installFailed': '安装失败',
-      'settings.installHint': 'LibreOffice 约 359MB，按需下载并校验 SHA-256。',
-      'settings.limit': '单次上传上限',
-      'common.refresh': '刷新',
-      'common.delete': '删除',
-      'common.loading': '加载中…',
-      'common.error': '出错了',
-    },
-    en: {
-      'nav.home': 'Home',
-      'nav.presets': 'Presets',
-      'nav.history': 'History',
-      'nav.settings': 'Settings',
-      'foot.local': 'Runs locally · nothing uploaded',
-      'cat.image': 'Images',
-      'cat.document': 'Documents',
-      'cat.media': 'Audio & video',
-      'cat.data': 'Data',
-      'cat.archive': 'Archives',
-      'desc.image': 'JPG · PNG · WebP',
-      'desc.document': 'PDF · Word · MD',
-      'desc.media': 'MP4 · MP3 · FLAC',
-      'desc.data': 'CSV · Excel · JSON',
-      'desc.archive': 'ZIP · 7z · TAR',
-      'opt.compat': 'Compatible (H.264 + AAC)',
-      'opt.compact': 'Smaller (H.265 + AAC)',
-      'opt.web': 'Web (VP9 + Opus)',
-      'opt.fastcopy': 'Fast copy (no re-encode)',
-      'common.comma': ', ',
-      'title.home': 'Home',
-      'title.presets': 'Presets',
-      'title.history': 'History',
-      'title.settings': 'Settings',
-      'sub.home': 'Drop files, pick a format, done.',
-      'sub.presets': 'Save target format and options once, reuse them next time.',
-      'sub.history': 'Recent conversions, ready to download.',
-      'sub.settings': 'Output folder, language and external engines.',
-      'engine.ready': 'Engines ready',
-      'engine.partial': 'Some engines missing',
-      'drop.title': 'Drop files or folders here',
-      'drop.sub': 'or',
-      'btn.browse': 'choose files',
-      'btn.folder': 'choose a folder',
-      'btn.clear': 'Clear',
-      'btn.start': 'Start',
-      'btn.converting': 'Converting…',
-      'label.target': 'Convert to',
-      'label.quality': 'Quality',
-      'label.profile': 'Profile',
-  'label.loudnorm': 'Normalize loudness (-16 LUFS)',
-  'label.fade': 'Fade in/out',
-  'placeholder.fade': 'Seconds at each end, e.g. 1.5',
-  'label.gain': 'Volume gain (dB)',
-  'placeholder.gain': 'Boost or cut overall level, e.g. 3 or -6',
-  'label.limit': 'Peak limit (dB)',
-  'placeholder.limit': 'Ceiling, e.g. -1 to prevent clipping',
-  'label.trim': 'Trim clip',
-  'label.frameAt': 'Frame time',
-  'placeholder.frameAt': 'Seconds or HH:MM:SS, default 0',
-  'label.frameCount': 'Frame count',
-  'placeholder.frameCount': 'Default 12',
-  'label.frameColumns': 'Columns',
-  'placeholder.frameColumns': 'Default 4',
-  'label.subtitle': 'Burn subtitles',
-  'label.dbTable': 'Table',
-  'placeholder.dbTable': 'Blank uses the first table; enter a name to choose',
-  'hint.trim': 'Leave empty for whole file',
-  'label.maxEdge': 'Long edge (px)',
-  'label.pages': 'Page range',
-  'label.pages.delete': 'Pages to delete',
-  'label.pages.reorder': 'New page order',
-  'placeholder.pages.delete': 'e.g. 2,5-7',
-  'placeholder.pages.reorder': 'e.g. 3,1,2 (all pages)',
-  'label.rotate': 'Rotate',
-  'label.crop': 'Crop margins (mm)',
-  'label.watermark': 'Watermark text',
-  'label.form': 'Form fields',
-  'label.flatten': 'Flatten after filling',
-  'label.insertAt': 'Insert position',
-  'placeholder.insertAt': '0 = front, N = after page N; empty = append',
-  'placeholder.crop': 'e.g. 10 or 10,5,10,5 (top,right,bottom,left)',
-  'placeholder.watermark': 'e.g. Internal use only',
-  'placeholder.form': 'One per line: field=value',
-  'label.volumeSize': 'Volume size (MB)',
-  'placeholder.volumeSize': 'Default 100, e.g. 100',
-  'placeholder.pages': 'e.g. 1-3,5',
-  'placeholder.maxEdge': 'Leave empty to keep size',
-      'label.password': 'Password (optional)',
-      'placeholder.password': 'For ZIP/7Z or PDF decryption; leave empty for none',
-      'section.quick': 'Quick convert',
-      'task.title': 'Tasks',
-      'task.empty': 'No tasks yet',
-      'task.emptySub': 'Conversions will appear here',
-      'task.done': 'Done',
-      'task.failed': 'Failed',
-      'task.canceled': 'Canceled',
-      'task.cancel': 'Cancel',
-      'task.retry': 'Retry',
-      'task.pending': 'Queued',
-      'task.running': 'Running',
-      'task.retrying': 'Auto-retrying',
-      'task.download': 'Download',
-      'task.outDir': 'Output folder',
-      'presets.new': 'New preset',
-      'presets.name': 'Preset name, e.g. Web images',
-      'presets.target': 'Target format, e.g. webp / mp4 / xlsx',
-      'presets.save': 'Save preset',
-      'presets.empty': 'No presets yet.',
-      'presets.apply': 'Apply',
-      'presets.delete': 'Delete',
-      'presets.saved': 'Saved',
-      'presets.applied': 'Switched to Home. Pick the target format to continue.',
-      'history.title': 'History',
-      'history.empty': 'No finished tasks yet.',
-      'history.source': 'Source',
-      'history.target': 'Target',
-      'history.status': 'Status',
-      'history.time': 'Time',
-      'history.action': 'Output',
-      'history.retrySubmitted': 'Retry submitted',
-      'settings.output': 'Output folder',
-      'settings.outputHint': 'Leave empty to use the default: ',
-      'settings.save': 'Save',
-      'settings.saved': 'Saved',
-      'settings.language': 'Language',
-      'settings.update': 'Software update',
-      'settings.updateCurrent': 'Current version',
-      'settings.updateCheck': 'Check for updates',
-      'settings.updateChecking': 'Checking…',
-      'settings.updateLatest': 'You are on the latest version.',
-      'settings.updateAvailable': 'New version available',
-      'settings.updateNotConfigured': 'No update source configured (update_manifest_url).',
-      'settings.updateDownload': 'Download installer',
-      'settings.updateDownloading': 'Downloading and verifying…',
-      'settings.updateDownloaded': 'Installer verified. Save it here:',
-      'settings.updateInstall': 'Install and restart',
-      'settings.updateInstalling': 'Exiting and installing…',
-      'settings.updateInstallConfirm': 'The app will exit, install {version} silently, and restart. Continue?',
-      'settings.updateRestarting': 'Installer is taking over. The app will exit and restart.',
-      'settings.updateInstallBlocked': 'Automatic install refused',
-      'settings.updatePortable': 'Portable or source runs cannot auto-install; run the installer manually.',
-      'settings.updateError': 'Update check failed',
-      'settings.updateRollback': 'Roll back to previous version',
-      'settings.updateRollbackConfirm': 'The app will exit, install the previous version {version} silently, and restart. Continue?',
-      'settings.updateLastFailed': 'Last automatic update failed: {msg}',
-      'settings.updateLastInstalled': 'Updated to {version}',
-      'settings.allowUnsigned': 'Allow unsigned installers (Beta)',
-      'settings.allowUnsignedHint': 'Only the signed manifest and SHA-256 are checked; Windows cannot verify the publisher. Enable only if you trust the release source.',
-      'settings.allowUnsignedConfirm': 'Unsigned installers will also be installed automatically. Windows cannot verify the publisher. Continue?',
-      'settings.allowUnsignedOn': 'Unsigned channel enabled; intended for testing or self-hosted releases only.',
-      'settings.engines': 'Engines',
-      'settings.ready': 'ready',
-      'settings.missing': 'missing',
-      'settings.optional': 'not installed (optional)',
-      'settings.install': 'Download',
-      'settings.installing': 'Installing…',
-      'settings.installFailed': 'Install failed',
-      'settings.installHint': 'LibreOffice is about 359MB, downloaded on demand and verified with SHA-256.',
-      'settings.limit': 'Max upload size',
-      'common.refresh': 'Refresh',
-      'common.delete': 'Delete',
-      'common.loading': 'Loading…',
-      'common.error': 'Error',
-    },
+  const STORAGE_KEY = 'omniform.locale';
+  const LEGACY_KEY = 'omniform.lang';
+  const DEFAULT_CODE = 'zh-CN';
+  const FALLBACK_CODES = ['en', 'zh-CN'];
+
+  let registry = {
+    default: DEFAULT_CODE,
+    fallback: FALLBACK_CODES,
+    languages: [
+      { code: 'zh-CN', nativeName: '简体中文', englishName: 'Chinese (Simplified)', shortName: '中文', dir: 'ltr' },
+      { code: 'en', nativeName: 'English', englishName: 'English', shortName: 'EN', dir: 'ltr' },
+    ],
+  };
+  let current = DEFAULT_CODE;
+  let dict = {};
+  let fallbackDict = {};
+  let autoMode = false;
+  const aliasMap = new Map();
+
+  const $ = (id) => document.getElementById(id);
+  const readStorage = (key) => {
+    try { return localStorage.getItem(key); } catch (err) { return null; }
+  };
+  const writeStorage = (key, value) => {
+    try { localStorage.setItem(key, value); } catch (err) { /* 隐私模式忽略 */ }
   };
 
-  const saved = (() => {
-    try { return localStorage.getItem('omniform.lang'); } catch (e) { return null; }
-  })();
-  const lang = saved === 'en' ? 'en' : 'zh';
-  window.OMNI_LANG = lang;
-  window.t = (key) => (DICT[lang] && DICT[lang][key]) || (DICT.zh[key] || key);
-  window.OMNI_DICT = DICT;
+  function normalize(raw, allowAuto) {
+    if (typeof raw !== 'string') return null;
+    const value = raw.trim().replace(/_/g, '-');
+    if (!value || value.length > 35) return null;
+    if (value.toLowerCase() === 'auto') return allowAuto ? 'auto' : registry.default;
+    const direct = aliasMap.get(value.toLowerCase());
+    if (direct) return direct;
+    const base = value.split('-')[0].toLowerCase();
+    for (const [alias, code] of aliasMap.entries()) {
+      if (alias.split('-')[0] === base) return code;
+    }
+    return null;
+  }
 
-  window.applyI18n = function applyI18n() {
-    document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+  function rebuildAliases() {
+    aliasMap.clear();
+    for (const info of registry.languages || []) {
+      aliasMap.set(String(info.code).toLowerCase(), info.code);
+      for (const alias of info.aliases || []) {
+        aliasMap.set(String(alias).toLowerCase(), info.code);
+      }
+    }
+  }
+
+  function languageInfo(code) {
+    return (registry.languages || []).find((item) => item.code === code) || null;
+  }
+
+  function resolveAuto() {
+    const preferred = [].concat(navigator.languages || [], navigator.language || []);
+    for (const item of preferred) {
+      const code = normalize(item, false);
+      if (code) return code;
+    }
+    return normalize(registry.default, false) || DEFAULT_CODE;
+  }
+
+  function settingsLanguage(settings) {
+    if (!settings) return null;
+    const raw = settings.language;
+    if (String(raw || '').toLowerCase() === 'auto') return 'auto';
+    return normalize(raw, false);
+  }
+
+  async function fetchJson(url, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs || 4000);
+    try {
+      const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await response.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function loadRegistry() {
+    try {
+      const data = await fetchJson('/api/locales', 3000);
+      if (data && Array.isArray(data.languages) && data.languages.length) {
+        registry = data;
+      }
+    } catch (err) { /* 静态打开或服务未就绪时使用内置默认 */ }
+    rebuildAliases();
+  }
+
+  function format(template, params) {
+    if (!params) return template;
+    return String(template).replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name) => {
+      if (Object.prototype.hasOwnProperty.call(params, name)) return String(params[name]);
+      return match;
+    });
+  }
+
+  async function loadDict(code) {
+    try {
+      const data = await fetchJson(`/locales/${encodeURIComponent(code)}/ui.json`, 4000);
+      return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  async function loadFallbackDict(currentCode) {
+    const codes = [...new Set([...(registry.fallback || []), registry.default])]
+      .filter((code) => code && code !== currentCode);
+    const dicts = await Promise.all(codes.map(loadDict));
+    const merged = {};
+    // 后面的优先级更高：fallback 数组靠前的语言先合并，默认语言最后兜底。
+    for (let i = dicts.length - 1; i >= 0; i -= 1) Object.assign(merged, dicts[i]);
+    return merged;
+  }
+
+  function pluralKey(key, params) {
+    if (!params || !Object.prototype.hasOwnProperty.call(params, 'count')) return null;
+    const count = Number(params.count);
+    if (!Number.isFinite(count)) return null;
+    let category = 'other';
+    try {
+      if (window.Intl && Intl.PluralRules) {
+        category = new Intl.PluralRules(current).select(count);
+      } else if (count === 1) {
+        category = 'one';
+      }
+    } catch (err) {
+      category = count === 1 ? 'one' : 'other';
+    }
+    return `${key}.${category}`;
+  }
+
+  function t(key, params, fallback) {
+    if (!key) return fallback || '';
+    const plural = pluralKey(key, params);
+    const candidates = [];
+    if (plural) candidates.push(plural, `${key}.other`);
+    candidates.push(key);
+    for (const candidate of candidates) {
+      if (Object.prototype.hasOwnProperty.call(dict, candidate)) {
+        return format(dict[candidate], params);
+      }
+      if (Object.prototype.hasOwnProperty.call(fallbackDict, candidate)) {
+        return format(fallbackDict[candidate], params);
+      }
+    }
+    return fallback !== undefined ? fallback : key;
+  }
+
+  function hasKey(key) {
+    return Object.prototype.hasOwnProperty.call(dict, key)
+      || Object.prototype.hasOwnProperty.call(fallbackDict, key);
+  }
+
+  function applyAttributes() {
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const key = el.dataset.i18n;
-      if (key) el.textContent = window.t(key);
+      if (key) el.textContent = t(key);
     });
     document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
-      el.placeholder = window.t(el.dataset.i18nPlaceholder);
+      el.placeholder = t(el.dataset.i18nPlaceholder);
     });
-    const startBtn = document.getElementById('startBtn');
-    if (startBtn && !startBtn.disabled) {
-      startBtn.innerHTML = `${window.t('btn.start')} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>`;
+    document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+      el.title = t(el.dataset.i18nTitle);
+    });
+    document.querySelectorAll('[data-i18n-aria-label]').forEach((el) => {
+      el.setAttribute('aria-label', t(el.dataset.i18nAriaLabel));
+    });
+  }
+
+  function applyI18n() {
+    const info = languageInfo(current);
+    document.documentElement.lang = current;
+    document.documentElement.dir = (info && info.dir) || 'ltr';
+    document.title = t('meta.title', null, document.title);
+    applyAttributes();
+
+    const langBtn = $('langBtn');
+    if (langBtn) {
+      langBtn.textContent = (info && info.shortName) || current.toUpperCase();
+      langBtn.title = t('ui.language.switch');
+      langBtn.setAttribute('aria-label', t('ui.language.switch'));
     }
-    const langBtn = document.getElementById('langBtn');
-    if (langBtn) langBtn.textContent = lang === 'en' ? '中文' : 'EN';
+    updateMenuState();
+    updateSelectState();
+    document.documentElement.classList.remove('i18n-loading');
+  }
+
+  function menuItem(code, label, active) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'lang-item' + (active ? ' active' : '');
+    button.dataset.code = code;
+    button.setAttribute('role', 'menuitem');
+    button.textContent = label;
+    button.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      closeMenu();
+      await setLanguage(code);
+    });
+    return button;
+  }
+
+  function buildMenu() {
+    const menu = $('langMenu');
+    if (!menu) return;
+    menu.innerHTML = '';
+    menu.appendChild(menuItem('auto', t('ui.language.followSystem'), autoMode));
+    for (const info of registry.languages || []) {
+      const suffix = info.status && info.status !== 'stable' ? ` (${info.status})` : '';
+      menu.appendChild(menuItem(info.code, `${info.nativeName}${suffix}`, !autoMode && info.code === current));
+    }
+  }
+
+  function updateMenuState() {
+    const menu = $('langMenu');
+    if (!menu) return;
+    if (!menu.childElementCount) buildMenu();
+    menu.querySelectorAll('.lang-item').forEach((item) => {
+      const code = item.dataset.code;
+      const active = code === 'auto' ? autoMode : (!autoMode && code === current);
+      item.classList.toggle('active', active);
+      item.setAttribute('aria-current', active ? 'true' : 'false');
+    });
+  }
+
+  function buildSelect() {
+    const select = $('languageSelect');
+    if (!select) return;
+    select.innerHTML = '';
+    const auto = document.createElement('option');
+    auto.value = 'auto';
+    auto.textContent = t('ui.language.followSystem');
+    select.appendChild(auto);
+    for (const info of registry.languages || []) {
+      const option = document.createElement('option');
+      option.value = info.code;
+      option.textContent = info.nativeName;
+      select.appendChild(option);
+    }
+  }
+
+  function updateSelectState() {
+    const select = $('languageSelect');
+    if (!select) return;
+    if (!select.options.length) buildSelect();
+    select.value = autoMode ? 'auto' : current;
+  }
+
+  function openMenu() {
+    const menu = $('langMenu');
+    const button = $('langBtn');
+    if (!menu || !button) return;
+    updateMenuState();
+    menu.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeMenu() {
+    const menu = $('langMenu');
+    const button = $('langBtn');
+    if (menu) menu.hidden = true;
+    if (button) button.setAttribute('aria-expanded', 'false');
+  }
+
+  function bindMenu() {
+    const button = $('langBtn');
+    if (!button) return;
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const menu = $('langMenu');
+      if (menu && menu.hidden) openMenu();
+      else closeMenu();
+    });
+    document.addEventListener('click', (event) => {
+      const wrap = $('langWrap');
+      if (wrap && !wrap.contains(event.target)) closeMenu();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeMenu();
+    });
+    const select = $('languageSelect');
+    if (select) {
+      select.addEventListener('change', async (event) => {
+        await setLanguage(event.target.value);
+      });
+    }
+  }
+
+  async function persistLanguage(code) {
+    writeStorage(STORAGE_KEY, code);
+    try { localStorage.removeItem(LEGACY_KEY); } catch (err) { /* 忽略 */ }
+    // 手动切换后去掉一次性 ?lang=，避免刷新时 URL 又覆盖用户选择。
+    try {
+      const url = new URL(location.href);
+      if (url.searchParams.has('lang')) {
+        url.searchParams.delete('lang');
+        history.replaceState(null, '', url);
+      }
+    } catch (err) { /* 静态文件协议下忽略 */ }
+    try {
+      await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ language: code }),
+      });
+    } catch (err) { /* 纯静态运行没有接口，保留 localStorage */ }
+  }
+
+  async function setLanguage(code, options) {
+    const opts = options || {};
+    const requested = String(code || '').toLowerCase() === 'auto' ? 'auto' : normalize(code, false);
+    if (!requested) return false;
+    autoMode = requested === 'auto';
+    const target = autoMode ? resolveAuto() : requested;
+    const [nextDict, nextFallback] = await Promise.all([
+      loadDict(target),
+      loadFallbackDict(target),
+    ]);
+    current = target;
+    dict = nextDict;
+    fallbackDict = nextFallback;
+    window.OMNI_LANG = current;
+    window.OMNI_DICT = { [current]: dict };
+    if (opts.persist !== false) await persistLanguage(autoMode ? 'auto' : current);
+    applyI18n();
+    document.dispatchEvent(new CustomEvent('omniform:languagechange', {
+      detail: { code: current, auto: autoMode },
+    }));
+    return true;
+  }
+
+  async function init() {
+    document.documentElement.classList.add('i18n-loading');
+    await loadRegistry();
+
+    let settings = null;
+    try {
+      settings = await fetchJson('/api/settings', 3000);
+    } catch (err) { /* 静态运行时没有设置接口 */ }
+
+    const urlLang = new URLSearchParams(location.search).get('lang');
+    const stored = readStorage(STORAGE_KEY);
+    const legacy = readStorage(LEGACY_KEY);
+    const raw = urlLang || stored || legacy || settingsLanguage(settings);
+    autoMode = String(raw || '').toLowerCase() === 'auto';
+    const target = autoMode ? resolveAuto() : (normalize(raw, false) || resolveAuto());
+    const [nextDict, nextFallback] = await Promise.all([
+      loadDict(target),
+      loadFallbackDict(target),
+    ]);
+    current = target;
+    dict = nextDict;
+    fallbackDict = nextFallback;
+    window.OMNI_LANG = current;
+    window.OMNI_DICT = { [current]: dict };
+    // 旧版只有 omniform.lang；首次启动时迁移到新 key，后续不再读旧值。
+    if (!stored && legacy) {
+      writeStorage(STORAGE_KEY, String(legacy).toLowerCase() === 'auto'
+        ? 'auto' : (normalize(legacy, false) || current));
+      try { localStorage.removeItem(LEGACY_KEY); } catch (err) { /* 忽略 */ }
+    }
+
+    buildMenu();
+    buildSelect();
+    bindMenu();
+    applyI18n();
+    // 页面初始 HTML 仍是中文；语言包失败时也要解除隐藏，不能留下空白页。
+    setTimeout(() => document.documentElement.classList.remove('i18n-loading'), 1200);
+    return { code: current, auto: autoMode, registry };
+  }
+
+  // 兼容旧调用点：window.t(key)
+  window.t = t;
+  window.applyI18n = applyI18n;
+  window.OMNI_LANG = current;
+  window.OmniI18n = {
+    init,
+    setLanguage,
+    t,
+    applyI18n,
+    normalize,
+    resolveAuto,
+    has: hasKey,
+    get code() { return current; },
+    get auto() { return autoMode; },
+    get registry() { return registry; },
+    get languages() { return registry.languages || []; },
   };
+  window.i18nReady = init().catch((err) => {
+    // 任何语言包异常都不能让页面停留在 visibility:hidden。
+    document.documentElement.classList.remove('i18n-loading');
+    return { code: current, auto: autoMode, registry, error: String(err) };
+  });
 })();

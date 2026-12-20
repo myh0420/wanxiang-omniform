@@ -50,6 +50,7 @@ SUITES = [
     "test_svg.py",
     "test_rar_password.py",
     "test_web_async.py",
+    "test_i18n.py",
 ]
 
 

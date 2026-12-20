@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="i18n-loading">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>万象 OmniForm · 万般格式，一键万象</title>
+  <noscript><style>html.i18n-loading body { visibility: visible; }</style></noscript>
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -41,7 +42,12 @@
       </nav>
       <div class="sidebar-foot">
         <span class="dot teal"></span><span data-i18n="foot.local">本地运行 · 不上传</span>
-        <button class="link-btn lang-btn" id="langBtn" type="button">EN</button>
+        <div class="lang-wrap" id="langWrap">
+          <button class="link-btn lang-btn" id="langBtn" type="button"
+                  aria-haspopup="menu" aria-expanded="false"
+                  data-i18n-aria-label="ui.language.switch">中文</button>
+          <div class="lang-menu" id="langMenu" role="menu" hidden></div>
+        </div>
       </div>
     </aside>
 
@@ -184,7 +190,7 @@
               <input type="number" id="volumeSize" class="text-input" min="1" max="4096" step="1" data-i18n-placeholder="placeholder.volumeSize" placeholder="默认 100">
             </div>
             <button class="primary-btn" id="startBtn">
-              开始转换
+              <span id="startLabel" data-i18n="btn.start">开始转换</span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
             </button>
           </div>
@@ -235,16 +241,13 @@
         <section class="panel">
           <h2 class="panel-title" data-i18n="settings.output">输出目录</h2>
           <div class="form-grid two">
-            <input id="outputDir" class="text-input" placeholder="例如 D:\output">
+            <input id="outputDir" class="text-input" data-i18n-placeholder="placeholder.output" placeholder="例如 D:\output">
             <button class="primary-btn" id="saveOutputBtn" data-i18n="settings.save">保存</button>
           </div>
           <p class="hint" id="outputHint"></p>
 
           <h2 class="panel-title" data-i18n="settings.language">界面语言</h2>
-          <select id="languageSelect" class="select-input narrow">
-            <option value="zh">中文</option>
-            <option value="en">English</option>
-          </select>
+          <select id="languageSelect" class="select-input narrow"></select>
 
           <h2 class="panel-title" data-i18n="settings.update">软件更新</h2>
           <div class="form-grid two">

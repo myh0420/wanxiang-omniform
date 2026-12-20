@@ -32,6 +32,7 @@ a = Analysis(
     pathex=[str(ROOT / "src")],
     binaries=collect_dynamic_libs("pillow_heif"),
     datas=[(str(ROOT / "web"), "web"),
+           (str(ROOT / "locales"), "locales"),
            (str(ROOT / "src" / "resources"), "resources")],
     hiddenimports=[
         *PLATFORM_HIDDEN,
@@ -90,6 +91,7 @@ a_cli = Analysis(
     pathex=[str(ROOT / "src")],
     binaries=[],
     datas=[(str(ROOT / "web"), "web"),
+           (str(ROOT / "locales"), "locales"),
            (str(ROOT / "src" / "resources"), "resources")],
     hiddenimports=[
         "pillow_heif",

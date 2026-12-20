@@ -1,0 +1,6 @@
+{
+  "common.canceled": "Canceled",
+  "http.cross_origin": "Cross-origin request rejected",
+  "http.unknown_route": "Unknown API route",
+  "http.unknown_job": "Task not found or already cleaned up"
+}

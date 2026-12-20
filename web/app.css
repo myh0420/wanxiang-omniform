@@ -284,6 +284,27 @@ body {
   color: var(--teal-600);
 }
 
+/* 语言菜单：支持两种以上语言时不占主界面空间 */
+.lang-wrap { position: relative; margin-left: auto; }
+.lang-wrap .lang-btn { margin-left: 0; }
+.lang-menu {
+  position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 30;
+  min-width: 170px; padding: 6px; border: 0.5px solid var(--line);
+  border-radius: var(--radius-sm); background: var(--surface);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+}
+.lang-item {
+  display: block; width: 100%; padding: 8px 10px; border: none;
+  border-radius: 6px; background: transparent; color: var(--ink-2);
+  font-family: inherit; font-size: 12px; text-align: start; cursor: pointer;
+}
+.lang-item:hover, .lang-item:focus-visible { background: var(--surface-2, #f4f6f5); outline: none; }
+.lang-item.active { color: var(--teal-600); font-weight: 600; }
+.lang-item.active::after { content: ' ✓'; }
+
+/* 语言包加载完成前不闪中文；无脚本时由 noscript 覆盖 */
+html.i18n-loading body { visibility: hidden; }
+
 @media (max-width: 900px) {
   .form-grid { grid-template-columns: 1fr; }
   .preset-row, .history-row, .engine-row { grid-template-columns: 1fr; }

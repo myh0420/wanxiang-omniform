@@ -829,7 +829,26 @@ check("引擎安装状态接口可查询",
                                          "downloading", "verifying", "extracting"),
       str(install_state)[:200])
 code, updated = post_json_body("/api/settings", {"language": "zh"})
-check("设置可写回语言", code == 200 and updated.get("language") == "zh", str(updated)[:120])
+check("设置可写回语言并按别名归一化",
+      code == 200 and updated.get("language") == "zh-CN", str(updated)[:120])
+code, invalid = post_json_body("/api/settings", {"language": "fr-CA"})
+check("未注册语言被拒绝", code == 400, str(invalid)[:120])
+code, auto = post_json_body("/api/settings", {"language": "auto"})
+check("auto 可作为语言设置保存", code == 200 and auto.get("language") == "auto",
+      str(auto)[:120])
+post_json_body("/api/settings", {"language": "zh-CN"})
+code, locales = get_json("/api/locales")
+check("语言注册表接口可用",
+      code == 200 and any(item.get("code") == "zh-CN" for item in locales.get("languages", [])),
+      str(locales)[:200])
+code, ui_body = get_raw("/locales/en/ui.json")
+check("语言包静态路由可读",
+      code == 200 and json.loads(ui_body).get("meta.title"), str(ui_body[:120]))
+code, alias_body = get_raw("/locales/zh/ui.json")
+check("语言别名也能取到语言包",
+      code == 200 and json.loads(alias_body).get("meta.title"), str(alias_body[:120]))
+code, _ = get_raw("/locales/../src/paths.py")
+check("语言包路由不接受路径穿越", code == 404, str(code))
 
 print("\n=== 11. 合并类目标：多图合成 PDF / PDF 合并入口 ===")
 code, data = get_json("/api/targets?ext=png&count=1")

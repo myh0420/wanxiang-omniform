@@ -1,0 +1,6 @@
+{
+  "common.canceled": "已取消",
+  "http.cross_origin": "跨站请求已被拒绝",
+  "http.unknown_route": "未知接口",
+  "http.unknown_job": "任务不存在或已被清理"
+}

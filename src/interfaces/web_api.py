@@ -3,6 +3,9 @@
 API:
   GET  /                         前端页面
   GET  /app.js /app.css          前端资源
+  GET  /api/locales              语言注册表（前端运行时菜单）
+  GET  /locales/<code>/ui.json   语言包词条（只读内置/外部包）
+  GET  /locales/<code>/messages.json  后端错误词条（只读内置/外部包）
   GET  /api/targets?ext=&count=  查询可转目标（来自注册表真实查询）
   POST /api/convert              上传文件并入队，立即返回 job_id（不等转换完成）
   GET  /api/job?id=              查询任务实时状态与进度（前端轮询）
@@ -37,6 +40,7 @@ from bootstrap import ROOT, build_config, build_service  # noqa: E402
 from domain.model import ARCHIVE, MEDIA, Format, Formats  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.engines.manager import EngineManager, JxlManager, PyArrowManager  # noqa: E402
+from infrastructure.locales import LocaleService  # noqa: E402
 from infrastructure.signature import (  # noqa: E402
     SignatureError,
     inspect_signer,
@@ -53,11 +57,12 @@ from infrastructure.updater import (  # noqa: E402
     sha256_file,
     spawn_update_helper,
 )
-from paths import RESOURCE_ROOT  # noqa: E402
+from paths import EXTERNAL_LOCALES_DIR, LOCALES_DIR, RESOURCE_ROOT  # noqa: E402
 from version import __version__  # noqa: E402
 
 WEB_DIR = RESOURCE_ROOT / "web"        # 打包后前端在 _internal/web
 DEFAULT_OUTPUT_DIR = ROOT / "data" / "output"
+LOCALE_SERVICE = LocaleService()
 UPLOAD_ROOT = ROOT / ".runtime" / "temp" / "uploads"
 # 失败任务的上传副本先移到这里，页面刷新后仍可点“重试”；超过 TTL 自动清理
 RETRY_ROOT = ROOT / ".runtime" / "temp" / "retry"
@@ -143,10 +148,15 @@ def settings_view() -> dict:
     cfg = get_config()
     current = output_root()
     previous = find_previous_installer(UPDATE_ROOT, __version__)
+    language = LOCALE_SERVICE.normalize(cfg.get("language"), allow_auto=True)
+    if language is None:
+        language = LOCALE_SERVICE.default
     return {
         "output_dir": str(current),
         "default_output_dir": str(DEFAULT_OUTPUT_DIR),
-        "language": cfg.get("language", "zh"),
+        "language": language,
+        "default_language": LOCALE_SERVICE.default,
+        "available_languages": LOCALE_SERVICE.registry_payload()["languages"],
         "version": __version__,
         "update_configured": bool(manifest_url(cfg)),
         "auto_install_supported": os.name == "nt" and is_installed_build(),
@@ -504,6 +514,23 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         self._send(200, path.read_bytes(), content_type)
 
+    def _serve_locale(self, rel: str) -> None:
+        """只开放已注册语言包的 ui.json / messages.json，不接受任意路径。"""
+        parts = rel.split("/")
+        if len(parts) != 2 or parts[1] not in ("ui.json", "messages.json"):
+            self._json(404, {"error": "not found"})
+            return
+        code = LOCALE_SERVICE.normalize(parts[0])
+        if code is None:
+            self._json(404, {"error": "not found"})
+            return
+        for root in (EXTERNAL_LOCALES_DIR, LOCALES_DIR):
+            path = root / code / parts[1]
+            if path.is_file():
+                self._serve_file(path, "application/json; charset=utf-8")
+                return
+        self._json(404, {"error": "not found"})
+
     def do_GET(self) -> None:
         if not self._same_origin():
             self._json(403, {"error": "cross-origin request rejected"})
@@ -521,6 +548,10 @@ class APIHandler(BaseHTTPRequestHandler):
             self._serve_file(WEB_DIR / "app.js", "application/javascript; charset=utf-8")
         elif route == "/i18n.js":
             self._serve_file(WEB_DIR / "i18n.js", "application/javascript; charset=utf-8")
+        elif route.startswith("/locales/"):
+            self._serve_locale(route.removeprefix("/locales/"))
+        elif route == "/api/locales":
+            self._json(200, LOCALE_SERVICE.registry_payload())
         elif route == "/api/targets":
             self._api_targets(parsed.query)
         elif route == "/api/history":
@@ -692,8 +723,12 @@ class APIHandler(BaseHTTPRequestHandler):
                 self._json(400, {"error": f"输出目录不可写：{exc}"})
                 return
             cfg.set("output_dir", str(applied))
-        lang = str(data.get("language") or "").strip().lower()
-        if lang in ("zh", "en"):
+        if "language" in data:
+            raw_lang = str(data.get("language") or "").strip()
+            lang = LOCALE_SERVICE.normalize(raw_lang, allow_auto=True)
+            if lang is None:
+                self._json(400, {"error": f"不支持的语言：{raw_lang}"})
+                return
             cfg.set("language", lang)
         if "allow_unsigned_updates" in data:
             enabled = data.get("allow_unsigned_updates") is True
