@@ -1,12 +1,16 @@
 """国际化底座验收：语言注册、别名归一化、回退链、内置/外部语言包。"""
 from __future__ import annotations
 
+import base64
+import hashlib
 import io
 import json
 import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +21,21 @@ from infrastructure.locale_packs import (  # noqa: E402
     build_pack,
     install_pack,
     read_pack,
+    uninstall_pack,
     verify_pack,
+)
+from infrastructure.locale_store import (  # noqa: E402
+    LocaleStoreError,
+    catalog_status,
+    check_url,
+    compare_versions,
+    entry_status,
+    generate_keypair,
+    install_entry,
+    load_catalog,
+    sign_data,
+    update_entries,
+    verify_signature,
 )
 from infrastructure.locales import LocaleService  # noqa: E402
 
@@ -241,6 +259,144 @@ with tempfile.TemporaryDirectory() as tmp:
         check("同 code 重复安装默认拒绝覆盖", False, "未报错")
     install_pack(pack, root, force=True)
     check("加 force 后可覆盖安装", True)
+
+if compare_versions("1.0.0", "1.0.0") != 0 or \
+        compare_versions("1.0.1", "1.0.0") <= 0 or \
+        compare_versions("1.0.0-beta", "1.0.0") >= 0:
+    check("SemVer 比较能区分补丁与预发布", False)
+else:
+    check("SemVer 比较能区分补丁与预发布", True)
+
+try:
+    check_url("http://example.com/catalog.json")
+except LocaleStoreError as exc:
+    check("远程目录拒绝明文 HTTP", exc.code == "locale.url_insecure", str(exc))
+else:
+    check("远程目录拒绝明文 HTTP", False)
+
+private, public = generate_keypair()
+trusted = {"test-key": base64.b64decode(public)}
+signature = {"keyId": "test-key", **sign_data(pack, private)}
+try:
+    verify_signature(pack, signature, trusted, required=True)
+    check("Ed25519 分离签名可通过校验", True)
+except LocaleStoreError as exc:
+    check("Ed25519 分离签名可通过校验", False, str(exc))
+
+bad_signature = {"keyId": "test-key", "value":
+                 base64.b64encode(b"\x00" * 64).decode("ascii")}
+try:
+    verify_signature(pack, bad_signature, trusted, required=True)
+except LocaleStoreError as exc:
+    check("篡改签名被拒绝", exc.code == "locale.signature_invalid", str(exc))
+else:
+    check("篡改签名被拒绝", False)
+
+try:
+    verify_signature(pack, signature, {}, required=True)
+except LocaleStoreError as exc:
+    check("未知签名公钥被拒绝",
+          exc.code == "locale.signature_key_unknown", str(exc))
+else:
+    check("未知签名公钥被拒绝", False)
+
+try:
+    verify_signature(pack, None, trusted, required=True)
+except LocaleStoreError as exc:
+    check("强制签名时未签名包被拒绝",
+          exc.code == "locale.signature_required", str(exc))
+else:
+    check("强制签名时未签名包被拒绝", False)
+
+
+class _LocaleHandler(BaseHTTPRequestHandler):
+    payloads: dict[str, bytes] = {}
+
+    def do_GET(self) -> None:
+        data = self.payloads.get(self.path)
+        if data is None:
+            self.send_response(404)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, fmt, *args) -> None:
+        pass
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp) / "remote-locales"
+    digest = hashlib.sha256(pack).hexdigest()
+    catalog = {
+        "schema": 1,
+        "name": "test",
+        "requireSignature": True,
+        "locales": [{
+            "code": "en",
+            "version": "9.9.9",
+            "url": "en.omniform-locale.zip",
+            "sha256": digest,
+            "size": len(pack),
+            "signature": signature,
+        }],
+    }
+    _LocaleHandler.payloads = {
+        "/catalog.json": json.dumps(catalog).encode("utf-8"),
+        "/en.omniform-locale.zip": pack,
+    }
+    catalog_server = ThreadingHTTPServer(("127.0.0.1", 0), _LocaleHandler)
+    port = catalog_server.server_address[1]
+    threading.Thread(target=catalog_server.serve_forever, daemon=True).start()
+    try:
+        loaded = load_catalog(f"http://127.0.0.1:{port}/catalog.json")
+        entry = loaded["locales"][0]
+        check("在线目录相对地址按目录 URL 解析",
+              entry["url"] == f"http://127.0.0.1:{port}/en.omniform-locale.zip",
+              entry["url"])
+        try:
+            install_entry(entry, root, trusted=trusted,
+                          require_signature=True,
+                          builtin_root=ROOT / "locales")
+        except LocaleStoreError as exc:
+            check("内置语言不能被远程包覆盖",
+                  exc.code == "locale.builtin_readonly", str(exc))
+        else:
+            check("内置语言不能被远程包覆盖", False)
+        result = install_entry(entry, root, trusted=trusted,
+                               require_signature=True)
+        installed_service = LocaleService(external_root=root)
+        status = entry_status(entry, installed_service, root,
+                              ROOT / "locales", trusted)
+        check("在线语言包安装并按目录显示状态",
+              result["signed"] and result["key_id"] == "test-key"
+              and status["external"] and status["installed"]
+              and not status["updateAvailable"],
+              str(status))
+        newer = dict(entry)
+        newer["version"] = "10.0.0"
+        check("已安装外部语言包可识别版本更新",
+              len(update_entries({"locales": [newer]}, installed_service,
+                                 root)) == 1)
+        catalog_status({"locales": [newer]}, installed_service, root,
+                       ROOT / "locales", trusted)
+        removed = uninstall_pack("en", root)
+        check("外部语言包可卸载并清理 registry",
+              removed["code"] == "en" and not (root / "en").exists()
+              and json.loads((root / "registry.json").read_text(
+                  encoding="utf-8"))["languages"] == [])
+        try:
+            uninstall_pack("zh-CN", root)
+        except LocalePackError as exc:
+            check("内置语言包不能当作外部包卸载",
+                  "不是已安装" in str(exc), str(exc))
+        else:
+            check("内置语言包不能当作外部包卸载", False)
+    finally:
+        catalog_server.shutdown()
+        catalog_server.server_close()
 
 if FAILED:
     print(f"\n{FAILED} 项失败")

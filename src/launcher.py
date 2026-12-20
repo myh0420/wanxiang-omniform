@@ -38,11 +38,12 @@ def _run_web(args: list[str]) -> None:
 def _run_desktop() -> None:
     import webview
 
-    from interfaces.web_api import create_server
+    from interfaces.web_api import create_server, start_locale_auto_update
 
     server = create_server("127.0.0.1", 0)     # 端口 0：系统分配，避免 8766 被占时静默错配
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    start_locale_auto_update()
     try:
         webview.create_window("万象 OmniForm", f"http://127.0.0.1:{port}",
                               width=1180, height=780, min_size=(900, 600))

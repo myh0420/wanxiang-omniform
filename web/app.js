@@ -956,6 +956,18 @@ async function loadSettings() {
     $('allowUnsignedHint').textContent = s.allow_unsigned_updates
       ? t('settings.allowUnsignedOn')
       : t('settings.allowUnsignedHint');
+    $('localeCatalogUrl').value = s.locale_catalog_url || '';
+    $('localeRequireSignature').checked = !!s.locale_require_signature;
+    $('localeAutoUpdate').checked = !!s.locale_auto_update;
+    $('localeStoreHint').textContent = t('settings.localeTrustedKeys', {
+      count: (s.locale_trusted_keys || []).length,
+    });
+    renderLocalePacks((s.locale_packs || []).map(item => ({
+      ...item,
+      installed: true,
+      canUninstall: !!item.external,
+      updateAvailable: false,
+    })), false);
     if (!s.update_configured) {
       $('updateHint').textContent = t('settings.updateNotConfigured');
     }
@@ -969,6 +981,222 @@ async function loadSettings() {
     $('engineText').textContent = t('common.error');
   }
 }
+
+/* ---------- 语言包 ---------- */
+function localeBadge(text, warn = false) {
+  const badge = document.createElement('span');
+  badge.className = warn ? 'locale-badge warn' : 'locale-badge';
+  badge.textContent = text;
+  return badge;
+}
+
+function renderLocalePacks(items, fromCatalog = true) {
+  const list = $('localePackList');
+  if (!list) return;
+  list.innerHTML = '';
+  if (!items.length) {
+    if (fromCatalog) {
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.textContent = t('settings.localeCatalogEmpty');
+      list.appendChild(p);
+    }
+    return;
+  }
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'locale-row';
+
+    const name = document.createElement('div');
+    name.className = 'engine-name';
+    name.textContent = item.nativeName || item.code;
+    if (item.builtin) name.appendChild(localeBadge(t('settings.localeBuiltin')));
+    if (item.external) name.appendChild(localeBadge(t('settings.localeInstalled')));
+    if (item.updateAvailable) {
+      name.appendChild(localeBadge(t('settings.localeUpdate')));
+    }
+    if (fromCatalog) {
+      if (item.signed && item.keyTrusted) {
+        name.appendChild(localeBadge(t('settings.localeSigned')));
+      } else if (item.signed) {
+        name.appendChild(localeBadge(t('settings.localeKeyUntrusted'), true));
+      } else {
+        name.appendChild(localeBadge(t('settings.localeUnsigned'), true));
+      }
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'locale-meta';
+    const bits = [];
+    if (item.version) bits.push(t('settings.localeVersion', { version: item.version }));
+    if (item.currentVersion && item.currentVersion !== item.version) {
+      bits.push(t('settings.localeCurrent', { version: item.currentVersion }));
+    }
+    meta.textContent = bits.join(' · ');
+
+    const spacer = document.createElement('div');
+    const actions = document.createElement('div');
+
+    if (fromCatalog && (item.updateAvailable || !item.installed)) {
+      const install = document.createElement('button');
+      install.className = 'primary-btn';
+      install.textContent = item.updateAvailable
+        ? t('settings.localeUpdate') : t('settings.localeInstall');
+      install.addEventListener('click', () => installLocalePack(item, install));
+      actions.appendChild(install);
+    }
+    if (item.canUninstall) {
+      const remove = document.createElement('button');
+      remove.className = 'ghost-btn';
+      remove.textContent = t('settings.localeRemove');
+      remove.addEventListener('click', () => removeLocalePack(item, remove));
+      actions.appendChild(remove);
+    }
+    row.append(name, meta, spacer, actions);
+    list.appendChild(row);
+  }
+}
+
+async function loadLocaleCatalog(saveUrl = false) {
+  const hint = $('localeStoreHint');
+  const status = $('localeStoreStatus');
+  const btn = $('localeCatalogBtn');
+  const url = $('localeCatalogUrl').value.trim();
+  if (saveUrl) {
+    btn.disabled = true;
+    btn.textContent = t('settings.localeCatalogChecking');
+    try {
+      const saved = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ locale_catalog_url: url }),
+      });
+      const savedData = await saved.json();
+      if (!saved.ok) throw new Error(savedData.error || t('common.error'));
+    } catch (err) {
+      if (hint) hint.textContent = `${t('settings.localeCatalogError')}：${err.message}`;
+      btn.disabled = false;
+      btn.textContent = t('settings.localeCatalogCheck');
+      return;
+    }
+  }
+  try {
+    const res = await fetch('/api/locales/catalog');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || t('settings.localeCatalogError'));
+    if (hint) {
+      hint.textContent = `${t('settings.localeCatalogMeta', { count: data.locales.length })} · `
+        + t('settings.localeTrustedKeys', { count: (data.trusted_keys || []).length });
+    }
+    if (status) status.textContent = '';
+    $('localeRequireSignature').checked = !!data.require_signature;
+    renderLocalePacks(data.locales || [], true);
+  } catch (err) {
+    if (hint) hint.textContent = `${t('settings.localeCatalogError')}：${err.message}`;
+    renderLocalePacks([], false);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = t('settings.localeCatalogCheck');
+  }
+}
+
+async function installLocalePack(item, btn) {
+  const status = $('localeStoreStatus');
+  btn.disabled = true;
+  btn.textContent = t('settings.localeInstalling');
+  try {
+    const res = await fetch('/api/locales/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: item.code }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || t('common.error'));
+    if (status) {
+      status.textContent = t('settings.localeInstallDone', {
+        name: item.nativeName || item.code,
+      });
+    }
+    setTimeout(() => window.location.reload(), 900);
+  } catch (err) {
+    if (status) status.textContent = t('settings.localeUpdateFailed', { msg: err.message });
+    btn.disabled = false;
+    btn.textContent = item.updateAvailable
+      ? t('settings.localeUpdate') : t('settings.localeInstall');
+  }
+}
+
+async function removeLocalePack(item, btn) {
+  const name = item.nativeName || item.code;
+  if (!window.confirm(t('settings.localeRemoveConfirm', { name }))) return;
+  const status = $('localeStoreStatus');
+  btn.disabled = true;
+  btn.textContent = t('settings.localeRemoving');
+  try {
+    const res = await fetch('/api/locales/uninstall', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: item.code }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || t('common.error'));
+    if (status) status.textContent = t('settings.localeRemoveDone', { name });
+    setTimeout(() => window.location.reload(), 700);
+  } catch (err) {
+    if (status) status.textContent = t('settings.localeUpdateFailed', { msg: err.message });
+    btn.disabled = false;
+    btn.textContent = t('settings.localeRemove');
+  }
+}
+
+async function updateLocalePacks() {
+  const btn = $('localeUpdateBtn');
+  const status = $('localeStoreStatus');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/locales/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dry_run: false }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || t('common.error'));
+    if (status) {
+      status.textContent = data.updated
+        ? t('settings.localeUpdateDone', { count: data.updated })
+        : t('settings.localeNoUpdate');
+    }
+    if (data.updated) setTimeout(() => window.location.reload(), 900);
+  } catch (err) {
+    if (status) status.textContent = t('settings.localeUpdateFailed', { msg: err.message });
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function saveLocaleToggle(patch) {
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || t('common.error'));
+  } catch (err) {
+    $('localeStoreStatus').textContent =
+      t('settings.localeUpdateFailed', { msg: err.message });
+  }
+}
+
+$('localeCatalogBtn').addEventListener('click', () => loadLocaleCatalog(true));
+$('localeUpdateBtn').addEventListener('click', updateLocalePacks);
+$('localeRequireSignature').addEventListener('change', (event) => {
+  saveLocaleToggle({ locale_require_signature: event.target.checked });
+});
+$('localeAutoUpdate').addEventListener('change', (event) => {
+  saveLocaleToggle({ locale_auto_update: event.target.checked });
+});
 
 let updateAction = 'check';
 let updateInfo = null;

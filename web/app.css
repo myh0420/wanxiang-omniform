@@ -271,6 +271,36 @@ body {
 .history-row { grid-template-columns: 1.4fr 1fr 80px auto; }
 .engine-row { grid-template-columns: 12px 120px 95px 1fr auto; }
 
+.locale-list {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.locale-row {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.locale-meta { color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.locale-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--teal-50);
+  color: var(--teal-800);
+  font-size: 11px;
+}
+.locale-badge.warn { background: #fdf2e2; color: #9a5b00; }
+
 .preset-name, .history-main, .engine-name { color: var(--ink); font-weight: 500; }
 .preset-meta, .history-meta, .engine-path { color: var(--ink-3); font-size: 12px; word-break: break-all; }
 .history-status.ok { color: var(--teal-600); }
@@ -307,7 +337,7 @@ html.i18n-loading body { visibility: hidden; }
 
 @media (max-width: 900px) {
   .form-grid { grid-template-columns: 1fr; }
-  .preset-row, .history-row, .engine-row { grid-template-columns: 1fr; }
+  .preset-row, .history-row, .engine-row, .locale-row { grid-template-columns: 1fr; }
 }
 
 /* hidden 属性优先于组件自身的 display，避免质量/预设/密码行在未选目标时露出 */

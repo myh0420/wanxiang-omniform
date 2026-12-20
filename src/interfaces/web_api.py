@@ -25,10 +25,12 @@ API:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -40,7 +42,21 @@ from bootstrap import ROOT, build_config, build_service  # noqa: E402
 from domain.model import ARCHIVE, MEDIA, Format, Formats  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.engines.manager import EngineManager, JxlManager, PyArrowManager  # noqa: E402
-from infrastructure.locales import LocaleService  # noqa: E402
+from infrastructure.locale_packs import (  # noqa: E402
+    LocalePackError,
+    uninstall_pack,
+)
+from infrastructure.locale_store import (  # noqa: E402
+    LocaleStoreError,
+    apply_updates,
+    catalog_status,
+    check_url,
+    install_entry,
+    load_catalog,
+    load_trusted_keys,
+    update_entries,
+)
+from infrastructure.locales import CODE_RE, LocaleService  # noqa: E402
 from infrastructure.signature import (  # noqa: E402
     SignatureError,
     inspect_signer,
@@ -67,7 +83,15 @@ UPLOAD_ROOT = ROOT / ".runtime" / "temp" / "uploads"
 # 失败任务的上传副本先移到这里，页面刷新后仍可点“重试”；超过 TTL 自动清理
 RETRY_ROOT = ROOT / ".runtime" / "temp" / "retry"
 UPDATE_ROOT = ROOT / "data" / "updates"
+LOCALE_UPDATE_STATUS = ROOT / "data" / "locale-update-status.json"
 RETRY_TTL_SECONDS = int(os.environ.get("OMNIFORM_RETRY_TTL", "3600"))
+LOGGER = logging.getLogger(__name__)
+
+# 官方目录为空时也可用；用户可在设置里换任意兼容目录。
+BUILTIN_LOCALE_CATALOG = (
+    "https://raw.githubusercontent.com/myh0420/wanxiang-omniform/"
+    "master/locales/catalog.json"
+)
 
 # 单个请求的上传体积上限（默认 4GB，可用环境变量调整）
 MAX_UPLOAD_MB = int(os.environ.get("OMNIFORM_MAX_UPLOAD_MB", "4096"))
@@ -144,6 +168,142 @@ def engine_status() -> list[dict]:
     ]
 
 
+def locale_catalog_url(cfg: dict | None = None) -> str:
+    cfg = cfg if cfg is not None else get_config()
+    return (str(cfg.get("locale_catalog_url") or "").strip()
+            or BUILTIN_LOCALE_CATALOG)
+
+
+def locale_trusted_keys() -> dict[str, bytes]:
+    return load_trusted_keys(LOCALES_DIR / "trusted_keys.json",
+                             EXTERNAL_LOCALES_DIR / "trusted_keys.json")
+
+
+def locale_require_signature(cfg: dict | None = None) -> bool:
+    cfg = cfg if cfg is not None else get_config()
+    return cfg.get("locale_require_signature") is True
+
+
+def read_locale_update_status() -> dict:
+    try:
+        data = json.loads(LOCALE_UPDATE_STATUS.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_locale_update_status(data: dict) -> None:
+    try:
+        LOCALE_UPDATE_STATUS.parent.mkdir(parents=True, exist_ok=True)
+        tmp = LOCALE_UPDATE_STATUS.with_name(LOCALE_UPDATE_STATUS.name + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2),
+                       encoding="utf-8")
+        os.replace(tmp, LOCALE_UPDATE_STATUS)
+    except OSError as exc:
+        LOGGER.warning("语言包更新状态写入失败：%s", exc)
+
+
+def installed_locale_packs() -> list[dict]:
+    packs = []
+    for info in LOCALE_SERVICE.languages:
+        external = (EXTERNAL_LOCALES_DIR / info.code / "ui.json").is_file()
+        builtin = (LOCALES_DIR / info.code / "ui.json").is_file()
+        packs.append({
+            "code": info.code,
+            "nativeName": info.native_name,
+            "englishName": info.english_name,
+            "version": info.version,
+            "builtin": builtin,
+            "external": external,
+        })
+    return packs
+
+
+def _catalog_for_request() -> dict:
+    url = locale_catalog_url()
+    if not url:
+        raise LocaleStoreError("locale.catalog_unconfigured")
+    return load_catalog(url)
+
+
+def _recover_language_setting() -> None:
+    """卸载当前语言后，把设置回落到默认语言，避免设置页显示不存在的语言。"""
+    cfg = get_config()
+    if cfg.get("language") in (None, "", "auto"):
+        return
+    if LOCALE_SERVICE.normalize(cfg.get("language")) is None:
+        cfg.set("language", LOCALE_SERVICE.default)
+
+
+def run_locale_update(*, dry_run: bool = False) -> dict:
+    """检查并更新所有已安装外部语言包；手动与后台共用。"""
+    catalog = _catalog_for_request()
+    trusted = locale_trusted_keys()
+    require = locale_require_signature() or catalog.get("requireSignature")
+    if dry_run:
+        plans = update_entries(catalog, LOCALE_SERVICE, EXTERNAL_LOCALES_DIR)
+        return {
+            "updated": 0,
+            "failed": 0,
+            "results": [{"code": item["code"], "ok": True,
+                         "version": item["version"], "dryRun": True}
+                        for item in plans],
+        }
+    result = apply_updates(catalog, LOCALE_SERVICE, EXTERNAL_LOCALES_DIR,
+                           trusted=trusted, require_signature=require)
+    _recover_language_setting()
+    write_locale_update_status({
+        "state": "failed" if result["failed"] else "ok",
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "updated": result["updated"],
+        "failed": result["failed"],
+        "results": result["results"],
+    })
+    return result
+
+
+_locale_auto_started = False
+_locale_auto_lock = threading.Lock()
+
+
+def start_locale_auto_update() -> None:
+    """启动时按设置拉起后台检查；测试和命令行可用环境变量关掉。"""
+    global _locale_auto_started
+    if os.environ.get("OMNIFORM_DISABLE_LOCALE_AUTO_UPDATE") == "1":
+        return
+    cfg = get_config()
+    if cfg.get("locale_auto_update") is not True or not locale_catalog_url(cfg):
+        return
+    with _locale_auto_lock:
+        if _locale_auto_started:
+            return
+        _locale_auto_started = True
+    delay = max(1.0, float(os.environ.get("OMNIFORM_LOCALE_AUTO_UPDATE_DELAY",
+                                         "30")))
+    interval = max(300.0, float(os.environ.get(
+        "OMNIFORM_LOCALE_AUTO_UPDATE_INTERVAL", "86400")))
+
+    def loop() -> None:
+        time.sleep(delay)
+        while True:
+            if get_config().get("locale_auto_update") is not True:
+                time.sleep(min(interval, 60.0))
+                continue
+            try:
+                run_locale_update()
+            except (LocalePackError, OSError, ValueError) as exc:
+                LOGGER.warning("语言包自动更新失败：%s", exc)
+                write_locale_update_status({
+                    "state": "failed",
+                    "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "message": str(exc),
+                })
+            time.sleep(interval)
+
+    threading.Thread(target=loop, name="locale-auto-update",
+                     daemon=True).start()
+
+
 def settings_view() -> dict:
     cfg = get_config()
     current = output_root()
@@ -157,6 +317,12 @@ def settings_view() -> dict:
         "language": language,
         "default_language": LOCALE_SERVICE.default,
         "available_languages": LOCALE_SERVICE.registry_payload()["languages"],
+        "locale_packs": installed_locale_packs(),
+        "locale_catalog_url": locale_catalog_url(cfg),
+        "locale_auto_update": cfg.get("locale_auto_update") is True,
+        "locale_require_signature": locale_require_signature(cfg),
+        "locale_trusted_keys": sorted(locale_trusted_keys()),
+        "locale_update_status": read_locale_update_status(),
         "version": __version__,
         "update_configured": bool(manifest_url(cfg)),
         "auto_install_supported": os.name == "nt" and is_installed_build(),
@@ -615,6 +781,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._serve_locale(route.removeprefix("/locales/"))
         elif route == "/api/locales":
             self._json(200, LOCALE_SERVICE.registry_payload())
+        elif route == "/api/locales/catalog":
+            self._api_locale_catalog()
         elif route == "/api/targets":
             self._api_targets(parsed.query)
         elif route == "/api/history":
@@ -806,6 +974,20 @@ class APIHandler(BaseHTTPRequestHandler):
                           {"language": raw_lang})
                 return
             cfg.set("language", lang)
+        if "locale_catalog_url" in data:
+            raw_catalog = str(data.get("locale_catalog_url") or "").strip()
+            if raw_catalog:
+                try:
+                    raw_catalog = check_url(raw_catalog)
+                except LocaleStoreError as exc:
+                    self._locale_error(exc)
+                    return
+            cfg.set("locale_catalog_url", raw_catalog)
+        if "locale_auto_update" in data:
+            cfg.set("locale_auto_update", data.get("locale_auto_update") is True)
+        if "locale_require_signature" in data:
+            cfg.set("locale_require_signature",
+                    data.get("locale_require_signature") is True)
         if "allow_unsigned_updates" in data:
             enabled = data.get("allow_unsigned_updates") is True
             if enabled and data.get("confirm_unsigned") is not True:
@@ -813,6 +995,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 return
             cfg.set("allow_unsigned_updates", enabled)
         self._json(200, settings_view())
+        if cfg.get("locale_auto_update") is True:
+            start_locale_auto_update()
 
     def _api_save_preset(self) -> None:
         """新增/覆盖预设：name 唯一，同名的直接替换。"""
@@ -997,6 +1181,129 @@ class APIHandler(BaseHTTPRequestHandler):
     def _api_update_status(self) -> None:
         self._json(200, {"status": read_update_status()})
 
+    def _locale_error(self, exc: Exception) -> None:
+        code = getattr(exc, "code", "locale.operation_failed")
+        params = getattr(exc, "params", {}) or {}
+        self._err(400, code, params, fallback=str(exc))
+
+    def _api_locale_catalog(self) -> None:
+        try:
+            catalog = _catalog_for_request()
+        except LocaleStoreError as exc:
+            self._locale_error(exc)
+            return
+        except OSError as exc:
+            self._err(500, "locale.catalog_fetch_failed", {"detail": exc})
+            return
+        trusted = locale_trusted_keys()
+        self._json(200, {
+            "catalog_url": locale_catalog_url(),
+            "name": catalog.get("name") or "",
+            "updated": catalog.get("updated") or "",
+            "require_signature": (locale_require_signature()
+                                  or catalog.get("requireSignature") is True),
+            "trusted_keys": sorted(trusted),
+            "locales": catalog_status(catalog, LOCALE_SERVICE,
+                                      EXTERNAL_LOCALES_DIR, LOCALES_DIR,
+                                      trusted),
+        })
+
+    def _api_locale_install(self) -> None:
+        try:
+            data = self._read_json()
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._err(400, "http.request_parse_failed", {"detail": exc})
+            return
+        code = str(data.get("code") or "").strip()
+        if not CODE_RE.match(code):
+            self._err(400, "http.unsupported_language",
+                      {"language": data.get("code")})
+            return
+        try:
+            catalog = _catalog_for_request()
+            entry = next((item for item in catalog["locales"]
+                          if item["code"] == code), None)
+            if entry is None:
+                raise LocaleStoreError("locale.pack_not_found", code,
+                                       {"code": code})
+            external = (EXTERNAL_LOCALES_DIR / code / "ui.json").is_file()
+            result = install_entry(
+                entry, EXTERNAL_LOCALES_DIR,
+                trusted=locale_trusted_keys(),
+                require_signature=(locale_require_signature()
+                                   or catalog.get("requireSignature") is True),
+                force=external, builtin_root=LOCALES_DIR)
+        except LocaleStoreError as exc:
+            self._locale_error(exc)
+            return
+        except (LocalePackError, OSError, ValueError) as exc:
+            self._err(400, "locale.install_failed", {"detail": exc},
+                      fallback=str(exc))
+            return
+        LOCALE_SERVICE.reload()
+        _recover_language_setting()
+        self._json(200, {
+            "ok": True,
+            "code": result["code"],
+            "version": result.get("version"),
+            "signed": result.get("signed"),
+            "restart_required": False,
+            "language": LOCALE_SERVICE.normalize(
+                get_config().get("language"), allow_auto=True),
+        })
+
+    def _api_locale_uninstall(self) -> None:
+        try:
+            data = self._read_json()
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._err(400, "http.request_parse_failed", {"detail": exc})
+            return
+        code = str(data.get("code") or "").strip()
+        if not CODE_RE.match(code):
+            self._err(400, "http.unsupported_language",
+                      {"language": data.get("code")})
+            return
+        if not (EXTERNAL_LOCALES_DIR / code / "ui.json").is_file():
+            self._err(400, "locale.builtin_readonly", {"code": code})
+            return
+        try:
+            result = uninstall_pack(code, EXTERNAL_LOCALES_DIR)
+        except (LocalePackError, OSError) as exc:
+            self._err(400, "locale.uninstall_failed", {"detail": exc},
+                      fallback=str(exc))
+            return
+        LOCALE_SERVICE.reload()
+        _recover_language_setting()
+        self._json(200, {"ok": True, **result,
+                         "language": LOCALE_SERVICE.normalize(
+                             get_config().get("language"), allow_auto=True)})
+
+    def _api_locale_update(self) -> None:
+        try:
+            data = self._read_json()
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._err(400, "http.request_parse_failed", {"detail": exc})
+            return
+        try:
+            result = run_locale_update(dry_run=data.get("dry_run") is True)
+        except LocaleStoreError as exc:
+            self._locale_error(exc)
+            return
+        except (LocalePackError, OSError, ValueError) as exc:
+            self._err(400, "locale.update_failed", {"detail": exc},
+                      fallback=str(exc))
+            return
+        self._json(200, result)
+
     def _api_update_rollback(self) -> None:
         """确认后安装 data/updates 里保留的上一版安装包。"""
         global _installing
@@ -1144,6 +1451,15 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/settings":
             self._api_save_settings()
+            return
+        if parsed.path == "/api/locales/install":
+            self._api_locale_install()
+            return
+        if parsed.path == "/api/locales/uninstall":
+            self._api_locale_uninstall()
+            return
+        if parsed.path == "/api/locales/update":
+            self._api_locale_update()
             return
         if parsed.path == "/api/presets":
             self._api_save_preset()
@@ -1479,6 +1795,7 @@ def run(host: str = "127.0.0.1", port: int = 8766) -> None:
         print("请关闭占用该端口的程序，或修改 web_api.py 中的默认端口。", flush=True)
         raise SystemExit(1) from exc
     print(f"万象 OmniForm Web 服务已启动：http://{host}:{port}", flush=True)
+    start_locale_auto_update()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

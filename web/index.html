@@ -249,6 +249,31 @@
           <h2 class="panel-title" data-i18n="settings.language">界面语言</h2>
           <select id="languageSelect" class="select-input narrow"></select>
 
+          <h2 class="panel-title" data-i18n="settings.localePacks">语言包</h2>
+          <p class="hint" data-i18n="settings.localePacksHint"></p>
+          <div class="form-grid two">
+            <input id="localeCatalogUrl" class="text-input"
+                   data-i18n-placeholder="settings.localeCatalogPlaceholder"
+                   placeholder="https://…/catalog.json">
+            <button class="primary-btn" id="localeCatalogBtn"
+                    data-i18n="settings.localeCatalogCheck">保存并检查</button>
+          </div>
+          <p class="hint" id="localeStoreHint"></p>
+          <label class="check-label" for="localeRequireSignature">
+            <input type="checkbox" id="localeRequireSignature">
+            <span data-i18n="settings.localeRequireSignature">只允许已签名语言包</span>
+          </label>
+          <p class="hint" data-i18n="settings.localeRequireSignatureHint"></p>
+          <label class="check-label" for="localeAutoUpdate">
+            <input type="checkbox" id="localeAutoUpdate">
+            <span data-i18n="settings.localeAutoUpdate">启动后自动检查语言包更新</span>
+          </label>
+          <p class="hint" data-i18n="settings.localeAutoUpdateHint"></p>
+          <div class="locale-list" id="localePackList"></div>
+          <p class="hint" id="localeStoreStatus"></p>
+          <button class="ghost-btn" id="localeUpdateBtn"
+                  data-i18n="settings.localeUpdateCheck">检查语言包更新</button>
+
           <h2 class="panel-title" data-i18n="settings.update">软件更新</h2>
           <div class="form-grid two">
             <span class="hint" id="updateVersion"></span>

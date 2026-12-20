@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import time
@@ -27,10 +28,25 @@ from domain.model import ARCHIVE, Format, Formats  # noqa: E402
 from infrastructure.locale_packs import (  # noqa: E402
     build_pack,
     install_pack,
+    read_pack,
+    uninstall_pack,
     verify_pack,
 )
+from infrastructure.locale_store import (  # noqa: E402
+    LocaleStoreError,
+    apply_updates,
+    generate_keypair,
+    install_entry,
+    load_catalog,
+    load_trusted_keys,
+    parse_catalog,
+    public_key_record,
+    sign_data,
+    update_entries,
+    verify_signature,
+)
 from infrastructure.locales import LocaleService  # noqa: E402
-from paths import BASE_ROOT, EXTERNAL_LOCALES_DIR  # noqa: E402
+from paths import BASE_ROOT, EXTERNAL_LOCALES_DIR, LOCALES_DIR  # noqa: E402
 
 _PSEUDO_CATEGORY = {
     "pdf-merge": "document",
@@ -480,12 +496,158 @@ def cmd_locales_install(args) -> None:
 
 def cmd_locales_verify(args) -> None:
     try:
-        pack = verify_pack(Path(args.zip).read_bytes())
+        data = Path(args.zip).read_bytes()
+        pack = verify_pack(data)
+        if args.signature:
+            trusted = _trusted_keys(args.keys)
+            signature = json.loads(Path(args.signature).read_text(encoding="utf-8"))
+            verify_signature(data, signature, trusted, required=True)
     except (OSError, ValueError) as exc:
         raise SystemExit(f"校验失败：{exc}") from exc
     manifest = pack["manifest"]
     print(f"{manifest['code']} {manifest.get('version', '')}："
           f"UI {len(pack['ui'])} 条，消息 {len(pack['messages'])} 条，校验通过")
+
+
+def cmd_locales_uninstall(args) -> None:
+    try:
+        result = uninstall_pack(args.code, Path(args.root) if args.root
+                                else EXTERNAL_LOCALES_DIR)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"卸载失败：{exc}") from exc
+    print(f"已卸载 {result['code']}（{result['path']}）")
+
+
+def cmd_locales_keygen(args) -> None:
+    try:
+        private, public = generate_keypair()
+    except LocaleStoreError as exc:
+        raise SystemExit(f"生成密钥失败：{exc}") from exc
+    Path(args.private).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.private).write_text(private + "\n", encoding="ascii")
+    Path(args.public).write_text(json.dumps({
+        "schema": 1,
+        "keys": [public_key_record(args.id, public)],
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"已生成密钥 {args.id}：私钥 {args.private}，公钥 {args.public}")
+
+
+def cmd_locales_sign(args) -> None:
+    try:
+        signature = sign_data(Path(args.zip).read_bytes(),
+                              Path(args.key).read_text(encoding="ascii").strip())
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"签名失败：{exc}") from exc
+    payload = {"keyId": args.key_id, **signature}
+    if args.out:
+        Path(args.out).write_text(json.dumps(payload, indent=2) + "\n",
+                                  encoding="utf-8")
+        print(f"已写入签名 {args.out}")
+    else:
+        print(json.dumps(payload, indent=2))
+
+
+def cmd_locales_catalog(args) -> None:
+    packs: dict[str, Path] = {}
+    urls: dict[str, str] = {}
+    signatures: dict[str, Path] = {}
+    for raw in args.pack or []:
+        code, _, path = raw.partition("=")
+        packs[code.strip()] = Path(path.strip())
+    for raw in args.url or []:
+        code, _, url = raw.partition("=")
+        urls[code.strip()] = url.strip()
+    for raw in args.signature or []:
+        code, _, path = raw.partition("=")
+        signatures[code.strip()] = Path(path.strip())
+    if not packs:
+        raise SystemExit("至少需要一个 --pack CODE=路径")
+    entries = []
+    for code, path in packs.items():
+        try:
+            data = path.read_bytes()
+            pack = read_pack(data)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"{code} 读取失败：{exc}") from exc
+        if pack["manifest"]["code"] != code:
+            raise SystemExit(f"{code} 与包内语言代码不一致")
+        entry = {
+            "code": code,
+            "version": pack["manifest"]["version"],
+            "url": urls.get(code, path.name),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "size": len(data),
+            "nativeName": pack["manifest"]["nativeName"],
+            "englishName": pack["manifest"]["englishName"],
+        }
+        if code in signatures:
+            entry["signature"] = json.loads(
+                signatures[code].read_text(encoding="utf-8"))
+        entries.append(entry)
+    catalog = {
+        "schema": 1,
+        "name": args.name,
+        "updated": args.updated,
+        "requireSignature": args.require_signature,
+        "locales": entries,
+    }
+    parse_catalog(json.dumps(catalog, ensure_ascii=False).encode("utf-8"))
+    Path(args.out).write_text(
+        json.dumps(catalog, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8")
+    print(f"已写入目录 {args.out}（{len(entries)} 个语言包）")
+
+
+def cmd_locales_remote_install(args) -> None:
+    trusted = _trusted_keys(args.keys)
+    try:
+        catalog = load_catalog(args.catalog)
+        entry = next((item for item in catalog["locales"]
+                      if item["code"] == args.code), None)
+        if entry is None:
+            raise SystemExit(f"目录中没有 {args.code}")
+        result = install_entry(
+            entry, Path(args.root) if args.root else EXTERNAL_LOCALES_DIR,
+            trusted=trusted,
+            require_signature=args.require_signature
+            or catalog.get("requireSignature"),
+            force=args.force,
+            builtin_root=None if args.root else LOCALES_DIR)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"安装失败：{exc}") from exc
+    print(f"已安装 {result['code']} {result.get('version')} 到 {result['path']}")
+
+
+def cmd_locales_update(args) -> None:
+    service = LocaleService()
+    trusted = _trusted_keys(args.keys)
+    try:
+        catalog = load_catalog(args.catalog)
+        root = Path(args.root) if args.root else EXTERNAL_LOCALES_DIR
+        if args.dry_run:
+            updates = update_entries(catalog, service, root)
+            for entry in updates:
+                print(f"可更新 {entry['code']} -> {entry['version']}")
+            print(f"共 {len(updates)} 个可更新语言包")
+            return
+        result = apply_updates(
+            catalog, service, root, trusted=trusted,
+            require_signature=args.require_signature
+            or catalog.get("requireSignature"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"更新失败：{exc}") from exc
+    for item in result["results"]:
+        state = "ok" if item["ok"] else f"失败：{item.get('error')}"
+        print(f"{item['code']} {state}")
+    print(f"更新 {result['updated']} 个，失败 {result['failed']} 个")
+
+
+def _trusted_keys(path: str) -> dict[str, bytes]:
+    keys = load_trusted_keys(LOCALES_DIR / "trusted_keys.json",
+                             EXTERNAL_LOCALES_DIR / "trusted_keys.json")
+    if path:
+        keys.update(load_trusted_keys(Path(path)))
+    return keys
 
 
 def main() -> None:
@@ -656,6 +818,10 @@ def main() -> None:
     p_loc_pack.set_defaults(func=cmd_locales_pack)
     p_loc_verify = locales_sub.add_parser("verify", help="校验语言包 zip")
     p_loc_verify.add_argument("--zip", required=True)
+    p_loc_verify.add_argument("--signature", default="",
+                              help="可选：分离签名 JSON")
+    p_loc_verify.add_argument("--keys", default="",
+                              help="可选：可信公钥 JSON")
     p_loc_verify.set_defaults(func=cmd_locales_verify)
     p_loc_install = locales_sub.add_parser("install", help="安装语言包 zip")
     p_loc_install.add_argument("--zip", required=True)
@@ -663,6 +829,55 @@ def main() -> None:
                                help="外部语言包目录，默认 data/locales")
     p_loc_install.add_argument("--force", action="store_true")
     p_loc_install.set_defaults(func=cmd_locales_install)
+    p_loc_uninstall = locales_sub.add_parser("uninstall", help="卸载外部语言包")
+    p_loc_uninstall.add_argument("--code", required=True)
+    p_loc_uninstall.add_argument("--root", default="",
+                                 help="外部语言包目录，默认 data/locales")
+    p_loc_uninstall.set_defaults(func=cmd_locales_uninstall)
+    p_loc_keygen = locales_sub.add_parser("keygen", help="生成 Ed25519 签名密钥")
+    p_loc_keygen.add_argument("--id", required=True, help="密钥标识")
+    p_loc_keygen.add_argument("--private", required=True, help="私钥输出路径")
+    p_loc_keygen.add_argument("--public", required=True, help="公钥 JSON 输出路径")
+    p_loc_keygen.set_defaults(func=cmd_locales_keygen)
+    p_loc_sign = locales_sub.add_parser("sign", help="给语言包生成分离签名")
+    p_loc_sign.add_argument("--zip", required=True)
+    p_loc_sign.add_argument("--key", required=True, help="base64 私钥文件")
+    p_loc_sign.add_argument("--key-id", required=True)
+    p_loc_sign.add_argument("--out", default="")
+    p_loc_sign.set_defaults(func=cmd_locales_sign)
+    p_loc_catalog = locales_sub.add_parser("catalog", help="生成语言包目录 JSON")
+    p_loc_catalog.add_argument("--pack", action="append", required=True,
+                               metavar="CODE=PATH")
+    p_loc_catalog.add_argument("--url", action="append", default=[],
+                               metavar="CODE=URL")
+    p_loc_catalog.add_argument("--signature", action="append", default=[],
+                               metavar="CODE=PATH")
+    p_loc_catalog.add_argument("--name", default="OmniForm 语言包目录")
+    p_loc_catalog.add_argument("--updated", default=time.strftime("%Y-%m-%d"))
+    p_loc_catalog.add_argument("--require-signature", action="store_true")
+    p_loc_catalog.add_argument("--out", required=True)
+    p_loc_catalog.set_defaults(func=cmd_locales_catalog)
+    p_loc_remote = locales_sub.add_parser("remote-install",
+                                          help="从在线目录安装语言包")
+    p_loc_remote.add_argument("--catalog", required=True,
+                              help="目录 URL 或本地 JSON")
+    p_loc_remote.add_argument("--code", required=True)
+    p_loc_remote.add_argument("--root", default="",
+                              help="外部语言包目录，默认 data/locales")
+    p_loc_remote.add_argument("--keys", default="", help="额外可信公钥 JSON")
+    p_loc_remote.add_argument("--require-signature", action="store_true")
+    p_loc_remote.add_argument("--force", action="store_true")
+    p_loc_remote.set_defaults(func=cmd_locales_remote_install)
+    p_loc_update = locales_sub.add_parser("update",
+                                          help="批量更新已安装外部语言包")
+    p_loc_update.add_argument("--catalog", required=True,
+                              help="目录 URL 或本地 JSON")
+    p_loc_update.add_argument("--root", default="",
+                              help="外部语言包目录，默认 data/locales")
+    p_loc_update.add_argument("--keys", default="", help="额外可信公钥 JSON")
+    p_loc_update.add_argument("--require-signature", action="store_true")
+    p_loc_update.add_argument("--dry-run", action="store_true")
+    p_loc_update.set_defaults(func=cmd_locales_update)
 
     args = parser.parse_args()
     if hasattr(args, "func"):

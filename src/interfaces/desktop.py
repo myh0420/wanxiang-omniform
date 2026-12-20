@@ -18,13 +18,14 @@ def main() -> None:
         print("pywebview 未安装：Windows 请运行 安装依赖.bat，macOS/Linux 请运行 bash install.sh")
         sys.exit(1)
 
-    from interfaces.web_api import create_server
+    from interfaces.web_api import create_server, start_locale_auto_update
 
     # 端口交给系统分配：8766 被占时不会静默连到别人的服务
     server = create_server("127.0.0.1", 0)
     port = server.server_address[1]
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()
+    start_locale_auto_update()
 
     try:
         webview.create_window(

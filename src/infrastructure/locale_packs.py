@@ -1,11 +1,12 @@
-"""语言包安装包：打包、校验与安装。
+"""语言包安装包：打包、校验、安装与卸载。
 
 包是一个普通 zip，只允许三个条目：
 - omniform-locale.json：清单、版本、文件 sha256
 - ui.json / messages.json：词条
 
 安装只写入 `data/locales/<code>/` 并合并外部 registry；不执行包内脚本，
-不接受路径、符号链接或未声明的文件。签名与在线下载不在本模块范围内。
+不接受路径、符号链接或未声明的文件。在线下载、签名校验与目录管理在
+`infrastructure.locale_store`。
 """
 from __future__ import annotations
 
@@ -203,6 +204,70 @@ def install_pack(data: bytes, external_root: Path, *,
         "ui": len(pack["ui"]),
         "messages": len(pack["messages"]),
     }
+
+
+def uninstall_pack(code: str, external_root: Path) -> dict[str, Any]:
+    """删除外部语言包并从 registry 移除。
+
+    内置语言包不能卸载；目录先改名为备份，registry 写成功后再删除备份，
+    写失败则恢复目录与旧 registry。
+    """
+    if not CODE_RE.match(code or ""):
+        raise LocalePackError(f"语言代码不合法：{code}")
+    root = Path(external_root)
+    target = root / code
+    registry_path = root / "registry.json"
+    if not target.is_dir():
+        raise LocalePackError(f"{code} 不是已安装的外部语言包")
+
+    old_registry = registry_path.read_bytes() if registry_path.is_file() else None
+    backup = root / f".{code}.uninstall"
+    if backup.exists():
+        _remove_tree(backup)
+    target.rename(backup)
+    try:
+        if old_registry is not None:
+            _atomic_write(registry_path, _json_bytes(
+                _registry_without(code, old_registry)))
+    except Exception:
+        if target.exists():
+            _remove_tree(target)
+        backup.rename(target)
+        if old_registry is None:
+            registry_path.unlink(missing_ok=True)
+        else:
+            _atomic_write(registry_path, old_registry)
+        raise
+    _remove_tree(backup)
+    return {"code": code, "path": str(target)}
+
+
+def _registry_without(code: str, raw: bytes) -> dict[str, Any]:
+    """从旧 registry 删除一个语言；不重新读取文件，避免卸载过程互相覆盖。"""
+    try:
+        loaded = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        loaded = {}
+    if not isinstance(loaded, dict):
+        loaded = {}
+    languages = loaded.get("languages")
+    if not isinstance(languages, list):
+        languages = []
+    loaded["schema"] = loaded.get("schema", SCHEMA)
+    loaded["languages"] = [
+        item for item in languages
+        if not (isinstance(item, dict) and item.get("code") == code)
+    ]
+    return loaded
+
+
+def _remove_tree(path: Path) -> None:
+    import shutil
+
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
 
 
 def _merge_registry(root: Path, manifest: dict[str, Any]) -> dict[str, Any]:

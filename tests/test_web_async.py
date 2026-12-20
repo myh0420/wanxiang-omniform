@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -824,6 +825,11 @@ check("设置接口给出输出目录与五个引擎",
       code == 200 and settings.get("output_dir")
       and len(settings.get("engines", [])) == 5, str(settings)[:200])
 lo = next((e for e in settings.get("engines", []) if e.get("id") == "libreoffice"), {})
+check("设置接口包含语言包目录与安装状态",
+      settings.get("locale_catalog_url")
+      and isinstance(settings.get("locale_packs"), list)
+      and "locale_require_signature" in settings
+      and "locale_auto_update" in settings, str(settings)[:300])
 check("LibreOffice 状态含按需安装元数据",
       lo.get("version") and "installable" in lo and "download_mb" in lo
       and "progress" in lo, str(lo)[:200])
@@ -856,6 +862,59 @@ check("语言注册表返回实际覆盖率与缺词数",
       en_info.get("completeness") == 1.0
       and en_info.get("coverage", {}).get("missing") == 0,
       str(en_info)[:200])
+
+class _LocaleCatalogHandler(BaseHTTPRequestHandler):
+    payload = b""
+
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(self.payload)))
+        self.end_headers()
+        self.wfile.write(self.payload)
+
+    def log_message(self, fmt, *args) -> None:
+        pass
+
+catalog_payload = {
+    "schema": 1,
+    "name": "test-catalog",
+    "locales": [{
+        "code": "fr",
+        "version": "1.0.0",
+        "url": "fr.omniform-locale.zip",
+        "sha256": "0" * 64,
+        "size": 1024,
+    }],
+}
+_LocaleCatalogHandler.payload = json.dumps(catalog_payload).encode("utf-8")
+catalog_server = ThreadingHTTPServer(("127.0.0.1", 0), _LocaleCatalogHandler)
+catalog_port = catalog_server.server_address[1]
+threading.Thread(target=catalog_server.serve_forever, daemon=True).start()
+try:
+    code, saved_catalog = post_json_body("/api/settings", {
+        "locale_catalog_url":
+            f"http://127.0.0.1:{catalog_port}/catalog.json",
+        "locale_require_signature": True,
+    })
+    check("语言包目录地址可保存", code == 200, str(saved_catalog)[:160])
+    code, catalog = get_json("/api/locales/catalog")
+    first = (catalog.get("locales") or [{}])[0]
+    check("在线语言包目录可读取并标注状态",
+          code == 200 and catalog.get("require_signature") is True
+          and first.get("code") == "fr" and first.get("signed") is False
+          and first.get("installed") is False,
+          str(catalog)[:240])
+    _LocaleCatalogHandler.payload = json.dumps({"schema": 2}).encode("utf-8")
+    code, bad_catalog = get_json("/api/locales/catalog")
+    check("不支持的目录版本返回本地化错误码",
+          code == 400 and bad_catalog.get("error_code") == "locale.catalog_invalid",
+          str(bad_catalog)[:160])
+finally:
+    post_json_body("/api/settings", {"locale_catalog_url": "",
+                                     "locale_require_signature": False})
+    catalog_server.shutdown()
+    catalog_server.server_close()
+
 code, ui_body = get_raw("/locales/en/ui.json")
 check("语言包静态路由可读",
       code == 200 and json.loads(ui_body).get("meta.title"), str(ui_body[:120]))
