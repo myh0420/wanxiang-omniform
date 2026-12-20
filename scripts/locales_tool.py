@@ -26,9 +26,13 @@ from infrastructure.locale_packs import (  # noqa: E402
     install_pack,
     verify_pack,
 )
+from infrastructure.locale_release import (  # noqa: E402
+    load_private_key,
+    release_locales,
+)
 from infrastructure.locales import LocaleService  # noqa: E402
 from infrastructure.pseudo_locale import write_pseudo_locale  # noqa: E402
-from paths import EXTERNAL_LOCALES_DIR  # noqa: E402
+from paths import EXTERNAL_LOCALES_DIR, LOCALES_DIR  # noqa: E402
 
 
 def _bundle_map(service: LocaleService, code: str) -> dict[str, dict[str, str]]:
@@ -199,6 +203,44 @@ def command_pseudo(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_release(args: argparse.Namespace) -> int:
+    external_root = (Path(args.root) if args.root else EXTERNAL_LOCALES_DIR)
+    service = LocaleService(external_root=external_root)
+    codes = list(args.code or [])
+    if not codes:
+        codes = [
+            info.code for info in service.languages
+            if not (LOCALES_DIR / info.code).is_dir()
+        ]
+    if not codes:
+        print("没有可发布的外部语言；先用 pseudo/import 安装一个，"
+              "或用 --code 指定", file=sys.stderr)
+        return 2
+    try:
+        result = release_locales(
+            Path(args.out), service, codes,
+            version=args.version,
+            key_id=args.key_id,
+            private_key=load_private_key(Path(args.key)),
+            base_url=args.base_url,
+            author=args.author,
+            name=args.name,
+            require_signature=not args.no_require_signature,
+        )
+    except (OSError, ValueError) as exc:
+        print(f"发布失败：{exc}", file=sys.stderr)
+        return 2
+    for entry in result["entries"]:
+        print(f"{entry['code']} {entry['version']} "
+              f"{entry['size']} 字节 {entry['sha256'][:12]}…")
+    print(f"目录：{result['catalog']}")
+    print(f"可信公钥：{result['trusted_keys']}（keyId={result['key_id']}）")
+    if not args.base_url:
+        print("提示：未给 --base-url，目录里是相对文件名；"
+              "本地安装需用回环 HTTP 服务或填真实 HTTPS 地址。")
+    return 0
+
+
 def command_install(args: argparse.Namespace) -> int:
     root = Path(args.root) if args.root else EXTERNAL_LOCALES_DIR
     try:
@@ -250,6 +292,23 @@ def main() -> int:
     pseudo.add_argument("--out", default=str(EXTERNAL_LOCALES_DIR),
                         help="外部语言根目录，默认 data/locales")
     pseudo.set_defaults(func=command_pseudo)
+
+    release = sub.add_parser("release", help="打包并签名语言包，生成 catalog")
+    release.add_argument("--out", required=True, help="发布输出目录")
+    release.add_argument("--code", action="append", default=[],
+                         help="要发布的外部语言代码，可重复；默认全部外部语言")
+    release.add_argument("--version", default="1.0.0", help="语言包 SemVer")
+    release.add_argument("--key", required=True, help="base64 Ed25519 私钥文件")
+    release.add_argument("--key-id", required=True, help="签名 keyId")
+    release.add_argument("--base-url", default="",
+                         help="下载根地址，如 https://example.com/locales/")
+    release.add_argument("--root", default="",
+                         help="外部语言包目录，默认 data/locales")
+    release.add_argument("--author", default="", help="维护者")
+    release.add_argument("--name", default="OmniForm 官方语言包目录")
+    release.add_argument("--no-require-signature", action="store_true",
+                         help="目录标记为不强制签名（仍会签名）")
+    release.set_defaults(func=command_release)
 
     install = sub.add_parser("install", help="安装语言包到外部语言目录")
     install.add_argument("--zip", required=True, help="语言包 zip 路径")

@@ -32,6 +32,10 @@ from infrastructure.locale_packs import (  # noqa: E402
     uninstall_pack,
     verify_pack,
 )
+from infrastructure.locale_release import (  # noqa: E402
+    load_private_key,
+    release_locales,
+)
 from infrastructure.locale_store import (  # noqa: E402
     LocaleStoreError,
     apply_updates,
@@ -550,6 +554,41 @@ def cmd_locales_pseudo(args) -> None:
           "重启应用后可在语言菜单选择，用于检查截断与溢出。")
 
 
+def cmd_locales_release(args) -> None:
+    external_root = (Path(args.root) if args.root else EXTERNAL_LOCALES_DIR)
+    service = LocaleService(external_root=external_root)
+    codes = list(args.code or [])
+    if not codes:
+        codes = [
+            info.code for info in service.languages
+            if not (LOCALES_DIR / info.code).is_dir()
+        ]
+    if not codes:
+        raise SystemExit("没有可发布的外部语言；先用 pseudo/import 安装一个，"
+                         "或用 --code 指定")
+    try:
+        result = release_locales(
+            Path(args.out), service, codes,
+            version=args.version,
+            key_id=args.key_id,
+            private_key=load_private_key(Path(args.key)),
+            base_url=args.base_url,
+            author=args.author,
+            name=args.name,
+            require_signature=not args.no_require_signature,
+        )
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"发布失败：{exc}") from exc
+    for entry in result["entries"]:
+        print(f"{entry['code']} {entry['version']} "
+              f"{entry['size']} 字节 {entry['sha256'][:12]}…")
+    print(f"目录：{result['catalog']}")
+    print(f"可信公钥：{result['trusted_keys']}（keyId={result['key_id']}）")
+    if not args.base_url:
+        print("提示：未给 --base-url，目录里是相对文件名；"
+              "本地安装需用回环 HTTP 服务或填真实 HTTPS 地址。")
+
+
 def cmd_locales_pack(args) -> None:
     service = LocaleService()
     code = service.normalize(args.code)
@@ -903,6 +942,24 @@ def main() -> None:
     p_loc_pseudo.add_argument("--out", default="",
                               help="外部语言包目录，默认 data/locales")
     p_loc_pseudo.set_defaults(func=cmd_locales_pseudo)
+
+    p_loc_release = locales_sub.add_parser(
+        "release", help="打包并签名语言包，生成目录与可信公钥")
+    p_loc_release.add_argument("--out", required=True, help="发布输出目录")
+    p_loc_release.add_argument("--code", action="append", default=[],
+                               help="外部语言代码，可重复；默认全部外部语言")
+    p_loc_release.add_argument("--version", default="1.0.0")
+    p_loc_release.add_argument("--key", required=True,
+                               help="base64 Ed25519 私钥文件")
+    p_loc_release.add_argument("--key-id", required=True)
+    p_loc_release.add_argument("--base-url", default="")
+    p_loc_release.add_argument("--root", default="",
+                               help="外部语言包目录，默认 data/locales")
+    p_loc_release.add_argument("--author", default="")
+    p_loc_release.add_argument("--name", default="OmniForm 官方语言包目录")
+    p_loc_release.add_argument("--no-require-signature",
+                               action="store_true")
+    p_loc_release.set_defaults(func=cmd_locales_release)
 
     p_loc_pack = locales_sub.add_parser("pack", help="打包语言包 zip")
     p_loc_pack.add_argument("--code", required=True, help="语言代码")

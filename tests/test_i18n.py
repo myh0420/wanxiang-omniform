@@ -24,8 +24,10 @@ from infrastructure.locale_packs import (  # noqa: E402
     uninstall_pack,
     verify_pack,
 )
+from infrastructure.locale_release import release_locales  # noqa: E402
 from infrastructure.locale_store import (  # noqa: E402
     LocaleStoreError,
+    apply_updates,
     catalog_status,
     check_url,
     compare_versions,
@@ -33,6 +35,7 @@ from infrastructure.locale_store import (  # noqa: E402
     generate_keypair,
     install_entry,
     load_catalog,
+    load_trusted_keys,
     sign_data,
     update_entries,
     verify_signature,
@@ -598,6 +601,143 @@ with tempfile.TemporaryDirectory() as tmp:
                   "不是已安装" in str(exc), str(exc))
         else:
             check("内置语言包不能当作外部包卸载", False)
+    finally:
+        catalog_server.shutdown()
+        catalog_server.server_close()
+
+with tempfile.TemporaryDirectory() as tmp:
+    base = Path(tmp)
+    qps_root = base / "qps-locales"
+    write_pseudo_locale(qps_root, service, source="en")
+    qps_service = LocaleService(external_root=qps_root)
+    private, public = generate_keypair()
+    key_path = base / "release.key"
+    key_path.write_text(private + "\n", encoding="ascii")
+
+    release_one = base / "release-1"
+    result_one = release_locales(
+        release_one, qps_service, ["qps"], version="1.0.0",
+        key_id="release-test", private_key=private,
+        author="OmniForm", name="测试语言包目录")
+    catalog_one = json.loads(
+        (release_one / "catalog.json").read_text(encoding="utf-8"))
+    entry_one = catalog_one["locales"][0]
+    pack_one = (release_one / "qps-1.0.0.omniform-locale.zip").read_bytes()
+    trusted_one = load_trusted_keys(release_one / "trusted_keys.json")
+    check("发布流水线生成签名目录与可信公钥",
+          result_one["key_id"] == "release-test"
+          and catalog_one["requireSignature"] is True
+          and catalog_one["locales"][0]["code"] == "qps"
+          and entry_one["signature"]["keyId"] == "release-test"
+          and public in (release_one / "trusted_keys.json").read_text(
+              encoding="utf-8"),
+          str(result_one["entries"]))
+    check("发布包哈希、体积与签名可验证",
+          entry_one["sha256"] == hashlib.sha256(pack_one).hexdigest()
+          and entry_one["size"] == len(pack_one)
+          and read_pack(pack_one)["manifest"]["version"] == "1.0.0"
+          and verify_signature(
+              pack_one, entry_one["signature"], trusted_one,
+              required=True) == "release-test",
+          f"{entry_one['sha256']} / {len(pack_one)}")
+
+    try:
+        release_locales(
+            base / "release-builtin", qps_service, ["en"],
+            version="1.0.0", key_id="release-test", private_key=private)
+        builtin_rejected = False
+    except ValueError as exc:
+        builtin_rejected = "内置" in str(exc)
+    check("发布流水线拒绝把内置语言写成远程包", builtin_rejected)
+
+    proc = subprocess.run(
+        [str(sys.executable), str(ROOT / "scripts" / "locales_tool.py"),
+         "release", "--out", str(base / "release-cli"),
+         "--code", "qps", "--version", "2.0.0", "--key", str(key_path),
+         "--key-id", "release-test", "--root", str(qps_root),
+         "--base-url", "http://127.0.0.1:9/"],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+    )
+    cli_catalog = json.loads(
+        (base / "release-cli" / "catalog.json").read_text(encoding="utf-8")
+    ) if (base / "release-cli" / "catalog.json").exists() else {}
+    check("locales_tool release 可生成签名目录",
+          proc.returncode == 0
+          and cli_catalog.get("locales", [{}])[0].get("version") == "2.0.0"
+          and cli_catalog["locales"][0]["url"].startswith(
+              "http://127.0.0.1:9/"),
+          (proc.stdout or "") + (proc.stderr or ""))
+
+    proc = subprocess.run(
+        [str(sys.executable), str(ROOT / "src" / "interfaces" / "cli.py"),
+         "locales", "release", "--out", str(base / "release-app"),
+         "--code", "qps", "--version", "3.0.0", "--key", str(key_path),
+         "--key-id", "release-test", "--root", str(qps_root)],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+    )
+    app_catalog = json.loads(
+        (base / "release-app" / "catalog.json").read_text(encoding="utf-8")
+    ) if (base / "release-app" / "catalog.json").exists() else {}
+    check("应用 CLI locales release 可生成签名目录",
+          proc.returncode == 0
+          and app_catalog.get("locales", [{}])[0].get("version") == "3.0.0"
+          and app_catalog["locales"][0]["signature"]["keyId"] == "release-test",
+          (proc.stdout or "") + (proc.stderr or ""))
+
+    _LocaleHandler.payloads = {}
+    catalog_server = ThreadingHTTPServer(("127.0.0.1", 0), _LocaleHandler)
+    port = catalog_server.server_address[1]
+    threading.Thread(target=catalog_server.serve_forever, daemon=True).start()
+    try:
+        base_url = f"http://127.0.0.1:{port}/"
+        rel_one = base / "release-remote-1"
+        rel_ten = base / "release-remote-10"
+        release_locales(
+            rel_one, qps_service, ["qps"], version="1.0.0",
+            key_id="release-test", private_key=private,
+            base_url=base_url)
+        release_locales(
+            rel_ten, qps_service, ["qps"], version="10.0.0",
+            key_id="release-test", private_key=private,
+            base_url=base_url)
+        _LocaleHandler.payloads = {
+            "/catalog-1.json": (rel_one / "catalog.json").read_bytes(),
+            "/qps-1.0.0.omniform-locale.zip":
+                (rel_one / "qps-1.0.0.omniform-locale.zip").read_bytes(),
+            "/catalog-10.json": (rel_ten / "catalog.json").read_bytes(),
+            "/qps-10.0.0.omniform-locale.zip":
+                (rel_ten / "qps-10.0.0.omniform-locale.zip").read_bytes(),
+        }
+        install_root = base / "installed"
+        trusted = load_trusted_keys(rel_one / "trusted_keys.json")
+        loaded_one = load_catalog(f"{base_url}catalog-1.json")
+        installed = install_entry(
+            loaded_one["locales"][0], install_root, trusted=trusted,
+            require_signature=True)
+        installed_service = LocaleService(external_root=install_root)
+        check("发布目录可被远程安装并验签",
+              installed["signed"] and installed["key_id"] == "release-test"
+              and installed_service.normalize("qps") == "qps",
+              str(installed))
+
+        loaded_ten = load_catalog(f"{base_url}catalog-10.json")
+        updated = apply_updates(
+            loaded_ten, installed_service, install_root,
+            trusted=trusted, require_signature=True)
+        installed_service.reload()
+        info = installed_service.get("qps")
+        check("发布目录可被批量更新到新版本",
+              updated["updated"] == 1 and info is not None
+              and info.version == "10.0.0",
+              str(updated))
+
+        removed = uninstall_pack("qps", install_root)
+        check("发布目录安装后可卸载并清理注册表",
+              removed["code"] == "qps"
+              and not (install_root / "qps").exists()
+              and json.loads((install_root / "registry.json").read_text(
+                  encoding="utf-8"))["languages"] == [],
+              str(removed))
     finally:
         catalog_server.shutdown()
         catalog_server.server_close()

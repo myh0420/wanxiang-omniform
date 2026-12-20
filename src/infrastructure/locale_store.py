@@ -335,6 +335,23 @@ def generate_keypair() -> tuple[str, str]:
             base64.b64encode(public).decode("ascii"))
 
 
+def public_from_private(private_b64: str) -> str:
+    """从 Ed25519 私钥推导公钥，返回 base64(raw)；发布工具用。"""
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,
+        )
+        raw = base64.b64decode(private_b64, validate=True)
+        key = Ed25519PrivateKey.from_private_bytes(raw)
+        public = key.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    except (ImportError, binascii.Error, ValueError) as exc:
+        raise LocaleStoreError("locale.signature_invalid",
+                               f"私钥不可用：{exc}") from exc
+    return base64.b64encode(public).decode("ascii")
+
+
 def sign_data(data: bytes, private_b64: str) -> dict[str, str]:
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import (
