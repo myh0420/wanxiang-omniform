@@ -297,6 +297,25 @@ class DocumentEngine:
                     job, Path(src), Path(output), preset.get("shrink_dpi"),
                     preset.get("shrink_quality"),
                 )
+            if target_ext == "pdf-split-parts":
+                return self._split_parts(
+                    job, Path(src), Path(output), preset.get("split_parts"),
+                    preset.get("split_every"),
+                )
+            if target_ext == "pdf-resize":
+                return self._resize_pdf(
+                    job, Path(src), Path(output), preset.get("resize_paper"),
+                    preset.get("resize_mode"),
+                )
+            if target_ext == "pdf-autocrop":
+                return self._autocrop_pdf(
+                    job, Path(src), Path(output), preset.get("autocrop_margin"),
+                    preset.get("autocrop_threshold"),
+                )
+            if target_ext == "pdf-attachments":
+                return self._extract_attachments(
+                    job, Path(src), Path(output)
+                )
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -2040,6 +2059,287 @@ class DocumentEngine:
                 return Result.failure("没有图片被成功降采样，未生成新文件。")
             job.progress = 0.9
             doc.save(str(output), garbage=4, deflate=True, clean=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _split_parts(self, job: Job, src: Path, output: Path,
+                     parts, every) -> Result:
+        """按“每份页数”或“总份数”把 PDF 拆成多份，文件名带页码范围。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 分卷需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再分卷。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可拆分的页面。")
+
+            raw_every = str(every if every not in (None, "") else "").strip()
+            raw_parts = str(parts if parts not in (None, "") else "").strip()
+            if raw_every:
+                try:
+                    step = int(raw_every)
+                except ValueError:
+                    return Result.failure(f"每份页数必须是整数，当前：{every}")
+                if step < 1 or step > 500:
+                    return Result.failure("每份页数需在 1-500 之间。")
+            else:
+                try:
+                    count = int(raw_parts or "2")
+                except ValueError:
+                    return Result.failure(f"分卷份数必须是整数，当前：{parts}")
+                if count < 2 or count > 100:
+                    return Result.failure("分卷份数需在 2-100 之间。")
+                count = min(count, total)
+                step = -(-total // count)      # 向上取整，保证份数不超
+                if step < 1:
+                    step = 1
+
+            ranges = [(start, min(start + step, total))
+                      for start in range(0, total, step)]
+            output.mkdir(parents=True, exist_ok=True)
+            digits = max(2, len(str(len(ranges))))
+            stem_width = len(str(total))
+            for index, (start, end) in enumerate(ranges, start=1):
+                part = fitz.open()
+                try:
+                    part.insert_pdf(doc, from_page=start, to_page=end - 1)
+                    name = (f"{index:0{digits}d}-"
+                            f"p{start + 1:0{stem_width}d}-{end:0{stem_width}d}.pdf")
+                    part.save(str(output / name))
+                finally:
+                    part.close()
+                job.progress = index / len(ranges)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    @staticmethod
+    def _paper_size(paper: str) -> tuple[float, float] | None:
+        return {
+            "a3": (842.0, 1191.0),
+            "a4": (595.0, 842.0),
+            "a5": (420.0, 595.0),
+            "letter": (612.0, 792.0),
+        }.get(paper)
+
+    def _resize_pdf(self, job: Job, src: Path, output: Path,
+                    paper, mode) -> Result:
+        """把所有页面统一到一种纸张：按比例缩放居中，或拉伸填满。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 改纸张需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        paper_name = str(paper or "a4").strip().lower()
+        size = self._paper_size(paper_name)
+        if size is None:
+            return Result.failure("目标纸张只支持 a3 / a4 / a5 / letter。")
+        fit_mode = str(mode or "fit").strip().lower()
+        if fit_mode not in ("fit", "stretch"):
+            return Result.failure("缩放方式只支持 fit（等比居中）或 stretch（拉伸填满）。")
+
+        sheet_w, sheet_h = size
+        doc = fitz.open(str(src))
+        out_doc = fitz.open()
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再改纸张。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+            if total > 5000:
+                return Result.failure("页数过多（上限 5000 页）。")
+
+            for index in range(total):
+                new_page = out_doc.new_page(width=sheet_w, height=sheet_h)
+                src_page = doc.load_page(index)
+                rect = src_page.rect
+                if not rect.width or not rect.height:
+                    continue
+                if fit_mode == "stretch":
+                    target = fitz.Rect(0, 0, sheet_w, sheet_h)
+                else:
+                    scale = min(sheet_w / rect.width, sheet_h / rect.height)
+                    draw_w = rect.width * scale
+                    draw_h = rect.height * scale
+                    target = fitz.Rect(
+                        (sheet_w - draw_w) / 2, (sheet_h - draw_h) / 2,
+                        (sheet_w + draw_w) / 2, (sheet_h + draw_h) / 2,
+                    )
+                new_page.show_pdf_page(target, doc, index)
+                job.progress = (index + 1) / total
+            out_doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            out_doc.close()
+            doc.close()
+        return Result.success(output)
+
+    def _autocrop_pdf(self, job: Job, src: Path, output: Path,
+                      margin, threshold) -> Result:
+        """自动裁掉扫描件四周白边：按像素找出内容包围盒，再留指定白边。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 自动裁边需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            margin_mm = float(str(margin if margin not in (None, "") else "3"))
+        except ValueError:
+            return Result.failure(f"白边必须是数字（毫米），当前：{margin}")
+        if margin_mm < 0 or margin_mm > 30:
+            return Result.failure("预留白边需在 0-30 毫米之间。")
+        try:
+            white_level = int(str(threshold if threshold not in (None, "") else "245"))
+        except ValueError:
+            return Result.failure(f"白度阈值必须是整数，当前：{threshold}")
+        if white_level < 1 or white_level > 255:
+            return Result.failure("白度阈值需在 1-255 之间。")
+
+        doc = fitz.open(str(src))
+        cropped = 0
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再裁边。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+            margin = margin_mm / 25.4 * 72
+
+            for index in range(total):
+                page = doc.load_page(index)
+                page_rect = page.rect
+                if page_rect.width <= 1 or page_rect.height <= 1:
+                    continue
+                pix = page.get_pixmap(dpi=100, colorspace=fitz.csGRAY)
+                width, height = pix.width, pix.height
+                if width < 4 or height < 4:
+                    continue
+                # 交给 Pillow 的 C 实现找包围盒，比逐像素 Python 循环快一个量级
+                try:
+                    from PIL import Image
+
+                    gray = Image.frombytes("L", (width, height), pix.samples)
+                    mask = gray.point(lambda v: 255 if v < white_level else 0)
+                    box = mask.getbbox()
+                except ImportError:
+                    return Result.failure(
+                        "PDF 自动裁边需要 Pillow，请先运行 安装依赖.bat / install.sh。"
+                    )
+                if not box:
+                    continue                      # 整页纯白，保持原样
+                min_x, min_y, right, bottom = box
+                scale_x = page_rect.width / width
+                scale_y = page_rect.height / height
+                content = fitz.Rect(
+                    page_rect.x0 + min_x * scale_x,
+                    page_rect.y0 + min_y * scale_y,
+                    page_rect.x0 + right * scale_x,
+                    page_rect.y0 + bottom * scale_y,
+                )
+                new_rect = fitz.Rect(
+                    content.x0 - margin, content.y0 - margin,
+                    content.x1 + margin, content.y1 + margin,
+                ) & page_rect
+                if (new_rect.width <= 1 or new_rect.height <= 1
+                        or new_rect.width < 20 or new_rect.height < 20):
+                    continue
+                if (page_rect.width - new_rect.width < 2
+                        and page_rect.height - new_rect.height < 2):
+                    continue                      # 几乎没有白边
+                if page.rotation:
+                    # cropbox 用未旋转坐标：把旋转坐标系下的矩形转回去
+                    points = [new_rect.tl * page.derotation_matrix,
+                              new_rect.br * page.derotation_matrix]
+                    xs = [p.x for p in points]
+                    ys = [p.y for p in points]
+                    new_rect = fitz.Rect(min(xs), min(ys), max(xs), max(ys))
+                page.set_cropbox(new_rect)
+                cropped += 1
+                job.progress = (index + 1) / total
+            if cropped == 0:
+                return Result.failure("所有页面都没有可裁的白边，未生成新文件。")
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    @staticmethod
+    def _repair_attachment_name(name: str) -> str:
+        """附件名在 PDF 里按字节存：中文常被按 latin-1 解成乱码，这里还原一次。"""
+        if not name:
+            return name
+        try:
+            fixed = name.encode("latin-1").decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            return name
+        return fixed or name
+
+    def _extract_attachments(self, job: Job, src: Path, output: Path) -> Result:
+        """把 PDF 里内嵌的附件全部导出到一个目录。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 附件需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再导出附件。")
+            names = list(doc.embfile_names() or [])
+            if not names:
+                return Result.failure("PDF 中没有内嵌附件。")
+            output.mkdir(parents=True, exist_ok=True)
+            used: set[str] = set()
+            written = 0
+            for index, name in enumerate(names, start=1):
+                try:
+                    raw = doc.embfile_get(name)
+                except Exception:
+                    continue
+                if not raw:
+                    continue
+                display = self._repair_attachment_name(str(name))
+                base = Path(display.replace("\\", "/")).name
+                base = self._safe_section_name(base, f"attachment-{index}")
+                candidate = base
+                counter = 2
+                while candidate in used:
+                    stem = Path(base).stem
+                    suffix = Path(base).suffix
+                    candidate = f"{stem}-{counter}{suffix}"
+                    counter += 1
+                used.add(candidate)
+                (output / candidate).write_bytes(raw)
+                written += 1
+                job.progress = index / len(names)
+            if written == 0:
+                return Result.failure("附件都无法读取，未导出任何文件。")
         finally:
             doc.close()
         return Result.success(output)

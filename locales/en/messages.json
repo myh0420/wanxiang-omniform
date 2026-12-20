@@ -130,5 +130,9 @@
   "name.booklet": "booklet",
   "name.split_toc": "sections",
   "name.flatten": "flattened",
-  "name.shrink": "shrunk"
+  "name.shrink": "shrunk",
+  "name.split_parts": "parts",
+  "name.resize": "resized",
+  "name.autocrop": "autocropped",
+  "name.attachments": "attachments"
 }

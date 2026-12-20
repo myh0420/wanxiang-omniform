@@ -330,5 +330,21 @@
   "label.shrinkDpi": "Target DPI",
   "label.shrinkQuality": "Image quality",
   "placeholder.shrinkDpi": "default 150",
-  "placeholder.shrinkQuality": "default 75"
+  "placeholder.shrinkQuality": "default 75",
+  "ui.target.pdf-split-parts": "Split into parts",
+  "ui.target.pdf-resize": "Unify paper size",
+  "ui.target.pdf-autocrop": "Auto-crop white margins",
+  "ui.target.pdf-attachments": "Export embedded attachments",
+  "label.splitParts": "Parts",
+  "label.splitEvery": "Pages per part",
+  "label.resizePaper": "Target paper",
+  "label.resizeMode": "Scaling",
+  "label.autocropMargin": "Extra margin (mm)",
+  "label.autocropThreshold": "White threshold",
+  "option.resize.fit": "Fit & center",
+  "option.resize.stretch": "Stretch to fill",
+  "placeholder.splitParts": "default 2",
+  "placeholder.splitEvery": "overrides parts",
+  "placeholder.autocropMargin": "default 3",
+  "placeholder.autocropThreshold": "default 245"
 }

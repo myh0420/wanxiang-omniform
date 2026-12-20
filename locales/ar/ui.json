@@ -330,5 +330,21 @@
   "label.shrinkDpi": "الدقة المستهدفة",
   "label.shrinkQuality": "جودة الصورة",
   "placeholder.shrinkDpi": "الافتراضي 150",
-  "placeholder.shrinkQuality": "الافتراضي 75"
+  "placeholder.shrinkQuality": "الافتراضي 75",
+  "ui.target.pdf-split-parts": "التقسيم إلى أجزاء",
+  "ui.target.pdf-resize": "توحيد حجم الورق",
+  "ui.target.pdf-autocrop": "قص الهوامش البيضاء تلقائيًا",
+  "ui.target.pdf-attachments": "تصدير المرفقات المضمنة",
+  "label.splitParts": "عدد الأجزاء",
+  "label.splitEvery": "صفحات لكل جزء",
+  "label.resizePaper": "الورق المستهدف",
+  "label.resizeMode": "طريقة التحجيم",
+  "label.autocropMargin": "هامش إضافي (مم)",
+  "label.autocropThreshold": "عتبة البياض",
+  "option.resize.fit": "احتواء وتوسيط",
+  "option.resize.stretch": "تمديد لملء الصفحة",
+  "placeholder.splitParts": "الافتراضي 2",
+  "placeholder.splitEvery": "يتجاوز عدد الأجزاء",
+  "placeholder.autocropMargin": "الافتراضي 3",
+  "placeholder.autocropThreshold": "الافتراضي 245"
 }

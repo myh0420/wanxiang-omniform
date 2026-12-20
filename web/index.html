@@ -266,6 +266,33 @@
               <input type="number" id="shrinkQuality" class="text-input" min="1" max="100" step="1" data-i18n-placeholder="placeholder.shrinkQuality" placeholder="默认 75" autocomplete="off">
             </div>
 
+            <div class="quality-row" id="splitPartsRow" hidden>
+              <label data-i18n="label.splitParts">分卷份数</label>
+              <input type="number" id="splitParts" class="text-input" min="2" max="100" step="1" data-i18n-placeholder="placeholder.splitParts" placeholder="默认 2" autocomplete="off">
+              <label data-i18n="label.splitEvery">每份页数</label>
+              <input type="number" id="splitEvery" class="text-input" min="1" max="500" step="1" data-i18n-placeholder="placeholder.splitEvery" placeholder="填了则忽略份数" autocomplete="off">
+            </div>
+            <div class="quality-row" id="resizeRow" hidden>
+              <label data-i18n="label.resizePaper">目标纸张</label>
+              <select id="resizePaper" class="text-input">
+                <option value="a3">A3</option>
+                <option value="a4">A4</option>
+                <option value="a5">A5</option>
+                <option value="letter">Letter</option>
+              </select>
+              <label data-i18n="label.resizeMode">缩放方式</label>
+              <select id="resizeMode" class="text-input">
+                <option value="fit" data-i18n="option.resize.fit">等比居中</option>
+                <option value="stretch" data-i18n="option.resize.stretch">拉伸填满</option>
+              </select>
+            </div>
+            <div class="quality-row" id="autocropRow" hidden>
+              <label data-i18n="label.autocropMargin">保留白边(mm)</label>
+              <input type="number" id="autocropMargin" class="text-input" min="0" max="30" step="1" data-i18n-placeholder="placeholder.autocropMargin" placeholder="默认 3" autocomplete="off">
+              <label data-i18n="label.autocropThreshold">白度阈值</label>
+              <input type="number" id="autocropThreshold" class="text-input" min="1" max="255" step="1" data-i18n-placeholder="placeholder.autocropThreshold" placeholder="默认 245" autocomplete="off">
+            </div>
+
             <div class="quality-row" id="dbTableRow" hidden>
               <label data-i18n="label.dbTable">数据表</label>
               <input type="text" id="dbTable" class="text-input" data-i18n-placeholder="placeholder.dbTable" placeholder="留空使用第一张表，可填表名" autocomplete="off">

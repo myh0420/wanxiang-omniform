@@ -330,5 +330,21 @@
   "label.shrinkDpi": "目标 DPI",
   "label.shrinkQuality": "图片质量",
   "placeholder.shrinkDpi": "默认 150",
-  "placeholder.shrinkQuality": "默认 75"
+  "placeholder.shrinkQuality": "默认 75",
+  "ui.target.pdf-split-parts": "按份数分卷",
+  "ui.target.pdf-resize": "统一纸张尺寸",
+  "ui.target.pdf-autocrop": "自动裁白边",
+  "ui.target.pdf-attachments": "导出内嵌附件",
+  "label.splitParts": "分卷份数",
+  "label.splitEvery": "每份页数",
+  "label.resizePaper": "目标纸张",
+  "label.resizeMode": "缩放方式",
+  "label.autocropMargin": "保留白边(mm)",
+  "label.autocropThreshold": "白度阈值",
+  "option.resize.fit": "等比居中",
+  "option.resize.stretch": "拉伸填满",
+  "placeholder.splitParts": "默认 2",
+  "placeholder.splitEvery": "填了则忽略份数",
+  "placeholder.autocropMargin": "默认 3",
+  "placeholder.autocropThreshold": "默认 245"
 }

@@ -295,6 +295,21 @@ function selectTarget(target) {
     $('shrinkDpi').value = '';
     $('shrinkQuality').value = '';
   }
+  $('splitPartsRow').hidden = target !== 'pdf-split-parts';
+  if (target !== 'pdf-split-parts') {
+    $('splitParts').value = '';
+    $('splitEvery').value = '';
+  }
+  $('resizeRow').hidden = target !== 'pdf-resize';
+  if (target !== 'pdf-resize') {
+    $('resizePaper').value = 'a4';
+    $('resizeMode').value = 'fit';
+  }
+  $('autocropRow').hidden = target !== 'pdf-autocrop';
+  if (target !== 'pdf-autocrop') {
+    $('autocropMargin').value = '';
+    $('autocropThreshold').value = '';
+  }
   if (!MEDIA_TARGETS.includes(target) || target === 'frame') {
     $('trimStart').value = '';
     $('trimEnd').value = '';
@@ -346,6 +361,9 @@ function renderTargets() {
   $('splitTocRow').hidden = true;
   $('flattenScopeRow').hidden = true;
   $('shrinkRow').hidden = true;
+  $('splitPartsRow').hidden = true;
+  $('resizeRow').hidden = true;
+  $('autocropRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -478,6 +496,12 @@ function capturePayload(entries, target) {
       flattenScope: $('flattenScope') ? $('flattenScope').value : '',
       shrinkDpi: $('shrinkDpi') && $('shrinkDpi').value.trim(),
       shrinkQuality: $('shrinkQuality') && $('shrinkQuality').value.trim(),
+      splitParts: $('splitParts') && $('splitParts').value.trim(),
+      splitEvery: $('splitEvery') && $('splitEvery').value.trim(),
+      resizePaper: $('resizePaper') ? $('resizePaper').value : '',
+      resizeMode: $('resizeMode') ? $('resizeMode').value : '',
+      autocropMargin: $('autocropMargin') && $('autocropMargin').value.trim(),
+      autocropThreshold: $('autocropThreshold') && $('autocropThreshold').value.trim(),
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
@@ -543,6 +567,12 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.flattenScope) form.append('flatten_scope', payload.fields.flattenScope);
     if (payload.fields.shrinkDpi) form.append('shrink_dpi', payload.fields.shrinkDpi);
     if (payload.fields.shrinkQuality) form.append('shrink_quality', payload.fields.shrinkQuality);
+    if (payload.fields.splitParts) form.append('split_parts', payload.fields.splitParts);
+    if (payload.fields.splitEvery) form.append('split_every', payload.fields.splitEvery);
+    if (payload.fields.resizePaper) form.append('resize_paper', payload.fields.resizePaper);
+    if (payload.fields.resizeMode) form.append('resize_mode', payload.fields.resizeMode);
+    if (payload.fields.autocropMargin) form.append('autocrop_margin', payload.fields.autocropMargin);
+    if (payload.fields.autocropThreshold) form.append('autocrop_threshold', payload.fields.autocropThreshold);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);

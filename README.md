@@ -308,6 +308,11 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-split-toc --split-level 1
 .venv\Scripts\python.exe src\interfaces\cli.py convert 批注稿.pdf pdf-flatten --flatten-scope all
 .venv\Scripts\python.exe src\interfaces\cli.py convert 扫描图.pdf pdf-shrink --shrink-dpi 150 --shrink-quality 75
+# 按份数或每份页数分卷 / 统一纸张 / 自动裁白边 / 导出内嵌附件
+.venv\Scripts\python.exe src\interfaces\cli.py convert 教材.pdf pdf-split-parts --split-parts 4
+.venv\Scripts\python.exe src\interfaces\cli.py convert 混排.pdf pdf-resize --resize-paper a4 --resize-mode fit
+.venv\Scripts\python.exe src\interfaces\cli.py convert 扫描件.pdf pdf-autocrop --autocrop-margin 3
+.venv\Scripts\python.exe src\interfaces\cli.py convert 投标文件.pdf pdf-attachments
 # 提取纯文本
 .venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf txt
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报告.docx txt
@@ -326,6 +331,10 @@
 - `pdf-split-toc` 生成 `<文件名>-书签拆分/` 目录：`--split-level` 指定用第几级书签分节（1–6，默认 1），每节一个 `01-标题.pdf`；第一节前还有内容时补 `00-前言.pdf`。标题里的 `\ / : * ? " < > |` 会换成短横，纯空白标题回退为 `section-N`，最多 300 节。
 - `pdf-flatten` 生成 `<文件名>-压平.pdf`：把批注与表单字段的外观烧进页面内容，之后不能再选中或编辑；`--flatten-scope` 取 `all`（默认）/`annots`/`forms`。没有对应内容时直接报错而不是输出一份无变化的副本。
 - `pdf-shrink` 生成 `<文件名>-瘦身.pdf`：按页面上的实际显示尺寸换算有效 DPI，把高于 `--shrink-dpi`（72–600，默认 150）的图片等比缩小；彩色图重编码为 JPEG（`--shrink-quality` 1–100，默认 75），带透明通道或黑白图保留 PNG 以免透明区域变黑或文字发虚。图片本身不小则原样保留，单张失败只跳过；如果所有图片都不高于目标 DPI，会明确提示无需瘦身。这是有损处理，需要完全无损请用 `pdf-compress`。
+- `pdf-split-parts` 生成 `<文件名>-分卷/`：按 `--split-parts` 份数（2–100，默认 2）尽量均分，或按 `--split-every` 每份页数（1–500，给了就忽略份数）切；文件名形如 `01-p01-04.pdf`，页码范围补零对齐总页数。份数多于总页数时按页数封顶。
+- `pdf-resize` 生成 `<文件名>-改纸张.pdf`：把每页统一到 `--resize-paper`（`a3`/`a4`/`a5`/`letter`），`--resize-mode` 为 `fit`（等比缩放居中，默认）或 `stretch`（拉伸填满，会变形）；只换纸张不改页面内容，文字仍可搜索。
+- `pdf-autocrop` 生成 `<文件名>-自动裁边.pdf`：以 100 DPI 渲染后找非白像素包围盒，四周留 `--autocrop-margin` 毫米白边（0–30，默认 3），写进 CropBox；`--autocrop-threshold` 为白度阈值 1–255（默认 245，调高会裁得更狠）。纯白页跳过，全部页面都没白边时明确报错；旋转页面会先换算回未旋转坐标再裁。
+- `pdf-attachments` 生成 `<文件名>-附件/` 目录：把 PDF 内嵌附件全部导出，文件名冲突自动加 `-2`。PDF 里附件名按字节存储，中文常被解成 `æ\x95°...` 这类乱码，这里会自动按 UTF-8 还原一次；没有附件时明确提示。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。

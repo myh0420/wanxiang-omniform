@@ -2159,6 +2159,104 @@ if pdf_blobs:
             if doc:
                 doc.close()
 
+print("\n=== 30. Web 分卷 / 改纸张 / 自动裁边 / 导出附件 ===")
+if pdf_blobs:
+    from urllib.parse import quote as _quote3
+
+    import pymupdf as _fitz3
+
+    def fetch_bin(name: str):
+        code, body = get_raw(f"/api/download?name={_quote3(name)}")
+        return body if code == 200 else None
+
+    multi = _fitz3.open()
+    for i in range(6):
+        mp = multi.new_page(width=400, height=560)
+        mp.insert_text((40, 70), f"WEB-PART-{i + 1}", fontsize=14)
+    multi_blob = multi.tobytes()
+    multi.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_分卷.pdf", multi_blob, "pdf-split-parts",
+        extra_fields={"split_parts": "3"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-split-parts 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    parts_dir = OUT / ((view or {}).get("output") or "")
+    check("Web 分卷目录命名带 -分卷",
+          parts_dir.name.endswith("-分卷"), parts_dir.name)
+    parts = sorted(p.name for p in parts_dir.glob("*.pdf")) if parts_dir.is_dir() else []
+    check("Web 6 页按 3 份切分", len(parts) == 3, str(parts))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_改纸张.pdf", multi_blob, "pdf-resize",
+        extra_fields={"resize_paper": "a5", "resize_mode": "fit"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-resize 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    resize_name = (view or {}).get("output") or ""
+    check("Web 改纸张产物命名带 -改纸张",
+          resize_name.endswith("-改纸张.pdf"), resize_name)
+    if resize_name:
+        blob = fetch_bin(resize_name)
+        tmp = TMP / f"{PREFIX}_dl_resize.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz3.open(tmp) if tmp.is_file() else None
+        sizes = {(round(p.rect.width), round(p.rect.height)) for p in doc} if doc else set()
+        check("Web 改纸张后统一为 A5", sizes == {(420, 595)}, str(sizes))
+        if doc:
+            doc.close()
+
+    crop_doc = _fitz3.open()
+    cp = crop_doc.new_page(width=500, height=700)
+    cp.draw_rect(_fitz3.Rect(180, 260, 320, 400), color=None, fill=(0, 0, 0))
+    crop_blob = crop_doc.tobytes()
+    crop_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_裁边.pdf", crop_blob, "pdf-autocrop",
+        extra_fields={"autocrop_margin": "4"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-autocrop 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    crop_name = (view or {}).get("output") or ""
+    check("Web 裁边产物命名带 -自动裁边",
+          crop_name.endswith("-自动裁边.pdf"), crop_name)
+    if crop_name:
+        blob = fetch_bin(crop_name)
+        tmp = TMP / f"{PREFIX}_dl_crop.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz3.open(tmp) if tmp.is_file() else None
+        width = doc[0].rect.width if doc else 999
+        check("Web 裁边后页面变窄", width < 220, f"{width:.0f}")
+        if doc:
+            doc.close()
+
+    att_doc = _fitz3.open()
+    att_doc.new_page(width=300, height=400)
+    att_doc.embfile_add("web附件.txt", b"web-attachment")
+    att_blob = att_doc.tobytes()
+    att_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_附件.pdf", att_blob, "pdf-attachments")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-attachments 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    att_dir = OUT / ((view or {}).get("output") or "")
+    names = sorted(p.name for p in att_dir.iterdir()) if att_dir.is_dir() else []
+    check("Web 中文附件名已还原并导出",
+          names == ["web附件.txt"], str(names))
+    check("Web 附件内容正确",
+          att_dir.joinpath("web附件.txt").is_file()
+          and att_dir.joinpath("web附件.txt").read_bytes() == b"web-attachment",
+          str(names))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

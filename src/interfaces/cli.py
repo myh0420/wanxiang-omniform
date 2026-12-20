@@ -79,6 +79,10 @@ _PSEUDO_CATEGORY = {
     "pdf-split-toc": "document",
     "pdf-flatten": "document",
     "pdf-shrink": "document",
+    "pdf-split-parts": "document",
+    "pdf-resize": "document",
+    "pdf-autocrop": "document",
+    "pdf-attachments": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -551,6 +555,18 @@ def cmd_convert(args) -> None:
         preset["shrink_dpi"] = args.shrink_dpi
     if getattr(args, "shrink_quality", None) is not None:
         preset["shrink_quality"] = args.shrink_quality
+    if getattr(args, "split_parts", None) is not None:
+        preset["split_parts"] = args.split_parts
+    if getattr(args, "split_every", None) is not None:
+        preset["split_every"] = args.split_every
+    if getattr(args, "resize_paper", None):
+        preset["resize_paper"] = args.resize_paper
+    if getattr(args, "resize_mode", None):
+        preset["resize_mode"] = args.resize_mode
+    if getattr(args, "autocrop_margin", None) is not None:
+        preset["autocrop_margin"] = args.autocrop_margin
+    if getattr(args, "autocrop_threshold", None) is not None:
+        preset["autocrop_threshold"] = args.autocrop_threshold
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -1026,6 +1042,30 @@ def main() -> None:
     p_conv.add_argument(
         "--shrink-quality", type=int, default=None,
         help="pdf-shrink 目标：JPEG 质量 1-100，默认 75",
+    )
+    p_conv.add_argument(
+        "--split-parts", type=int, default=None,
+        help="pdf-split-parts 目标：分卷份数 2-100，默认 2（与 --split-every 互斥）",
+    )
+    p_conv.add_argument(
+        "--split-every", type=int, default=None,
+        help="pdf-split-parts 目标：每份页数 1-500，填了则忽略份数",
+    )
+    p_conv.add_argument(
+        "--resize-paper", default=None,
+        help="pdf-resize 目标：目标纸张 a3 / a4 / a5 / letter，默认 a4",
+    )
+    p_conv.add_argument(
+        "--resize-mode", default=None,
+        help="pdf-resize 目标：fit（等比居中）或 stretch（拉伸填满），默认 fit",
+    )
+    p_conv.add_argument(
+        "--autocrop-margin", type=float, default=None,
+        help="pdf-autocrop 目标：保留白边毫米数 0-30，默认 3",
+    )
+    p_conv.add_argument(
+        "--autocrop-threshold", type=int, default=None,
+        help="pdf-autocrop 目标：白度阈值 1-255，默认 245（越高裁得越狠）",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

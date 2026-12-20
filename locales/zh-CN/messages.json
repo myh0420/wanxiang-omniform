@@ -130,5 +130,9 @@
   "name.booklet": "小册子",
   "name.split_toc": "书签拆分",
   "name.flatten": "压平",
-  "name.shrink": "瘦身"
+  "name.shrink": "瘦身",
+  "name.split_parts": "分卷",
+  "name.resize": "改纸张",
+  "name.autocrop": "自动裁边",
+  "name.attachments": "附件"
 }

@@ -51,6 +51,10 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-split-toc", DOCUMENT), # 按书签拆分（输出目录）
                     Format("pdf-flatten", DOCUMENT), # 压平批注与表单
                     Format("pdf-shrink", DOCUMENT),  # 图片降采样瘦身
+                    Format("pdf-split-parts", DOCUMENT), # 按份数/每份页数分卷
+                    Format("pdf-resize", DOCUMENT),  # 统一纸张尺寸
+                    Format("pdf-autocrop", DOCUMENT), # 自动裁白边
+                    Format("pdf-attachments", DOCUMENT), # 导出内嵌附件
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -76,11 +80,14 @@ class DocumentConverter(BaseConverter):
         def name(key: str, fallback: str) -> str:
             return f"{stem}{output_suffix(job.language, key, fallback)}"
 
-        if target_ext in ("pdf-split", "pdf-pages", "pdf-images", "pdf-split-toc"):
+        if target_ext in ("pdf-split", "pdf-pages", "pdf-images", "pdf-split-toc",
+                          "pdf-split-parts", "pdf-attachments"):
             suffix_key = {"pdf-split": ("split", "split"),
                           "pdf-pages": ("pages", "pages"),
                           "pdf-images": ("images", "图片"),
-                          "pdf-split-toc": ("split_toc", "书签拆分")}[target_ext]
+                          "pdf-split-toc": ("split_toc", "书签拆分"),
+                          "pdf-split-parts": ("split_parts", "分卷"),
+                          "pdf-attachments": ("attachments", "附件")}[target_ext]
             output = self.storage.plan_output_dir(
                 job.primary_source,
                 suffix=output_suffix(job.language, *suffix_key),
@@ -154,6 +161,12 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-shrink":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("shrink", "瘦身"))
+        elif target_ext == "pdf-resize":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("resize", "改纸张"))
+        elif target_ext == "pdf-autocrop":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("autocrop", "自动裁边"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

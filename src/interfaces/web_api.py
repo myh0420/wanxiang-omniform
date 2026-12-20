@@ -1619,7 +1619,9 @@ class APIHandler(BaseHTTPRequestHandler):
                     "pdf_owner_password", "pdf_permissions", "nup",
                     "nup_paper", "nup_gap", "nup_order", "booklet_paper",
                     "booklet_gap", "split_level", "flatten_scope",
-                    "shrink_dpi", "shrink_quality"):
+                    "shrink_dpi", "shrink_quality", "split_parts",
+                    "split_every", "resize_paper", "resize_mode",
+                    "autocrop_margin", "autocrop_threshold"):
             raw = (fields.get(key) or "").strip()
             if raw:
                 preset[key] = raw                    # 页码/书签/加密/拼版/小册子参数
