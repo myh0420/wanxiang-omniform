@@ -39,6 +39,10 @@ from infrastructure.locale_store import (  # noqa: E402
 )
 from infrastructure.locales import LocaleService  # noqa: E402
 from infrastructure.output_naming import output_label, output_suffix  # noqa: E402
+from infrastructure.pseudo_locale import (  # noqa: E402
+    pseudo_text,
+    write_pseudo_locale,
+)
 
 FAILED = 0
 
@@ -111,10 +115,10 @@ check("阿拉伯语复数分类词条可渲染",
       == "11 ملفًا",
       f"{service.translate('ar', 'ui.files.count.two', {'count': 2})} / "
       f"{service.translate('ar', 'ui.files.count.many', {'count': 11})}")
-check("三语消息词条均为 111 个",
-      len(zh_msg := service.messages("zh-CN")) == 111
-      and len(service.messages("en")) == 111
-      and len(ar_msg) == 111,
+check("三语消息词条均为 120 个",
+      len(zh_msg := service.messages("zh-CN")) == 120
+      and len(service.messages("en")) == 120
+      and len(ar_msg) == 120,
       f"zh={len(zh_msg)} en={len(service.messages('en'))} ar={len(ar_msg)}")
 check("三语 UI 词条均为 271 个",
       len(service.ui("zh-CN")) == 271
@@ -125,11 +129,71 @@ check("三语 UI 词条均为 271 个",
 check("CLI 提示词条三语齐全",
       all(all(key in service.messages(code)
               for key in ("cli.done", "cli.failed", "cli.missing",
-                          "cli.unsupported_language"))
+                          "cli.unsupported_language", "cli.watch_to",
+                          "cli.watch_source", "cli.rules", "cli.watch_hint",
+                          "cli.plan", "cli.giveup", "cli.retry",
+                          "cli.file_failed", "cli.watch_stopped"))
           for code in ("zh-CN", "en", "ar"))
       and service.translate("en", "cli.done", {"path": "a.pdf"}) == "[Done] a.pdf"
       and service.translate("ar", "cli.failed", {"error": "سبب"}) == "[فشل] سبب",
       str(sorted(k for k in service.messages("en") if k.startswith("cli."))))
+check("伪语言保留占位符并制造长度压力",
+      (pseudo := pseudo_text("Hello {name}, 2 files"))
+      and "{name}" in pseudo and "⟦" in pseudo and "⟧" in pseudo
+      and len(pseudo) > len("Hello {name}, 2 files")
+      and pseudo_text("") == "",
+      pseudo)
+
+with tempfile.TemporaryDirectory() as tmp:
+    pseudo_root = Path(tmp)
+    result = write_pseudo_locale(pseudo_root, service, source="en")
+    pseudo_service = LocaleService(
+        builtin_root=ROOT / "locales", external_root=pseudo_root)
+    pseudo_info = pseudo_service.get("qps")
+    pseudo_audit = pseudo_service.audit("qps")
+    check("伪语言写入外部目录并可被注册表加载",
+          result["ui"] == 271 and result["messages"] == 120
+          and pseudo_info is not None
+          and pseudo_info.status == "experimental"
+          and pseudo_info.direction == "ltr",
+          f"{result} / {pseudo_info}")
+    check("伪语言 key 集合与占位符完整",
+          set(pseudo_service.ui("qps")) == set(service.ui("en"))
+          and set(pseudo_service.messages("qps")) == set(service.messages("en"))
+          and pseudo_audit["coverage"]["overall"] == 1.0
+          and not pseudo_audit["ui"]["placeholder_mismatches"]
+          and not pseudo_audit["messages"]["placeholder_mismatches"],
+          str(pseudo_audit["coverage"]))
+    check("伪语言可用于渲染 CLI 词条",
+          "[Done] a.pdf" not in pseudo_service.translate(
+              "qps", "cli.done", {"path": "a.pdf"})
+          and "a.pdf" in pseudo_service.translate(
+              "qps", "cli.done", {"path": "a.pdf"}),
+          pseudo_service.translate("qps", "cli.done", {"path": "a.pdf"}))
+
+    proc = subprocess.run(
+        [str(sys.executable), str(ROOT / "scripts" / "locales_tool.py"),
+         "pseudo", "--source", "en", "--out", str(pseudo_root / "tool")],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+    )
+    check("locales_tool pseudo 可生成语言包",
+          proc.returncode == 0
+          and (pseudo_root / "tool" / "qps" / "ui.json").exists()
+          and (pseudo_root / "tool" / "registry.json").exists(),
+          (proc.stdout or "") + (proc.stderr or ""))
+
+    proc = subprocess.run(
+        [str(sys.executable), str(ROOT / "src" / "interfaces" / "cli.py"),
+         "locales", "pseudo", "--source", "en",
+         "--out", str(pseudo_root / "app")],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+    )
+    check("应用 CLI locales pseudo 可生成语言包",
+          proc.returncode == 0
+          and (pseudo_root / "app" / "qps" / "messages.json").exists()
+          and (pseudo_root / "app" / "registry.json").exists(),
+          (proc.stdout or "") + (proc.stderr or ""))
+
 check("数字样式词条三语齐全",
       all(all(f"settings.numerals{suffix}" in service.ui(code)
               for suffix in ("", "Default", "Latn", "Arab", "Hint"))
@@ -274,6 +338,24 @@ with tempfile.TemporaryDirectory() as tmp:
           and "不支持的语言" in invalid
           and "Traceback" not in invalid,
           invalid)
+
+    watch_dir = base / "watch"
+    watch_dir.mkdir()
+    (watch_dir / "sample.pdf").write_bytes(src.read_bytes())
+    proc = subprocess.run(
+        [str(py_exe), str(ROOT / "src" / "interfaces" / "cli.py"),
+         "watch", str(watch_dir), "--target", "txt", "--dry-run", "--once",
+         "--include-existing", "--language", "en"],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+    )
+    watch_out = (proc.stdout or "") + (proc.stderr or "")
+    check("CLI watch 生命周期日志跟随英文",
+          proc.returncode == 0
+          and "Watching:" in watch_out
+          and "Rules:" in watch_out
+          and "Press Ctrl+C to stop." in watch_out
+          and "[Plan]" in watch_out,
+          watch_out)
 
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp) / "en.csv"

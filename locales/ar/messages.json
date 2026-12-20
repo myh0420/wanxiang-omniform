@@ -109,5 +109,14 @@
   "cli.done": "[تم] {path}",
   "cli.failed": "[فشل] {error}",
   "cli.missing": "الملف غير موجود: {paths}",
-  "cli.unsupported_language": "اللغة غير مدعومة: {language}؛ المتاح: {available}"
+  "cli.unsupported_language": "اللغة غير مدعومة: {language}؛ المتاح: {available}",
+  "cli.watch_to": "مراقبة: {path} → {output}",
+  "cli.watch_source": "مراقبة: {path} (الإخراج إلى مجلد المصدر)",
+  "cli.rules": "القواعد: {rules}",
+  "cli.watch_hint": "اضغط Ctrl+C للإيقاف.",
+  "cli.plan": "[خطة] {src} → {target} → {dest}",
+  "cli.giveup": "[تخلٍّ] {name}: تم بلوغ حد إعادة المحاولة، لن تتم المحاولة مجددًا",
+  "cli.retry": "[إعادة محاولة] {name}: بعد {delay} ثانية",
+  "cli.file_failed": "[فشل] {name}: {error}",
+  "cli.watch_stopped": "تم إيقاف المراقبة."
 }

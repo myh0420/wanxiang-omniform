@@ -46,6 +46,7 @@ from infrastructure.locale_store import (  # noqa: E402
     verify_signature,
 )
 from infrastructure.locales import LocaleService  # noqa: E402
+from infrastructure.pseudo_locale import write_pseudo_locale  # noqa: E402
 from paths import BASE_ROOT, EXTERNAL_LOCALES_DIR, LOCALES_DIR  # noqa: E402
 
 _PSEUDO_CATEGORY = {
@@ -291,19 +292,29 @@ def cmd_watch(args) -> None:
             ignore_dirs=ignore,
         )
         watchers.append((watcher, spec))
-        print(f"监听：{spec['root']}" + (f" → {output}" if output else "（输出到源目录）"))
+        if output:
+            print(_cli_text(
+                language, "cli.watch_to", f"监听：{spec['root']} → {output}",
+                path=str(spec["root"]), output=str(output)))
+        else:
+            print(_cli_text(
+                language, "cli.watch_source",
+                f"监听：{spec['root']}（输出到源目录）",
+                path=str(spec["root"])))
 
     svc.subscribe(Events.DONE, lambda job_id, job, result: print(
         "  " + _cli_text(language, "cli.done", f"[完成] {result.output}",
                         path=str(result.output))))
     svc.subscribe(Events.FAILED, lambda job_id, job, error: print(
         "  " + _cli_text(language, "cli.failed", f"[失败] {error}", error=error)))
-    print("规则：" + "; ".join(
+    rules_text = "; ".join(
         f"{w['root']}: " + (", ".join(f"{k}→{v}" for k, v in w["rules"].items())
                             or f"*→{w['target']}")
         for _, w in watchers
-    ))
-    print("按 Ctrl+C 停止。")
+    )
+    print(_cli_text(language, "cli.rules", f"规则：{rules_text}",
+                    rules=rules_text))
+    print(_cli_text(language, "cli.watch_hint", "按 Ctrl+C 停止。"))
 
     previewed: set[Path] = set()
 
@@ -320,7 +331,10 @@ def cmd_watch(args) -> None:
             dest_dir = _relative_dest(spec["root"], source, spec["output"],
                                       spec["flatten"])
             if args.dry_run:
-                print(f"[计划] {source} → {target_ext} → {dest_dir}")
+                print(_cli_text(
+                    language, "cli.plan",
+                    f"[计划] {source} → {target_ext} → {dest_dir}",
+                    src=str(source), target=target_ext, dest=str(dest_dir)))
                 continue
             try:
                 target = resolve_target(svc, target_ext, [source])
@@ -341,9 +355,15 @@ def cmd_watch(args) -> None:
                         max_delay=args.retry_max_delay,
                     )
                     if delay < 0:
-                        print(f"  [放弃] {source.name}：已达重试上限，不再尝试")
+                        print("  " + _cli_text(
+                            language, "cli.giveup",
+                            f"[放弃] {source.name}：已达重试上限，不再尝试",
+                            name=source.name))
                     else:
-                        print(f"  [重试] {source.name}：{delay:g} 秒后重试")
+                        print("  " + _cli_text(
+                            language, "cli.retry",
+                            f"[重试] {source.name}：{delay:g} 秒后重试",
+                            name=source.name, delay=f"{delay:g}"))
             except Exception as exc:  # 单个文件失败不能中断监听
                 delay = watcher.mark_failed(
                     source,
@@ -351,11 +371,20 @@ def cmd_watch(args) -> None:
                     base_delay=args.retry_delay,
                     max_delay=args.retry_max_delay,
                 )
-                print(f"  [失败] {source.name}：{exc}")
+                print("  " + _cli_text(
+                    language, "cli.file_failed",
+                    f"[失败] {source.name}：{exc}",
+                    name=source.name, error=str(exc)))
                 if delay < 0:
-                    print(f"  [放弃] {source.name}：已达重试上限，不再尝试")
+                    print("  " + _cli_text(
+                        language, "cli.giveup",
+                        f"[放弃] {source.name}：已达重试上限，不再尝试",
+                        name=source.name))
                 elif delay > 0:
-                    print(f"  [重试] {source.name}：{delay:g} 秒后重试")
+                    print("  " + _cli_text(
+                        language, "cli.retry",
+                        f"[重试] {source.name}：{delay:g} 秒后重试",
+                        name=source.name, delay=f"{delay:g}"))
 
     if args.once:
         # 两轮扫描 + settle：第一轮登记指纹，等待写入稳定，第二轮才处理。
@@ -372,7 +401,7 @@ def cmd_watch(args) -> None:
                 handle_ready(watcher, spec)
             time.sleep(interval)
     except KeyboardInterrupt:
-        print("\n已停止监听。")
+        print("\n" + _cli_text(language, "cli.watch_stopped", "已停止监听。"))
 
 
 def cmd_targets(args) -> None:
@@ -507,6 +536,18 @@ def cmd_locales_check(args) -> None:
                 failed += 1
     if failed:
         raise SystemExit(1)
+
+
+def cmd_locales_pseudo(args) -> None:
+    root = Path(args.out) if args.out else EXTERNAL_LOCALES_DIR
+    try:
+        result = write_pseudo_locale(
+            root, LocaleService(), source=args.source, code=args.code)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"生成伪语言失败：{exc}") from exc
+    print(f"已生成伪语言 {result['code']} 到 {result['path']}；"
+          f"UI {result['ui']} 条、消息 {result['messages']} 条。"
+          "重启应用后可在语言菜单选择，用于检查截断与溢出。")
 
 
 def cmd_locales_pack(args) -> None:
@@ -856,6 +897,13 @@ def main() -> None:
     p_loc_check.add_argument("--strict", action="store_true",
                              help="缺词也按失败处理")
     p_loc_check.set_defaults(func=cmd_locales_check)
+    p_loc_pseudo = locales_sub.add_parser("pseudo", help="生成伪语言包用于布局回归")
+    p_loc_pseudo.add_argument("--source", default="en", help="源语言代码，默认 en")
+    p_loc_pseudo.add_argument("--code", default="qps", help="伪语言代码，默认 qps")
+    p_loc_pseudo.add_argument("--out", default="",
+                              help="外部语言包目录，默认 data/locales")
+    p_loc_pseudo.set_defaults(func=cmd_locales_pseudo)
+
     p_loc_pack = locales_sub.add_parser("pack", help="打包语言包 zip")
     p_loc_pack.add_argument("--code", required=True, help="语言代码")
     p_loc_pack.add_argument("--out", required=True, help="输出 zip 路径")

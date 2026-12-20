@@ -109,5 +109,14 @@
   "cli.done": "[完成] {path}",
   "cli.failed": "[失败] {error}",
   "cli.missing": "文件不存在：{paths}",
-  "cli.unsupported_language": "不支持的语言：{language}；可用：{available}"
+  "cli.unsupported_language": "不支持的语言：{language}；可用：{available}",
+  "cli.watch_to": "监听：{path} → {output}",
+  "cli.watch_source": "监听：{path}（输出到源目录）",
+  "cli.rules": "规则：{rules}",
+  "cli.watch_hint": "按 Ctrl+C 停止。",
+  "cli.plan": "[计划] {src} → {target} → {dest}",
+  "cli.giveup": "[放弃] {name}：已达重试上限，不再尝试",
+  "cli.retry": "[重试] {name}：{delay} 秒后重试",
+  "cli.file_failed": "[失败] {name}：{error}",
+  "cli.watch_stopped": "已停止监听。"
 }

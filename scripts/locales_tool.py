@@ -27,6 +27,7 @@ from infrastructure.locale_packs import (  # noqa: E402
     verify_pack,
 )
 from infrastructure.locales import LocaleService  # noqa: E402
+from infrastructure.pseudo_locale import write_pseudo_locale  # noqa: E402
 from paths import EXTERNAL_LOCALES_DIR  # noqa: E402
 
 
@@ -184,6 +185,20 @@ def command_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_pseudo(args: argparse.Namespace) -> int:
+    service = LocaleService()
+    try:
+        result = write_pseudo_locale(
+            Path(args.out), service, source=args.source, code=args.code)
+    except (OSError, ValueError) as exc:
+        print(f"生成伪语言失败：{exc}", file=sys.stderr)
+        return 2
+    print(f"已生成伪语言 {result['code']} 到 {result['path']}；"
+          f"UI {result['ui']} 条、消息 {result['messages']} 条。"
+          "重启应用后可在语言菜单选择，用于检查截断与溢出。")
+    return 0
+
+
 def command_install(args: argparse.Namespace) -> int:
     root = Path(args.root) if args.root else EXTERNAL_LOCALES_DIR
     try:
@@ -228,6 +243,13 @@ def main() -> int:
     verify = sub.add_parser("verify", help="校验语言包结构与占位符")
     verify.add_argument("--zip", required=True, help="语言包 zip 路径")
     verify.set_defaults(func=command_verify)
+
+    pseudo = sub.add_parser("pseudo", help="生成伪语言包用于布局回归")
+    pseudo.add_argument("--source", default="en", help="源语言代码，默认 en")
+    pseudo.add_argument("--code", default="qps", help="伪语言代码，默认 qps")
+    pseudo.add_argument("--out", default=str(EXTERNAL_LOCALES_DIR),
+                        help="外部语言根目录，默认 data/locales")
+    pseudo.set_defaults(func=command_pseudo)
 
     install = sub.add_parser("install", help="安装语言包到外部语言目录")
     install.add_argument("--zip", required=True, help="语言包 zip 路径")

@@ -109,5 +109,14 @@
   "cli.done": "[Done] {path}",
   "cli.failed": "[Failed] {error}",
   "cli.missing": "File not found: {paths}",
-  "cli.unsupported_language": "Unsupported language: {language}; available: {available}"
+  "cli.unsupported_language": "Unsupported language: {language}; available: {available}",
+  "cli.watch_to": "Watching: {path} → {output}",
+  "cli.watch_source": "Watching: {path} (output to source directory)",
+  "cli.rules": "Rules: {rules}",
+  "cli.watch_hint": "Press Ctrl+C to stop.",
+  "cli.plan": "[Plan] {src} → {target} → {dest}",
+  "cli.giveup": "[Gave up] {name}: retry limit reached, no more attempts",
+  "cli.retry": "[Retry] {name}: retrying in {delay} seconds",
+  "cli.file_failed": "[Failed] {name}: {error}",
+  "cli.watch_stopped": "Watch stopped."
 }
