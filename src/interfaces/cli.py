@@ -72,6 +72,29 @@ _PSEUDO_CATEGORY = {
 }
 
 
+_CLI_LOCALES = LocaleService()
+
+
+def _cli_text(locale: str | None, key: str, fallback: str, **params) -> str:
+    """CLI 提示语按 --language 取词条；缺词时退回中文原句。"""
+    return _CLI_LOCALES.translate(locale, key, params, fallback=fallback)
+
+
+def _resolve_language(raw: str | None) -> str | None:
+    """把 --language 的别名归一化；不支持的语言直接拒绝，避免静默退回中文。"""
+    if not raw:
+        return None
+    code = _CLI_LOCALES.normalize(raw)
+    if code is None:
+        available = ", ".join(info.code for info in _CLI_LOCALES.languages)
+        raise SystemExit(_cli_text(
+            None, "cli.unsupported_language",
+            f"不支持的语言：{raw}；可用：{available}",
+            language=raw, available=available,
+        ))
+    return code
+
+
 def resolve_target(svc, ext: str, sources: list[Path]) -> Format:
     """把目标扩展名解析成带域分类的 Format（CLI 与 watch 共用）。"""
     ext = ext.lower().lstrip(".")
@@ -246,6 +269,7 @@ def _service_from_args(args):
 
 
 def cmd_watch(args) -> None:
+    language = _resolve_language(getattr(args, "language", None))
     specs, interval, settle = _watch_specs(args)
     svc = _service_from_args(args)
     state_path = None if args.dry_run else (
@@ -269,10 +293,11 @@ def cmd_watch(args) -> None:
         watchers.append((watcher, spec))
         print(f"监听：{spec['root']}" + (f" → {output}" if output else "（输出到源目录）"))
 
-    svc.subscribe(Events.DONE,
-                  lambda job_id, job, result: print(f"  [完成] {result.output}"))
-    svc.subscribe(Events.FAILED,
-                  lambda job_id, job, error: print(f"  [失败] {error}"))
+    svc.subscribe(Events.DONE, lambda job_id, job, result: print(
+        "  " + _cli_text(language, "cli.done", f"[完成] {result.output}",
+                        path=str(result.output))))
+    svc.subscribe(Events.FAILED, lambda job_id, job, error: print(
+        "  " + _cli_text(language, "cli.failed", f"[失败] {error}", error=error)))
     print("规则：" + "; ".join(
         f"{w['root']}: " + (", ".join(f"{k}→{v}" for k, v in w["rules"].items())
                             or f"*→{w['target']}")
@@ -300,7 +325,8 @@ def cmd_watch(args) -> None:
             try:
                 target = resolve_target(svc, target_ext, [source])
                 svc.storage.set_default_dir(dest_dir)
-                jid = svc.convert_one(source, target, preset={})
+                jid = svc.convert_one(source, target, preset={},
+                                      language=language)
                 svc.wait_all()
                 job = svc.status(jid)
                 output = getattr(job, "output", None) if job else None
@@ -363,22 +389,32 @@ def cmd_targets(args) -> None:
 
 
 def cmd_convert(args) -> None:
+    language = _resolve_language(getattr(args, "language", None))
     svc = _service_from_args(args)
     sources = [Path(p) for p in args.files]
 
     missing = [str(p) for p in sources if not p.exists()]
     if missing:
-        print("文件不存在：" + ", ".join(missing))
+        joined = ", ".join(missing)
+        print(_cli_text(language, "cli.missing", f"文件不存在：{joined}",
+                        paths=joined))
         sys.exit(1)
+    if getattr(args, "output", None):
+        try:
+            svc.storage.set_default_dir(Path(args.output).expanduser())
+        except OSError as exc:
+            print(f"输出目录不可用：{exc}")
+            sys.exit(1)
 
     ext = args.target.lower().lstrip(".")
     target = resolve_target(svc, ext, sources)
 
     # 订阅进度事件
-    svc.subscribe(Events.DONE,
-                  lambda job_id, job, result: print(f"[完成] {result.output}"))
-    svc.subscribe(Events.FAILED,
-                  lambda job_id, job, error: print(f"[失败] {error}"))
+    svc.subscribe(Events.DONE, lambda job_id, job, result: print(
+        _cli_text(language, "cli.done", f"[完成] {result.output}",
+                  path=str(result.output))))
+    svc.subscribe(Events.FAILED, lambda job_id, job, error: print(
+        _cli_text(language, "cli.failed", f"[失败] {error}", error=error)))
 
     preset = {"quality": args.quality, "profile": getattr(args, "profile", "compat")}
     if getattr(args, "normalize", False):
@@ -426,19 +462,23 @@ def cmd_convert(args) -> None:
     if target.category == ARCHIVE:
         # 压缩：多源合成一个包；解压：取第一个压缩包
         job_ids = [svc.convert(
-            sources if ext != "unzip" else [sources[0]], target, preset=preset
+            sources if ext != "unzip" else [sources[0]], target, preset=preset,
+            language=language,
         )]
     elif ext in ("pdf-merge", "pdf-insert"):
         # PDF 合并 / 插入：全部源文件一次性交给同一个任务
-        job_ids = [svc.convert(sources, target, preset=preset)]
+        job_ids = [svc.convert(sources, target, preset=preset,
+                                language=language)]
     elif ext == "pdf" and len(sources) > 1 and all(
         svc.detector.detect(s).category == "image" for s in sources
     ):
         # 多张图片合成一个 PDF
-        job_ids = [svc.convert(sources, target, preset=preset)]
+        job_ids = [svc.convert(sources, target, preset=preset,
+                                language=language)]
     else:
         # 普通转换：每个源文件一个任务（批量）
-        job_ids = [svc.convert([src], target, preset=preset) for src in sources]
+        job_ids = [svc.convert([src], target, preset=preset,
+                                language=language) for src in sources]
     svc.wait_all()
 
     failed = any(
@@ -669,6 +709,10 @@ def main() -> None:
                         help="路由最多几跳（默认读配置，缺省 3）")
     p_conv.add_argument("--job-retries", type=int, default=None,
                         help="瞬时失败自动重试次数（默认读配置，缺省 1）")
+    p_conv.add_argument("--language", default=None,
+                        help="产物命名与完成/失败提示语言，如 zh-CN / en / ar")
+    p_conv.add_argument("-o", "--output", default=None,
+                        help="输出目录；默认 data/output")
     p_conv.add_argument("-q", "--quality", type=int, default=85, help="质量 1-100")
     p_conv.add_argument(
         "--profile", default="compat",
@@ -795,6 +839,8 @@ def main() -> None:
                          help="路由最多几跳（默认读配置，缺省 3）")
     p_watch.add_argument("--job-retries", type=int, default=None,
                          help="单个任务瞬时失败自动重试次数（默认读配置，缺省 1）")
+    p_watch.add_argument("--language", default=None,
+                         help="产物命名与完成/失败提示语言，如 zh-CN / en / ar")
     p_watch.add_argument("--retries", type=int, default=3,
                          help="单个文件失败后的最大重试次数，默认 3")
     p_watch.add_argument("--retry-delay", type=float, default=5.0,

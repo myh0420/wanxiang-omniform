@@ -105,5 +105,9 @@
   "name.storyboard": "storyboard",
   "name.slides": "slides",
   "name.volumes": "volumes",
-  "name.archive_bundle": "archive"
+  "name.archive_bundle": "archive",
+  "cli.done": "[Done] {path}",
+  "cli.failed": "[Failed] {error}",
+  "cli.missing": "File not found: {paths}",
+  "cli.unsupported_language": "Unsupported language: {language}; available: {available}"
 }

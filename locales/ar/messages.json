@@ -105,5 +105,9 @@
   "name.storyboard": "لوحة-مصغرة",
   "name.slides": "شرائح",
   "name.volumes": "أجزاء",
-  "name.archive_bundle": "أرشيف"
+  "name.archive_bundle": "أرشيف",
+  "cli.done": "[تم] {path}",
+  "cli.failed": "[فشل] {error}",
+  "cli.missing": "الملف غير موجود: {paths}",
+  "cli.unsupported_language": "اللغة غير مدعومة: {language}؛ المتاح: {available}"
 }

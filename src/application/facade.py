@@ -81,8 +81,9 @@ class ConversionService:
         return jid
 
     def convert_one(self, source: Path, target: Format,
-                    preset: dict | None = None) -> str:
-        return self.convert([source], target, preset)
+                    preset: dict | None = None,
+                    language: str | None = None) -> str:
+        return self.convert([source], target, preset, language=language)
 
     def retry(self, job_id: str) -> tuple[str | None, str | None]:
         """重跑一个失败任务；源文件还在才允许，返回 (新 job_id, 错误)。"""

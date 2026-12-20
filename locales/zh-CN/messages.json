@@ -105,5 +105,9 @@
   "name.storyboard": "缩略图",
   "name.slides": "幻灯片",
   "name.volumes": "volumes",
-  "name.archive_bundle": "压缩包"
+  "name.archive_bundle": "压缩包",
+  "cli.done": "[完成] {path}",
+  "cli.failed": "[失败] {error}",
+  "cli.missing": "文件不存在：{paths}",
+  "cli.unsupported_language": "不支持的语言：{language}；可用：{available}"
 }

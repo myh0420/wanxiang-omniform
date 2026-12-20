@@ -111,10 +111,10 @@ check("阿拉伯语复数分类词条可渲染",
       == "11 ملفًا",
       f"{service.translate('ar', 'ui.files.count.two', {'count': 2})} / "
       f"{service.translate('ar', 'ui.files.count.many', {'count': 11})}")
-check("三语消息词条均为 107 个",
-      len(zh_msg := service.messages("zh-CN")) == 107
-      and len(service.messages("en")) == 107
-      and len(ar_msg) == 107,
+check("三语消息词条均为 111 个",
+      len(zh_msg := service.messages("zh-CN")) == 111
+      and len(service.messages("en")) == 111
+      and len(ar_msg) == 111,
       f"zh={len(zh_msg)} en={len(service.messages('en'))} ar={len(ar_msg)}")
 check("三语 UI 词条均为 271 个",
       len(service.ui("zh-CN")) == 271
@@ -122,6 +122,14 @@ check("三语 UI 词条均为 271 个",
       and len(ar_ui) == 271,
       f"zh={len(service.ui('zh-CN'))} en={len(service.ui('en'))} "
       f"ar={len(ar_ui)}")
+check("CLI 提示词条三语齐全",
+      all(all(key in service.messages(code)
+              for key in ("cli.done", "cli.failed", "cli.missing",
+                          "cli.unsupported_language"))
+          for code in ("zh-CN", "en", "ar"))
+      and service.translate("en", "cli.done", {"path": "a.pdf"}) == "[Done] a.pdf"
+      and service.translate("ar", "cli.failed", {"error": "سبب"}) == "[فشل] سبب",
+      str(sorted(k for k in service.messages("en") if k.startswith("cli."))))
 check("数字样式词条三语齐全",
       all(all(f"settings.numerals{suffix}" in service.ui(code)
               for suffix in ("", "Default", "Latn", "Arab", "Hint"))
@@ -226,6 +234,46 @@ proc = subprocess.run(
 check("应用 CLI locales check 可用",
       proc.returncode == 0 and "100.0%" in (proc.stdout or ""),
       (proc.stdout or "") + (proc.stderr or ""))
+
+# CLI --language 必须一路传到 Job，不能只改提示语而产物名还是中文。
+with tempfile.TemporaryDirectory() as tmp:
+    base = Path(tmp)
+    try:
+        import pymupdf as fitz  # PyMuPDF 新版入口
+    except ImportError:  # pragma: no cover - 旧版 PyMuPDF
+        import fitz  # type: ignore
+    src = base / "sample.pdf"
+    doc = fitz.open()
+    doc.new_page(width=120, height=120)
+    doc.save(str(src))
+    doc.close()
+    out = base / "out"
+    proc = subprocess.run(
+        [str(py_exe), str(ROOT / "src" / "interfaces" / "cli.py"),
+         "convert", str(src), "pdf-compress", "--language", "en",
+         "--output", str(out)],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+    )
+    outputs = list(out.glob("*.pdf"))
+    check("CLI --language 让产物后缀跟随英文",
+          proc.returncode == 0 and any(p.name.endswith("-compressed.pdf")
+                                       for p in outputs),
+          f"{[p.name for p in outputs]} {proc.stdout} {proc.stderr}")
+    check("CLI --language 让完成提示跟随英文",
+          "[Done]" in (proc.stdout or ""),
+          (proc.stdout or "") + (proc.stderr or ""))
+
+    proc = subprocess.run(
+        [str(py_exe), str(ROOT / "src" / "interfaces" / "cli.py"),
+         "convert", str(src), "pdf-compress", "--language", "fr-CA"],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+    )
+    invalid = (proc.stdout or "") + (proc.stderr or "")
+    check("CLI 拒绝未注册语言而不是静默退回中文",
+          proc.returncode != 0
+          and "不支持的语言" in invalid
+          and "Traceback" not in invalid,
+          invalid)
 
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp) / "en.csv"
