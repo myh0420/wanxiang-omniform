@@ -126,5 +126,9 @@
   "cli.giveup": "[تخلٍّ] {name}: تم بلوغ حد إعادة المحاولة، لن تتم المحاولة مجددًا",
   "cli.retry": "[إعادة محاولة] {name}: بعد {delay} ثانية",
   "cli.file_failed": "[فشل] {name}: {error}",
-  "cli.watch_stopped": "تم إيقاف المراقبة."
+  "cli.watch_stopped": "تم إيقاف المراقبة.",
+  "name.booklet": "كتيب",
+  "name.split_toc": "أقسام",
+  "name.flatten": "مسطح",
+  "name.shrink": "مضغوط"
 }

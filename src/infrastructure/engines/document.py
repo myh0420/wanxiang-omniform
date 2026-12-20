@@ -279,6 +279,24 @@ class DocumentEngine:
                     preset.get("nup_paper"), preset.get("nup_gap"),
                     preset.get("nup_order"),
                 )
+            if target_ext == "pdf-booklet":
+                return self._booklet_pdf(
+                    job, Path(src), Path(output), preset.get("booklet_paper"),
+                    preset.get("booklet_gap"),
+                )
+            if target_ext == "pdf-split-toc":
+                return self._split_by_toc(
+                    job, Path(src), Path(output), preset.get("split_level")
+                )
+            if target_ext == "pdf-flatten":
+                return self._flatten_pdf(
+                    job, Path(src), Path(output), preset.get("flatten_scope")
+                )
+            if target_ext == "pdf-shrink":
+                return self._shrink_pdf(
+                    job, Path(src), Path(output), preset.get("shrink_dpi"),
+                    preset.get("shrink_quality"),
+                )
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -1688,6 +1706,341 @@ class DocumentEngine:
             out_doc.save(str(output), garbage=3, deflate=True)
         finally:
             out_doc.close()
+            doc.close()
+        return Result.success(output)
+
+    def _booklet_pdf(self, job: Job, src: Path, output: Path,
+                     paper, gap) -> Result:
+        """骑马订小册子：按 4 页一组正反排，打印后对折即成册。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 小册子需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        paper_name = str(paper or "a4").strip().lower()
+        papers = {"a4": (595.0, 842.0), "a3": (842.0, 1191.0),
+                  "letter": (612.0, 792.0)}
+        if paper_name not in papers:
+            return Result.failure("小册子纸张只支持 a4 / a3 / letter。")
+        try:
+            gap_mm = float(str(gap if gap not in (None, "") else "5"))
+        except ValueError:
+            return Result.failure(f"页间距必须是数字（毫米），当前：{gap}")
+        if gap_mm < 0 or gap_mm > 30:
+            return Result.failure("页间距需在 0-30 毫米之间。")
+
+        doc = fitz.open(str(src))
+        out_doc = fitz.open()
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再做小册子。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可排版的页面。")
+            if total > 2000:
+                return Result.failure("页数过多（上限 2000 页）。")
+
+            padded = ((total + 3) // 4) * 4
+            sheets = padded // 4
+            sheet_w, sheet_h = papers[paper_name]
+            gap = gap_mm / 25.4 * 72
+            cell_w = (sheet_w - gap * 3) / 2
+            cell_h = sheet_h - gap * 2
+            if cell_w <= 10 or cell_h <= 10:
+                return Result.failure("页间距过大，版面上放不下内容。")
+
+            def draw(out_page, index: int, left: bool) -> None:
+                if index >= total:
+                    return
+                src_page = doc.load_page(index)
+                rect = src_page.rect
+                if not rect.width or not rect.height:
+                    return
+                x0 = gap + (0 if left else cell_w + gap)
+                y0 = gap
+                scale = min(cell_w / rect.width, cell_h / rect.height)
+                draw_w = rect.width * scale
+                draw_h = rect.height * scale
+                target = fitz.Rect(
+                    x0 + (cell_w - draw_w) / 2,
+                    y0 + (cell_h - draw_h) / 2,
+                    x0 + (cell_w + draw_w) / 2,
+                    y0 + (cell_h + draw_h) / 2,
+                )
+                out_page.show_pdf_page(target, doc, index)
+
+            for sheet in range(sheets):
+                first = sheet * 2
+                last = padded - 1 - sheet * 2
+                front = out_doc.new_page(width=sheet_w, height=sheet_h)
+                draw(front, last, True)
+                draw(front, first, False)
+                back = out_doc.new_page(width=sheet_w, height=sheet_h)
+                draw(back, first + 1, True)
+                draw(back, last - 1, False)
+                job.progress = (sheet + 1) / sheets
+            out_doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            out_doc.close()
+            doc.close()
+        return Result.success(output)
+
+    @staticmethod
+    def _safe_section_name(title: str, fallback: str) -> str:
+        clean = str(title or "").replace("\r", " ").replace("\n", " ")
+        for ch in '\\/:*?"<>|':
+            clean = clean.replace(ch, "-")
+        clean = " ".join(clean.split()).strip(" .-")
+        if not clean:
+            clean = fallback
+        return clean[:60]
+
+    def _split_by_toc(self, job: Job, src: Path, output: Path, level) -> Result:
+        """按书签层级把一份 PDF 拆成多份，每份文件名取书签标题。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "按书签拆分需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            split_level = int(str(level if level not in (None, "") else "1"))
+        except ValueError:
+            return Result.failure(f"书签层级必须是整数，当前：{level}")
+        if split_level < 1 or split_level > 6:
+            return Result.failure("书签层级需在 1-6 之间。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再拆分。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可拆分的页面。")
+            toc = doc.get_toc(simple=True) or []
+            if not toc:
+                return Result.failure("PDF 没有书签，无法按书签拆分。")
+            marks = []
+            for entry in toc:
+                if len(entry) < 3:
+                    continue
+                entry_level, title, page_no = entry[0], entry[1], entry[2]
+                if int(entry_level) != split_level:
+                    continue
+                page = int(page_no)
+                if page < 1 or page > total:
+                    continue
+                marks.append((str(title), page - 1))
+            if not marks:
+                return Result.failure(
+                    f"没有 {split_level} 级书签，无法按该层级拆分。"
+                )
+            if len(marks) > 300:
+                return Result.failure("书签分节过多（上限 300 节）。")
+
+            sections: list[tuple[str, int, int]] = []
+            for index, (title, start) in enumerate(marks):
+                end = marks[index + 1][1] - 1 if index + 1 < len(marks) else total - 1
+                if end < start:
+                    end = total - 1
+                sections.append((title, start, end))
+
+            output.mkdir(parents=True, exist_ok=True)
+            digits = max(2, len(str(len(sections))))
+            total_parts = len(sections) + (1 if marks[0][1] > 0 else 0)
+            done = 0
+
+            def write_part(name: str, start: int, end: int) -> None:
+                nonlocal done
+                part = fitz.open()
+                try:
+                    part.insert_pdf(doc, from_page=start, to_page=end)
+                    part.save(str(output / name))
+                finally:
+                    part.close()
+                done += 1
+                job.progress = done / total_parts
+
+            if marks[0][1] > 0:
+                write_part("00-前言.pdf", 0, marks[0][1] - 1)
+            for index, (title, start, end) in enumerate(sections, start=1):
+                safe = self._safe_section_name(title, f"section-{index}")
+                write_part(f"{index:0{digits}d}-{safe}.pdf", start, end)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _flatten_pdf(self, job: Job, src: Path, output: Path, scope) -> Result:
+        """把批注/表单外观烧进页面内容，之后不可再编辑。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 压平需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        mode = str(scope or "all").strip().lower()
+        if mode not in ("all", "annots", "forms"):
+            return Result.failure("压平范围只支持 all / annots / forms。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再压平。")
+            if doc.page_count == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+            has_annots = any(page.first_annot is not None for page in doc)
+            has_forms = bool(doc.is_form_pdf)
+            if mode == "annots" and not has_annots:
+                return Result.failure("PDF 中没有批注可压平。")
+            if mode == "forms" and not has_forms:
+                return Result.failure("PDF 中没有表单字段可压平。")
+            if mode == "all" and not has_annots and not has_forms:
+                return Result.failure("PDF 中没有批注或表单可压平。")
+            job.progress = 0.3
+            doc.bake(annots=mode in ("all", "annots"),
+                     widgets=mode in ("all", "forms"))
+            job.progress = 0.9
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _shrink_pdf(self, job: Job, src: Path, output: Path,
+                    dpi, quality) -> Result:
+        """按目标 DPI 降采样内嵌图片，体积换清晰度（有损）。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 瘦身需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            target_dpi = int(str(dpi if dpi not in (None, "") else "150"))
+        except ValueError:
+            return Result.failure(f"目标 DPI 必须是整数，当前：{dpi}")
+        if target_dpi < 72 or target_dpi > 600:
+            return Result.failure("目标 DPI 需在 72-600 之间。")
+        try:
+            jpeg_quality = int(str(quality if quality not in (None, "") else "75"))
+        except ValueError:
+            return Result.failure(f"图片质量必须是整数，当前：{quality}")
+        if jpeg_quality < 1 or jpeg_quality > 100:
+            return Result.failure("图片质量需在 1-100 之间。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再瘦身。")
+            if doc.page_count == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+            # 同一个图片对象可能被多页复用：按“最大的显示尺寸”换算有效 DPI，
+            # 这样替换后在最显眼的那一处也仍有目标清晰度。
+            best: dict[int, float] = {}
+            for page in doc:
+                for item in page.get_image_info(xrefs=True):
+                    xref = int(item.get("xref") or 0)
+                    pix_w = int(item.get("width") or 0)
+                    bbox = item.get("bbox") or ()
+                    if xref <= 0 or pix_w <= 0 or len(bbox) != 4:
+                        continue
+                    display_pt = abs(float(bbox[2]) - float(bbox[0]))
+                    if display_pt <= 1:
+                        continue
+                    dpi_now = pix_w / (display_pt / 72)
+                    if xref not in best or dpi_now < best[xref]:
+                        best[xref] = dpi_now
+            if not best:
+                return Result.failure("PDF 中没有可降采样的图片。")
+            candidates = {x: d for x, d in best.items() if d > target_dpi + 1}
+            if not candidates:
+                return Result.failure(
+                    f"图片分辨率都不高于 {target_dpi} DPI，无需瘦身。"
+                )
+
+            try:
+                import io
+
+                from PIL import Image
+            except ImportError:
+                return Result.failure(
+                    "PDF 瘦身需要 Pillow，请先运行 安装依赖.bat / install.sh。"
+                )
+
+            job.progress = 0.15
+            replaced = 0
+            for index, (xref, dpi_now) in enumerate(candidates.items(), start=1):
+                info = doc.extract_image(xref)
+                raw = info.get("image") or b""
+                if not raw:
+                    continue
+                scale = target_dpi / dpi_now
+                try:
+                    image = Image.open(io.BytesIO(raw))
+                    image.load()
+                    new_w = max(1, round(image.width * scale))
+                    new_h = max(1, round(image.height * scale))
+                    if new_w >= image.width:
+                        continue
+                    page_for_xref = next(
+                        (p for p in doc
+                         if any(int(i.get("xref") or 0) == xref
+                                for i in p.get_image_info(xrefs=True))),
+                        None,
+                    )
+                    if page_for_xref is None:
+                        continue
+                    smask = int(info.get("smask") or 0)
+                    has_alpha = image.mode in ("RGBA", "LA") or smask > 0
+                    if image.mode == "1" or has_alpha:
+                        mode = "L" if image.mode in ("L", "1", "LA") else "RGB"
+                        resized = image.convert(mode).resize(
+                            (new_w, new_h), Image.LANCZOS)
+                        buf = io.BytesIO()
+                        resized.save(buf, format="PNG", optimize=True)
+                        page_for_xref.replace_image(xref, stream=buf.getvalue())
+                        if smask > 0:
+                            mask_info = doc.extract_image(smask)
+                            mask = Image.open(
+                                io.BytesIO(mask_info.get("image") or b""))
+                            mask = mask.convert("L").resize(
+                                (new_w, new_h), Image.LANCZOS)
+                            mbuf = io.BytesIO()
+                            mask.save(mbuf, format="PNG", optimize=True)
+                            page_for_xref.replace_image(
+                                smask, stream=mbuf.getvalue())
+                    else:
+                        resized = image.convert("RGB").resize(
+                            (new_w, new_h), Image.LANCZOS)
+                        buf = io.BytesIO()
+                        resized.save(buf, format="JPEG", quality=jpeg_quality,
+                                     optimize=True)
+                        page_for_xref.replace_image(xref, stream=buf.getvalue())
+                    replaced += 1
+                except Exception:
+                    continue          # 单张图失败不影响整份文件
+                job.progress = 0.15 + 0.7 * index / len(candidates)
+            if not replaced:
+                return Result.failure("没有图片被成功降采样，未生成新文件。")
+            job.progress = 0.9
+            doc.save(str(output), garbage=4, deflate=True, clean=True)
+        finally:
             doc.close()
         return Result.success(output)
 

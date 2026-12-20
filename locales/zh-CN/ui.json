@@ -314,5 +314,21 @@
   "settings.numeralsDefault": "跟随语言",
   "settings.numeralsLatn": "西式数字 0123",
   "settings.numeralsArab": "阿拉伯-印度数字 ٠١٢٣",
-  "settings.numeralsHint": "仅影响界面里的数量、百分比、日期和文件大小，不改变文件名与格式名。"
+  "settings.numeralsHint": "仅影响界面里的数量、百分比、日期和文件大小，不改变文件名与格式名。",
+  "ui.target.pdf-booklet": "制作骑马订小册子",
+  "ui.target.pdf-split-toc": "按书签拆分为多份",
+  "ui.target.pdf-flatten": "压平批注与表单",
+  "ui.target.pdf-shrink": "图片降采样瘦身",
+  "label.bookletPaper": "纸张",
+  "label.bookletGap": "页间距(mm)",
+  "placeholder.bookletGap": "默认 5",
+  "label.splitLevel": "按第几级书签拆分",
+  "label.flattenScope": "压平范围",
+  "option.flatten.all": "批注与表单",
+  "option.flatten.annots": "仅批注",
+  "option.flatten.forms": "仅表单",
+  "label.shrinkDpi": "目标 DPI",
+  "label.shrinkQuality": "图片质量",
+  "placeholder.shrinkDpi": "默认 150",
+  "placeholder.shrinkQuality": "默认 75"
 }

@@ -303,6 +303,11 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-toc --toc "[[1,\"第一章\",1],[2,\"1.1 背景\",2]]"
 # 多页拼版：2/4/6/9 页一版，可选 a4/a3/letter 与行/列优先
 .venv\Scripts\python.exe src\interfaces\cli.py convert 讲义.pdf pdf-nup --nup 4 --nup-paper a4 --nup-gap 5 --nup-order row
+# 骑马订小册子（打印后对折）/ 按书签拆成多份 / 压平批注与表单 / 图片降采样瘦身
+.venv\Scripts\python.exe src\interfaces\cli.py convert 手册.pdf pdf-booklet --booklet-paper a4 --booklet-gap 5
+.venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-split-toc --split-level 1
+.venv\Scripts\python.exe src\interfaces\cli.py convert 批注稿.pdf pdf-flatten --flatten-scope all
+.venv\Scripts\python.exe src\interfaces\cli.py convert 扫描图.pdf pdf-shrink --shrink-dpi 150 --shrink-quality 75
 # 提取纯文本
 .venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf txt
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报告.docx txt
@@ -317,6 +322,10 @@
 - `pdf-pagenum` 生成 `<文件名>-页码.pdf`：`--pagenum-at` 六档（`bottom-center` 默认、`bottom-left`、`bottom-right`、`top-center`、`top-left`、`top-right`），`--pagenum-format` 必须含 `{n}`，可写 `{total}`（总页数）与 `{page}`（物理页号），`--pagenum-size` 6–36（默认 10），`--pagenum-start` 起始编号（默认 1），`--pages` 复用页范围；页码画在 10 mm 边距内、单页失败只跳过该页不影响整份，中文用内置 `china-s` 字体、纯 ASCII 用 `helv`。
 - `pdf-toc` 生成 `<文件名>-书签.pdf`：`--toc` 接受 JSON 文本或以 `[` / `{` 开头之外的内容当作文件路径，格式为 `[[层级, 标题, 页码], …]` 或 `{"toc": […]}`；最多 500 条，层级 1–6 且禁止跳级（不能从 1 直接到 3），标题非空且 ≤200 字，页码必须在 1..总页数内。
 - `pdf-nup` 生成 `<文件名>-拼版.pdf`：`--nup` 取 2/4/6/9，`--nup-paper` 取 `a4`（默认）/`a3`/`letter`，`--nup-gap` 页间距 0–30 mm（默认 5），`--nup-order` 为 `row`（先行后列）或 `col`；列数多于行数时自动横向出纸（2 页一版得到 842×595），每页按比例居中放入单元格，不裁切内容。
+- `pdf-booklet` 生成 `<文件名>-小册子.pdf`：按 4 页一组补白（不足补空白页），第 1 面左末页右首页、第 2 面左第 2 页右倒数第 2 页，依次向内；`--booklet-paper` 取 `a4`（默认）/`a3`/`letter`，`--booklet-gap` 页间距 0–30 mm（默认 5），两页并排缩放到纸面以内、不裁切。打印时选双面翻转短边，对折后即为阅读顺序。
+- `pdf-split-toc` 生成 `<文件名>-书签拆分/` 目录：`--split-level` 指定用第几级书签分节（1–6，默认 1），每节一个 `01-标题.pdf`；第一节前还有内容时补 `00-前言.pdf`。标题里的 `\ / : * ? " < > |` 会换成短横，纯空白标题回退为 `section-N`，最多 300 节。
+- `pdf-flatten` 生成 `<文件名>-压平.pdf`：把批注与表单字段的外观烧进页面内容，之后不能再选中或编辑；`--flatten-scope` 取 `all`（默认）/`annots`/`forms`。没有对应内容时直接报错而不是输出一份无变化的副本。
+- `pdf-shrink` 生成 `<文件名>-瘦身.pdf`：按页面上的实际显示尺寸换算有效 DPI，把高于 `--shrink-dpi`（72–600，默认 150）的图片等比缩小；彩色图重编码为 JPEG（`--shrink-quality` 1–100，默认 75），带透明通道或黑白图保留 PNG 以免透明区域变黑或文字发虚。图片本身不小则原样保留，单张失败只跳过；如果所有图片都不高于目标 DPI，会明确提示无需瘦身。这是有损处理，需要完全无损请用 `pdf-compress`。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。

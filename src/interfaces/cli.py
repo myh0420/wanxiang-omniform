@@ -75,6 +75,10 @@ _PSEUDO_CATEGORY = {
     "pdf-toc": "document",
     "pdf-encrypt": "document",
     "pdf-nup": "document",
+    "pdf-booklet": "document",
+    "pdf-split-toc": "document",
+    "pdf-flatten": "document",
+    "pdf-shrink": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -535,6 +539,18 @@ def cmd_convert(args) -> None:
         preset["nup_gap"] = args.nup_gap
     if getattr(args, "nup_order", None):
         preset["nup_order"] = args.nup_order
+    if getattr(args, "booklet_paper", None):
+        preset["booklet_paper"] = args.booklet_paper
+    if getattr(args, "booklet_gap", None) is not None:
+        preset["booklet_gap"] = args.booklet_gap
+    if getattr(args, "split_level", None) is not None:
+        preset["split_level"] = args.split_level
+    if getattr(args, "flatten_scope", None):
+        preset["flatten_scope"] = args.flatten_scope
+    if getattr(args, "shrink_dpi", None) is not None:
+        preset["shrink_dpi"] = args.shrink_dpi
+    if getattr(args, "shrink_quality", None) is not None:
+        preset["shrink_quality"] = args.shrink_quality
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -986,6 +1002,30 @@ def main() -> None:
     p_conv.add_argument(
         "--nup-order", default=None,
         help="pdf-nup 目标：排布顺序 row（先行后列）/ col（先列后行），默认 row",
+    )
+    p_conv.add_argument(
+        "--booklet-paper", default=None,
+        help="pdf-booklet 目标：纸张 a4 / a3 / letter，默认 a4",
+    )
+    p_conv.add_argument(
+        "--booklet-gap", type=float, default=None,
+        help="pdf-booklet 目标：页间距毫米，0-30，默认 5",
+    )
+    p_conv.add_argument(
+        "--split-level", type=int, default=None,
+        help="pdf-split-toc 目标：按第几级书签拆分，1-6，默认 1",
+    )
+    p_conv.add_argument(
+        "--flatten-scope", default=None,
+        help="pdf-flatten 目标：压平范围 all / annots / forms，默认 all",
+    )
+    p_conv.add_argument(
+        "--shrink-dpi", type=int, default=None,
+        help="pdf-shrink 目标：目标图片 DPI，72-600，默认 150",
+    )
+    p_conv.add_argument(
+        "--shrink-quality", type=int, default=None,
+        help="pdf-shrink 目标：JPEG 质量 1-100，默认 75",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

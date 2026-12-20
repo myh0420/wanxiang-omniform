@@ -314,5 +314,21 @@
   "settings.numeralsDefault": "Follow language",
   "settings.numeralsLatn": "Western digits 0123",
   "settings.numeralsArab": "Arabic-Indic digits ٠١٢٣",
-  "settings.numeralsHint": "Affects counts, percentages, dates and file sizes in the interface only; file names and format names stay unchanged."
+  "settings.numeralsHint": "Affects counts, percentages, dates and file sizes in the interface only; file names and format names stay unchanged.",
+  "ui.target.pdf-booklet": "Saddle-stitch booklet",
+  "ui.target.pdf-split-toc": "Split by bookmarks",
+  "ui.target.pdf-flatten": "Flatten annotations & forms",
+  "ui.target.pdf-shrink": "Downsample images",
+  "label.bookletPaper": "Paper",
+  "label.bookletGap": "Gutter (mm)",
+  "placeholder.bookletGap": "default 5",
+  "label.splitLevel": "Bookmark level",
+  "label.flattenScope": "Flatten scope",
+  "option.flatten.all": "Annotations & forms",
+  "option.flatten.annots": "Annotations only",
+  "option.flatten.forms": "Forms only",
+  "label.shrinkDpi": "Target DPI",
+  "label.shrinkQuality": "Image quality",
+  "placeholder.shrinkDpi": "default 150",
+  "placeholder.shrinkQuality": "default 75"
 }

@@ -126,5 +126,9 @@
   "cli.giveup": "[放弃] {name}：已达重试上限，不再尝试",
   "cli.retry": "[重试] {name}：{delay} 秒后重试",
   "cli.file_failed": "[失败] {name}：{error}",
-  "cli.watch_stopped": "已停止监听。"
+  "cli.watch_stopped": "已停止监听。",
+  "name.booklet": "小册子",
+  "name.split_toc": "书签拆分",
+  "name.flatten": "压平",
+  "name.shrink": "瘦身"
 }

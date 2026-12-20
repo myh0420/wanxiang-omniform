@@ -2038,6 +2038,127 @@ if pdf_blobs:
         if doc:
             doc.close()
 
+print("\n=== 29. Web 小册子 / 按书签拆分 / 压平 / 瘦身 ===")
+if pdf_blobs:
+    from urllib.parse import quote as _quote2
+
+    import pymupdf as _fitz2
+
+    def fetch_file(name: str):
+        code, body = get_raw(f"/api/download?name={_quote2(name)}")
+        return body if code == 200 else None
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_小册子.pdf", pdf_blobs[0], "pdf-booklet",
+        extra_fields={"booklet_paper": "a4", "booklet_gap": "6"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-booklet 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    book_name = (view or {}).get("output") or ""
+    check("Web 小册子产物命名带 -小册子",
+          book_name.endswith("-小册子.pdf"), book_name)
+    if book_name:
+        tmp = TMP / f"{PREFIX}_dl_booklet.pdf"
+        blob = fetch_file(book_name)
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz2.open(tmp) if tmp.is_file() else None
+        check("Web 小册子 1 页排成 1 张纸 2 面",
+              bool(doc) and doc.page_count == 2,
+              str(doc.page_count if doc else "no file"))
+        if doc:
+            doc.close()
+
+    toc_doc = _fitz2.open()
+    for i in range(4):
+        tp = toc_doc.new_page(width=300, height=400)
+        tp.insert_text((30, 60), f"WEB-TOC-{i + 1}", fontsize=16)
+    toc_doc.set_toc([[1, "网页第一章", 1], [1, "网页第二章", 3]])
+    toc_blob = toc_doc.tobytes()
+    toc_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_书签拆分.pdf", toc_blob, "pdf-split-toc",
+        extra_fields={"split_level": "1"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-split-toc 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    split_dir = OUT / ((view or {}).get("output") or "")
+    check("Web 书签拆分目录命名带 -书签拆分",
+          split_dir.name.endswith("-书签拆分"), split_dir.name)
+    parts = sorted(p.name for p in split_dir.glob("*.pdf")) if split_dir.is_dir() else []
+    check("Web 按书签拆成两份",
+          parts == ["01-网页第一章.pdf", "02-网页第二章.pdf"], str(parts))
+
+    annot_doc = _fitz2.open()
+    ap = annot_doc.new_page(width=300, height=400)
+    ap.insert_text((30, 60), "WEB-ANNOT", fontsize=16)
+    ap.add_highlight_annot(_fitz2.Rect(30, 45, 160, 70))
+    annot_blob = annot_doc.tobytes()
+    annot_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_压平.pdf", annot_blob, "pdf-flatten",
+        extra_fields={"flatten_scope": "annots"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-flatten 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    flat_name = (view or {}).get("output") or ""
+    check("Web 压平产物命名带 -压平",
+          flat_name.endswith("-压平.pdf"), flat_name)
+    if flat_name:
+        blob = fetch_file(flat_name)
+        tmp = TMP / f"{PREFIX}_dl_flat.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz2.open(tmp) if tmp.is_file() else None
+        left = sum(1 for p in doc for _ in (p.annots() or [])) if doc else -1
+        check("Web 批注已压平", left == 0, str(left))
+        if doc:
+            doc.close()
+
+    try:
+        from PIL import Image as _Image
+
+        img = _Image.new("RGB", (600, 600), (30, 120, 200))
+        img_path = TMP / f"{PREFIX}_web_big.png"
+        img.save(img_path)
+        shrink_doc = _fitz2.open()
+        sp = shrink_doc.new_page(width=300, height=400)
+        sp.insert_image(_fitz2.Rect(30, 40, 230, 240), filename=str(img_path))
+        shrink_blob = shrink_doc.tobytes(deflate=True)
+        shrink_doc.close()
+    except ImportError:
+        shrink_blob = b""
+
+    if shrink_blob:
+        code, data, _ = post_convert(
+            f"{PREFIX}_瘦身.pdf", shrink_blob, "pdf-shrink",
+            extra_fields={"shrink_dpi": "72", "shrink_quality": "60"},
+        )
+        view = wait_job(data.get("job_id")) if data.get("job_id") else None
+        check("Web pdf-shrink 完成",
+              bool(view) and view.get("status") == "done", str(view or data)[:200])
+        shrink_name = (view or {}).get("output") or ""
+        check("Web 瘦身产物命名带 -瘦身",
+              shrink_name.endswith("-瘦身.pdf"), shrink_name)
+        if shrink_name:
+            blob = fetch_file(shrink_name)
+            tmp = TMP / f"{PREFIX}_dl_shrink.pdf"
+            if blob:
+                tmp.write_bytes(blob)
+            doc = _fitz2.open(tmp) if tmp.is_file() else None
+            width = 0
+            if doc:
+                info = doc.extract_image(doc[0].get_images(full=True)[0][0])
+                width = info["width"]
+            check("Web 图片像素被降采样", 0 < width <= 220, str(width))
+            if doc:
+                doc.close()
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

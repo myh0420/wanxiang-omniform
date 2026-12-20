@@ -136,6 +136,10 @@ class HeaderDetector:
         "pdf-toc": Format("pdf-toc", "document"),           # 伪目标：写入书签目录
         "pdf-encrypt": Format("pdf-encrypt", "document"),   # 伪目标：AES-256 加密与权限
         "pdf-nup": Format("pdf-nup", "document"),           # 伪目标：每版 2/4/6/9 页拼版
+        "pdf-booklet": Format("pdf-booklet", "document"),   # 伪目标：骑马订小册子
+        "pdf-split-toc": Format("pdf-split-toc", "document"), # 伪目标：按书签拆分
+        "pdf-flatten": Format("pdf-flatten", "document"),   # 伪目标：压平批注/表单
+        "pdf-shrink": Format("pdf-shrink", "document"),     # 伪目标：图片降采样瘦身
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),
         "slides-jpg": Format("slides-jpg", "document"),

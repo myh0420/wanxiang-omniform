@@ -126,5 +126,9 @@
   "cli.giveup": "[Gave up] {name}: retry limit reached, no more attempts",
   "cli.retry": "[Retry] {name}: retrying in {delay} seconds",
   "cli.file_failed": "[Failed] {name}: {error}",
-  "cli.watch_stopped": "Watch stopped."
+  "cli.watch_stopped": "Watch stopped.",
+  "name.booklet": "booklet",
+  "name.split_toc": "sections",
+  "name.flatten": "flattened",
+  "name.shrink": "shrunk"
 }

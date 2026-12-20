@@ -281,6 +281,20 @@ function selectTarget(target) {
     $('nupPaper').value = 'a4';
     $('nupGap').value = '';
   }
+  $('bookletRow').hidden = target !== 'pdf-booklet';
+  if (target !== 'pdf-booklet') {
+    $('bookletPaper').value = 'a4';
+    $('bookletGap').value = '';
+  }
+  $('splitTocRow').hidden = target !== 'pdf-split-toc';
+  if (target !== 'pdf-split-toc') $('splitLevel').value = '1';
+  $('flattenScopeRow').hidden = target !== 'pdf-flatten';
+  if (target !== 'pdf-flatten') $('flattenScope').value = 'all';
+  $('shrinkRow').hidden = target !== 'pdf-shrink';
+  if (target !== 'pdf-shrink') {
+    $('shrinkDpi').value = '';
+    $('shrinkQuality').value = '';
+  }
   if (!MEDIA_TARGETS.includes(target) || target === 'frame') {
     $('trimStart').value = '';
     $('trimEnd').value = '';
@@ -328,6 +342,10 @@ function renderTargets() {
   $('encryptRow').hidden = true;
   $('encryptPermRow').hidden = true;
   $('nupRow').hidden = true;
+  $('bookletRow').hidden = true;
+  $('splitTocRow').hidden = true;
+  $('flattenScopeRow').hidden = true;
+  $('shrinkRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -454,6 +472,12 @@ function capturePayload(entries, target) {
       nup: $('nup') ? $('nup').value : '',
       nupPaper: $('nupPaper') ? $('nupPaper').value : '',
       nupGap: $('nupGap') && $('nupGap').value.trim(),
+      bookletPaper: $('bookletPaper') ? $('bookletPaper').value : '',
+      bookletGap: $('bookletGap') && $('bookletGap').value.trim(),
+      splitLevel: $('splitLevel') ? $('splitLevel').value : '',
+      flattenScope: $('flattenScope') ? $('flattenScope').value : '',
+      shrinkDpi: $('shrinkDpi') && $('shrinkDpi').value.trim(),
+      shrinkQuality: $('shrinkQuality') && $('shrinkQuality').value.trim(),
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
@@ -513,6 +537,12 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.nup) form.append('nup', payload.fields.nup);
     if (payload.fields.nupPaper) form.append('nup_paper', payload.fields.nupPaper);
     if (payload.fields.nupGap) form.append('nup_gap', payload.fields.nupGap);
+    if (payload.fields.bookletPaper) form.append('booklet_paper', payload.fields.bookletPaper);
+    if (payload.fields.bookletGap) form.append('booklet_gap', payload.fields.bookletGap);
+    if (payload.fields.splitLevel) form.append('split_level', payload.fields.splitLevel);
+    if (payload.fields.flattenScope) form.append('flatten_scope', payload.fields.flattenScope);
+    if (payload.fields.shrinkDpi) form.append('shrink_dpi', payload.fields.shrinkDpi);
+    if (payload.fields.shrinkQuality) form.append('shrink_quality', payload.fields.shrinkQuality);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);

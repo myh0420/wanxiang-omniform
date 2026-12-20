@@ -47,6 +47,10 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-toc", DOCUMENT),     # 写入书签目录
                     Format("pdf-encrypt", DOCUMENT), # AES-256 加密与权限
                     Format("pdf-nup", DOCUMENT),     # 每版 2/4/6/9 页拼版
+                    Format("pdf-booklet", DOCUMENT), # 骑马订小册子
+                    Format("pdf-split-toc", DOCUMENT), # 按书签拆分（输出目录）
+                    Format("pdf-flatten", DOCUMENT), # 压平批注与表单
+                    Format("pdf-shrink", DOCUMENT),  # 图片降采样瘦身
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -72,10 +76,11 @@ class DocumentConverter(BaseConverter):
         def name(key: str, fallback: str) -> str:
             return f"{stem}{output_suffix(job.language, key, fallback)}"
 
-        if target_ext in ("pdf-split", "pdf-pages", "pdf-images"):
+        if target_ext in ("pdf-split", "pdf-pages", "pdf-images", "pdf-split-toc"):
             suffix_key = {"pdf-split": ("split", "split"),
                           "pdf-pages": ("pages", "pages"),
-                          "pdf-images": ("images", "图片")}[target_ext]
+                          "pdf-images": ("images", "图片"),
+                          "pdf-split-toc": ("split_toc", "书签拆分")}[target_ext]
             output = self.storage.plan_output_dir(
                 job.primary_source,
                 suffix=output_suffix(job.language, *suffix_key),
@@ -140,6 +145,15 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-nup":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("nup", "拼版"))
+        elif target_ext == "pdf-booklet":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("booklet", "小册子"))
+        elif target_ext == "pdf-flatten":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("flatten", "压平"))
+        elif target_ext == "pdf-shrink":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("shrink", "瘦身"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

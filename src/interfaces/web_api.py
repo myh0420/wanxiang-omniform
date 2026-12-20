@@ -1617,10 +1617,12 @@ class APIHandler(BaseHTTPRequestHandler):
         for key in ("pagenum_at", "pagenum_format", "pagenum_size",
                     "pagenum_start", "toc", "pdf_user_password",
                     "pdf_owner_password", "pdf_permissions", "nup",
-                    "nup_paper", "nup_gap", "nup_order"):
+                    "nup_paper", "nup_gap", "nup_order", "booklet_paper",
+                    "booklet_gap", "split_level", "flatten_scope",
+                    "shrink_dpi", "shrink_quality"):
             raw = (fields.get(key) or "").strip()
             if raw:
-                preset[key] = raw                    # 页码/书签/加密/拼版参数
+                preset[key] = raw                    # 页码/书签/加密/拼版/小册子参数
         volume_size = (fields.get("volume_size") or "").strip()
         if volume_size.isdigit():
             preset["volume_size"] = int(volume_size) # 分卷大小（MB）

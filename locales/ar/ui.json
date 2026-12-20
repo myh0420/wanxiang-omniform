@@ -314,5 +314,21 @@
   "settings.numeralsDefault": "حسب اللغة",
   "settings.numeralsLatn": "أرقام غربية 0123",
   "settings.numeralsArab": "أرقام عربية-هندية ٠١٢٣",
-  "settings.numeralsHint": "يغيّر أرقام العدّ والنسب والتواريخ وأحجام الملفات في الواجهة فقط، ولا يغيّر أسماء الملفات أو أسماء الصيغ."
+  "settings.numeralsHint": "يغيّر أرقام العدّ والنسب والتواريخ وأحجام الملفات في الواجهة فقط، ولا يغيّر أسماء الملفات أو أسماء الصيغ.",
+  "ui.target.pdf-booklet": "إنشاء كتيب بخياطة وسطية",
+  "ui.target.pdf-split-toc": "التقسيم حسب الإشارات المرجعية",
+  "ui.target.pdf-flatten": "تسوية التعليقات والنماذج",
+  "ui.target.pdf-shrink": "تقليل حجم الصور",
+  "label.bookletPaper": "الورق",
+  "label.bookletGap": "الفاصل (مم)",
+  "placeholder.bookletGap": "الافتراضي 5",
+  "label.splitLevel": "مستوى الإشارة المرجعية",
+  "label.flattenScope": "نطاق التسوية",
+  "option.flatten.all": "التعليقات والنماذج",
+  "option.flatten.annots": "التعليقات فقط",
+  "option.flatten.forms": "النماذج فقط",
+  "label.shrinkDpi": "الدقة المستهدفة",
+  "label.shrinkQuality": "جودة الصورة",
+  "placeholder.shrinkDpi": "الافتراضي 150",
+  "placeholder.shrinkQuality": "الافتراضي 75"
 }

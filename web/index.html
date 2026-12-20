@@ -233,6 +233,39 @@
               <input type="number" id="nupGap" class="text-input" min="0" max="30" step="1" data-i18n-placeholder="placeholder.nupGap" placeholder="默认 5" autocomplete="off">
             </div>
 
+            <div class="quality-row" id="bookletRow" hidden>
+              <label data-i18n="label.bookletPaper">纸张</label>
+              <select id="bookletPaper" class="text-input">
+                <option value="a4">A4</option>
+                <option value="a3">A3</option>
+                <option value="letter">Letter</option>
+              </select>
+              <label data-i18n="label.bookletGap">页间距(mm)</label>
+              <input type="number" id="bookletGap" class="text-input" min="0" max="30" step="1" data-i18n-placeholder="placeholder.bookletGap" placeholder="默认 5" autocomplete="off">
+            </div>
+            <div class="quality-row" id="splitTocRow" hidden>
+              <label data-i18n="label.splitLevel">按第几级书签拆分</label>
+              <select id="splitLevel" class="text-input">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+              </select>
+            </div>
+            <div class="quality-row" id="flattenScopeRow" hidden>
+              <label data-i18n="label.flattenScope">压平范围</label>
+              <select id="flattenScope" class="text-input">
+                <option value="all" data-i18n="option.flatten.all">批注与表单</option>
+                <option value="annots" data-i18n="option.flatten.annots">仅批注</option>
+                <option value="forms" data-i18n="option.flatten.forms">仅表单</option>
+              </select>
+            </div>
+            <div class="quality-row" id="shrinkRow" hidden>
+              <label data-i18n="label.shrinkDpi">目标 DPI</label>
+              <input type="number" id="shrinkDpi" class="text-input" min="72" max="600" step="1" data-i18n-placeholder="placeholder.shrinkDpi" placeholder="默认 150" autocomplete="off">
+              <label data-i18n="label.shrinkQuality">图片质量</label>
+              <input type="number" id="shrinkQuality" class="text-input" min="1" max="100" step="1" data-i18n-placeholder="placeholder.shrinkQuality" placeholder="默认 75" autocomplete="off">
+            </div>
+
             <div class="quality-row" id="dbTableRow" hidden>
               <label data-i18n="label.dbTable">数据表</label>
               <input type="text" id="dbTable" class="text-input" data-i18n-placeholder="placeholder.dbTable" placeholder="留空使用第一张表，可填表名" autocomplete="off">
