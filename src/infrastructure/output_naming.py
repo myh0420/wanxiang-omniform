@@ -20,6 +20,7 @@ _FALLBACK = {
     "rotate": "旋转",
     "compress": "压缩",
     "fields": "表单字段",
+    "form_create": "新建表单",
     "forms": "表单",
     "split": "split",
     "pages": "pages",

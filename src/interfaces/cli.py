@@ -66,6 +66,7 @@ _PSEUDO_CATEGORY = {
     "pdf-watermark": "document",
     "pdf-images": "document",
     "pdf-fields": "document",
+    "pdf-form-create": "document",
     "pdf-forms": "document",
     "unzip": "archive",
     "zip-split": "archive",
@@ -489,6 +490,8 @@ def cmd_convert(args) -> None:
         preset["subtitle"] = args.subtitle
     if getattr(args, "form", None):
         preset["form"] = args.form
+    if getattr(args, "form_spec", None):
+        preset["form_spec"] = args.form_spec
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -855,6 +858,10 @@ def main() -> None:
     p_conv.add_argument(
         "--form", action="append", default=None,
         help="pdf-forms 目标：填写字段，可重复，如 --form 姓名=张三 --form 日期=2026-12-19",
+    )
+    p_conv.add_argument(
+        "--form-spec", default=None,
+        help="pdf-form-create 目标：表单规格 JSON 文件路径（也可直接传 JSON 文本）",
     )
     p_conv.add_argument(
         "--flatten", action="store_true",

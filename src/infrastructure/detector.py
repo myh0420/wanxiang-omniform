@@ -127,6 +127,7 @@ class HeaderDetector:
         "pdf-images": Format("pdf-images", "document"), # 伪目标：提取内嵌图片
         "pdf-compress": Format("pdf-compress", "document"), # 无损重写压缩
         "pdf-fields": Format("pdf-fields", "document"),     # 伪目标：列出表单字段
+        "pdf-form-create": Format("pdf-form-create", "document"), # 伪目标：新建表单
         "pdf-forms": Format("pdf-forms", "document"),       # 伪目标：填写表单
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),

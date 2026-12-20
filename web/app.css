@@ -143,6 +143,12 @@ body {
   outline: none;
 }
 .text-input:focus { border-color: var(--teal-500); }
+.spec-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.spec-input {
+  width: 100%; min-height: 132px; resize: vertical; line-height: 1.45;
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  white-space: pre; tab-size: 2;
+}
 .primary-btn {
   width: 100%; padding: 11px; border: none; border-radius: var(--radius-sm);
   background: var(--teal-600); color: white; font-size: 13px; font-weight: 500;

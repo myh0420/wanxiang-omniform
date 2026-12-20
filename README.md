@@ -2,13 +2,13 @@
 
 万般格式，一键万象。
 
-跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / JPEG XL / HDR / EXR / DDS、PSD 只读与分层导出、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标、SVG → PNG/PDF）、音视频互转与提取音轨（保留多音轨与字幕、字幕烧录进画面、响度标准化、截取片段、视频转动图、视频按时间点抽帧、视频均匀抽帧 PNG 序列与缩略图拼版，视频容器含 AVI/WMV/FLV/TS/MPG/3GP/M4V/OGV/VOB/ASF/MXF/M2TS/3G2，音频含 AAC/Opus/WMA/AIFF/MKA/AMR/AC3/EAC3/DTS/WV，APE / DSF 只读源，ALAC 无损输出）、文档 PDF ↔ docx 双向互转、Office/ODF/RTF/TXT/HTML/MD → PDF、PDF 拆分/逐页转图/合并/删页/页面重排/插入其他 PDF 页面/解密/裁剪/文字水印/无损压缩/表单字段列出与填写/直接转单文件 HTML/PDF → PPTX 幻灯片、XLSX 表格、EPUB 电子书、EPUB → 单文件 HTML/Markdown/TXT/PDF/docx、PPT/PPTX/ODP 逐页转 PNG/JPG、PDF / docx / EPUB 提取纯文本、PDF 内嵌图片与整页旋转、docx → 单文件 HTML（样式与图片内联）、Markdown/HTML/TXT 互转（Markdown 可经 HTML 多跳转 PDF/docx）、邮件 EML/MSG → HTML/TXT/PDF、字幕 SRT/WebVTT/ASS/TTML/SBV/SAMI/LRC 互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro 双向，Parquet / ORC 双向但需可选 PyArrow；DBF / SQLite 只读，可转其余表格与 Markdown）、日历 ICS 与名片 VCF → CSV/JSON/表格、结构化配置互转（JSON ↔ YAML / TOML / INI / properties / XML）、跨平台压缩/解压（ZIP / 7Z / TAR / TAR.BZ2 / TAR.ZST 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 / ZST / BR / LZ4 压缩与解压；ZIP/7Z 分卷创建与拼接解压；加密 ZIP/7Z 创建，加密包支持密码）。
+跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / JPEG XL / HDR / EXR / DDS、PSD 只读与分层导出、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标、SVG → PNG/PDF）、音视频互转与提取音轨（保留多音轨与字幕、字幕烧录进画面、响度标准化、截取片段、视频转动图、视频按时间点抽帧、视频均匀抽帧 PNG 序列与缩略图拼版，视频容器含 AVI/WMV/FLV/TS/MPG/3GP/M4V/OGV/VOB/ASF/MXF/M2TS/3G2，音频含 AAC/Opus/WMA/AIFF/MKA/AMR/AC3/EAC3/DTS/WV，APE / DSF 只读源，ALAC 无损输出）、文档 PDF ↔ docx 双向互转、Office/ODF/RTF/TXT/HTML/MD → PDF、PDF 拆分/逐页转图/合并/删页/页面重排/插入其他 PDF 页面/解密/裁剪/文字水印/无损压缩/表单字段列出/填写/新建/直接转单文件 HTML/PDF → PPTX 幻灯片、XLSX 表格、EPUB 电子书、EPUB → 单文件 HTML/Markdown/TXT/PDF/docx、PPT/PPTX/ODP 逐页转 PNG/JPG、PDF / docx / EPUB 提取纯文本、PDF 内嵌图片与整页旋转、docx → 单文件 HTML（样式与图片内联）、Markdown/HTML/TXT 互转（Markdown 可经 HTML 多跳转 PDF/docx）、邮件 EML/MSG → HTML/TXT/PDF、字幕 SRT/WebVTT/ASS/TTML/SBV/SAMI/LRC 互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro 双向，Parquet / ORC 双向但需可选 PyArrow；DBF / SQLite 只读，可转其余表格与 Markdown）、日历 ICS 与名片 VCF → CSV/JSON/表格、结构化配置互转（JSON ↔ YAML / TOML / INI / properties / XML）、跨平台压缩/解压（ZIP / 7Z / TAR / TAR.BZ2 / TAR.ZST 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 / ZST / BR / LZ4 压缩与解压；ZIP/7Z 分卷创建与拼接解压；加密 ZIP/7Z 创建，加密包支持密码）。
 
-依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pillow-jxl-plugin（可选：JPEG XL 读写）、OpenEXR（EXR 高动态范围图片读写，约 1.3MB，要求 Python 3.11+；Radiance HDR 复用 pdf2docx 已带的 OpenCV，3.10 下也可用）、psd-tools（PSD 分层导出）、pywebview（桌面壳）、pdf2docx（PDF→docx）、pypdf（PDF 表单字段与填写）、python-pptx（PDF → PPTX）、extract-msg（可选：Outlook .msg 读取，GPL-3.0，主包默认不安装不打包）、markdown + markdownify + beautifulsoup4（Markdown/HTML/TXT 互转）、openpyxl + xlrd + xlwt（表格 xlsx/xls 读写；xls 写出为 BIFF8；ODS 直接解析/生成 content.xml，不需要额外库）、PyYAML（YAML 配置）、py7zr + Brotli + lz4（7Z 与现代压缩）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP 创建/解压）、olefile（旧版 Office 识别）、FFmpeg（音视频）、LibreOffice（Office/SVG → PDF、PPT 逐页转图、docx → HTML、Markdown/HTML → docx）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装；macOS / Linux 用系统包管理器装到 `PATH` 也能被自动识别（1.2.3 起）。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。Office / SVG 转 PDF/PNG 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
+依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pillow-jxl-plugin（可选：JPEG XL 读写）、OpenEXR（EXR 高动态范围图片读写，约 1.3MB，要求 Python 3.11+；Radiance HDR 复用 pdf2docx 已带的 OpenCV，3.10 下也可用）、psd-tools（PSD 分层导出）、pywebview（桌面壳）、pdf2docx（PDF→docx）、pypdf（PDF 表单字段与填写）、fontTools（新建 PDF 表单时嵌入中文字体子集）、python-pptx（PDF → PPTX）、extract-msg（可选：Outlook .msg 读取，GPL-3.0，主包默认不安装不打包）、markdown + markdownify + beautifulsoup4（Markdown/HTML/TXT 互转）、openpyxl + xlrd + xlwt（表格 xlsx/xls 读写；xls 写出为 BIFF8；ODS 直接解析/生成 content.xml，不需要额外库）、PyYAML（YAML 配置）、py7zr + Brotli + lz4（7Z 与现代压缩）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP 创建/解压）、olefile（旧版 Office 识别）、FFmpeg（音视频）、LibreOffice（Office/SVG → PDF、PPT 逐页转图、docx → HTML、Markdown/HTML → docx）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装；macOS / Linux 用系统包管理器装到 `PATH` 也能被自动识别（1.2.3 起）。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。Office / SVG 转 PDF/PNG 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
 
 ## 下载
 
-当前源码版本为 1.16.0；下面附件仍是已发布的 v1.2.3 安装器，1.16.0 尚未生成/发布安装器，源码用户可按「快速开始」自行运行或打包。
+当前源码版本为 1.17.0；下面附件仍是已发布的 v1.2.3 安装器，1.17.0 尚未生成/发布安装器，源码用户可按「快速开始」自行运行或打包。
 
 全部附件在 [v1.2.3 Release](https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.2.3)：
 
@@ -43,6 +43,7 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 素材.mp4 frame --frame-at 3.5
 .venv\Scripts\python.exe src\interfaces\cli.py convert 大目录 zip-split --volume-size 100
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报名表.pdf pdf-forms --form 姓名=张三 --form 日期=2026-12-19
+.venv\Scripts\python.exe src\interfaces\cli.py convert 空白.pdf pdf-form-create --form-spec 表单.json
 .venv\Scripts\python.exe src\interfaces\cli.py convert 会议邀请.ics csv
 # 产物命名与完成/失败提示跟随英文（zh-CN / en / ar，支持 en-US 等别名）
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报告.pdf pdf-compress --language en -o D:\out
@@ -51,6 +52,8 @@
 ```
 
 分卷产物是一个目录（如 `大目录-volumes/`），里面是 `大目录.zip.001`、`.002`…；把第一卷拖回工具选「解压」即可自动拼接，7-Zip / WinRAR 也能直接打开第一卷。
+
+`pdf-form-create` 的规格是一个 JSON：`{"page":1,"fields":[{"name":"姓名","type":"text","rect":[72,120,200,24],"label":"姓名","value":"张三"}]}`。`rect` 为 `[左, 上, 宽, 高]`，单位 pt，以页面左上角为原点；`type` 可用 `text` / `checkbox` / `radio` / `dropdown` / `listbox`。单选组的 `rect` 指整组区域，选项从左到右均分宽度，每个选项至少要 24 pt，不够会直接报错而不是画出重叠的圆点和文字。
 
 图片目标可加 `--max-edge 1920`（界面「长边像素」同效）：按长边等比缩放，比目标小则保持原尺寸，动图逐帧处理。选 `ico` 会生成含 16/32/48/256 多尺寸的网站图标，原图小于某档时不放大；`.ico` 也能作为源再转 PNG/JPG 等格式。`.exr` / `.hdr` 可作为源或目标：读写按线性光处理，读入时自动曝光并把高光软肩压回 sRGB，EXR 保留透明通道，HDR 没有透明通道、透明区域按黑底合成；同格式 EXR/HDR 且不缩放时直接复制，避免把高动态范围压成 8 位。
 

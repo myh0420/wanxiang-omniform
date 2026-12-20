@@ -225,6 +225,10 @@ class DocumentEngine:
                 return self._compress_pdf(job, Path(src), Path(output))
             if target_ext == "pdf-fields":
                 return self._list_pdf_fields(Path(src), Path(output))
+            if target_ext == "pdf-form-create":
+                return self._create_pdf_form(
+                    job, Path(src), Path(output), preset.get("form_spec"),
+                )
             if target_ext == "pdf-forms":
                 return self._fill_pdf_form(
                     job, Path(src), Path(output), preset.get("form"),
@@ -870,19 +874,870 @@ class DocumentEngine:
                 return Result.failure(
                     f"找不到表单字段：{'、'.join(unknown)}；可用字段：{available}"
                 )
+            # 新建的单选组用 ASCII 状态名（/0、/1），/Opt 保存中文标签。
+            # pypdf 处理单选组时会逐个 Widget 设置 /AS，后一个会把前一个
+            # 覆盖成 /Off；这里把单选组单独拿出来，更新完文本字段后再统一设为
+            # 选中状态。
+            radio_updates: dict[str, str] = {}
+            text_values = dict(values)
+            for name, value in values.items():
+                field = fields.get(name)
+                if not isinstance(field, dict) or str(field.get("/FT")) != "/Btn":
+                    continue
+                if isinstance(value, (list, tuple)):
+                    continue
+                options = [
+                    str(item) for item in (field.get("/Opt") or [])
+                ]
+                states = [
+                    str(item) for item in (field.get("/_States_") or [])
+                ]
+                if options and value in options and value not in states:
+                    value = str(options.index(value))
+                radio_updates[name] = value
+                text_values.pop(name, None)
             writer = PdfWriter()
             writer.append(reader)
             job.progress = 0.4
-            writer.update_page_form_field_values(
-                None, values, auto_regenerate=True,
-                flatten=bool(flatten),
-            )
+            if text_values:
+                writer.update_page_form_field_values(
+                    None, text_values, auto_regenerate=True,
+                    flatten=bool(flatten),
+                )
+            if radio_updates:
+                from pypdf.generic import NameObject
+
+                acro = writer._root_object["/AcroForm"]
+                roots = acro["/Fields"].get_object()
+                for name, state in radio_updates.items():
+                    target = None
+                    for ref in roots:
+                        field = ref.get_object()
+                        if str(field.get("/T")) == name:
+                            target = field
+                            break
+                    if target is None:
+                        continue
+                    state_name = NameObject("/" + state)
+                    target[NameObject("/V")] = state_name
+                    kids = target.get("/Kids")
+                    for ref in (kids.get_object() if kids else []):
+                        widget = ref.get_object()
+                        appearance = widget.get("/AP")
+                        normal = (appearance.get_object().get("/N")
+                                  if appearance else None)
+                        normal = normal.get_object() if normal else {}
+                        widget[NameObject("/AS")] = (
+                            state_name if state_name in normal
+                            else NameObject("/Off")
+                        )
             with open(output, "wb") as fh:
                 writer.write(fh)
             job.progress = 0.95
             return Result.success(output)
         except Exception as exc:
             return Result.failure(f"填写 PDF 表单失败：{exc}")
+
+    @staticmethod
+    def _form_font(text: str) -> tuple[str, str | None]:
+        """给表单外观选字体：CJK 用 MuPDF 内置，其他非 ASCII 找系统字体。"""
+        value = str(text or "")
+        if any("\u3400" <= ch <= "\u9fff" or "\uf900" <= ch <= "\ufaff"
+               for ch in value):
+            return "china-s", None
+        if any("\u0600" <= ch <= "\u06ff" for ch in value):
+            candidates = [
+                r"C:\Windows\Fonts\arial.ttf",
+                r"C:\Windows\Fonts\segoeui.ttf",
+                "/System/Library/Fonts/Supplemental/Arial.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+            ]
+            for candidate in candidates:
+                if Path(candidate).is_file():
+                    return "OmniFormSans", candidate
+        return "helv", None
+
+    @classmethod
+    def _draw_form_label(cls, page, text: object, point: tuple[float, float],
+                         size: float) -> None:
+        """在页面上画静态字段标签；失败不影响表单本身。"""
+        label = str(text or "").replace("\r", " ").replace("\n", " ").strip()
+        if not label:
+            return
+        font_name, font_file = cls._form_font(label)
+        kwargs = {"fontsize": max(6.0, min(size, 11.0)),
+                  "color": (0.18, 0.22, 0.26)}
+        try:
+            if font_file:
+                page.insert_text(point, label, fontname=font_name,
+                                 fontfile=font_file, **kwargs)
+            else:
+                page.insert_text(point, label, fontname=font_name, **kwargs)
+        except Exception:
+            return
+
+    @staticmethod
+    def _has_cjk(text: object) -> bool:
+        value = str(text or "")
+        return any(
+            "\u3400" <= ch <= "\u9fff"
+            or "\uf900" <= ch <= "\ufaff"
+            or "\u3000" <= ch <= "\u303f"
+            for ch in value
+        )
+
+    @staticmethod
+    def _cjk_font_path() -> Path | None:
+        """找一个带 TrueType 轮廓的中文字体，用于嵌入表单外观。"""
+        candidates = [
+            r"C:\Windows\Fonts\simhei.ttf",
+            r"C:\Windows\Fonts\msyh.ttc",
+            r"C:\Windows\Fonts\simsun.ttc",
+            "/System/Library/Fonts/PingFang.ttc",
+            "/System/Library/Fonts/Supplemental/Songti.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+            "/usr/share/fonts/truetype/arphic/uming.ttc",
+            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+        ]
+        for candidate in candidates:
+            path = Path(candidate)
+            if path.is_file():
+                return path
+        return None
+
+    @classmethod
+    def _embed_cjk_form_font(cls, doc, text: str) -> tuple[int, dict[str, int]] | None:
+        """把用到的汉字子集嵌入 PDF，返回字体 xref 与字符到 GID 的映射。
+
+        PyMuPDF 的 Widget 只接受 Helv/Cour 等基础字体，中文外观会退回
+        Mincho（日文字体），像「张」这样的简体字会缺字形。这里用 fontTools
+        生成保留 GID 的 TrueType 子集，按 Identity-H 方式嵌入，再把外观流里
+        的 UTF-16BE 文本改写成 GID，外观就不再依赖阅读器字体。
+        """
+        try:
+            from fontTools import subset
+            from fontTools.ttLib import TTFont
+        except ImportError:
+            return None
+        path = cls._cjk_font_path()
+        if path is None:
+            return None
+        chars = sorted({ch for ch in str(text) if ord(ch) >= 0x20})
+        if not chars:
+            return None
+        try:
+            font = TTFont(str(path), fontNumber=0)
+            if "glyf" not in font:
+                return None
+            cmap = font.getBestCmap() or {}
+            gids = {
+                ch: font.getGlyphID(cmap.get(ord(ch), ".notdef"))
+                for ch in chars
+            }
+            if not any(gids.values()):
+                return None
+            units = font["head"].unitsPerEm or 1000
+            order = font.getGlyphOrder()
+            widths = {
+                gid: max(0, round(font["hmtx"][order[gid]][0] * 1000 / units))
+                for gid in set(gids.values())
+                if 0 <= gid < len(order)
+            }
+            bbox = [
+                round(font["head"].xMin * 1000 / units),
+                round(font["head"].yMin * 1000 / units),
+                round(font["head"].xMax * 1000 / units),
+                round(font["head"].yMax * 1000 / units),
+            ]
+            ascent = round(font["hhea"].ascent * 1000 / units)
+            descent = round(font["hhea"].descent * 1000 / units)
+
+            options = subset.Options()
+            options.retain_gids = True
+            options.notdef_outline = True
+            options.recalc_timestamp = False
+            options.name_IDs = ["*"]
+            options.name_legacy = True
+            options.name_languages = ["*"]
+            if "meta" in font:
+                options.drop_tables.append("meta")
+            import logging
+
+            logger = logging.getLogger("fontTools")
+            old_level = logger.level
+            logger.setLevel(logging.WARNING)
+            try:
+                subsetter = subset.Subsetter(options=options)
+                subsetter.populate(text="".join(chars))
+                subsetter.subset(font)
+                buffer = io.BytesIO()
+                font.save(buffer)
+                data = buffer.getvalue()
+            finally:
+                logger.setLevel(old_level)
+        except Exception:
+            return None
+
+        font_file = doc.get_new_xref()
+        doc.update_object(
+            font_file,
+            f"<< /Length {len(data)} /Length1 {len(data)} >>",
+        )
+        doc.update_stream(font_file, data)
+        descriptor = doc.get_new_xref()
+        doc.update_object(
+            descriptor,
+            "<< /Type /FontDescriptor /FontName /OmniCJK /Flags 4 "
+            f"/FontBBox [{' '.join(str(v) for v in bbox)}] "
+            "/ItalicAngle 0 "
+            f"/Ascent {ascent} /Descent {descent} "
+            f"/CapHeight {ascent} /StemV 80 "
+            f"/FontFile2 {font_file} 0 R >>",
+        )
+        width_array = " ".join(
+            f"{gid} [{width}]" for gid, width in sorted(widths.items())
+        )
+        descendant = doc.get_new_xref()
+        doc.update_object(
+            descendant,
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /OmniCJK "
+            "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) "
+            "/Supplement 0 >> "
+            f"/FontDescriptor {descriptor} 0 R /CIDToGIDMap /Identity "
+            f"/DW 1000 /W [{width_array}] >>",
+        )
+        font_xref = doc.get_new_xref()
+        doc.update_object(
+            font_xref,
+            "<< /Type /Font /Subtype /Type0 /BaseFont /OmniCJK "
+            f"/Encoding /Identity-H /DescendantFonts [{descendant} 0 R] >>",
+        )
+        return font_xref, gids
+
+    @classmethod
+    def _fix_pdf_form_cjk_appearance(cls, doc, fields: list[dict]) -> None:
+        """把中文文本/选择字段的外观改成内嵌中文字体，避免缺字。"""
+        targets = [
+            field for field in fields
+            if field.get("kind") in ("text", "dropdown", "listbox")
+            and (
+                cls._has_cjk(field.get("value"))
+                or any(cls._has_cjk(option) for option in field.get("options", ()))
+            )
+        ]
+        if not targets:
+            return
+        text = "".join(
+            [str(field.get("value") or "") for field in targets]
+            + [
+                "".join(str(option) for option in field.get("options", ()))
+                for field in targets
+            ]
+        )
+        embedded = cls._embed_cjk_form_font(doc, text)
+        if not embedded:
+            return
+        font_xref, gids = embedded
+
+        def rewrite(match: re.Match) -> str:
+            try:
+                raw = bytes.fromhex(match.group(1)).decode("utf-16-be")
+            except (ValueError, UnicodeDecodeError):
+                return match.group(0)
+            return "<" + "".join(f"{gids.get(ch, 0):04X}" for ch in raw) + ">"
+
+        names = {str(field["name"]) for field in targets}
+        sizes = {str(field["name"]): field.get("font_size", 11) for field in targets}
+        for page in doc:
+            for widget in page.widgets() or []:
+                name = str(widget.field_name or "")
+                if name not in names:
+                    continue
+                try:
+                    key, value = doc.xref_get_key(widget.xref, "AP/N")
+                    if key != "xref":
+                        continue
+                    appearance = int(value.split()[0])
+                    stream = doc.xref_stream(appearance)
+                    if not stream:
+                        continue
+                    text_stream = stream.decode("latin-1")
+                    if "/Mincho" in text_stream:
+                        text_stream = re.sub(
+                            r"<([0-9A-Fa-f]+)>", rewrite, text_stream
+                        )
+                        doc.update_stream(
+                            appearance, text_stream.encode("latin-1")
+                        )
+                        doc.xref_set_key(
+                            appearance, "Resources/Font/Mincho",
+                            f"{font_xref} 0 R",
+                        )
+                    parent_key, parent_value = doc.xref_get_key(
+                        widget.xref, "Parent"
+                    )
+                    if parent_key == "xref":
+                        parent = int(parent_value.split()[0])
+                        size = float(sizes.get(name, 11))
+                        doc.xref_set_key(
+                            parent, "DA",
+                            f"(0 0 0 rg /Mincho {size:g} Tf)",
+                        )
+                except Exception:
+                    continue
+
+    @staticmethod
+    def _form_spec(raw: object, base_dir: Path | None = None) -> dict:
+        """读取 JSON 文件/JSON 文本/dict，统一成表单规格对象。"""
+        if isinstance(raw, dict):
+            spec = raw
+        elif isinstance(raw, str):
+            text = raw.strip()
+            if not text:
+                raise ValueError(
+                    "没有提供表单规格。请用 --form-spec 指定 JSON 文件，"
+                    "或在网页「表单规格」里粘贴 JSON。"
+                )
+            if text.startswith("{") or text.startswith("["):
+                try:
+                    spec = json.loads(text)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(
+                        f"表单规格 JSON 解析失败：第 {exc.lineno} 行 {exc.msg}"
+                    ) from exc
+            else:
+                path = Path(text).expanduser()
+                if not path.is_absolute() and base_dir is not None:
+                    path = base_dir / path
+                if not path.is_file():
+                    raise ValueError(f"找不到表单规格文件：{path}")
+                try:
+                    spec = json.loads(path.read_text(encoding="utf-8-sig"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    raise ValueError(f"读取表单规格失败：{exc}") from exc
+        else:
+            raise ValueError("表单规格必须是 JSON 对象。")
+        if not isinstance(spec, dict):
+            raise ValueError("表单规格根节点必须是 JSON 对象，不能是数组。")
+        fields = spec.get("fields")
+        if not isinstance(fields, list) or not fields:
+            raise ValueError("表单规格缺少非空的 fields 数组。")
+        if len(fields) > 500:
+            raise ValueError("一次最多新建 500 个字段。")
+        return spec
+
+    @staticmethod
+    def _form_bool(value: object, default: bool = False) -> bool:
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            return value
+        return str(value).strip().lower() in ("1", "true", "yes", "on", "是")
+
+    @staticmethod
+    def _form_number(value: object, label: str) -> float:
+        if isinstance(value, bool):
+            raise ValueError(f"{label} 必须是数字。")
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{label} 必须是数字：{value}") from exc
+        if number != number or number in (float("inf"), float("-inf")):
+            raise ValueError(f"{label} 必须是有限数字。")
+        return number
+
+    @staticmethod
+    def _repair_pdf_form_names(src: Path, output: Path,
+                               radio_values: dict[str, str] | None = None,
+                               radio_options: dict[str, list[str]] | None = None) -> None:
+        """修正 PyMuPDF 写出的中文字段名，并把重复的单选字段并成一组。
+
+        PyMuPDF 的中文字段名按 UTF-8 写进 /T，pypdf 会按 PDFDocEncoding
+        读成乱码；PDF 规范要求文本串用 PDFDocEncoding 或 UTF-16BE。这里用
+        pypdf 把 UTF-8 原始字节还原成正确的 Unicode，再让 pypdf 以 UTF-16BE
+        写出。单选按钮在 PyMuPDF 里会为每个选项生成一个同名字段，这里把
+        Kids 合并到第一个父字段，并设置 /V 与各 Widget 的 /AS。
+        """
+        from pypdf import PdfReader, PdfWriter
+        from pypdf.generic import (
+            ArrayObject,
+            ByteStringObject,
+            DictionaryObject,
+            NameObject,
+            TextStringObject,
+        )
+
+        reader = PdfReader(str(src))
+        if reader.is_encrypted:
+            raise RuntimeError("生成的 PDF 意外加密，无法修复字段名。")
+        writer = PdfWriter()
+        writer.append(reader)
+        root = writer._root_object
+        acro = root.get("/AcroForm")
+        if not acro:
+            with open(output, "wb") as fh:
+                writer.write(fh)
+            return
+        acro = acro.get_object()
+
+        def raw_bytes(value) -> bytes | None:
+            value = value.get_object() if hasattr(value, "get_object") else value
+            if isinstance(value, ByteStringObject):
+                return bytes(value)
+            if isinstance(value, TextStringObject):
+                return value.get_original_bytes()
+            if isinstance(value, bytes):
+                return value
+            if isinstance(value, str):
+                return value.encode("latin-1", errors="ignore")
+            return None
+
+        def fix_field(ref, seen: set[int]) -> None:
+            field = ref.get_object() if hasattr(ref, "get_object") else ref
+            marker = id(field)
+            if marker in seen:
+                return
+            seen.add(marker)
+            name = field.get("/T")
+            if name is not None:
+                raw = raw_bytes(name)
+                if raw and not raw.startswith((b"\xfe\xff", b"\xff\xfe")):
+                    try:
+                        decoded = raw.decode("utf-8")
+                    except UnicodeDecodeError:
+                        decoded = str(name)
+                    if decoded and decoded != str(name):
+                        field[NameObject("/T")] = TextStringObject(decoded)
+            kids = field.get("/Kids")
+            if kids:
+                for kid in kids.get_object():
+                    fix_field(kid, seen)
+
+        fields = acro.get("/Fields")
+        fields_arr = fields.get_object() if fields else None
+        if fields_arr:
+            seen: set[int] = set()
+            for ref in fields_arr:
+                fix_field(ref, seen)
+
+        if radio_values and fields_arr:
+            def page_of(widget, fallback_ref):
+                page = widget.get("/P")
+                if page:
+                    return page.get_object()
+                for candidate in writer.pages:
+                    annots = candidate.get("/Annots")
+                    if not annots:
+                        continue
+                    if any(getattr(item, "idnum", None) ==
+                           getattr(fallback_ref, "idnum", None)
+                           for item in annots.get_object()):
+                        return candidate
+                return None
+
+            def replace_annot(page, old_ref, new_ref):
+                if page is None:
+                    return
+                annots = page.get("/Annots")
+                if not annots:
+                    return
+                arr = annots.get_object()
+                for index, item in enumerate(list(arr)):
+                    if getattr(item, "idnum", None) == getattr(
+                            old_ref, "idnum", None):
+                        arr[index] = new_ref
+
+            for name, selected in radio_values.items():
+                refs = [
+                    ref for ref in list(fields_arr)
+                    if str(ref.get_object().get("/T")) == name
+                    and str(ref.get_object().get("/FT")) == "/Btn"
+                ]
+                if not refs:
+                    continue
+                parent_ref = refs[0]
+                parent = parent_ref.get_object()
+                kids = ArrayObject()
+                for ref in refs:
+                    field = ref.get_object()
+                    raw_kids = field.get("/Kids")
+                    child_refs = (list(raw_kids.get_object()) if raw_kids
+                                  else [ref])
+                    for child_ref in child_refs:
+                        widget = child_ref.get_object()
+                        widget[NameObject("/Parent")] = parent_ref
+                        kids.append(child_ref)
+                        replace_annot(
+                            page_of(widget, ref), ref, child_ref
+                        )
+                    if getattr(ref, "idnum", None) != getattr(
+                            parent_ref, "idnum", None):
+                        try:
+                            fields_arr.remove(ref)
+                        except ValueError:
+                            pass
+                parent[NameObject("/Kids")] = kids
+                state = NameObject("/" + selected)
+                parent[NameObject("/V")] = state
+                options = (radio_options or {}).get(name)
+                if options:
+                    parent[NameObject("/Opt")] = ArrayObject(
+                        TextStringObject(str(option)) for option in options
+                    )
+                for child_ref in kids:
+                    widget = child_ref.get_object()
+                    appearance = widget.get("/AP")
+                    normal = (appearance.get_object().get("/N")
+                              if appearance else None)
+                    normal = normal.get_object() if normal else {}
+                    widget[NameObject("/AS")] = (
+                        state if state in normal else NameObject("/Off")
+                    )
+
+        # /DA 引用了 /Mincho，/AcroForm /DR 必须提供同名资源，
+        # 否则 pypdf 等库填写时会报 “Font dictionary for /Mincho not found”。
+        def find_mincho() -> object | None:
+            for page in writer.pages:
+                annots = page.get("/Annots")
+                if not annots:
+                    continue
+                for ref in annots.get_object():
+                    widget = ref.get_object()
+                    appearance = widget.get("/AP")
+                    normal = (appearance.get_object().get("/N")
+                              if appearance else None)
+                    normal = normal.get_object() if normal else None
+                    resources = (normal.get("/Resources")
+                                 if normal is not None else None)
+                    resources = (resources.get_object() if resources else None)
+                    fonts = (resources.get("/Font")
+                             if resources is not None else None)
+                    fonts = fonts.get_object() if fonts else None
+                    if fonts and "/Mincho" in fonts:
+                        return fonts["/Mincho"]
+            return None
+
+        mincho = find_mincho()
+        if mincho is not None:
+            dr = acro.get("/DR")
+            dr = dr.get_object() if dr else DictionaryObject()
+            fonts = dr.get("/Font")
+            fonts = fonts.get_object() if fonts else DictionaryObject()
+            fonts[NameObject("/Mincho")] = mincho
+            dr[NameObject("/Font")] = fonts
+            acro[NameObject("/DR")] = dr
+
+        with open(output, "wb") as fh:
+            writer.write(fh)
+
+    def _create_pdf_form(self, job: Job, src: Path, output: Path,
+                         raw_spec: object) -> Result:
+        """在 PDF 页面上新建 AcroForm 字段；不创建数字签名。"""
+        try:
+            import pymupdf as fitz
+        except ImportError:
+            try:
+                import fitz  # type: ignore
+            except ImportError:
+                return Result.failure(
+                    "新建 PDF 表单需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+                )
+
+        try:
+            spec = self._form_spec(raw_spec, Path.cwd())
+        except ValueError as exc:
+            return Result.failure(str(exc))
+
+        try:
+            doc = fitz.open(str(src))
+        except Exception as exc:
+            return Result.failure(f"打开 PDF 失败：{exc}")
+        tmp: Path | None = None
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再新建表单。")
+            if doc.page_count < 1:
+                return Result.failure("PDF 没有页面，无法新建表单。")
+
+            default_page = spec.get("page", 1)
+            existing = {
+                str(widget.field_name)
+                for page in doc
+                for widget in (page.widgets() or [])
+                if widget.field_name
+            }
+            names: set[str] = set()
+            normalized: list[dict] = []
+            aliases = {
+                "text": "text", "tx": "text",
+                "checkbox": "checkbox", "check": "checkbox",
+                "radio": "radio", "radiogroup": "radio",
+                "dropdown": "dropdown", "combo": "dropdown",
+                "combobox": "dropdown", "choice": "dropdown",
+                "listbox": "listbox", "list": "listbox",
+            }
+            for index, item in enumerate(spec["fields"], 1):
+                if not isinstance(item, dict):
+                    raise ValueError(f"第 {index} 个字段必须是 JSON 对象。")
+                name = str(item.get("name") or "").strip()
+                if not name:
+                    raise ValueError(f"第 {index} 个字段缺少 name。")
+                if len(name) > 200 or "\x00" in name:
+                    raise ValueError(f"字段名过长或含非法字符：{name[:40]}")
+                if name in names:
+                    raise ValueError(f"字段名重复：{name}")
+                if name in existing:
+                    raise ValueError(f"PDF 里已有同名字段：{name}")
+                names.add(name)
+
+                page_no = item.get("page", default_page)
+                if isinstance(page_no, bool):
+                    raise ValueError(f"字段「{name}」的 page 必须是整数。")
+                try:
+                    page_no = int(page_no)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"字段「{name}」的 page 必须是整数。") from exc
+                if page_no < 1 or page_no > doc.page_count:
+                    raise ValueError(
+                        f"字段「{name}」的页码 {page_no} 超出范围 1-{doc.page_count}。"
+                    )
+
+                rect_raw = item.get("rect")
+                if not isinstance(rect_raw, (list, tuple)) or len(rect_raw) != 4:
+                    raise ValueError(
+                        f"字段「{name}」的 rect 必须是 [左, 上, 宽, 高]。"
+                    )
+                x, y, width, height = (
+                    self._form_number(rect_raw[0], f"字段「{name}」的 rect[0]"),
+                    self._form_number(rect_raw[1], f"字段「{name}」的 rect[1]"),
+                    self._form_number(rect_raw[2], f"字段「{name}」的 rect[2]"),
+                    self._form_number(rect_raw[3], f"字段「{name}」的 rect[3]"),
+                )
+                if width < 4 or height < 4:
+                    raise ValueError(f"字段「{name}」的宽高至少为 4 pt。")
+                page = doc[page_no - 1]
+                if (x < -0.1 or y < -0.1
+                        or x + width > page.rect.width + 0.1
+                        or y + height > page.rect.height + 0.1):
+                    raise ValueError(
+                        f"字段「{name}」超出第 {page_no} 页范围 "
+                        f"({page.rect.width:.0f}×{page.rect.height:.0f} pt)。"
+                    )
+
+                kind = aliases.get(str(item.get("type") or "text").lower())
+                if kind is None:
+                    raise ValueError(
+                        f"字段「{name}」的 type 不支持：{item.get('type')}；"
+                        "可用 text / checkbox / radio / dropdown / listbox。"
+                    )
+                font_size = self._form_number(
+                    item.get("font_size", 11), f"字段「{name}」的 font_size"
+                )
+                if font_size < 5 or font_size > 72:
+                    raise ValueError(f"字段「{name}」的 font_size 需在 5-72 之间。")
+                label = str(item.get("label") or "")[:200]
+
+                options: list[str] = []
+                if kind in ("radio", "dropdown", "listbox"):
+                    raw_options = item.get("options")
+                    if not isinstance(raw_options, (list, tuple)) or not raw_options:
+                        raise ValueError(f"字段「{name}」需要非空的 options 数组。")
+                    for option in raw_options:
+                        text = str(option)
+                        if not text or text in options:
+                            raise ValueError(
+                                f"字段「{name}」的选项为空或重复：{text!r}"
+                            )
+                        options.append(text)
+                    if len(options) > 100:
+                        raise ValueError(f"字段「{name}」的选项最多 100 个。")
+                    if kind == "radio" and len(options) < 2:
+                        raise ValueError(f"单选组「{name}」至少需要两个选项。")
+                    if kind == "radio" and width / len(options) < 24:
+                        need = 24 * len(options)
+                        raise ValueError(
+                            f"单选组「{name}」的 rect 太窄：宽度 {width:g} pt "
+                            f"分给 {len(options)} 个选项后每项不足 24 pt，"
+                            f"圆点和文字会重叠；请把宽度设为至少 {need} pt"
+                            "（rect 指整组区域，不是单个圆点）。"
+                        )
+
+                value = item.get("value", "")
+                if kind == "checkbox":
+                    checked = self._form_bool(
+                        item.get("checked", value), default=False
+                    )
+                    value = checked
+                elif kind in ("radio", "dropdown", "listbox"):
+                    value = str(value or "")
+                    if value and value not in options:
+                        raise ValueError(
+                            f"字段「{name}」的值 {value!r} 不在 options 里。"
+                        )
+                    if kind == "radio" and not value:
+                        value = options[0]
+                else:
+                    value = str(value or "")
+
+                normalized.append({
+                    "name": name, "kind": kind, "page_no": page_no,
+                    "rect": (x, y, width, height), "label": label,
+                    "font_size": font_size, "value": value,
+                    "options": options,
+                    "multiline": self._form_bool(item.get("multiline")),
+                    "required": self._form_bool(item.get("required")),
+                    "readonly": self._form_bool(item.get("readonly")),
+                })
+
+            job.progress = 0.25
+            radio_values: dict[str, str] = {}
+            radio_options: dict[str, list[str]] = {}
+            for field in normalized:
+                if field["kind"] != "radio":
+                    continue
+                options = field["options"]
+                selected = (
+                    str(options.index(field["value"]))
+                    if field["value"] in options else "0"
+                )
+                radio_values[field["name"]] = selected
+                radio_options[field["name"]] = list(options)
+            for field in normalized:
+                page = doc[field["page_no"] - 1]
+                x, y, width, height = field["rect"]
+                rect = fitz.Rect(x, y, x + width, y + height)
+                kind = field["kind"]
+                value = field["value"]
+                font_name, font_file = self._form_font(
+                    "".join([
+                        str(value), field["label"],
+                        "".join(field["options"]),
+                    ])
+                )
+
+                def base_widget(widget, field_name: str = field["name"],
+                                field_rect=rect):
+                    widget.field_name = field_name
+                    widget.rect = field_rect
+                    return widget
+
+                if kind == "text":
+                    widget = base_widget(fitz.Widget())
+                    widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
+                    widget.field_value = value
+                    widget.text_font = font_file or font_name
+                    widget.text_fontsize = field["font_size"]
+                    flags = 0
+                    if field["multiline"]:
+                        flags |= 1 << 12
+                    if field["readonly"]:
+                        flags |= 1
+                    if field["required"]:
+                        flags |= 2
+                    widget.field_flags = flags
+                    page.add_widget(widget)
+                    page.draw_rect(
+                        rect, color=(0.72, 0.78, 0.84), width=0.7
+                    )
+                    label_y = y - 3 if y >= 13 else y + field["font_size"] + 2
+                    self._draw_form_label(page, field["label"], (x, label_y),
+                                          field["font_size"])
+                elif kind == "checkbox":
+                    widget = base_widget(fitz.Widget())
+                    widget.field_type = fitz.PDF_WIDGET_TYPE_CHECKBOX
+                    widget.field_value = bool(value)
+                    flags = (1 if field["readonly"] else 0) | (
+                        2 if field["required"] else 0
+                    )
+                    if flags:
+                        widget.field_flags = flags
+                    page.add_widget(widget)
+                    page.draw_rect(
+                        rect, color=(0.45, 0.52, 0.58), width=0.8
+                    )
+                    self._draw_form_label(
+                        page, field["label"], (x + width + 4, y + height - 3),
+                        min(field["font_size"], 11),
+                    )
+                elif kind == "radio":
+                    cell = width / len(field["options"])
+                    size = max(6.0, min(height - 2, cell * 0.35, 16.0))
+                    for option in field["options"]:
+                        option_index = field["options"].index(option)
+                        bx = x + cell * option_index + 2
+                        by = y + (height - size) / 2
+                        button = fitz.Rect(bx, by, bx + size, by + size)
+                        widget = fitz.Widget()
+                        widget.field_name = field["name"]
+                        widget.field_type = fitz.PDF_WIDGET_TYPE_RADIOBUTTON
+                        widget.rect = button
+                        # 单选状态用 ASCII 序号，中文标签只画在页面上；
+                        # 这样 pypdf 才能把用户填的「男/女」映射到状态名。
+                        widget.field_value = str(option_index)
+                        page.add_widget(widget)
+                        page.draw_circle(
+                            (button.x0 + size / 2, button.y0 + size / 2),
+                            size / 2,
+                            color=(0.45, 0.52, 0.58), width=0.8,
+                        )
+                        self._draw_form_label(
+                            page, option, (button.x1 + 3, button.y1 - 2),
+                            min(field["font_size"], 11),
+                        )
+                    self._draw_form_label(
+                        page, field["label"], (x, y - 3 if y >= 13 else y + 12),
+                        min(field["font_size"], 11),
+                    )
+                elif kind in ("dropdown", "listbox"):
+                    widget = base_widget(fitz.Widget())
+                    widget.field_type = (
+                        fitz.PDF_WIDGET_TYPE_COMBOBOX
+                        if kind == "dropdown" else fitz.PDF_WIDGET_TYPE_LISTBOX
+                    )
+                    widget.choice_values = tuple(field["options"])
+                    widget.field_value = value
+                    widget.text_font = font_file or font_name
+                    widget.text_fontsize = field["font_size"]
+                    flags = (1 if field["readonly"] else 0) | (
+                        2 if field["required"] else 0
+                    )
+                    if flags:
+                        widget.field_flags = flags
+                    page.add_widget(widget)
+                    page.draw_rect(
+                        rect, color=(0.72, 0.78, 0.84), width=0.7
+                    )
+                    label_y = y - 3 if y >= 13 else y + field["font_size"] + 2
+                    self._draw_form_label(page, field["label"], (x, label_y),
+                                          min(field["font_size"], 11))
+
+            job.progress = 0.80
+            self._fix_pdf_form_cjk_appearance(doc, normalized)
+            job.progress = 0.85
+            tmp = output.with_name(
+                f".{output.stem}.{uuid.uuid4().hex}.form.pdf"
+            )
+            doc.save(str(tmp), garbage=4, deflate=True)
+            doc.close()
+            job.progress = 0.92
+            self._repair_pdf_form_names(
+                tmp, output, radio_values, radio_options
+            )
+            job.progress = 0.98
+            return Result.success(output)
+        except ValueError as exc:
+            return Result.failure(str(exc))
+        except Exception as exc:
+            return Result.failure(f"新建 PDF 表单失败：{exc}")
+        finally:
+            try:
+                if not doc.is_closed:
+                    doc.close()
+            except Exception:
+                pass
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
 
     def _extract_pdf_images(self, job: Job, src: Path,
                             output: Path) -> Result:

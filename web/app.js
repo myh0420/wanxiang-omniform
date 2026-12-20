@@ -238,6 +238,8 @@ function selectTarget(target) {
   if (target !== 'pdf-insert') $('insertAt').value = '';
   $('formRow').hidden = target !== 'pdf-forms';
   if (target !== 'pdf-forms') $('formValues').value = '';
+  $('formSpecRow').hidden = target !== 'pdf-form-create';
+  if (target !== 'pdf-form-create') $('formSpec').value = '';
   $('flattenRow').hidden = target !== 'pdf-forms';
   if (target !== 'pdf-forms') $('flatten').checked = false;
   if (!MEDIA_TARGETS.includes(target) || target === 'frame') {
@@ -276,6 +278,7 @@ function renderTargets() {
   $('rotateRow').hidden = true;
   $('passwordRow').hidden = true;
   $('formRow').hidden = true;
+  $('formSpecRow').hidden = true;
   $('flattenRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
@@ -385,6 +388,7 @@ function capturePayload(entries, target) {
       crop: $('cropMargins') && $('cropMargins').value.trim(),
       watermark: $('watermarkText') && $('watermarkText').value.trim(),
       form: $('formValues') && $('formValues').value.trim(),
+      formSpec: $('formSpec') && $('formSpec').value.trim(),
       flatten: $('flatten') && $('flatten').checked ? '1' : '0',
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
@@ -425,6 +429,7 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.crop) form.append('crop', payload.fields.crop);
     if (payload.fields.watermark) form.append('watermark', payload.fields.watermark);
     if (payload.fields.form) form.append('form', payload.fields.form);
+    if (payload.fields.formSpec) form.append('form_spec', payload.fields.formSpec);
     form.append('flatten', payload.fields.flatten);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);

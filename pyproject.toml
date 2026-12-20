@@ -1,6 +1,6 @@
 [project]
 name = "wanxiang-omniform"
-version = "1.16.0"
+version = "1.17.0"
 description = "万象 OmniForm：跨平台本地文件格式转换器（图片 / 文档 / 音视频 / 数据表格 / 压缩归档）"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,6 +21,7 @@ dependencies = [
   "pywebview==6.2.1",
   "pdf2docx==0.5.13",
   "pypdf==6.21.4",
+  "fonttools==4.69.1",
   "python-pptx==1.0.2",
   "markdown==3.8.2",
   "markdownify==1.2.2",

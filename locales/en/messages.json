@@ -96,6 +96,7 @@
   "name.compress": "compressed",
   "name.fields": "form-fields",
   "name.forms": "form",
+  "name.form_create": "created form",
   "name.split": "split",
   "name.pages": "pages",
   "name.images": "images",

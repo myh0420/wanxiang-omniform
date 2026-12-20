@@ -38,6 +38,7 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-images", DOCUMENT),  # 提取页面内嵌图片
                     Format("pdf-compress", DOCUMENT),  # 无损重写、清理冗余对象
                     Format("pdf-fields", DOCUMENT),  # 列出 AcroForm 字段
+                    Format("pdf-form-create", DOCUMENT), # 新建 AcroForm 字段
                     Format("pdf-forms", DOCUMENT),   # 填写 AcroForm 字段
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
@@ -105,6 +106,9 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-fields":
             output = self.storage.plan_output(
                 job.primary_source, "json", name=name("fields", "表单字段"))
+        elif target_ext == "pdf-form-create":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("form_create", "新建表单"))
         elif target_ext == "pdf-forms":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("forms", "表单"))

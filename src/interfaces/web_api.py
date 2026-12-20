@@ -1596,6 +1596,9 @@ class APIHandler(BaseHTTPRequestHandler):
         form = (fields.get("form") or "").strip()
         if form:
             preset["form"] = form                    # PDF 表单字段，每行 字段名=值
+        form_spec = (fields.get("form_spec") or "").strip()
+        if form_spec:
+            preset["form_spec"] = form_spec          # PDF 新建表单规格（JSON）
         if fields.get("flatten") in ("1", "true", "on"):
             preset["flatten"] = True                 # PDF 表单填写后压平
         volume_size = (fields.get("volume_size") or "").strip()

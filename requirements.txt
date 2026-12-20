@@ -37,6 +37,7 @@ pdf2docx==0.5.13
 # 文档域：PDF 表单字段读取/填写（src/infrastructure/engines/document.py）
 # pypdf 只处理 AcroForm 文本字段；PDF 数字签名、PDF/A 仍不在本批范围。
 pypdf==6.21.4
+fonttools==4.69.1
 
 # 文档域：PDF → PPTX（每页作为一页幻灯片）
 # python-pptx 依赖 lxml/Pillow，均为已有传递依赖；包体增量小。

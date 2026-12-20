@@ -263,6 +263,91 @@ if job and job.status == "done":
           values.get("name") == "张三" and values.get("date") == "2026-12-19",
           str(values))
 
+print("\n=== 5. PDF 新建 AcroForm 表单 ===")
+blank = TMP / f"{PREFIX}_空白.pdf"
+blank_doc = pymupdf.open()
+blank_doc.new_page()
+blank_doc.save(blank)
+blank_doc.close()
+check("PDF 目标含 pdf-form-create",
+      "pdf-form-create" in [t.ext for t in svc.targets_for(blank)],
+      str([t.ext for t in svc.targets_for(blank)]))
+form_spec = {
+    "page": 1,
+    "fields": [
+        {"name": "姓名", "type": "text", "rect": [72, 120, 200, 24],
+         "label": "姓名", "value": "张三", "font_size": 12},
+        {"name": "同意", "type": "checkbox", "rect": [72, 180, 16, 16],
+         "label": "同意条款", "checked": True},
+        {"name": "城市", "type": "dropdown", "rect": [72, 220, 160, 24],
+         "label": "城市", "options": ["上海", "北京", "广州"], "value": "上海"},
+        {"name": "性别", "type": "radio", "rect": [72, 280, 240, 20],
+         "label": "性别", "options": ["男", "女"], "value": "女"},
+        {"name": "备注", "type": "text", "rect": [72, 340, 300, 60],
+         "label": "备注", "value": "第一行\n第二行", "multiline": True},
+    ],
+}
+job = run_convert(
+    [blank], Format("pdf-form-create", "document"),
+    preset={"form_spec": json.dumps(form_spec, ensure_ascii=False)},
+)
+check("pdf-form-create 完成",
+      job is not None and job.status == "done",
+      f"{job.status if job else 'no job'} {job.error if job else ''}")
+created = Path(job.output) if job and job.status == "done" else None
+if created and created.is_file():
+    reader = PdfReader(str(created))
+    fields = reader.get_fields() or {}
+    check("新建字段名完整",
+          list(fields) == ["姓名", "同意", "城市", "性别", "备注"], str(list(fields)))
+    check("文本默认值正确", fields["姓名"].get("/V") == "张三",
+          str(fields["姓名"].get("/V")))
+    check("复选框默认值正确", str(fields["同意"].get("/V")) == "/Yes",
+          str(fields["同意"].get("/V")))
+    check("下拉默认值正确", fields["城市"].get("/V") == "上海",
+          str(fields["城市"].get("/V")))
+    check("单选组选项与默认值正确",
+          fields["性别"].get("/Opt") == ["男", "女"]
+          and str(fields["性别"].get("/V")) == "/1",
+          f"{fields['性别'].get('/Opt')} {fields['性别'].get('/V')}")
+    check("中文字段名可回读", "姓名" in fields and "备注" in fields, str(list(fields)))
+    check("PDF 内嵌了中文字体",
+          b"/OmniCJK" in created.read_bytes(), "未找到 /OmniCJK")
+
+    filled_job = run_convert(
+        [created], Format("pdf-forms", "document"),
+        preset={"form": ["姓名=李四", "城市=北京", "性别=男"]},
+    )
+    check("新建表单可再次填写",
+          filled_job is not None and filled_job.status == "done",
+          f"{filled_job.status if filled_job else 'no job'} "
+          f"{filled_job.error if filled_job else ''}")
+    if filled_job and filled_job.status == "done":
+        filled = PdfReader(filled_job.output)
+        values = {k: v.get("/V") for k, v in (filled.get_fields() or {}).items()}
+        check("填写后文本值正确",
+              values.get("姓名") == "李四" and values.get("城市") == "北京",
+              str(values))
+        check("填写后单选组选中「男」",
+              str(values.get("性别")) in ("/0", "0"), str(values.get("性别")))
+
+    narrow_spec = {
+        "page": 1,
+        "fields": [
+            {"name": "性别", "type": "radio", "rect": [72, 280, 16, 16],
+             "options": ["男", "女"]},
+        ],
+    }
+    narrow_job = run_convert(
+        [blank], Format("pdf-form-create", "document"),
+        preset={"form_spec": json.dumps(narrow_spec, ensure_ascii=False)},
+    )
+    narrow_error = (narrow_job.error if narrow_job else "") or ""
+    check("单选组过窄会拒绝并提示宽度",
+          narrow_job is not None and narrow_job.status == "failed"
+          and "rect 太窄" in narrow_error,
+          f"{narrow_job.status if narrow_job else 'no job'} {narrow_error}")
+
 for p in OUT.glob(f"{PREFIX}*"):
     if p.is_dir():
         shutil.rmtree(p, ignore_errors=True)
