@@ -850,6 +850,12 @@ code, locales = get_json("/api/locales")
 check("语言注册表接口可用",
       code == 200 and any(item.get("code") == "zh-CN" for item in locales.get("languages", [])),
       str(locales)[:200])
+en_info = next((item for item in locales.get("languages", [])
+                if item.get("code") == "en"), {})
+check("语言注册表返回实际覆盖率与缺词数",
+      en_info.get("completeness") == 1.0
+      and en_info.get("coverage", {}).get("missing") == 0,
+      str(en_info)[:200])
 code, ui_body = get_raw("/locales/en/ui.json")
 check("语言包静态路由可读",
       code == 200 and json.loads(ui_body).get("meta.title"), str(ui_body[:120]))

@@ -192,10 +192,48 @@ class LocaleService:
         }
 
     def registry_payload(self) -> dict[str, Any]:
+        languages = []
+        for info in self._languages:
+            entry = info.as_dict()
+            audit = self.audit(info.code)
+            entry["completeness"] = audit["coverage"]["overall"]
+            entry["coverage"] = audit["coverage"]
+            languages.append(entry)
         return {
             "default": self._default,
             "fallback": list(self._fallback),
-            "languages": [info.as_dict() for info in self._languages],
+            "languages": languages,
+        }
+
+    def audit(self, code: str | None) -> dict[str, Any]:
+        """比较目标语言与默认语言：缺词、多词、占位符不一致与覆盖率。
+
+        覆盖率按默认语言的全部 UI/消息 key 计算，而不是相信 registry 里
+        手写的 completeness；这样外部语言包少翻一半时接口不会谎报 1.0。
+        """
+        normalized = self.normalize(code) or self._default
+        base_ui = self.ui(self._default)
+        base_msg = self.messages(self._default)
+        target_ui = self.ui(normalized)
+        target_msg = self.messages(normalized)
+        bundles = {
+            "ui": self._audit_bundle(base_ui, target_ui),
+            "messages": self._audit_bundle(base_msg, target_msg),
+        }
+        total = len(base_ui) + len(base_msg)
+        present = sum(item["present"] for item in bundles.values())
+        overall = round(present / total, 4) if total else 1.0
+        return {
+            "code": normalized,
+            "default": self._default,
+            "coverage": {
+                "ui": round(bundles["ui"]["ratio"], 4),
+                "messages": round(bundles["messages"]["ratio"], 4),
+                "overall": overall,
+                "missing": total - present,
+            },
+            "ui": bundles["ui"],
+            "messages": bundles["messages"],
         }
 
     # ---------------------------------------------------------------- 内部
@@ -236,6 +274,34 @@ class LocaleService:
             value = params.get(name, match.group(0))
             return str(value)
         return PLACEHOLDER_RE.sub(repl, template)
+
+    @staticmethod
+    def _audit_bundle(base: dict[str, str],
+                      target: dict[str, str]) -> dict[str, Any]:
+        base_keys = set(base)
+        target_keys = set(target)
+        missing = sorted(base_keys - target_keys)
+        extra = sorted(target_keys - base_keys)
+        mismatches = []
+        for key in sorted(base_keys & target_keys):
+            source_ph = sorted(PLACEHOLDER_RE.findall(base[key]))
+            target_ph = sorted(PLACEHOLDER_RE.findall(target[key]))
+            if source_ph != target_ph:
+                mismatches.append({
+                    "key": key,
+                    "source": source_ph,
+                    "target": target_ph,
+                })
+        ratio = (len(base_keys & target_keys) / len(base_keys)
+                 if base_keys else 1.0)
+        return {
+            "ratio": ratio,
+            "present": len(base_keys & target_keys),
+            "total": len(base_keys),
+            "missing": missing,
+            "extra": extra,
+            "placeholder_mismatches": mismatches,
+        }
 
     @classmethod
     def _parse_info(cls, item: object) -> LocaleInfo | None:

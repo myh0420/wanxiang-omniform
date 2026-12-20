@@ -1,0 +1,173 @@
+"""语言包维护工具：检查覆盖率、导出/导入 CSV 翻译表。
+
+用法：
+    python scripts/locales_tool.py check
+    python scripts/locales_tool.py check --strict
+    python scripts/locales_tool.py export --code en --out en.csv
+    python scripts/locales_tool.py import --code en --input en.csv --dry-run
+
+导入默认只做校验，不写文件；确认后用 --write。CSV 列为
+bundle,key,source,target，bundle 取 ui 或 messages，target 留空表示不修改。
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from infrastructure.locales import LocaleService  # noqa: E402
+
+
+def _bundle_map(service: LocaleService, code: str) -> dict[str, dict[str, str]]:
+    return {"ui": service.ui(code), "messages": service.messages(code)}
+
+
+def _write_json(path: Path, data: dict[str, str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def command_check(args: argparse.Namespace) -> int:
+    service = LocaleService()
+    failed = 0
+    for info in service.languages:
+        audit = service.audit(info.code)
+        coverage = audit["coverage"]
+        print(f"{info.code}: 总计 {coverage['overall']:.1%}，"
+              f"UI {audit['ui']['present']}/{audit['ui']['total']}，"
+              f"消息 {audit['messages']['present']}/{audit['messages']['total']}")
+        for name in ("ui", "messages"):
+            item = audit[name]
+            if item["missing"]:
+                print(f"  缺少 {name}: {', '.join(item['missing'])}")
+                if args.strict:
+                    failed += 1
+            if item["extra"]:
+                print(f"  多出 {name}: {', '.join(item['extra'])}")
+            for mismatch in item["placeholder_mismatches"]:
+                print(f"  占位符不一致 {name}.{mismatch['key']}: "
+                      f"{mismatch['source']} != {mismatch['target']}")
+                failed += 1
+    return 1 if failed else 0
+
+
+def command_export(args: argparse.Namespace) -> int:
+    service = LocaleService()
+    code = service.normalize(args.code)
+    if code is None:
+        print(f"未注册语言：{args.code}", file=sys.stderr)
+        return 2
+    base = _bundle_map(service, service.default)
+    target = _bundle_map(service, code)
+    rows = []
+    for name in ("ui", "messages"):
+        for key in sorted(base[name]):
+            rows.append({
+                "bundle": name,
+                "key": key,
+                "source": base[name][key],
+                "target": target[name].get(key, ""),
+            })
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=["bundle", "key", "source", "target"])
+        writer.writeheader()
+        writer.writerows(rows)
+    print(f"已导出 {len(rows)} 条到 {out}")
+    return 0
+
+
+def command_import(args: argparse.Namespace) -> int:
+    service = LocaleService()
+    code = service.normalize(args.code)
+    if code is None:
+        print(f"未注册语言：{args.code}", file=sys.stderr)
+        return 2
+    base = _bundle_map(service, service.default)
+    target = _bundle_map(service, code)
+    updates: dict[str, dict[str, str]] = {"ui": {}, "messages": {}}
+    errors: list[str] = []
+
+    with Path(args.input).open("r", encoding="utf-8-sig", newline="") as handle:
+        for line, row in enumerate(csv.DictReader(handle), start=2):
+            bundle = (row.get("bundle") or "").strip()
+            key = (row.get("key") or "").strip()
+            value = (row.get("target") or "").strip()
+            if bundle not in updates:
+                errors.append(f"第 {line} 行 bundle 必须是 ui 或 messages")
+                continue
+            if not key or key not in base[bundle]:
+                errors.append(f"第 {line} 行未知 key：{key or '(空)'}")
+                continue
+            if not value:
+                continue
+            expected = sorted(
+                re.findall(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", base[bundle][key]))
+            actual = sorted(
+                re.findall(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", value))
+            if expected != actual:
+                errors.append(f"第 {line} 行 {bundle}.{key} 占位符不一致："
+                              f"{expected} != {actual}")
+                continue
+            updates[bundle][key] = value
+
+    if errors:
+        for error in errors:
+            print(error, file=sys.stderr)
+        return 2
+
+    merged = {
+        name: {**target[name], **updates[name]}
+        for name in ("ui", "messages")
+    }
+    print(f"{code}: 待写入 UI {len(updates['ui'])} 条、"
+          f"消息 {len(updates['messages'])} 条")
+    if not args.write:
+        print("仅校验，未写入；确认后加 --write")
+        return 0
+
+    for name, data in merged.items():
+        path = service.external_root / code / f"{name}.json"
+        _write_json(path, data)
+        print(f"已写入 {path}")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="万象 OmniForm 语言包工具")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    check = sub.add_parser("check", help="检查语言包覆盖率与占位符")
+    check.add_argument("--strict", action="store_true",
+                       help="缺词也按失败处理")
+    check.set_defaults(func=command_check)
+
+    export = sub.add_parser("export", help="导出 CSV 翻译表")
+    export.add_argument("--code", required=True, help="目标语言代码")
+    export.add_argument("--out", required=True, help="输出 CSV 路径")
+    export.set_defaults(func=command_export)
+
+    imp = sub.add_parser("import", help="导入 CSV 翻译表")
+    imp.add_argument("--code", required=True, help="目标语言代码")
+    imp.add_argument("--input", required=True, help="输入 CSV 路径")
+    imp.add_argument("--write", action="store_true",
+                     help="写入 data/locales/<code>/，不加时只校验")
+    imp.set_defaults(func=command_import)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

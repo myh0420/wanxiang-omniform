@@ -173,6 +173,33 @@
       || Object.prototype.hasOwnProperty.call(fallbackDict, key);
   }
 
+  // 日期/数字按当前语言格式化，而不是跟随浏览器默认语言。
+  function formatDateTime(sec, options) {
+    const value = Number(sec);
+    if (!Number.isFinite(value) || value <= 0) return '—';
+    const date = new Date(value * 1000);
+    if (Number.isNaN(date.getTime())) return '—';
+    const opts = options || {
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit',
+    };
+    try {
+      return new Intl.DateTimeFormat(current, opts).format(date);
+    } catch (err) {
+      return date.toISOString().slice(0, 16).replace('T', ' ');
+    }
+  }
+
+  function formatNumber(value, options) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return String(value);
+    try {
+      return new Intl.NumberFormat(current, options || {}).format(number);
+    } catch (err) {
+      return String(number);
+    }
+  }
+
   function applyAttributes() {
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const key = el.dataset.i18n;
@@ -403,6 +430,8 @@
     normalize,
     resolveAuto,
     has: hasKey,
+    formatDateTime,
+    formatNumber,
     get code() { return current; },
     get auto() { return autoMode; },
     get registry() { return registry; },

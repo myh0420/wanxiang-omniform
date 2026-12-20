@@ -554,6 +554,8 @@ function refreshDynamicLabels() {
   if (!state.targets.length && state.reason) renderTargets();
   refreshSettingsLabels();
   refreshTaskErrors();
+  // 历史行里的时间戳由 Intl 按当前语言生成，切换语言后重画一次。
+  if ($('page-history') && !$('page-history').hidden) loadHistory();
 }
 
 /* 语言切换后向服务端重取失败原因：后端按 Accept-Language 返回对应语言。 */
@@ -715,6 +717,9 @@ function escapeHtml(s) {
 
 function fmtTime(sec) {
   if (!sec) return '—';
+  if (window.OmniI18n && window.OmniI18n.formatDateTime) {
+    return window.OmniI18n.formatDateTime(sec);
+  }
   const d = new Date(sec * 1000);
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -983,7 +988,10 @@ function appendUpdateLink() {
 function showUpdateDownload() {
   const status = $('updateStatus');
   if (!updateFile) return;
-  status.textContent = `${t('settings.updateDownloaded')} ${(updateFile.size / 1048576).toFixed(1)} MB`;
+  const sizeMb = window.OmniI18n
+    ? window.OmniI18n.formatNumber(updateFile.size / 1048576, { maximumFractionDigits: 1 })
+    : (updateFile.size / 1048576).toFixed(1);
+  status.textContent = `${t('settings.updateDownloaded')} ${sizeMb} MB`;
   appendUpdateLink();
 }
 

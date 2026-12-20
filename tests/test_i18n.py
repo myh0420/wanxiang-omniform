@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -69,6 +70,15 @@ check("路由错误词条保留参数替换",
           {"src": "pdf", "dst": "ico", "limit": 3}),
       service.translate("en", "route.no_path",
                         {"src": "pdf", "dst": "ico", "limit": 3}))
+audit = service.audit("en")
+check("内置英文覆盖率由实际词条计算为 100%",
+      audit["coverage"]["overall"] == 1.0 and audit["coverage"]["missing"] == 0,
+      str(audit["coverage"]))
+check("审计结果包含无缺词的 UI 与消息包",
+      not audit["ui"]["missing"] and not audit["messages"]["missing"])
+check("审计能发现占位符不一致",
+      service._audit_bundle({"k": "a {x}"}, {"k": "b {y}"}
+                            )["placeholder_mismatches"][0]["key"] == "k")
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -93,6 +103,50 @@ with tempfile.TemporaryDirectory() as tmp:
     check("外部语言包缺词条时回退默认语言",
           external.translate("fr", "ui.target.pdf") == "PDF",
           external.translate("fr", "ui.target.pdf"))
+    fr_audit = external.audit("fr")
+    check("外部语言包覆盖率按实际词条计算，不谎报 100%",
+          0 < fr_audit["coverage"]["overall"] < 1
+          and "ui.target.pdf" in fr_audit["ui"]["missing"],
+          str(fr_audit["coverage"]))
+
+py_exe = ROOT / ".venv" / "Scripts" / "python.exe"
+if not py_exe.exists():
+    py_exe = Path(sys.executable)
+tool = ROOT / "scripts" / "locales_tool.py"
+proc = subprocess.run([str(py_exe), str(tool), "check"],
+                      cwd=ROOT, capture_output=True, text=True,
+                      encoding="utf-8")
+check("语言包工具 check 通过", proc.returncode == 0,
+      (proc.stdout or "") + (proc.stderr or ""))
+
+with tempfile.TemporaryDirectory() as tmp:
+    out = Path(tmp) / "en.csv"
+    proc = subprocess.run(
+        [str(py_exe), str(tool), "export", "--code", "en", "--out", str(out)],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    rows = out.read_text(encoding="utf-8-sig").splitlines() if out.is_file() else []
+    check("语言包工具可导出全部词条",
+          proc.returncode == 0
+          and len(rows) == 1 + len(zh_ui) + len(zh_msg),
+          f"rows={len(rows)} {proc.stderr}")
+    proc = subprocess.run(
+        [str(py_exe), str(tool), "import", "--code", "en", "--input", str(out)],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    check("语言包工具导入默认只校验不写文件",
+          proc.returncode == 0 and "未写入" in (proc.stdout or ""),
+          (proc.stdout or "") + (proc.stderr or ""))
+
+    bad = Path(tmp) / "bad.csv"
+    bad.write_text("bundle,key,source,target\n"
+                   "ui,meta.title,万象,Hello {foo}\n",
+                   encoding="utf-8-sig")
+    proc = subprocess.run(
+        [str(py_exe), str(tool), "import", "--code", "en",
+         "--input", str(bad)],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    check("语言包工具拒绝占位符不一致的导入",
+          proc.returncode == 2 and "占位符不一致" in (proc.stderr or ""),
+          (proc.stdout or "") + (proc.stderr or ""))
 
 if FAILED:
     print(f"\n{FAILED} 项失败")
