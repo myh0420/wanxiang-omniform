@@ -217,7 +217,8 @@ function selectTarget(target) {
     && VIDEO_TARGETS.includes(state.sourceExt);
   $('subtitleRow').hidden = !canBurn;
   if (!canBurn) $('subtitleFile').value = '';
-  const pageTargets = ['pdf-range', 'pdf-delete', 'pdf-reorder', 'pdf-stamp'];
+  const pageTargets = ['pdf-range', 'pdf-delete', 'pdf-reorder', 'pdf-stamp',
+    'pdf-pagenum'];
   $('pageRangeRow').hidden = !pageTargets.includes(target);
   if (!pageTargets.includes(target)) {
     $('pageRange').value = '';
@@ -256,6 +257,29 @@ function selectTarget(target) {
     $('stampAt').value = '';
     $('stampWidth').value = '';
     $('stampOpacity').value = '';
+  }
+  const isPageNum = target === 'pdf-pagenum';
+  $('pageNumRow').hidden = !isPageNum;
+  if (!isPageNum) {
+    $('pagenumAt').value = 'bottom-center';
+    $('pagenumFormat').value = '';
+    $('pagenumStart').value = '';
+  }
+  $('tocRow').hidden = target !== 'pdf-toc';
+  if (target !== 'pdf-toc') $('tocValues').value = '';
+  const isEncrypt = target === 'pdf-encrypt';
+  $('encryptRow').hidden = !isEncrypt;
+  $('encryptPermRow').hidden = !isEncrypt;
+  if (!isEncrypt) {
+    $('pdfUserPassword').value = '';
+    $('pdfOwnerPassword').value = '';
+    $('pdfPermissions').value = '';
+  }
+  $('nupRow').hidden = target !== 'pdf-nup';
+  if (target !== 'pdf-nup') {
+    $('nup').value = '2';
+    $('nupPaper').value = 'a4';
+    $('nupGap').value = '';
   }
   if (!MEDIA_TARGETS.includes(target) || target === 'frame') {
     $('trimStart').value = '';
@@ -299,6 +323,11 @@ function renderTargets() {
   $('stampRow').hidden = true;
   $('stampTextRow').hidden = true;
   $('stampOptsRow').hidden = true;
+  $('pageNumRow').hidden = true;
+  $('tocRow').hidden = true;
+  $('encryptRow').hidden = true;
+  $('encryptPermRow').hidden = true;
+  $('nupRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -415,6 +444,16 @@ function capturePayload(entries, target) {
       stampAt: $('stampAt') && $('stampAt').value.trim(),
       stampWidth: $('stampWidth') && $('stampWidth').value.trim(),
       stampOpacity: $('stampOpacity') && $('stampOpacity').value.trim(),
+      pagenumAt: $('pagenumAt') ? $('pagenumAt').value : '',
+      pagenumFormat: $('pagenumFormat') && $('pagenumFormat').value.trim(),
+      pagenumStart: $('pagenumStart') && $('pagenumStart').value.trim(),
+      toc: $('tocValues') && $('tocValues').value.trim(),
+      pdfUserPassword: ($('pdfUserPassword') && $('pdfUserPassword').value) || '',
+      pdfOwnerPassword: ($('pdfOwnerPassword') && $('pdfOwnerPassword').value) || '',
+      pdfPermissions: $('pdfPermissions') && $('pdfPermissions').value.trim(),
+      nup: $('nup') ? $('nup').value : '',
+      nupPaper: $('nupPaper') ? $('nupPaper').value : '',
+      nupGap: $('nupGap') && $('nupGap').value.trim(),
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
@@ -464,6 +503,16 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.stampAt) form.append('stamp_at', payload.fields.stampAt);
     if (payload.fields.stampWidth) form.append('stamp_width', payload.fields.stampWidth);
     if (payload.fields.stampOpacity) form.append('stamp_opacity', payload.fields.stampOpacity);
+    if (payload.fields.pagenumAt) form.append('pagenum_at', payload.fields.pagenumAt);
+    if (payload.fields.pagenumFormat) form.append('pagenum_format', payload.fields.pagenumFormat);
+    if (payload.fields.pagenumStart) form.append('pagenum_start', payload.fields.pagenumStart);
+    if (payload.fields.toc) form.append('toc', payload.fields.toc);
+    if (payload.fields.pdfUserPassword) form.append('pdf_user_password', payload.fields.pdfUserPassword);
+    if (payload.fields.pdfOwnerPassword) form.append('pdf_owner_password', payload.fields.pdfOwnerPassword);
+    if (payload.fields.pdfPermissions) form.append('pdf_permissions', payload.fields.pdfPermissions);
+    if (payload.fields.nup) form.append('nup', payload.fields.nup);
+    if (payload.fields.nupPaper) form.append('nup_paper', payload.fields.nupPaper);
+    if (payload.fields.nupGap) form.append('nup_gap', payload.fields.nupGap);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);

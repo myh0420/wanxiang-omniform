@@ -256,6 +256,29 @@ class DocumentEngine:
                 return self._stamp_pdf(
                     job, Path(src), Path(output), preset or {}
                 )
+            if target_ext == "pdf-pagenum":
+                return self._add_page_numbers(
+                    job, Path(src), Path(output), preset.get("pagenum_at"),
+                    preset.get("pagenum_format"), preset.get("pagenum_size"),
+                    preset.get("pagenum_start"), preset.get("pages"),
+                )
+            if target_ext == "pdf-toc":
+                return self._write_pdf_toc(
+                    job, Path(src), Path(output), preset.get("toc")
+                )
+            if target_ext == "pdf-encrypt":
+                return self._encrypt_pdf(
+                    job, Path(src), Path(output),
+                    preset.get("pdf_user_password"),
+                    preset.get("pdf_owner_password"),
+                    preset.get("pdf_permissions"),
+                )
+            if target_ext == "pdf-nup":
+                return self._nup_pdf(
+                    job, Path(src), Path(output), preset.get("nup"),
+                    preset.get("nup_paper"), preset.get("nup_gap"),
+                    preset.get("nup_order"),
+                )
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -1324,6 +1347,348 @@ class DocumentEngine:
             doc.close()
             if tmp_image is not None:
                 tmp_image.unlink(missing_ok=True)
+        return Result.success(output)
+
+    _PAGENUM_AT = {
+        "bottom-center": (0.5, "center", True),
+        "bottom-left": (0.0, "left", True),
+        "bottom-right": (1.0, "right", True),
+        "top-center": (0.5, "center", False),
+        "top-left": (0.0, "left", False),
+        "top-right": (1.0, "right", False),
+    }
+
+    def _add_page_numbers(self, job: Job, src: Path, output: Path,
+                          at: object, fmt: object, size: object,
+                          start: object, pages_spec: object) -> Result:
+        """加页码：位置、格式、起始页码、字号与页范围可配。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 加页码需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        where = str(at or "bottom-center").strip().lower()
+        if where not in self._PAGENUM_AT:
+            options = " / ".join(self._PAGENUM_AT)
+            return Result.failure(f"页码位置不支持：{where}；可用：{options}。")
+        ratio, align_name, at_bottom = self._PAGENUM_AT[where]
+
+        pattern = str(fmt or "").strip() or "{n} / {total}"
+        if "{n}" not in pattern:
+            return Result.failure("页码格式必须包含 {n}，例如「第 {n} 页 / 共 {total} 页」。")
+        if len(pattern) > 80:
+            return Result.failure("页码格式过长，请控制在 80 字以内。")
+
+        try:
+            font_size = float(size if size not in (None, "") else 10)
+        except (TypeError, ValueError):
+            return Result.failure(f"页码字号必须是数字，当前：{size}")
+        if font_size < 6 or font_size > 36:
+            return Result.failure("页码字号需在 6-36 之间。")
+
+        try:
+            first_no = int(str(start if start not in (None, "") else "1"))
+        except ValueError:
+            return Result.failure(f"起始页码必须是整数，当前：{start}")
+        if first_no < 0 or first_no > 100000:
+            return Result.failure("起始页码需在 0-100000 之间。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再加页码。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可加页码的页面。")
+            raw_pages = str(pages_spec or "").strip()
+            pages = list(range(1, total + 1))
+            if raw_pages:
+                pages, error = self._parse_pages(raw_pages, total)
+                if error:
+                    return Result.failure(error)
+
+            margin = 10 / 25.4 * 72
+            box_w = 90 / 25.4 * 72
+            align_code = {"left": 0, "center": 1, "right": 2}[align_name]
+            for index, page_no in enumerate(pages):
+                page = doc.load_page(page_no - 1)
+                rect = page.rect
+                width = min(box_w, max(rect.width - margin * 2, 10.0))
+                x0 = (rect.width - width) * ratio + rect.x0
+                x1 = x0 + width
+                height = font_size * 1.9
+                if at_bottom:
+                    box = fitz.Rect(x0, rect.y1 - margin - height, x1, rect.y1 - margin)
+                else:
+                    box = fitz.Rect(x0, rect.y0 + margin, x1,
+                                    rect.y0 + margin + height)
+                text = (pattern.replace("{n}", str(first_no + index))
+                        .replace("{total}", str(total))
+                        .replace("{page}", str(page_no)))
+                font_name = "china-s" if self._has_cjk(text) else "helv"
+                try:
+                    page.insert_textbox(box, text, fontname=font_name,
+                                        fontsize=font_size, align=align_code,
+                                        color=(0.15, 0.15, 0.15))
+                except Exception:
+                    # 页码画不上不该毁掉整份文件，至少让其余页继续
+                    continue
+                job.progress = (index + 1) / len(pages)
+
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _write_pdf_toc(self, job: Job, src: Path, output: Path, spec) -> Result:
+        """把 JSON 书签清单写进 PDF（层级、标题、目标页）。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 书签需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        raw = str(spec or "").strip()
+        if not raw:
+            return Result.failure(
+                "请提供书签清单（JSON），例如 "
+                '[[1,"第一章",1],[2,"1.1 背景",3]]。'
+            )
+        if not raw.lstrip().startswith(("[", "{")):
+            path = Path(raw).expanduser()
+            if not path.is_file():
+                return Result.failure(f"找不到书签清单文件：{raw}")
+            raw = path.read_text(encoding="utf-8", errors="replace").strip()
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            return Result.failure(f"书签清单不是合法 JSON：{exc.msg}")
+        if isinstance(data, dict):
+            data = data.get("toc") or data.get("items") or []
+        if not isinstance(data, list) or not data:
+            return Result.failure("书签清单应为非空数组，例如 [[1,\"第一章\",1]]。")
+        if len(data) > 500:
+            return Result.failure("书签条目过多（上限 500 条）。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再写书签。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有页面。")
+            toc: list[list] = []
+            for index, item in enumerate(data, start=1):
+                if isinstance(item, dict):
+                    level = item.get("level", 1)
+                    title = item.get("title", "")
+                    page_no = item.get("page", 1)
+                elif isinstance(item, (list, tuple)) and len(item) >= 3:
+                    level, title, page_no = item[0], item[1], item[2]
+                else:
+                    return Result.failure(
+                        f"第 {index} 条书签格式不对，应为 [层级, 标题, 页码]。"
+                    )
+                try:
+                    level = int(level)
+                    page_no = int(page_no)
+                except (TypeError, ValueError):
+                    return Result.failure(f"第 {index} 条书签的层级或页码不是整数。")
+                if level < 1 or level > 6:
+                    return Result.failure(f"第 {index} 条书签层级需在 1-6 之间。")
+                clean_title = str(title).replace("\r", " ").replace("\n", " ").strip()
+                if not clean_title:
+                    return Result.failure(f"第 {index} 条书签标题为空。")
+                if len(clean_title) > 200:
+                    return Result.failure(f"第 {index} 条书签标题过长（上限 200 字）。")
+                if page_no < 1 or page_no > total:
+                    return Result.failure(
+                        f"第 {index} 条书签页码超出范围：{page_no}（源共 {total} 页）。"
+                    )
+                if toc and level > toc[-1][0] + 1:
+                    return Result.failure(
+                        f"第 {index} 条书签层级跳级了（上一级是 {toc[-1][0]}）。"
+                    )
+                toc.append([level, clean_title, page_no])
+                job.progress = 0.2 + 0.6 * index / len(data)
+            doc.set_toc(toc)
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    _PERM_BITS = {
+        "print": 4,
+        "modify": 8,
+        "copy": 16,
+        "annotate": 32,
+        "form": 256,
+        "accessibility": 512,
+        "assemble": 1024,
+        "print-hq": 2048,
+    }
+
+    def _encrypt_pdf(self, job: Job, src: Path, output: Path,
+                     user_pw, owner_pw, permissions) -> Result:
+        """AES-256 加密并限定权限；user 密码用于打开，owner 密码用于改权限。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 加密需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        user = str(user_pw or "")
+        owner = str(owner_pw or "")
+        if not user and not owner:
+            return Result.failure(
+                "请至少提供一个密码：用户密码（--pdf-user-password）"
+                "或所有者密码（--pdf-owner-password）。"
+            )
+        for label, value in (("用户密码", user), ("所有者密码", owner)):
+            if len(value) > 128:
+                return Result.failure(f"{label}过长，请控制在 128 字以内。")
+            if any(ch in value for ch in "\r\n\x00"):
+                return Result.failure(f"{label}不能包含换行或控制字符。")
+
+        raw_perms = str(permissions or "").strip().lower()
+        if raw_perms in ("", "all", "*"):
+            keys = list(self._PERM_BITS)
+        else:
+            keys = [p.strip() for p in raw_perms.replace("，", ",").split(",")
+                    if p.strip()]
+            unknown = [k for k in keys if k not in self._PERM_BITS]
+            if unknown:
+                return Result.failure(
+                    f"不认识的权限：{'、'.join(unknown)}；可用："
+                    f"{' / '.join(self._PERM_BITS)}，或 all。"
+                )
+            if not keys:
+                return Result.failure(
+                    "权限列表为空；如要全部允许请写 all。"
+                )
+        bits = 0
+        for key in keys:
+            bits |= self._PERM_BITS[key]
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure(
+                    "PDF 已加密，请先解密后再重新加密（否则会覆盖原密码）。"
+                )
+            if doc.page_count == 0:
+                return Result.failure("PDF 没有页面。")
+            job.progress = 0.5
+            doc.save(
+                str(output), garbage=3, deflate=True,
+                encryption=fitz.PDF_ENCRYPT_AES_256,
+                owner_pw=owner or user, user_pw=user, permissions=bits,
+            )
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _nup_pdf(self, job: Job, src: Path, output: Path,
+                 nup, paper, gap, order) -> Result:
+        """多页拼一版（2/4/6/9 页）：常用讲义、草稿省纸打印。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 拼版需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            per_sheet = int(str(nup if nup not in (None, "") else "2"))
+        except ValueError:
+            return Result.failure(f"每版页数必须是整数，当前：{nup}")
+        grids = {2: (2, 1), 4: (2, 2), 6: (2, 3), 9: (3, 3)}
+        if per_sheet not in grids:
+            return Result.failure("每版页数只支持 2 / 4 / 6 / 9。")
+
+        paper_name = str(paper or "a4").strip().lower()
+        papers = {"a4": (595.0, 842.0), "a3": (842.0, 1191.0),
+                  "letter": (612.0, 792.0)}
+        if paper_name not in papers:
+            return Result.failure("纸张只支持 a4 / a3 / letter。")
+
+        try:
+            gap_mm = float(str(gap if gap not in (None, "") else "5"))
+        except ValueError:
+            return Result.failure(f"页间距必须是数字（毫米），当前：{gap}")
+        if gap_mm < 0 or gap_mm > 30:
+            return Result.failure("页间距需在 0-30 毫米之间。")
+
+        direct = str(order or "row").strip().lower()
+        if direct not in ("row", "col"):
+            return Result.failure("排布顺序只支持 row（先行后列）或 col（先列后行）。")
+
+        cols, rows = grids[per_sheet]
+        base_w, base_h = papers[paper_name]
+        # 2 页一版横向更接近常见讲义版式，其余按纵向
+        sheet_w, sheet_h = (base_h, base_w) if cols > rows else (base_w, base_h)
+        gap = gap_mm / 25.4 * 72
+        cell_w = (sheet_w - gap * (cols + 1)) / cols
+        cell_h = (sheet_h - gap * (rows + 1)) / rows
+        if cell_w <= 10 or cell_h <= 10:
+            return Result.failure("页间距过大，版面上放不下内容。")
+
+        doc = fitz.open(str(src))
+        out_doc = fitz.open()
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再拼版。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可拼版的页面。")
+            sheets = (total + per_sheet - 1) // per_sheet
+            for sheet_index in range(sheets):
+                out_page = out_doc.new_page(width=sheet_w, height=sheet_h)
+                for slot in range(per_sheet):
+                    page_index = sheet_index * per_sheet + slot
+                    if page_index >= total:
+                        break
+                    if direct == "row":
+                        col, row = slot % cols, slot // cols
+                    else:
+                        row, col = slot % rows, slot // rows
+                    x0 = gap + col * (cell_w + gap)
+                    y0 = gap + row * (cell_h + gap)
+                    src_page = doc.load_page(page_index)
+                    src_rect = src_page.rect
+                    if not src_rect.width or not src_rect.height:
+                        continue
+                    scale = min(cell_w / src_rect.width, cell_h / src_rect.height)
+                    draw_w = src_rect.width * scale
+                    draw_h = src_rect.height * scale
+                    target = fitz.Rect(
+                        x0 + (cell_w - draw_w) / 2,
+                        y0 + (cell_h - draw_h) / 2,
+                        x0 + (cell_w + draw_w) / 2,
+                        y0 + (cell_h + draw_h) / 2,
+                    )
+                    out_page.show_pdf_page(target, doc, page_index)
+                job.progress = (sheet_index + 1) / sheets
+            out_doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            out_doc.close()
+            doc.close()
         return Result.success(output)
 
     @staticmethod

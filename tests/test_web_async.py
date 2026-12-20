@@ -1960,6 +1960,84 @@ if pdf_blobs:
                 doc.close()
             check("Web 签名图片已插入页面", len(pics) == 1, f"{dl_code} {len(pics)}")
 
+print("\n=== 28. Web 页码 / 书签 / 加密 / 拼版 ===")
+if pdf_blobs:
+    from urllib.parse import quote as _quote
+
+    import pymupdf as _fitz
+
+    def fetch_pdf(name: str):
+        code, body = get_raw(f"/api/download?name={_quote(name)}")
+        if code != 200:
+            return None
+        target = TMP / f"{PREFIX}_dl_{uuid.uuid4().hex}.pdf"
+        target.write_bytes(body)
+        return target
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_页码.pdf", pdf_blobs[0], "pdf-pagenum",
+        extra_fields={"pagenum_at": "top-right", "pagenum_start": "3",
+                      "pagenum_format": "P{n}/{total}"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-pagenum 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    num_name = (view or {}).get("output") or ""
+    check("Web 页码产物命名带 -页码", num_name.endswith("-页码.pdf"), num_name)
+    if num_name:
+        tmp = fetch_pdf(num_name)
+        got = _fitz.open(tmp)[0].get_text() if tmp else ""
+        check("Web 页码内容正确", "P3/1" in got, repr(got))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_书签.pdf", pdf_blobs[0], "pdf-toc",
+        extra_fields={"toc": '[[1,"Web 第一章",1]]'},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-toc 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    toc_name = (view or {}).get("output") or ""
+    check("Web 书签产物命名带 -书签", toc_name.endswith("-书签.pdf"), toc_name)
+    if toc_name:
+        tmp = fetch_pdf(toc_name)
+        plan = _fitz.open(tmp).get_toc() if tmp else []
+        check("Web 书签已写入", plan == [[1, "Web 第一章", 1]], str(plan))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_加密.pdf", pdf_blobs[0], "pdf-encrypt",
+        extra_fields={"pdf_user_password": "web-pass",
+                      "pdf_permissions": "print"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-encrypt 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    enc_name = (view or {}).get("output") or ""
+    check("Web 加密产物命名带 -加密", enc_name.endswith("-加密.pdf"), enc_name)
+    if enc_name:
+        tmp = fetch_pdf(enc_name)
+        doc = _fitz.open(tmp) if tmp else None
+        check("Web 加密产物需要密码", bool(doc) and doc.needs_pass == 1,
+              str(doc.needs_pass if doc else "no file"))
+        if doc:
+            doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_拼版.pdf", pdf_blobs[0], "pdf-nup",
+        extra_fields={"nup": "2", "nup_gap": "4"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-nup 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    nup_name = (view or {}).get("output") or ""
+    check("Web 拼版产物命名带 -拼版", nup_name.endswith("-拼版.pdf"), nup_name)
+    if nup_name:
+        tmp = fetch_pdf(nup_name)
+        doc = _fitz.open(tmp) if tmp else None
+        check("Web 拼版页数正确", bool(doc) and doc.page_count == 1,
+              str(doc.page_count if doc else "no file"))
+        if doc:
+            doc.close()
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

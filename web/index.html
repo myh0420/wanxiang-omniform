@@ -186,6 +186,53 @@
               <input type="number" id="stampOpacity" class="text-input" min="1" max="100" step="1" data-i18n-placeholder="placeholder.stampOpacity" placeholder="默认 100" autocomplete="off">
             </div>
 
+            <div class="quality-row" id="pageNumRow" hidden>
+              <label data-i18n="label.pagenumAt">页码位置</label>
+              <select id="pagenumAt" class="text-input">
+                <option value="bottom-center" data-i18n="option.pagenum.bottomCenter">底部居中</option>
+                <option value="bottom-right" data-i18n="option.pagenum.bottomRight">右下角</option>
+                <option value="bottom-left" data-i18n="option.pagenum.bottomLeft">左下角</option>
+                <option value="top-center" data-i18n="option.pagenum.topCenter">顶部居中</option>
+                <option value="top-right" data-i18n="option.pagenum.topRight">右上角</option>
+                <option value="top-left" data-i18n="option.pagenum.topLeft">左上角</option>
+              </select>
+              <label data-i18n="label.pagenumFormat">格式</label>
+              <input type="text" id="pagenumFormat" class="text-input" data-i18n-placeholder="placeholder.pagenumFormat" placeholder="默认 {n} / {total}" autocomplete="off">
+              <label data-i18n="label.pagenumStart">起始</label>
+              <input type="number" id="pagenumStart" class="text-input" min="0" step="1" data-i18n-placeholder="placeholder.pagenumStart" placeholder="1" autocomplete="off">
+            </div>
+            <div class="quality-row" id="tocRow" hidden>
+              <label data-i18n="label.toc">书签清单（JSON）</label>
+              <textarea id="tocValues" class="text-input" rows="3" data-i18n-placeholder="placeholder.toc" placeholder='如 [[1,"第一章",1],[2,"1.1 背景",3]]' autocomplete="off"></textarea>
+            </div>
+            <div class="quality-row" id="encryptRow" hidden>
+              <label data-i18n="label.pdfUserPassword">打开密码</label>
+              <input type="password" id="pdfUserPassword" class="text-input" data-i18n-placeholder="placeholder.pdfUserPassword" placeholder="留空则只设所有者密码" autocomplete="new-password">
+              <label data-i18n="label.pdfOwnerPassword">所有者密码</label>
+              <input type="password" id="pdfOwnerPassword" class="text-input" data-i18n-placeholder="placeholder.pdfOwnerPassword" placeholder="留空则同打开密码" autocomplete="new-password">
+            </div>
+            <div class="quality-row" id="encryptPermRow" hidden>
+              <label data-i18n="label.pdfPermissions">允许权限</label>
+              <input type="text" id="pdfPermissions" class="text-input" data-i18n-placeholder="placeholder.pdfPermissions" placeholder="默认 all；可填 print,copy" autocomplete="off">
+            </div>
+            <div class="quality-row" id="nupRow" hidden>
+              <label data-i18n="label.nup">每版页数</label>
+              <select id="nup" class="text-input">
+                <option value="2">2</option>
+                <option value="4">4</option>
+                <option value="6">6</option>
+                <option value="9">9</option>
+              </select>
+              <label data-i18n="label.nupPaper">纸张</label>
+              <select id="nupPaper" class="text-input">
+                <option value="a4">A4</option>
+                <option value="a3">A3</option>
+                <option value="letter">Letter</option>
+              </select>
+              <label data-i18n="label.nupGap">页间距(mm)</label>
+              <input type="number" id="nupGap" class="text-input" min="0" max="30" step="1" data-i18n-placeholder="placeholder.nupGap" placeholder="默认 5" autocomplete="off">
+            </div>
+
             <div class="quality-row" id="dbTableRow" hidden>
               <label data-i18n="label.dbTable">数据表</label>
               <input type="text" id="dbTable" class="text-input" data-i18n-placeholder="placeholder.dbTable" placeholder="留空使用第一张表，可填表名" autocomplete="off">

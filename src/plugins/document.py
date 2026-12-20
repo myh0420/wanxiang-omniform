@@ -43,6 +43,10 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-info", DOCUMENT),    # 结构概览 JSON
                     Format("pdf-metadata", DOCUMENT), # 写入元数据
                     Format("pdf-stamp", DOCUMENT),   # 签名图片/文字盖章
+                    Format("pdf-pagenum", DOCUMENT), # 加页码
+                    Format("pdf-toc", DOCUMENT),     # 写入书签目录
+                    Format("pdf-encrypt", DOCUMENT), # AES-256 加密与权限
+                    Format("pdf-nup", DOCUMENT),     # 每版 2/4/6/9 页拼版
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -124,6 +128,18 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-stamp":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("stamp", "盖章"))
+        elif target_ext == "pdf-pagenum":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("pagenum", "页码"))
+        elif target_ext == "pdf-toc":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("toc", "书签"))
+        elif target_ext == "pdf-encrypt":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("encrypt", "加密"))
+        elif target_ext == "pdf-nup":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("nup", "拼版"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

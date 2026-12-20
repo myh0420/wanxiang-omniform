@@ -71,6 +71,10 @@ _PSEUDO_CATEGORY = {
     "pdf-info": "document",
     "pdf-metadata": "document",
     "pdf-stamp": "document",
+    "pdf-pagenum": "document",
+    "pdf-toc": "document",
+    "pdf-encrypt": "document",
+    "pdf-nup": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -507,6 +511,30 @@ def cmd_convert(args) -> None:
         preset["stamp_width"] = args.stamp_width
     if getattr(args, "stamp_opacity", None) is not None:
         preset["stamp_opacity"] = args.stamp_opacity
+    if getattr(args, "pagenum_at", None):
+        preset["pagenum_at"] = args.pagenum_at
+    if getattr(args, "pagenum_format", None):
+        preset["pagenum_format"] = args.pagenum_format
+    if getattr(args, "pagenum_size", None) is not None:
+        preset["pagenum_size"] = args.pagenum_size
+    if getattr(args, "pagenum_start", None) is not None:
+        preset["pagenum_start"] = args.pagenum_start
+    if getattr(args, "toc", None):
+        preset["toc"] = args.toc
+    if getattr(args, "pdf_user_password", None):
+        preset["pdf_user_password"] = args.pdf_user_password
+    if getattr(args, "pdf_owner_password", None):
+        preset["pdf_owner_password"] = args.pdf_owner_password
+    if getattr(args, "pdf_permissions", None):
+        preset["pdf_permissions"] = args.pdf_permissions
+    if getattr(args, "nup", None) is not None:
+        preset["nup"] = args.nup
+    if getattr(args, "nup_paper", None):
+        preset["nup_paper"] = args.nup_paper
+    if getattr(args, "nup_gap", None) is not None:
+        preset["nup_gap"] = args.nup_gap
+    if getattr(args, "nup_order", None):
+        preset["nup_order"] = args.nup_order
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -906,6 +934,58 @@ def main() -> None:
     p_conv.add_argument(
         "--stamp-opacity", type=float, default=None,
         help="pdf-stamp 目标：不透明度 1-100，默认 100",
+    )
+    p_conv.add_argument(
+        "--pagenum-at", default=None,
+        help="pdf-pagenum 目标：位置 bottom-center / bottom-left / bottom-right / "
+             "top-center / top-left / top-right，默认 bottom-center",
+    )
+    p_conv.add_argument(
+        "--pagenum-format", default=None,
+        help="pdf-pagenum 目标：页码格式，支持 {n} 与 {total}，"
+             "默认「{n} / {total}」",
+    )
+    p_conv.add_argument(
+        "--pagenum-size", type=float, default=None,
+        help="pdf-pagenum 目标：字号 pt，6-36，默认 10",
+    )
+    p_conv.add_argument(
+        "--pagenum-start", type=int, default=None,
+        help="pdf-pagenum 目标：起始页码，默认 1",
+    )
+    p_conv.add_argument(
+        "--toc", default=None,
+        help="pdf-toc 目标：书签清单 JSON 文件路径或 JSON 文本，"
+             "如 [[1,\"第一章\",1],[2,\"1.1 背景\",3]]",
+    )
+    p_conv.add_argument(
+        "--pdf-user-password", default=None,
+        help="pdf-encrypt 目标：打开文件所需的用户密码",
+    )
+    p_conv.add_argument(
+        "--pdf-owner-password", default=None,
+        help="pdf-encrypt 目标：所有者密码（用于改权限）；留空则与用户密码相同",
+    )
+    p_conv.add_argument(
+        "--pdf-permissions", default=None,
+        help="pdf-encrypt 目标：允许的权限，逗号分隔 print/modify/copy/"
+             "annotate/form/accessibility/assemble/print-hq；默认 all",
+    )
+    p_conv.add_argument(
+        "--nup", type=int, default=None,
+        help="pdf-nup 目标：每版页数 2 / 4 / 6 / 9，默认 2",
+    )
+    p_conv.add_argument(
+        "--nup-paper", default=None,
+        help="pdf-nup 目标：纸张 a4 / a3 / letter，默认 a4",
+    )
+    p_conv.add_argument(
+        "--nup-gap", type=float, default=None,
+        help="pdf-nup 目标：页间距毫米，0-30，默认 5",
+    )
+    p_conv.add_argument(
+        "--nup-order", default=None,
+        help="pdf-nup 目标：排布顺序 row（先行后列）/ col（先列后行），默认 row",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

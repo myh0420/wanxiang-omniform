@@ -47,6 +47,10 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-info
 .venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-metadata --meta title=季度报告 --meta author=张三
 .venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-stamp --stamp-text 已审阅 --stamp-at 120,240
+.venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-pagenum --pagenum-at bottom-center
+.venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-toc --toc "[[1,\"第一章\",1]]"
+.venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-encrypt --pdf-user-password 打开密码
+.venv\Scripts\python.exe src\interfaces\cli.py convert 讲义.pdf pdf-nup --nup 4
 .venv\Scripts\python.exe src\interfaces\cli.py convert 会议邀请.ics csv
 # 产物命名与完成/失败提示跟随英文（zh-CN / en / ar，支持 en-US 等别名）
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报告.pdf pdf-compress --language en -o D:\out
@@ -291,6 +295,14 @@
 # 无损压缩 PDF（清冗余、子集化字体，不降图片分辨率）
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报告.pdf pdf-compress
 .venv\Scripts\python.exe src\interfaces\cli.py convert 图1.png 图2.jpg 图3.webp pdf
+# 未加密 PDF 加 AES-256 密码并限制权限（print,modify,copy,annotate,form,accessibility,assemble,print-hq）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-encrypt --pdf-user-password 打开密码 --pdf-owner-password 所有者密码 --pdf-permissions print,copy
+# 加页码（位置 bottom/top × center/left/right，格式串支持 {n} {total} {page}）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-pagenum --pagenum-at bottom-center --pagenum-format "第 {n} 页 / 共 {total} 页" --pagenum-start 1 --pages 2-
+# 写书签目录（JSON 数组 [[层级,标题,页码],…]，也可传文件路径）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-toc --toc "[[1,\"第一章\",1],[2,\"1.1 背景\",2]]"
+# 多页拼版：2/4/6/9 页一版，可选 a4/a3/letter 与行/列优先
+.venv\Scripts\python.exe src\interfaces\cli.py convert 讲义.pdf pdf-nup --nup 4 --nup-paper a4 --nup-gap 5 --nup-order row
 # 提取纯文本
 .venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf txt
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报告.docx txt
@@ -301,6 +313,10 @@
 
 - 文件按魔数识别，不看扩展名（改名的 docx / PDF 也能正确判断真实格式）。
 - PDF 拆分/逐页转图/页码提取/合并/提取文本/提取图片/旋转用 PyMuPDF（pdf2docx 已带），逐页处理并推进进度；加密 PDF 会提示先解除密码，失败不残留半成品目录；旋转会在页面原有 `rotation` 上累加，旋转后文字与链接仍在；压缩为无损重写，只清理未引用对象、子集化字体并压缩内容流，不改变页面内容与图片分辨率，体积未必每次都变小；提取图片按页面对象去重，同一张图在多页复用只导出一次，小于 16×16 的遮罩碎片会跳过；页码提取支持中英文逗号、顿号与空格分隔，区间倒序、0、越界都会给中文提示，重复页只取一次；删页保留其余页面原序，不能删光；页面重排必须恰好包含每一页一次，缺页、重复、越界都会给中文提示，失败不留半成品；插入页面以第一份 PDF 为底稿，按选择顺序把其余 PDF 的全部页面插到指定位置，底稿或附页加密都会提示先解密；解密会先验证打开密码，未加密文件明确提示无需解密；裁剪边距单位为毫米，单值表示四边相同，四个值按「上,右,下,左」生效，裁剪后页面内容与链接仍在、只是可视区域缩小；水印叠加在每页中央、半透明灰色，字号随页宽自动收缩，不修改原文字层；扫描件没有文本层时提示需要 OCR，不产出空文件。docx 提取文本按段落顺序，表格逐行用 Tab 分隔；docx 转 Markdown 会按正文顺序输出标题、列表、粗斜体与管道表格，表格内的 `|` 会转义；docx 转 HTML 由 LibreOffice 生成结构与样式，图片和外部 CSS 统一内联为 data URI，产物只有一个 `.html` 文件，不产生附属资源目录。
+- `pdf-encrypt` 生成 `<文件名>-加密.pdf`：`--pdf-user-password` 是打开密码，`--pdf-owner-password` 是权限密码，只给前者时所有者密码与之相同（等于“能打开即全权”，需要真正限制权限必须两个都给且不同）；`--pdf-permissions` 用逗号分隔，留空或 `all` 表示全放行；源文件已加密会直接拒绝，避免把原密码覆盖成新密码，请先用 `pdf-decrypt` 解密。校验结果时注意：用所有者密码认证会恒显示全放行，必须以用户密码认证才能看到真实权限位。
+- `pdf-pagenum` 生成 `<文件名>-页码.pdf`：`--pagenum-at` 六档（`bottom-center` 默认、`bottom-left`、`bottom-right`、`top-center`、`top-left`、`top-right`），`--pagenum-format` 必须含 `{n}`，可写 `{total}`（总页数）与 `{page}`（物理页号），`--pagenum-size` 6–36（默认 10），`--pagenum-start` 起始编号（默认 1），`--pages` 复用页范围；页码画在 10 mm 边距内、单页失败只跳过该页不影响整份，中文用内置 `china-s` 字体、纯 ASCII 用 `helv`。
+- `pdf-toc` 生成 `<文件名>-书签.pdf`：`--toc` 接受 JSON 文本或以 `[` / `{` 开头之外的内容当作文件路径，格式为 `[[层级, 标题, 页码], …]` 或 `{"toc": […]}`；最多 500 条，层级 1–6 且禁止跳级（不能从 1 直接到 3），标题非空且 ≤200 字，页码必须在 1..总页数内。
+- `pdf-nup` 生成 `<文件名>-拼版.pdf`：`--nup` 取 2/4/6/9，`--nup-paper` 取 `a4`（默认）/`a3`/`letter`，`--nup-gap` 页间距 0–30 mm（默认 5），`--nup-order` 为 `row`（先行后列）或 `col`；列数多于行数时自动横向出纸（2 页一版得到 842×595），每页按比例居中放入单元格，不裁切内容。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。

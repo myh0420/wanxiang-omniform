@@ -1614,6 +1614,13 @@ class APIHandler(BaseHTTPRequestHandler):
             raw = (fields.get(key) or "").strip()
             if raw:
                 preset[key] = raw                    # PDF 盖章文字/位置/宽度/透明度
+        for key in ("pagenum_at", "pagenum_format", "pagenum_size",
+                    "pagenum_start", "toc", "pdf_user_password",
+                    "pdf_owner_password", "pdf_permissions", "nup",
+                    "nup_paper", "nup_gap", "nup_order"):
+            raw = (fields.get(key) or "").strip()
+            if raw:
+                preset[key] = raw                    # 页码/书签/加密/拼版参数
         volume_size = (fields.get("volume_size") or "").strip()
         if volume_size.isdigit():
             preset["volume_size"] = int(volume_size) # 分卷大小（MB）

@@ -132,6 +132,10 @@ class HeaderDetector:
         "pdf-info": Format("pdf-info", "document"),         # 伪目标：输出结构概览 JSON
         "pdf-metadata": Format("pdf-metadata", "document"), # 伪目标：写入元数据
         "pdf-stamp": Format("pdf-stamp", "document"),       # 伪目标：签名图片/文字盖章
+        "pdf-pagenum": Format("pdf-pagenum", "document"),   # 伪目标：加页码
+        "pdf-toc": Format("pdf-toc", "document"),           # 伪目标：写入书签目录
+        "pdf-encrypt": Format("pdf-encrypt", "document"),   # 伪目标：AES-256 加密与权限
+        "pdf-nup": Format("pdf-nup", "document"),           # 伪目标：每版 2/4/6/9 页拼版
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),
         "slides-jpg": Format("slides-jpg", "document"),
