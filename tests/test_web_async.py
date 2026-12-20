@@ -1614,6 +1614,17 @@ if pdf_blobs:
               comp_path.name == f"{PREFIX}_压缩-压缩.pdf" and pages == 1,
               f"{comp_path.name} {pages}")
 
+print("\n=== 23a. 产物命名跟随请求语言 ===")
+if pdf_blobs:
+    for lang, suffix in (("en", "-compressed.pdf"), ("ar", "-ضغط.pdf")):
+        code, data, _ = post_convert(
+            f"{PREFIX}_命名_{lang}.pdf", pdf_blobs[0], "pdf-compress", lang=lang)
+        view = wait_job(data.get("job_id")) if data.get("job_id") else None
+        check(f"Web {lang} 产物后缀为 {suffix}",
+              code == 200 and bool(view) and view.get("status") == "done"
+              and str(view.get("output", "")).endswith(suffix),
+              str(view or data)[:180])
+
 print("\n=== 23b. PDF 解密 / 裁剪 / 水印 ===")
 code, data = get_json("/api/targets?ext=pdf&count=1")
 check("PDF 目标列表含解密/裁剪/水印",

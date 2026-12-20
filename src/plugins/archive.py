@@ -16,6 +16,7 @@ from domain.model import (
     Result,
 )
 from domain.ports import Engine
+from infrastructure.output_naming import output_suffix
 
 ARCHIVE_OUTPUTS = [Formats.ZIP, Formats.SEVEN_Z, Formats.TAR,
                    Formats.TAR_GZ, Formats.TAR_XZ, Formats.TAR_BZ2,
@@ -46,7 +47,8 @@ class ArchiveConverter(BaseConverter):
         elif job.target_format.ext in _SPLIT_TARGETS:
             # 分卷产物是一组文件，统一放进独立目录，避免和已有文件混在一起
             output = self.storage.plan_output_dir(
-                job.primary_source, suffix="-volumes"
+                job.primary_source,
+                suffix=output_suffix(job.language, "volumes", "volumes"),
             )
         elif job.target_format.ext in _STREAM_TARGETS:
             # gzip/xz/bz2 是单文件流，保留原文件名做前缀：报告.txt → 报告.txt.gz

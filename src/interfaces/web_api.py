@@ -1626,7 +1626,8 @@ class APIHandler(BaseHTTPRequestHandler):
 
         # 只入队，不等转换完成：立即把 job_id 交还前端去轮询进度
         try:
-            jid = svc.convert(job_sources, target, preset=preset)
+            jid = svc.convert(job_sources, target, preset=preset,
+                              language=self.locale)
         except Exception as exc:
             shutil.rmtree(batch_dir, ignore_errors=True)
             self._err(500, "http.job_create_failed",
@@ -1639,13 +1640,13 @@ class APIHandler(BaseHTTPRequestHandler):
         }
         self._json(200, view)
 
-    @staticmethod
-    def _archive_name(sources, rel_map) -> str | None:
+    def _archive_name(self, sources, rel_map) -> str | None:
         """推断压缩包名：文件夹取顶层目录名，单文件去扩展名，多文件叫「压缩包」。"""
         names = [rel_map.get(str(s), s.name).split("/")[0] for s in sources]
         uniq = sorted(set(names))
         if len(uniq) > 1:
-            return "压缩包"
+            return LOCALE_SERVICE.translate(
+                self.locale, "name.archive_bundle", fallback="压缩包")
         top = uniq[0]
         nested = any("/" in rel_map.get(str(s), s.name) for s in sources)
         if not nested and "." in top:

@@ -7,6 +7,7 @@ from __future__ import annotations
 from domain.converter import BaseConverter
 from domain.model import DOCUMENT, Format, Job, Result
 from domain.ports import Engine
+from infrastructure.output_naming import output_suffix
 
 
 class DocumentConverter(BaseConverter):
@@ -58,70 +59,55 @@ class DocumentConverter(BaseConverter):
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
         target_ext = job.target_format.ext
+        stem = job.primary_source.stem
+
+        def name(key: str, fallback: str) -> str:
+            return f"{stem}{output_suffix(job.language, key, fallback)}"
+
         if target_ext in ("pdf-split", "pdf-pages", "pdf-images"):
-            suffix = {"pdf-split": "-split", "pdf-pages": "-pages",
-                      "pdf-images": "-图片"}[target_ext]
-            output = self.storage.plan_output_dir(job.primary_source, suffix=suffix)
+            suffix_key = {"pdf-split": ("split", "split"),
+                          "pdf-pages": ("pages", "pages"),
+                          "pdf-images": ("images", "图片")}[target_ext]
+            output = self.storage.plan_output_dir(
+                job.primary_source,
+                suffix=output_suffix(job.language, *suffix_key),
+            )
         elif target_ext == "pdf-merge":
             output = self.storage.plan_output(
-                job.primary_source, "pdf",
-                name=f"{job.primary_source.stem}-合并",
-            )
+                job.primary_source, "pdf", name=name("merge", "合并"))
         elif target_ext == "pdf-insert":
             output = self.storage.plan_output(
-                job.primary_source, "pdf",
-                name=f"{job.primary_source.stem}-插入",
-            )
+                job.primary_source, "pdf", name=name("insert", "插入"))
         elif target_ext == "pdf-range":
             output = self.storage.plan_output(
-                job.primary_source, "pdf",
-                name=f"{job.primary_source.stem}-提取",
-            )
+                job.primary_source, "pdf", name=name("range", "提取"))
         elif target_ext == "pdf-delete":
             output = self.storage.plan_output(
-                job.primary_source, "pdf",
-                name=f"{job.primary_source.stem}-删页",
-            )
+                job.primary_source, "pdf", name=name("delete", "删页"))
         elif target_ext == "pdf-reorder":
             output = self.storage.plan_output(
-                job.primary_source, "pdf",
-                name=f"{job.primary_source.stem}-重排",
-            )
+                job.primary_source, "pdf", name=name("reorder", "重排"))
         elif target_ext == "pdf-decrypt":
             output = self.storage.plan_output(
-                job.primary_source, "pdf",
-                name=f"{job.primary_source.stem}-解密",
-            )
+                job.primary_source, "pdf", name=name("decrypt", "解密"))
         elif target_ext == "pdf-crop":
             output = self.storage.plan_output(
-                job.primary_source, "pdf",
-                name=f"{job.primary_source.stem}-裁剪",
-            )
+                job.primary_source, "pdf", name=name("crop", "裁剪"))
         elif target_ext == "pdf-watermark":
             output = self.storage.plan_output(
-                job.primary_source, "pdf",
-                name=f"{job.primary_source.stem}-水印",
-            )
+                job.primary_source, "pdf", name=name("watermark", "水印"))
         elif target_ext == "pdf-rotate":
             output = self.storage.plan_output(
-                job.primary_source, "pdf",
-                name=f"{job.primary_source.stem}-旋转",
-            )
+                job.primary_source, "pdf", name=name("rotate", "旋转"))
         elif target_ext == "pdf-compress":
             output = self.storage.plan_output(
-                job.primary_source, "pdf",
-                name=f"{job.primary_source.stem}-压缩",
-            )
+                job.primary_source, "pdf", name=name("compress", "压缩"))
         elif target_ext == "pdf-fields":
             output = self.storage.plan_output(
-                job.primary_source, "json",
-                name=f"{job.primary_source.stem}-表单字段",
-            )
+                job.primary_source, "json", name=name("fields", "表单字段"))
         elif target_ext == "pdf-forms":
             output = self.storage.plan_output(
-                job.primary_source, "pdf",
-                name=f"{job.primary_source.stem}-表单",
-            )
+                job.primary_source, "pdf", name=name("forms", "表单"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

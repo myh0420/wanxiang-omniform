@@ -38,6 +38,7 @@ from infrastructure.locale_store import (  # noqa: E402
     verify_signature,
 )
 from infrastructure.locales import LocaleService  # noqa: E402
+from infrastructure.output_naming import output_label, output_suffix  # noqa: E402
 
 FAILED = 0
 
@@ -99,6 +100,38 @@ check("阿拉伯语词条可读取并带 RTL 文案",
       == "يتجاوز الرفع الحد 20 ميغابايت",
       f"{ar_ui.get('nav.home')} / "
       f"{service.translate('ar', 'http.upload_too_large', {'limit': 20})}")
+check("阿拉伯语复数六个分类齐全",
+      all(f"ui.files.count.{name}" in ar_ui
+          for name in ("zero", "one", "two", "few", "many", "other")),
+      str([k for k in ar_ui if k.startswith("ui.files.count.")]))
+check("阿拉伯语复数分类词条可渲染",
+      service.translate("ar", "ui.files.count.two", {"count": 2})
+      == "2 ملفان"
+      and service.translate("ar", "ui.files.count.many", {"count": 11})
+      == "11 ملفًا",
+      f"{service.translate('ar', 'ui.files.count.two', {'count': 2})} / "
+      f"{service.translate('ar', 'ui.files.count.many', {'count': 11})}")
+check("三语消息词条均为 107 个",
+      len(zh_msg := service.messages("zh-CN")) == 107
+      and len(service.messages("en")) == 107
+      and len(ar_msg) == 107,
+      f"zh={len(zh_msg)} en={len(service.messages('en'))} ar={len(ar_msg)}")
+check("产物后缀中文保持旧命名",
+      output_suffix("zh-CN", "compress", "压缩") == "-压缩"
+      and output_suffix("zh-CN", "merge", "合并") == "-合并",
+      output_suffix("zh-CN", "compress", "压缩"))
+check("产物后缀跟随英文",
+      output_suffix("en", "compress", "压缩") == "-compressed"
+      and output_suffix("en", "merge", "合并") == "-merged",
+      output_suffix("en", "compress", "压缩"))
+check("产物后缀跟随阿拉伯语",
+      output_suffix("ar", "compress", "压缩") == "-ضغط"
+      and output_label("ar", "archive_bundle", "压缩包") == "أرشيف",
+      f"{output_suffix('ar', 'compress', '压缩')} / "
+      f"{output_label('ar', 'archive_bundle', '压缩包')}")
+check("未知语言产物后缀回退中文",
+      output_suffix("fr-CA", "merge", "合并") == "-合并",
+      output_suffix("fr-CA", "merge", "合并"))
 check("后端翻译带占位符替换",
       service.translate("en", "ui.files.count.one", {"count": 1}) == "1 file",
       service.translate("en", "ui.files.count.one", {"count": 1}))

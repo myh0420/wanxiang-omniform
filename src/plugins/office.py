@@ -9,6 +9,7 @@ from __future__ import annotations
 from domain.converter import BaseConverter
 from domain.model import DOCUMENT, Format, Job, Result
 from domain.ports import Engine
+from infrastructure.output_naming import output_suffix
 
 # 这些格式都能被 LibreOffice 打开。docx 仍由 DocumentConverter
 # 负责，保留它原有的 OOXML 校验与错误提示。
@@ -46,7 +47,8 @@ class OfficeConverter(BaseConverter):
         target_ext = job.target_format.ext
         if target_ext in ("slides-png", "slides-jpg"):
             output = self.storage.plan_output_dir(
-                job.primary_source, suffix="-幻灯片"
+                job.primary_source,
+                suffix=output_suffix(job.language, "slides", "幻灯片"),
             )
         else:
             output = self.storage.plan_output(job.primary_source, target_ext)

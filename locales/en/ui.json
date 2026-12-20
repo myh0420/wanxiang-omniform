@@ -260,5 +260,9 @@
   "settings.localeUpdateFailed": "Locale pack operation failed: {msg}",
   "settings.localeVersion": "Version {version}",
   "settings.localeCurrent": "Current {version}",
-  "settings.localeBuiltinHint": "Built-in language packs ship with the app and cannot be removed."
+  "settings.localeBuiltinHint": "Built-in language packs ship with the app and cannot be removed.",
+  "ui.files.count.zero": "{count} files",
+  "ui.files.count.two": "{count} files",
+  "ui.files.count.few": "{count} files",
+  "ui.files.count.many": "{count} files"
 }

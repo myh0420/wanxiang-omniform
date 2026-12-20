@@ -260,5 +260,9 @@
   "settings.localeUpdateFailed": "فشلت عملية حزمة اللغة: {msg}",
   "settings.localeVersion": "الإصدار {version}",
   "settings.localeCurrent": "الحالي {version}",
-  "settings.localeBuiltinHint": "حزم اللغات المدمجة تأتي مع التطبيق ولا يمكن إزالتها."
+  "settings.localeBuiltinHint": "حزم اللغات المدمجة تأتي مع التطبيق ولا يمكن إزالتها.",
+  "ui.files.count.zero": "{count} ملفات",
+  "ui.files.count.two": "{count} ملفان",
+  "ui.files.count.few": "{count} ملفات",
+  "ui.files.count.many": "{count} ملفًا"
 }

@@ -1,0 +1,51 @@
+"""输出文件名后缀的本地化。
+
+后缀词条放在各语言包的 ``messages.json``（``name.*``），而不是写死在插件里。
+插件只传稳定的语义 key 与中文兜底；语言包缺词时沿回退链取英文/中文，不会让
+文件名变成空串。CLI 不经过请求语言，默认仍是中文。
+"""
+from __future__ import annotations
+
+from infrastructure.locales import LocaleService
+
+_FALLBACK = {
+    "merge": "合并",
+    "insert": "插入",
+    "range": "提取",
+    "delete": "删页",
+    "reorder": "重排",
+    "decrypt": "解密",
+    "crop": "裁剪",
+    "watermark": "水印",
+    "rotate": "旋转",
+    "compress": "压缩",
+    "fields": "表单字段",
+    "forms": "表单",
+    "split": "split",
+    "pages": "pages",
+    "images": "图片",
+    "layers": "图层",
+    "frame": "帧",
+    "frames": "frames",
+    "storyboard": "缩略图",
+    "slides": "幻灯片",
+    "volumes": "volumes",
+    "archive_bundle": "压缩包",
+}
+
+_SERVICE = LocaleService()
+
+
+def output_label(language: str | None, key: str,
+                 fallback: str | None = None) -> str:
+    """取不带连字符的后缀文案；未知 key 用调用方兜底或内置中文。"""
+    default = fallback if fallback is not None else _FALLBACK.get(key, key)
+    value = _SERVICE.translate(language or _SERVICE.default,
+                               f"name.{key}", fallback=default)
+    return value or default
+
+
+def output_suffix(language: str | None, key: str,
+                  fallback: str | None = None) -> str:
+    """取以 ``-`` 开头的文件名后缀，如 ``-compressed`` / ``-ضغط``。"""
+    return "-" + output_label(language, key, fallback).lstrip("-")

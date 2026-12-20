@@ -9,6 +9,7 @@ from __future__ import annotations
 from domain.converter import BaseConverter
 from domain.model import MEDIA, Format, Job, Result
 from domain.ports import Engine
+from infrastructure.output_naming import output_suffix
 
 VIDEO_INPUTS = {
     "mp4", "mkv", "webm", "mov", "avi", "flv", "wmv", "m4v", "ts",
@@ -72,18 +73,22 @@ class MediaConverter(BaseConverter):
         if job.target_format.ext == "frame":
             # 抽帧产物固定 PNG，用 -帧 与普通图片转换区分开
             output = self.storage.plan_output(
-                job.primary_source, "png", name=f"{job.primary_source.stem}-帧"
+                job.primary_source, "png",
+                name=f"{job.primary_source.stem}"
+                     f"{output_suffix(job.language, 'frame', '帧')}",
             )
         elif job.target_format.ext == "frames":
             # 均匀抽帧输出目录，命名 <stem>-frames
             output = self.storage.plan_output_dir(
-                job.primary_source, suffix="-frames"
+                job.primary_source,
+                suffix=output_suffix(job.language, "frames", "frames"),
             )
         elif job.target_format.ext == "storyboard":
             # 缩略图拼版输出单张 PNG
             output = self.storage.plan_output(
                 job.primary_source, "png",
-                name=f"{job.primary_source.stem}-缩略图",
+                name=f"{job.primary_source.stem}"
+                     f"{output_suffix(job.language, 'storyboard', '缩略图')}",
             )
         else:
             # ALAC 是编码而不是容器：目标名用于界面选择，实际封装为 .m4a

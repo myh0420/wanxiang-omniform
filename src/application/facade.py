@@ -37,11 +37,13 @@ class ConversionService:
 
     # 统一转换入口：普通格式 sources 一项，压缩多项/目录
     def convert(self, sources: list[Path], target: Format,
-                preset: dict | None = None) -> str:
+                preset: dict | None = None,
+                language: str | None = None) -> str:
         retry_preset = {k: v for k, v in (preset or {}).items()
                         if k != "cancel_event"}
         job = Job(sources=list(sources), target_format=target,
-                  preset=preset or {}, retry_preset=retry_preset)
+                  preset=preset or {}, retry_preset=retry_preset,
+                  language=language or "zh-CN")
         try:
             src = self.detector.detect(job.primary_source)
         except Exception as exc:
@@ -123,6 +125,7 @@ class ConversionService:
                      else RouteConverter(route, self.storage))
         new_job = Job(sources=sources, target_format=old.target_format,
                       preset=preset,
+                      language=old.language,
                       retry_preset=dict(old.retry_preset or {
                           k: v for k, v in preset.items() if k != "cancel_event"
                       }))

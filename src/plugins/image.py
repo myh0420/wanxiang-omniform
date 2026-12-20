@@ -9,6 +9,7 @@ from __future__ import annotations
 from domain.converter import BaseConverter
 from domain.model import DOCUMENT, IMAGE, Format, Formats, Job, Result
 from domain.ports import Engine
+from infrastructure.output_naming import output_suffix
 
 # 同一格式的别名：目标扩展名按主名比较
 _ALIASES = {"jpeg": "jpg", "heif": "heic", "j2k": "jp2"}
@@ -98,7 +99,8 @@ class ImageConverter(BaseConverter):
         # 基础设施职责：规划输出路径（命名冲突处理）
         if job.target_format.ext == "psd-layers":
             output = self.storage.plan_output_dir(
-                job.primary_source, suffix="-图层"
+                job.primary_source,
+                suffix=output_suffix(job.language, "layers", "图层"),
             )
         else:
             output = self.storage.plan_output(

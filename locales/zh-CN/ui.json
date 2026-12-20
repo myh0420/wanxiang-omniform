@@ -260,5 +260,9 @@
   "settings.localeUpdateFailed": "语言包操作失败：{msg}",
   "settings.localeVersion": "版本 {version}",
   "settings.localeCurrent": "当前 {version}",
-  "settings.localeBuiltinHint": "内置语言包随程序发布，不能移除。"
+  "settings.localeBuiltinHint": "内置语言包随程序发布，不能移除。",
+  "ui.files.count.zero": "{count} 个文件",
+  "ui.files.count.two": "{count} 个文件",
+  "ui.files.count.few": "{count} 个文件",
+  "ui.files.count.many": "{count} 个文件"
 }

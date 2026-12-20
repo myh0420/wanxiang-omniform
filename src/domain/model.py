@@ -48,6 +48,7 @@ class Job:
     sources: list[Path]
     target_format: Format
     preset: dict[str, Any] = field(default_factory=dict)
+    language: str = "zh-CN"       # 产物命名与错误渲染使用的界面语言
     status: str = "pending"       # pending / running / done / failed / canceled
     progress: float = 0.0
     output: Path | None = None

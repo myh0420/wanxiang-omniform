@@ -226,6 +226,7 @@ class RouteConverter:
                     sources=[current],
                     target_format=step.dst,
                     preset=dict(job.preset),
+                    language=job.language,
                 )
                 # 每一步都落在临时目录，最后由 RouteConverter 统一搬到输出目录
                 with self.storage.use_output_dir(work):
