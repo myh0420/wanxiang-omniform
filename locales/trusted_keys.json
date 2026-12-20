@@ -1,4 +1,10 @@
 {
   "schema": 1,
-  "keys": []
+  "keys": [
+    {
+      "id": "omniform-locale-2026",
+      "algorithm": "ed25519",
+      "publicKey": "qoAGuIbqBb1hIknjTAwhR7cf34YEvEmyamIugtZ3A1U="
+    }
+  ]
 }

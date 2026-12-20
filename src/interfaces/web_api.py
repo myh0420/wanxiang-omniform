@@ -89,8 +89,8 @@ LOGGER = logging.getLogger(__name__)
 
 # 官方目录为空时也可用；用户可在设置里换任意兼容目录。
 BUILTIN_LOCALE_CATALOG = (
-    "https://raw.githubusercontent.com/myh0420/wanxiang-omniform/"
-    "master/locales/catalog.json"
+    "https://github.com/myh0420/wanxiang-omniform-locales/"
+    "releases/latest/download/catalog.json"
 )
 
 # 单个请求的上传体积上限（默认 4GB，可用环境变量调整）

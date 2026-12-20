@@ -64,6 +64,16 @@ check("默认语言为 zh-CN", service.default == "zh-CN", service.default)
 check("注册表包含中、英、阿三种语言",
       {item.code for item in service.languages} == {"zh-CN", "en", "ar"},
       str([item.code for item in service.languages]))
+production_keys = load_trusted_keys(ROOT / "locales" / "trusted_keys.json")
+check("生产语言包公钥已内置",
+      set(production_keys) == {"omniform-locale-2026"}
+      and len(production_keys["omniform-locale-2026"]) == 32,
+      str(sorted(production_keys)))
+web_api_text = (ROOT / "src" / "interfaces" / "web_api.py").read_text(
+    encoding="utf-8")
+check("默认语言包目录指向 GitHub 发布仓库",
+      "wanxiang-omniform-locales/" in web_api_text
+      and "releases/latest/download/catalog.json" in web_api_text)
 check("zh 归一化到 zh-CN", service.normalize("zh") == "zh-CN", str(service.normalize("zh")))
 check("en-US 归一化到 en", service.normalize("en-US") == "en", str(service.normalize("en-US")))
 check("ar-EG 归一化到 ar", service.normalize("ar-EG") == "ar",

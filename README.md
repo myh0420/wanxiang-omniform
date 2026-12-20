@@ -72,7 +72,7 @@
 
 语言包维护：`python scripts/locales_tool.py check` 检查覆盖率/缺词/占位符；`export --code en --out en.csv` 导出翻译表；`import --code en --input en.csv --write` 写入 `data/locales/en/`（不加 `--write` 只校验）。分发用 `pack --code en --out en.zip` 打包，接收方 `verify --zip en.zip` 后 `install --zip en.zip`，重启应用即可选择。
 
-在线安装：官方目录默认指向仓库里的 `locales/catalog.json`，设置页可改成自己的 HTTPS 目录。只接受 HTTPS（`127.0.0.1`/`localhost` 可用 HTTP），目录上限 1 MB，安装包上限 16 MB，`sha256` 必填；可选 Ed25519 分离签名，公钥放 `locales/trusted_keys.json` 或 `data/locales/trusted_keys.json`，开启“只允许已签名”后未签名包直接拒绝。更新只覆盖已安装的外部包，内置语言不能卸载。自动更新默认关闭，开启后启动时后台检查，默认 24 小时一次。
+在线安装：官方目录默认指向 `https://github.com/myh0420/wanxiang-omniform-locales/releases/latest/download/catalog.json`，生产签名 keyId 为 `omniform-locale-2026`，公钥已内置到 `locales/trusted_keys.json`；当前官方目录为空，首批非内置语言包发布后才会出现可安装项。设置页可改成自己的 HTTPS 目录。只接受 HTTPS（`127.0.0.1`/`localhost` 可用 HTTP），目录上限 1 MB，安装包上限 16 MB，`sha256` 必填；可选 Ed25519 分离签名，公钥放 `locales/trusted_keys.json` 或 `data/locales/trusted_keys.json`，开启“只允许已签名”后未签名包直接拒绝。更新只覆盖已安装的外部包，内置语言不能卸载。自动更新默认关闭，开启后启动时后台检查，默认 24 小时一次。
 
 ### 监听文件夹（自动转换）
 
@@ -109,7 +109,7 @@
 .venv\Scripts\python.exe src\interfaces\cli.py locales sign --zip fr.zip --key key.pem --key-id release-key
 .venv\Scripts\python.exe src\interfaces\cli.py locales catalog --pack fr=fr.zip --url fr=fr.omniform-locale.zip --signature fr=fr.zip.sig.json
 # 一步完成打包、签名、目录和可信公钥
-.venv\Scripts\python.exe src\interfaces\cli.py locales release --out data/release --code fr --version 1.0.0 --key key.pem --key-id release-key --base-url https://example.com/locales/
+.venv\Scripts\python.exe src\interfaces\cli.py locales release --out data/release --code fr --version 1.0.0 --key key.pem --key-id release-key --base-url https://github.com/myh0420/wanxiang-omniform-locales/releases/download/v1.0.0/
 ```
 
 固定配置可写成 JSON，适合长期运行：
@@ -446,7 +446,7 @@ JSON 作为中间格式，可与常见配置文件互转：
 .venv\Scripts\python.exe tests\test_archive_encrypt.py # 加密 ZIP（AES-256）/7Z 创建与解压（20 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP/抽帧/均匀序列/拼版、字幕烧录、TXT/MD、响度、截取、缩放、页码/删页/重排/插入/解密/裁剪/水印、图片/旋转/压缩、PDF→PPTX/XLSX/EPUB、EPUB 回读、PSD 分层目标、DBF/SQLite/Avro/Parquet/ORC 目标与上传、JXL / HDR / EXR / DSF / APE / ALAC 目标与上传、ICO、不可达原因、语言注册与语言包路由、后端错误码与多语产物命名、在线目录与设置项（244 项）
-.venv\Scripts\python.exe tests\test_i18n.py      # 默认语言、别名归一化、回退链、三语 key 对齐、占位符、外部语言包合并、消息词条对齐与路由参数、覆盖率审计、翻译工具、语言包打包/安装/在线目录/签名/卸载、RTL 方向、阿拉伯语 100% 覆盖、复数六分类、产物后缀本地化、字体栈与数字样式入口、CLI `--language`、watch 日志本地化、伪语言回归、发布流水线与远程安装/更新/卸载闭环（87 项）
+.venv\Scripts\python.exe tests\test_i18n.py      # 默认语言、别名归一化、回退链、三语 key 对齐、占位符、外部语言包合并、消息词条对齐与路由参数、覆盖率审计、翻译工具、语言包打包/安装/在线目录/签名/卸载、RTL 方向、阿拉伯语 100% 覆盖、复数六分类、产物后缀本地化、字体栈与数字样式入口、CLI `--language`、watch 日志本地化、伪语言回归、发布流水线与远程安装/更新/卸载闭环、生产公钥与 GitHub 目录（89 项）
 ```
 
 三十三套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 38 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；Parquet / ORC 实体用例在未装 PyArrow 时会自动 SKIP，JPEG XL 实体用例在未装插件时自动 SKIP，不把缺可选引擎算成失败；HDR / EXR 读写器随主包，实体用例不 SKIP；APE 实体解码需要设置 `OMNIFORM_APE_SAMPLE` 或本地放样本，未提供时只验证识别与目标列表。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。
