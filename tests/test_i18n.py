@@ -398,6 +398,34 @@ with tempfile.TemporaryDirectory() as tmp:
         catalog_server.shutdown()
         catalog_server.server_close()
 
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp) / "rtl-locales"
+    for code, _direction in (("ar", "rtl"), ("xx", "diagonal")):
+        folder = root / code
+        folder.mkdir(parents=True)
+        (folder / "ui.json").write_text('{"meta.title": "test"}', encoding="utf-8")
+        (folder / "messages.json").write_text("{}", encoding="utf-8")
+    (root / "registry.json").write_text(json.dumps({
+        "schema": 1,
+        "default": "zh-CN",
+        "fallback": ["en", "zh-CN"],
+        "languages": [
+            {"code": "ar", "nativeName": "العربية", "englishName": "Arabic",
+             "shortName": "AR", "dir": "rtl"},
+            {"code": "xx", "nativeName": "Test", "englishName": "Test",
+             "shortName": "XX", "dir": "diagonal"},
+        ],
+    }, ensure_ascii=False), encoding="utf-8")
+    rtl_service = LocaleService(external_root=root)
+    ar = rtl_service.get("ar")
+    xx = rtl_service.get("xx")
+    check("RTL 语言方向被识别",
+          ar is not None and ar.direction == "rtl",
+          str(ar.as_dict() if ar else None))
+    check("非法语言方向回退 ltr",
+          xx is not None and xx.direction == "ltr",
+          str(xx.as_dict() if xx else None))
+
 if FAILED:
     print(f"\n{FAILED} 项失败")
     raise SystemExit(1)
