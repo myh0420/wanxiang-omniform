@@ -32,7 +32,9 @@ _TARGETS = {
 for _targets in _TARGETS.values():
     if "avro" not in _targets:
         _targets.append("avro")
-_TARGETS["avro"] = ["xlsx", "xls", "ods", "csv", "tsv", "json", "jsonl", "md"]
+    if "html" not in _targets:
+        _targets.append("html")
+_TARGETS["avro"] = ["xlsx", "xls", "ods", "csv", "tsv", "json", "jsonl", "md", "html"]
 
 # Parquet / ORC 依赖可选 PyArrow；未安装时目标列表会隐藏，避免点了才报错
 _COLUMNAR = ("parquet", "orc")
@@ -41,7 +43,7 @@ for _targets in _TARGETS.values():
         if _ext not in _targets:
             _targets.append(_ext)
 for _ext in _COLUMNAR:
-    _TARGETS[_ext] = ["xlsx", "xls", "ods", "csv", "tsv", "json", "jsonl", "avro", "md"]
+    _TARGETS[_ext] = ["xlsx", "xls", "ods", "csv", "tsv", "json", "jsonl", "avro", "md", "html"]
 
 # 文档里带的表格也能直接落到表格文件：Markdown 管道表格、HTML <table>
 _TABLE_DOC_SOURCES = {

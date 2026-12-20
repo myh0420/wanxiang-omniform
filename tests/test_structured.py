@@ -375,10 +375,86 @@ if job.status == "done" and job.output:
         check("colspan 展开为空单元格",
               rows[1].get("人口") == 1364, str(rows))
 
+rowspan_html = """\
+<table>
+  <tr><th>区域</th><th>城市</th><th>人口</th></tr>
+  <tr><td rowspan="2">华北</td><td>北京</td><td>2189</td></tr>
+  <tr><td>天津</td><td>1364</td></tr>
+</table>
+"""
+rowspan_file = make("rowspan.html", rowspan_html)
+job, err = convert(rowspan_file, "xlsx")
+check("rowspan 表格 → XLSX 成功", job.status == "done" and job.output, err or "")
+if job.status == "done" and job.output:
+    back, err = convert(job.output, "json")
+    if back.status == "done" and back.output:
+        rows = read_json(back.output)
+        check("rowspan 跨行填充到后续行",
+              rows[1].get("区域") == "华北"
+              and rows[1].get("城市") == "天津"
+              and rows[1].get("人口") == 1364, str(rows))
+
+combo_html = """\
+<table>
+  <tr><th>区域</th><th>省份</th><th>城市</th></tr>
+  <tr><td rowspan="2" colspan="2">华北</td><td>北京</td></tr>
+  <tr><td>天津</td></tr>
+</table>
+"""
+job, err = convert(make("rowspan_colspan.html", combo_html), "xlsx")
+check("rowspan + colspan 组合 → XLSX 成功",
+      job.status == "done" and job.output, err or "")
+if job.status == "done" and job.output:
+    back, err = convert(job.output, "json")
+    if back.status == "done" and back.output:
+        rows = read_json(back.output)
+        check("rowspan + colspan 组合按网格展开",
+              rows[0].get("区域") == "华北" and rows[0].get("省份") in (None, "")
+              and rows[0].get("城市") == "北京"
+              and rows[1].get("区域") == "华北" and rows[1].get("省份") in (None, "")
+              and rows[1].get("城市") == "天津", str(rows))
+
+nested_html = """\
+<table>
+  <tr><th>名称</th></tr>
+  <tr><td>外<table><tr><td>内</td></tr></table>层</td></tr>
+</table>
+"""
+job, err = convert(make("nested_table.html", nested_html), "xlsx")
+if job.status == "done" and job.output:
+    back, err = convert(job.output, "json")
+    if back.status == "done" and back.output:
+        rows = read_json(back.output)
+        check("嵌套表格文本不污染外层单元格",
+              rows[0].get("名称") == "外层", str(rows))
+
 job, err = convert(make("notable.html", "<html><body><p>无表格</p></body></html>"),
                    "xlsx")
 check("HTML 无表格失败且原因可读",
       job.status == "failed" and bool(err and "没有找到" in err), str(err))
+
+# 表格直出单文件 HTML：不再走 XLSX → CSV → HTML 多跳
+csv_file = make("html_table.csv", "城市,人口\n北京,2189\n天津,1364\n")
+job, err = convert(csv_file, "xlsx")
+check("表格 → XLSX 准备成功", job.status == "done" and job.output, err or "")
+xlsx_file = job.output
+html_targets = {t.ext for t in svc.targets_for(xlsx_file)}
+check("XLSX 源目标含 html", "html" in html_targets, str(html_targets))
+job, err = convert(xlsx_file, "html")
+check("XLSX 表格 → HTML 成功", job.status == "done" and job.output, err or "")
+if job.status == "done" and job.output:
+    text = job.output.read_text(encoding="utf-8")
+    check("HTML 表格保留表头与单元格",
+          "<table>" in text and "<th>城市</th>" in text and "北京" in text,
+          text[:300])
+    check("HTML 表格是完整文档",
+          text.startswith("<!doctype html>") and "</html>" in text, text[:120])
+special = make("html_escape.csv", "城市,备注\n北京,<b>首都</b>\n")
+job, err = convert(special, "html")
+if job.status == "done" and job.output:
+    text = job.output.read_text(encoding="utf-8")
+    check("HTML 单元格被转义", "<b>首都</b>" not in text and "&lt;b&gt;首都&lt;/b&gt;" in text,
+          text)
 
 print("=== 9. Markdown 表格 → XLSX ===")
 md_text = """\

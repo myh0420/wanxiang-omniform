@@ -1689,6 +1689,9 @@ class APIHandler(BaseHTTPRequestHandler):
         if ext == "md" and src_category == "data":
             # 表格导出 Markdown：数据域也有 md 目标
             return Format("md", "data")
+        if ext == "html" and src_category == "data":
+            # 表格直出单文件 HTML：html 默认是文档目标，数据源要改走数据引擎
+            return Format("html", "data")
         src = svc.detector.EXT_MAP.get(ext)
         if src is None:
             return None

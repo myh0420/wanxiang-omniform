@@ -134,6 +134,11 @@ def resolve_target(svc, ext: str, sources: list[Path]) -> Format:
     ):
         # 表格导出 Markdown
         return Format("md", "data")
+    if ext == "html" and all(
+        svc.detector.detect(s).category == "data" for s in sources
+    ):
+        # 表格直出单文件 HTML
+        return Format("html", "data")
     if ext in _PSEUDO_CATEGORY:
         return Format(ext, _PSEUDO_CATEGORY[ext])
     known = svc.detector.EXT_MAP.get(ext)

@@ -8,6 +8,8 @@
 
 ## 下载
 
+当前源码版本为 1.16.0；下面附件仍是已发布的 v1.2.3 安装器，1.16.0 尚未生成/发布安装器，源码用户可按「快速开始」自行运行或打包。
+
 全部附件在 [v1.2.3 Release](https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.2.3)：
 
 - Windows：`OmniForm-Setup-1.2.3.exe`（未签名，含 FFmpeg / UnRAR）
@@ -335,11 +337,13 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 导出.tsv csv
 # 表格 → Markdown（首行作表头，可直接贴进文档/喂给模型）
 .venv\Scripts\python.exe src\interfaces\cli.py convert 名单.csv md
+# 表格 → 单文件 HTML（表头/单元格转义，带基础样式）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 名单.xlsx html
 ```
 
 细节：CSV/TSV 输出带 UTF-8 BOM，Windows Excel 双击打开中文不乱码；纯数字文本转数字时保留 `0012` 这类前导零编号；嵌套对象/数组序列化为 JSON 文本写入单元格；写入 xlsx 时以 `=` 开头的文本强制按字符串保存，防止公式注入；Markdown 输出首行作表头，单元格里的 `|` 转义为 `\|`、换行转 `<br>`；空文件、坏 JSON、坏 JSONL（含出错行号）、不存在的工作表都给出中文原因。XLS 可读可写（写 BIFF8），ODS 直接解析/生成 XML，均不依赖 LibreOffice；ODS 合并单元格的覆盖区域按空值处理，超宽重复空列会被裁掉。DBF 只读：按第 29 字节语言驱动解码文本（0x7A → cp936、0x7B → cp932、0x78 → cp950 等），支持字符 C、数字 N/F/O、逻辑 L、日期 D、整数 I/+、双精度 B、货币 Y、时间戳 T/@；带 `*` 删除标记的记录会跳过，备注字段 M 与二进制字段 G/P 只留占位（不读取 .dbt/.fpt 正文），破损表头或记录截断给出中文原因。SQLite 只读：以 `mode=ro` 打开，不会创建或修改数据库；默认第一张用户表，`--sheet`（Web 为「数据表」输入框）可指定表名，表名不存在会列出可选表；整数/浮点/文本/NULL 保持原类型，BLOB 转 `[BLOB N 字节]`，不展开二进制内容；库中没有用户表或文件损坏时给中文原因。Avro 用纯标准库实现：读时解析 `avro.schema`，支持 record/enum/array/map/union/fixed 与 null/deflate/bzip2/xz；写时按整列推断类型（布尔、整数、长整数、双精度、字节、字符串），字段统一为可空 union，非法 Avro 字段名自动合法化并用 `label` 保留原中文列名；snappy / zstandard 压缩与顶层非 record 的 schema 会明确提示，不假装成功。Parquet / ORC 走可选 PyArrow：写时按整列推断 bool / int64 / double / decimal128 / date32 / timestamp(us) / time64 / binary / string，超过 int64 的整数退为文本；读时保留标量类型，把 list/struct/map 转 JSON 文本，非有限浮点写为 `NaN` / `Infinity` 文本，bytes 能按 UTF-8 解码则按文本、否则占位；坏文件给“无法读取 Parquet/ORC”中文原因。PyArrow 未安装时目标列表自动隐藏，CLI 直接给出安装命令。
 
-HTML / Markdown 里的表格也能反向导入 XLSX：取第一张 `<table>`，`colspan` 展开为重复列，`<br>` 转单元格内换行，首行作表头；Markdown 表格先渲染成 HTML 再复用同一解析器。`rowspan` 暂不展开，复杂合并表建议先在表格软件里处理。页面里没有表格时直接给中文原因，不产出空表。
+HTML / Markdown 里的表格也能反向导入 XLSX：取第一张 `<table>`，`colspan` / `rowspan` 展开成交错网格，`<br>` 转单元格内换行，首行作表头；Markdown 表格先渲染成 HTML 再复用同一解析器。表格也能直接写出单文件 HTML（不再走 CSV 多跳），表头与单元格全部转义，带基础边框/斑马纹样式。页面里没有表格时直接给中文原因，不产出空表。
 
 ### 结构化配置转换
 
@@ -434,7 +438,7 @@ JSON 作为中间格式，可与常见配置文件互转：
 .venv\Scripts\python.exe tests\test_text.py      # Markdown/HTML/TXT 互转与 md→docx/pdf 路由（31 项）
 .venv\Scripts\python.exe tests\test_image_formats.py # TGA/PPM/PGM/PCX/JP2/DDS/PSD 探测、往返与坏文件（40 项）
 .venv\Scripts\python.exe tests\test_psd_layers.py # PSD 分层导出：每层 PNG、透明度/bbox、layers.json、preview、坏文件清理（19 项）
-.venv\Scripts\python.exe tests\test_structured.py # JSON ↔ YAML/TOML/INI/properties/XML、HTML/Markdown 表格 → XLSX（74 项）
+.venv\Scripts\python.exe tests\test_structured.py # JSON ↔ YAML/TOML/INI/properties/XML、HTML/Markdown 表格 ↔ XLSX/HTML、rowspan/colspan/嵌套表（85 项）；Web 248 项
 .venv\Scripts\python.exe tests\test_archive_modern.py # ZST / TAR.ZST / BR / LZ4 压缩解压、中文名、空文件、损坏包、目录与改名识别（54 项）
 .venv\Scripts\python.exe tests\test_subtitle.py # SRT/VTT/ASS/TTML/SBV/SAMI/LRC 互转、单位换算、编码与坏时间轴（43 项）
 .venv\Scripts\python.exe tests\test_slides.py    # PPTX/ODP 逐页 PNG/JPG、页码命名、签名与 PDF 渲染分支（15 项）

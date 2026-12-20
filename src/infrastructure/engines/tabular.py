@@ -7,6 +7,7 @@ CSV/TSV/JSON/ODS 用标准库；XLSX 用 openpyxl、XLS 用 xlrd（仅对应路�
 from __future__ import annotations
 
 import csv
+import html
 import io
 import json
 import re
@@ -340,17 +341,30 @@ def _read_vcf(text: str) -> Table:
     return Table(headers, rows)
 
 
+def _span_attr(value: object) -> int:
+    try:
+        span = int(value or 1)
+    except (TypeError, ValueError):
+        return 1
+    return max(1, min(span, 1000))
+
+
 class _TableHTMLParser(HTMLParser):
-    """只抽第一张表：单元格文本、colspan 展开，忽略表格内的嵌套结构。"""
+    """只抽第一张表：保留 colspan / rowspan，展开成交错网格。
+
+    HTML 的 rowspan 会让后续行的列号整体左移；这里不直接拼行，而是先按
+    “列 + 跨行占位”构造网格，最后再裁成等宽文本行。嵌套表格仍然忽略。
+    """
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.depth = 0
         self.done = False
-        self.rows: list[list[str]] = []
-        self.row: list[str] | None = None
+        self.rows: list[list[tuple[str, int, int]]] = []
+        self.row: list[tuple[str, int, int]] | None = None
         self.cell: list[str] | None = None
         self.colspan = 1
+        self.rowspan = 1
 
     def handle_starttag(self, tag: str, attrs) -> None:
         if self.done:
@@ -365,15 +379,14 @@ class _TableHTMLParser(HTMLParser):
             self.row = []
         elif tag in ("td", "th") and self.row is not None:
             self.cell = []
-            try:
-                self.colspan = max(1, int(dict(attrs).get("colspan") or 1))
-            except (TypeError, ValueError):
-                self.colspan = 1
+            values = dict(attrs)
+            self.colspan = _span_attr(values.get("colspan"))
+            self.rowspan = _span_attr(values.get("rowspan"))
         elif tag == "br" and self.cell is not None:
             self.cell.append("\n")
 
     def handle_data(self, data: str) -> None:
-        if self.cell is not None and not self.done:
+        if self.cell is not None and not self.done and self.depth == 1:
             self.cell.append(data)
 
     def handle_endtag(self, tag: str) -> None:
@@ -390,14 +403,53 @@ class _TableHTMLParser(HTMLParser):
         if tag in ("td", "th") and self.cell is not None:
             text = "".join(self.cell).strip()
             if self.row is not None:
-                self.row.append(text)
-                self.row.extend([""] * (self.colspan - 1))
+                self.row.append((text, self.colspan, self.rowspan))
             self.cell = None
             self.colspan = 1
+            self.rowspan = 1
         elif tag == "tr" and self.row is not None:
-            if any(v.strip() for v in self.row):
+            if any(text.strip() for text, _, _ in self.row):
                 self.rows.append(self.row)
             self.row = None
+
+
+def _expand_html_rows(
+        raw_rows: list[list[tuple[str, int, int]]]) -> list[list[str]]:
+    """把带 colspan / rowspan 的原始行展开成等宽网格。"""
+    width = 0
+    for raw in raw_rows:
+        width = max(width, sum(cell[1] for cell in raw))
+    pending: dict[int, tuple[int, str]] = {}
+    grid: list[list[str]] = []
+    for raw in raw_rows:
+        row: list[str | None] = [None] * width
+        for col in sorted(pending):
+            if col >= len(row):
+                row.extend([None] * (col + 1 - len(row)))
+        # 先填上一行落下、仍在本行占位的跨行单元格。
+        for col, (remaining, text) in list(pending.items()):
+            row[col] = text
+            if remaining <= 1:
+                del pending[col]
+            else:
+                pending[col] = (remaining - 1, text)
+        col = 0
+        for text, colspan, rowspan in raw:
+            while col < len(row) and row[col] is not None:
+                col += 1
+            need = col + colspan
+            if need > len(row):
+                row.extend([None] * (need - len(row)))
+            row[col] = text
+            for extra in range(1, colspan):
+                row[col + extra] = ""
+            if rowspan > 1:
+                pending[col] = (rowspan - 1, text)
+                for extra in range(1, colspan):
+                    pending[col + extra] = (rowspan - 1, "")
+            col += colspan
+        grid.append(["" if value is None else value for value in row])
+    return grid
 
 
 def _read_html_table(text: str) -> Table:
@@ -406,8 +458,9 @@ def _read_html_table(text: str) -> Table:
     parser.close()
     if not parser.rows:
         raise ValueError("HTML 中没有找到可转换的表格（<table>）")
-    width = max(len(r) for r in parser.rows)
-    rows = [r + [""] * (width - len(r)) for r in parser.rows]
+    rows = _expand_html_rows(parser.rows)
+    width = max(len(r) for r in rows)
+    rows = [r + [""] * (width - len(r)) for r in rows]
     header = rows[0]
     body = [[_coerce_cell(v) for v in r] for r in rows[1:]]
     if not body:
@@ -988,6 +1041,30 @@ def _coerce_number(value: object) -> object:
     return value
 
 
+def _write_html(table: Table, output: Path) -> None:
+    """二维表 → 单文件 HTML：表头/单元格全部转义，不把源值当 HTML 拼。"""
+    def cell(value: object, tag: str) -> str:
+        return f"<{tag}>{html.escape(_to_text(value), quote=True)}</{tag}>"
+
+    head = "".join(cell(value, "th") for value in table.headers)
+    body = "".join(
+        "<tr>" + "".join(cell(value, "td") for value in row) + "</tr>"
+        for row in table.rows)
+    title = html.escape(output.stem, quote=True)
+    output.write_text(
+        "<!doctype html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
+        f"<title>{title}</title>"
+        "<style>body{font-family:-apple-system,Segoe UI,sans-serif;margin:24px;}"
+        "table{border-collapse:collapse;min-width:320px;}"
+        "th,td{border:1px solid #d0d7de;padding:6px 10px;text-align:left;}"
+        "th{background:#f6f8fa;font-weight:600;}"
+        "tr:nth-child(even) td{background:#fbfcfd;}</style></head><body>"
+        f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+        "</body></html>\n",
+        encoding="utf-8",
+    )
+
+
 def _write_xls(table: Table, output: Path, job: Job) -> None:
     """写出旧版 .xls（BIFF8）：xlwt 纯 Python，兼容 Excel 97-2003。"""
     try:
@@ -1255,6 +1332,8 @@ class DataEngine:
             _write_ods(table, output, job)
         elif target_ext == "md":
             _write_markdown(table, output)
+        elif target_ext == "html":
+            _write_html(table, output)
         elif target_ext == "avro":
             write_avro(table.headers, table.rows, output)
         elif target_ext in ("parquet", "orc"):

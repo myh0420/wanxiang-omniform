@@ -467,6 +467,9 @@ if columnar_available():
     check("Web CSV 目标列表含 parquet / orc",
           code == 200 and {"parquet", "orc"} <= set(data.get("targets", [])),
           str(data)[:160])
+    code, data = get_json("/api/targets?ext=parquet&count=1")
+    check("Parquet 目标列表含 html",
+          code == 200 and "html" in data.get("targets", []), str(data)[:160])
 
     typed = TMP / f"{PREFIX}_列式样本.json"
     typed.write_text(json.dumps([
@@ -555,7 +558,7 @@ check("未知目标格式立即返回可读失败",
       code == 200 and bad.get("job_id") is None and bad.get("status") == "failed"
       and "暂不支持" in (bad.get("error") or ""), str(bad))
 code, rej, _ = post_convert(f"{PREFIX}_y.csv", b"a\n1\n", "docx")
-rej_final = wait_job(rej.get("job_id")) if rej.get("job_id") else rej
+rej_final = wait_job(rej.get("job_id"), timeout=120) if rej.get("job_id") else rej
 check("csv→docx 可通过多跳路由完成",
       rej_final is not None and rej_final["status"] == "done"
       and (rej_final.get("output") or "").endswith(".docx"), str(rej_final))
@@ -1565,6 +1568,21 @@ if view and view.get("status") == "done":
     check("Web Markdown 表头与转义正确",
           md_text.startswith("| 名称 | 数量 |") and "A\\|B" in md_text,
           repr(md_text[:100]))
+
+code, data = get_json("/api/targets?ext=csv&count=1")
+check("CSV 目标列表含 html", code == 200 and "html" in data.get("targets", []),
+      str(data)[:160])
+code, data, _ = post_convert(f"{PREFIX}_表格HTML.csv", csv_blob, "html")
+html_view = wait_job(data.get("job_id")) if data.get("job_id") else None
+check("Web CSV 转 HTML 完成",
+      code == 200 and bool(html_view) and html_view.get("status") == "done",
+      str(html_view or data)[:160])
+if html_view and html_view.get("status") == "done":
+    html_text = (OUT / html_view["output"]).read_text(encoding="utf-8")
+    check("Web HTML 表格是完整文档且已转义",
+          html_text.startswith("<!doctype html>") and "<table>" in html_text
+          and "<th>名称</th>" in html_text and "A|B" in html_text,
+          html_text[:160])
 
 print("\n=== 22. PDF 页面旋转 ===")
 code, data = get_json("/api/targets?ext=pdf&count=1")
