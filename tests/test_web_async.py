@@ -1068,6 +1068,35 @@ if r.returncode == 0:
         with Image.open(frame_path) as im:
             check("Web 抽帧尺寸 240×180", im.size == (240, 180), str(im.size))
 
+    code, data, _ = post_convert(
+        f"{PREFIX}_序列.mp4", gif_src.read_bytes(), "frames",
+        extra_fields={"frame_count": "4"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 均匀抽帧完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        seq_dir = OUT / view["output"]
+        files = sorted(seq_dir.glob("frame-*.png")) if seq_dir.is_dir() else []
+        check("Web 序列产物为 4 张 PNG",
+              seq_dir.is_dir() and len(files) == 4, str(seq_dir))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_拼版.mp4", gif_src.read_bytes(), "storyboard",
+        extra_fields={"frame_count": "4", "frame_columns": "2"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 缩略图拼版完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:160])
+    if view and view.get("status") == "done":
+        sheet = OUT / view["output"]
+        check("Web 拼版产物为 -缩略图.png",
+              sheet.is_file() and sheet.name.endswith("-缩略图.png"), str(sheet))
+        with Image.open(sheet) as im:
+            check("Web 拼版 2 列宽 684", im.size[0] == 684, str(im.size))
+
     srt_bytes = "1\n00:00:00,000 --> 00:00:01,500\n网页烧录字幕\n".encode()
     before = upload_dirs()
     code, data, _ = post_convert(
@@ -1206,6 +1235,9 @@ print("\n=== 17. 视频转动图 WebP ===")
 code, data = get_json("/api/targets?ext=mp4&count=1")
 check("视频目标列表含 webp", code == 200 and "webp" in data.get("targets", []),
       str(data)[:120])
+check("视频目标列表含 frames/storyboard",
+      code == 200 and {"frames", "storyboard"} <= set(data.get("targets", [])),
+      str(data)[:160])
 
 if gif_src.is_file():
     code, data, _ = post_convert(f"{PREFIX}_转webp.mp4", gif_src.read_bytes(), "webp")

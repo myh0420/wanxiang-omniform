@@ -44,6 +44,8 @@ _PSEUDO_CATEGORY = {
     "zip-split": "archive",
     "7z-split": "archive",
     "frame": "media",
+    "frames": "media",
+    "storyboard": "media",
     "alac": "media",
 }
 
@@ -383,6 +385,10 @@ def cmd_convert(args) -> None:
         preset["at"] = args.at
     if getattr(args, "frame_at", None) is not None:
         preset["frame_at"] = args.frame_at
+    if getattr(args, "frame_count", None) is not None:
+        preset["frame_count"] = args.frame_count
+    if getattr(args, "frame_columns", None) is not None:
+        preset["frame_columns"] = args.frame_columns
     if getattr(args, "subtitle", None):
         preset["subtitle"] = args.subtitle
     if getattr(args, "form", None):
@@ -481,6 +487,14 @@ def main() -> None:
     p_conv.add_argument(
         "--frame-at", default=None,
         help="frame 目标：抽帧时间点，秒数或 HH:MM:SS，默认第 0 秒",
+    )
+    p_conv.add_argument(
+        "--frame-count", type=int, default=None,
+        help="frames / storyboard 目标：均匀抽取的帧数，默认 12",
+    )
+    p_conv.add_argument(
+        "--frame-columns", type=int, default=None,
+        help="storyboard 目标：每行缩略图数量，默认 4",
     )
     p_conv.add_argument(
         "--subtitle", default=None,

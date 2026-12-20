@@ -142,6 +142,12 @@
               <label data-i18n="label.frameAt">抽帧时间</label>
               <input type="text" id="frameAt" class="text-input" data-i18n-placeholder="placeholder.frameAt" placeholder="秒数或 HH:MM:SS，默认 0" autocomplete="off">
             </div>
+            <div class="quality-row" id="frameOptsRow" hidden>
+              <label data-i18n="label.frameCount">帧数量</label>
+              <input type="number" id="frameCount" class="text-input" min="1" max="120" step="1" data-i18n-placeholder="placeholder.frameCount" placeholder="默认 12" autocomplete="off">
+              <label data-i18n="label.frameColumns">每行帧数</label>
+              <input type="number" id="frameColumns" class="text-input" min="1" max="10" step="1" data-i18n-placeholder="placeholder.frameColumns" placeholder="默认 4" autocomplete="off">
+            </div>
             <div class="quality-row" id="subtitleRow" hidden>
               <label data-i18n="label.subtitle">字幕烧录</label>
               <input type="file" id="subtitleFile" class="text-input" accept=".srt,.vtt,.ass,.ssa">

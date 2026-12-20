@@ -60,8 +60,8 @@ def run_ff(args: list[str]) -> None:
     )
 
 
-def convert(svc, src: Path, preset: dict):
-    jid = svc.convert([src], Format("frame", MEDIA), preset=preset)
+def convert(svc, src: Path, preset: dict, target: str = "frame"):
+    jid = svc.convert([src], Format(target, MEDIA), preset=preset)
     svc.wait_all()
     job = svc.status(jid)
     return job
@@ -90,8 +90,12 @@ run_ff([
 
 video_targets = {f.ext for f in svc.targets_for_format(Format("mp4", MEDIA))}
 check("视频目标含抽帧", "frame" in video_targets, str(sorted(video_targets)))
+check("视频目标含均匀抽帧与拼版",
+      {"frames", "storyboard"} <= video_targets, str(sorted(video_targets)))
 audio_targets = {f.ext for f in svc.targets_for_format(Format("wav", "audio"))}
 check("音频目标不含抽帧", "frame" not in audio_targets, str(sorted(audio_targets)))
+check("音频目标不含均匀抽帧与拼版",
+      not {"frames", "storyboard"} & audio_targets, str(sorted(audio_targets)))
 check("视频仍可转 MP4/GIF", "mp4" in video_targets and "gif" in video_targets)
 
 print("\n=== 2. 默认第 0 秒抽帧 ===")
@@ -139,6 +143,55 @@ check("负数时间被拒绝",
 residue = [p for p in OUT.glob(f"{PREFIX}*") if p.suffix == ".png" and "帧" in p.name]
 check("失败不残留 PNG", len(residue) == 3, str(residue))
 check("音频源不能抽帧", "frame" not in audio_targets)
+
+print("\n=== 5. 均匀抽帧 PNG 序列 ===")
+job = convert(svc, video_src, {"frame_count": 5}, target="frames")
+seq = job.output if job and job.status == "done" else None
+check("均匀抽帧任务完成", job is not None and job.status == "done",
+      str(getattr(job, "error", "")))
+check("输出为 -frames 目录",
+      seq is not None and seq.is_dir() and seq.name.endswith("-frames"), str(seq))
+if seq and seq.is_dir():
+    files = sorted(seq.glob("frame-*.png"))
+    check("产物数量等于帧数量", len(files) == 5, str(files))
+    check("文件名从 001 开始",
+          bool(files) and files[0].name == "frame-001.png", str(files[:1]))
+    check("首尾帧画面不同",
+          bool(files) and digest(files[0]) != digest(files[-1]), "")
+    with Image.open(files[0]) as im:
+        check("序列帧保持原分辨率", im.size == (320, 240), str(im.size))
+
+job = convert(svc, video_src, {"frame_count": 0}, target="frames")
+check("帧数量越界给出可读原因",
+      job is not None and job.status == "failed" and "1–120" in (job.error or ""),
+      str(getattr(job, "error", "")))
+job = convert(svc, video_src, {"frame_count": 121}, target="frames")
+check("帧数量上限被拦截",
+      job is not None and job.status == "failed" and "1–120" in (job.error or ""),
+      str(getattr(job, "error", "")))
+
+print("\n=== 6. 缩略图拼版 ===")
+job = convert(svc, video_src, {"frame_count": 6, "frame_columns": 3},
+              target="storyboard")
+sheet = job.output if job and job.status == "done" else None
+check("拼版任务完成", job is not None and job.status == "done",
+      str(getattr(job, "error", "")))
+check("产物为 -缩略图.png",
+      sheet is not None and sheet.is_file()
+      and sheet.name == f"{PREFIX}_src-缩略图.png", str(sheet))
+if sheet and sheet.is_file():
+    with Image.open(sheet) as im:
+        check("拼版为 3 列 2 行尺寸",
+              im.size == (1016, 572), str(im.size))
+        colors = im.convert("RGB").getcolors(maxcolors=1 << 20)
+        check("拼版不是空白图", colors is not None and len(colors) > 20,
+              str(colors and len(colors)))
+
+job = convert(svc, video_src, {"frame_count": 6, "frame_columns": 0},
+              target="storyboard")
+check("每行帧数越界给出可读原因",
+      job is not None and job.status == "failed" and "1–10" in (job.error or ""),
+      str(getattr(job, "error", "")))
 
 print(f"\n结果：{passed} 通过，{failed} 失败")
 shutil.rmtree(TMP, ignore_errors=True)

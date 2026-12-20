@@ -48,7 +48,9 @@ class MediaConverter(BaseConverter):
             return []
         ext = src.ext.lower()
         if ext in VIDEO_INPUTS:
-            outs = list(VIDEO_OUTPUTS) + list(AUDIO_OUTPUTS) + ["gif", "webp", "frame"]
+            outs = list(VIDEO_OUTPUTS) + list(AUDIO_OUTPUTS) + [
+                "gif", "webp", "frame", "frames", "storyboard",
+            ]
             if ext in VIDEO_OUTPUTS:
                 outs.insert(0, ext)      # 同容器重新编码（压缩/截取/换预设）
         elif ext in AUDIO_INPUTS:
@@ -71,6 +73,17 @@ class MediaConverter(BaseConverter):
             # 抽帧产物固定 PNG，用 -帧 与普通图片转换区分开
             output = self.storage.plan_output(
                 job.primary_source, "png", name=f"{job.primary_source.stem}-帧"
+            )
+        elif job.target_format.ext == "frames":
+            # 均匀抽帧输出目录，命名 <stem>-frames
+            output = self.storage.plan_output_dir(
+                job.primary_source, suffix="-frames"
+            )
+        elif job.target_format.ext == "storyboard":
+            # 缩略图拼版输出单张 PNG
+            output = self.storage.plan_output(
+                job.primary_source, "png",
+                name=f"{job.primary_source.stem}-缩略图",
             )
         else:
             # ALAC 是编码而不是容器：目标名用于界面选择，实际封装为 .m4a

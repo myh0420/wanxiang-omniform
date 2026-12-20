@@ -17,7 +17,10 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from domain.model import Job, Result
 
@@ -90,6 +93,12 @@ class MediaEngine:
 
         if target == "frame":
             return self._extract_frame(job, preset, output)
+
+        if target == "frames":
+            return self._extract_even_frames(job, preset, output)
+
+        if target == "storyboard":
+            return self._make_storyboard(job, preset, output)
 
         codec_args, err = self._build_codec_args(target, profile, quality)
         if err:
@@ -288,6 +297,173 @@ class MediaEngine:
             return Result.failure("未抽取到视频帧，请检查时间点是否在视频范围内。")
         job.progress = 1.0
         return Result.success(output)
+
+    def _extract_even_frames(self, job: Job, preset: dict,
+                             output: Path) -> Result:
+        """按总时长均匀抽取 N 帧，输出 PNG 序列目录。"""
+        count, _, err = self._frame_options(preset)
+        if err:
+            return Result.failure(err)
+        if not any(s.get("codec_type") == "video" for s in self._probe_streams(
+                job.primary_source)):
+            return Result.failure("源文件没有视频画面，不能均匀抽帧。")
+        duration = self._probe_duration(job.primary_source)
+        if duration is None or duration <= 0:
+            return Result.failure("无法读取视频时长，不能均匀抽帧。")
+
+        output.mkdir(parents=True, exist_ok=True)
+        cancel = preset.get("cancel_event")
+        for i, at in enumerate(self._frame_times(duration, count), start=1):
+            if cancel is not None and cancel.is_set():
+                shutil.rmtree(output, ignore_errors=True)
+                return Result.failure("已取消")
+            path = output / f"frame-{i:03d}.png"
+            err = self._grab_frame(job.primary_source, at, path, cancel,
+                                   label=f"第 {i} 帧")
+            if err:
+                shutil.rmtree(output, ignore_errors=True)
+                return Result.failure(err)
+            job.progress = min(0.95, 0.1 + 0.85 * i / count)
+        job.progress = 1.0
+        return Result.success(output)
+
+    def _make_storyboard(self, job: Job, preset: dict,
+                         output: Path) -> Result:
+        """均匀抽帧后拼成一张带时间码的缩略图联系表。"""
+        count, cols, err = self._frame_options(preset)
+        if err:
+            return Result.failure(err)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        tmp = Path(tempfile.mkdtemp(
+            prefix=f".{output.stem}-frames-", dir=str(output.parent)
+        ))
+        try:
+            frames = self._extract_even_frames(job, preset, tmp)
+            if not frames.ok:
+                return frames
+            duration = self._probe_duration(job.primary_source) or 0.0
+            images = sorted(tmp.glob("frame-*.png"))
+            if not images:
+                return Result.failure("没有抽取到可用于拼版的帧。")
+            first = images[0]
+            with Image.open(first) as probe:
+                ratio = probe.height / max(1, probe.width)
+            thumb_w = 320
+            thumb_h = max(90, round(thumb_w * ratio))
+            cap_h, gap, pad = 24, 12, 16
+            cols = max(1, min(cols, len(images)))
+            rows = math.ceil(len(images) / cols)
+            sheet = Image.new(
+                "RGB",
+                (pad * 2 + cols * thumb_w + (cols - 1) * gap,
+                 pad * 2 + rows * (thumb_h + cap_h) + (rows - 1) * gap),
+                (18, 18, 22),
+            )
+            draw = ImageDraw.Draw(sheet)
+            font = self._font(14)
+            times = self._frame_times(duration, len(images))
+            for idx, path in enumerate(images):
+                row, col = divmod(idx, cols)
+                x = pad + col * (thumb_w + gap)
+                y = pad + row * (thumb_h + cap_h + gap)
+                draw.rectangle([x, y, x + thumb_w, y + thumb_h], fill=(32, 32, 38))
+                with Image.open(path) as frame:
+                    thumb = ImageOps.contain(frame.convert("RGB"),
+                                            (thumb_w, thumb_h))
+                ox = x + (thumb_w - thumb.width) // 2
+                oy = y + (thumb_h - thumb.height) // 2
+                sheet.paste(thumb, (ox, oy))
+                label = self._timecode(times[idx]) if idx < len(times) else ""
+                draw.text((x + 4, y + thumb_h + 4), label,
+                          fill=(190, 190, 200), font=font)
+                job.progress = min(0.95, 0.85 + 0.1 * (idx + 1) / len(images))
+            sheet.save(output, format="PNG")
+            job.progress = 1.0
+            return Result.success(output)
+        except OSError as exc:
+            output.unlink(missing_ok=True)
+            return Result.failure(f"生成缩略图拼版失败：{exc}")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _grab_frame(self, src: Path, at: float, output: Path,
+                    cancel, label: str = "") -> str | None:
+        """抽单帧到指定路径；成功返回 None，失败返回中文原因。"""
+        output.parent.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-y", "-i", str(src), "-map", "0:v:0", "-ss", f"{at:.3f}",
+            "-frames:v", "1", "-an", "-sn", "-dn",
+            "-update", "1", str(output),
+        ]
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        try:
+            proc = subprocess.Popen(
+                cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace",
+                creationflags=creationflags,
+            )
+        except OSError as exc:
+            return f"无法启动 FFmpeg：{exc}"
+        while proc.poll() is None:
+            if cancel is not None and cancel.is_set():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                output.unlink(missing_ok=True)
+                return "已取消"
+            try:
+                proc.wait(timeout=0.1)
+            except subprocess.TimeoutExpired:
+                pass
+        _, stderr = proc.communicate()
+        if proc.returncode != 0:
+            output.unlink(missing_ok=True)
+            tail = (stderr or "").strip().splitlines()[-1:] or ["FFmpeg 返回非零退出码"]
+            return f"抽取{label or '视频帧'}失败：{tail[0]}"
+        if not output.exists() or output.stat().st_size == 0:
+            output.unlink(missing_ok=True)
+            return f"未抽取到{label or '视频帧'}，请检查源视频是否可解码。"
+        return None
+
+    @staticmethod
+    def _frame_options(preset: dict) -> tuple[int, int, str | None]:
+        raw_count = preset.get("frame_count", 12)
+        raw_cols = preset.get("frame_columns", 4)
+        try:
+            count = int(raw_count)
+            cols = int(raw_cols)
+        except (TypeError, ValueError):
+            return 0, 0, "帧数量与每行帧数必须是整数。"
+        if not 1 <= count <= 120:
+            return 0, 0, "帧数量需在 1–120 之间。"
+        if not 1 <= cols <= 10:
+            return 0, 0, "每行帧数需在 1–10 之间。"
+        return count, cols, None
+
+    @staticmethod
+    def _frame_times(duration: float, count: int) -> list[float]:
+        """均匀取段首：0、duration/count、…，最后一帧不贴片尾。"""
+        return [duration * i / count for i in range(count)]
+
+    @staticmethod
+    def _timecode(seconds: float) -> str:
+        total = max(0, int(seconds))
+        return f"{total // 60:02d}:{total % 60:02d}"
+
+    @staticmethod
+    def _font(size: int):
+        for name in ("arial.ttf", "DejaVuSans.ttf"):
+            try:
+                return ImageFont.truetype(name, size)
+            except OSError:
+                continue
+        try:
+            return ImageFont.load_default(size=size)
+        except TypeError:
+            return ImageFont.load_default()
 
     @staticmethod
     def _parse_timestamp(raw: object) -> tuple[float, str | None]:

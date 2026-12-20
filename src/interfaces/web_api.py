@@ -1117,6 +1117,10 @@ class APIHandler(BaseHTTPRequestHandler):
         frame_at = (fields.get("frame_at") or "").strip()
         if frame_at:
             preset["frame_at"] = frame_at            # 视频抽帧时间点
+        for key in ("frame_count", "frame_columns"):
+            raw = (fields.get(key) or "").strip()
+            if raw:
+                preset[key] = raw                    # 均匀抽帧数量 / 拼版列数
         subtitle = (fields.get("subtitle") or "").strip()
         if subtitle:
             preset["subtitle"] = subtitle            # 视频字幕烧录（上传后的临时路径）
@@ -1205,6 +1209,9 @@ class APIHandler(BaseHTTPRequestHandler):
         if ext == "alac" and src_category == "media":
             # ALAC 是编码目标而非扩展名，实际封装为 .m4a
             return Format("alac", "media")
+        if ext in ("frames", "storyboard") and src_category == "media":
+            # 均匀抽帧目录 / 缩略图拼版，只对视频源有效
+            return Format(ext, "media")
         if ext == "txt" and src_category == "document":
             # txt 作为输出目标时只有文档域认它；普通 .txt 源仍按未知格式处理
             return Format("txt", "document")

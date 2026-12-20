@@ -18,14 +18,16 @@ const VIDEO_TARGETS = ['mp4', 'mkv', 'webm', 'mov',
 const AUDIO_TARGETS = ['mp3', 'wav', 'flac', 'm4a', 'alac', 'ogg',
                        'aac', 'opus', 'wma', 'aiff',
                        'mka', 'amr', 'ac3', 'eac3', 'dts', 'wv'];
-const MEDIA_TARGETS = [...VIDEO_TARGETS, ...AUDIO_TARGETS, 'gif', 'frame'];
+const MEDIA_TARGETS = [...VIDEO_TARGETS, ...AUDIO_TARGETS,
+                       'gif', 'frame', 'frames', 'storyboard'];
 const IMAGE_TARGETS = ['png', 'jpg', 'webp', 'tiff', 'bmp', 'heic', 'avif',
                        'tga', 'ppm', 'pgm', 'pcx', 'jp2', 'dds'];
 const MEDIA_ORDER = ['mp4', 'mkv', 'webm', 'mov', 'avi', 'wmv', 'flv', 'ts',
                      'mpg', 'mpeg', '3gp', 'm4v',
                      'ogv', 'vob', 'asf', 'mxf', 'm2ts', '3g2',
                      'mp3', 'wav', 'flac', 'm4a', 'alac', 'ogg', 'aac', 'opus', 'wma',
-                     'aiff', 'mka', 'amr', 'ac3', 'eac3', 'dts', 'wv'];
+                     'aiff', 'mka', 'amr', 'ac3', 'eac3', 'dts', 'wv',
+                     'frames', 'storyboard'];
 const TARGET_LABELS = {
   unzip: { zh: '解压到文件夹', en: 'Extract to folder' },
   'pdf-split': { zh: '每页拆分 PDF', en: 'Split into pages' },
@@ -54,6 +56,8 @@ const TARGET_LABELS = {
   epub: { zh: 'EPUB 电子书', en: 'EPUB book' },
   'psd-layers': { zh: 'PSD 分层导出', en: 'PSD layers' },
   frame: { zh: '抽取视频帧', en: 'Video frame' },
+  frames: { zh: '均匀抽帧（PNG 序列）', en: 'Even frames (PNG)' },
+  storyboard: { zh: '缩略图拼版', en: 'Contact sheet' },
   ico: { zh: '图标 ICO', en: 'Icon ICO' },
   md: { zh: 'Markdown', en: 'Markdown' },
   html: { zh: '网页 HTML', en: 'HTML page' },
@@ -241,9 +245,16 @@ function selectTarget(target) {
     $('gain').value = '';
     $('limit').value = '';
   }
-  $('trimRow').hidden = !MEDIA_TARGETS.includes(target) || target === 'frame';
+  $('trimRow').hidden = !MEDIA_TARGETS.includes(target)
+    || ['frame', 'frames', 'storyboard'].includes(target);
   $('frameAtRow').hidden = target !== 'frame';
   if (target !== 'frame') $('frameAt').value = '';
+  const frameOpts = ['frames', 'storyboard'].includes(target);
+  $('frameOptsRow').hidden = !frameOpts;
+  if (!frameOpts) {
+    $('frameCount').value = '';
+    $('frameColumns').value = '';
+  }
   const canBurn = VIDEO_TARGETS.includes(target)
     && VIDEO_TARGETS.includes(state.sourceExt);
   $('subtitleRow').hidden = !canBurn;
@@ -299,6 +310,7 @@ function renderTargets() {
   $('limitRow').hidden = true;
   $('trimRow').hidden = true;
   $('frameAtRow').hidden = true;
+  $('frameOptsRow').hidden = true;
   $('subtitleRow').hidden = true;
   $('subtitleFile').value = '';
   $('dbTableRow').hidden = true;
@@ -406,6 +418,8 @@ function capturePayload(entries, target) {
       trimStart: $('trimStart') && $('trimStart').value.trim(),
       trimEnd: $('trimEnd') && $('trimEnd').value.trim(),
       frameAt: $('frameAt') && $('frameAt').value.trim(),
+      frameCount: $('frameCount') && $('frameCount').value.trim(),
+      frameColumns: $('frameColumns') && $('frameColumns').value.trim(),
       subtitleFile: ($('subtitleFile') && $('subtitleFile').files[0]) || null,
       sheet: $('dbTable') && $('dbTable').value.trim(),
       maxEdge: $('maxEdge') && $('maxEdge').value.trim(),
@@ -441,6 +455,8 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.trimStart) form.append('trim_start', payload.fields.trimStart);
     if (payload.fields.trimEnd) form.append('trim_end', payload.fields.trimEnd);
     if (payload.fields.frameAt) form.append('frame_at', payload.fields.frameAt);
+    if (payload.fields.frameCount) form.append('frame_count', payload.fields.frameCount);
+    if (payload.fields.frameColumns) form.append('frame_columns', payload.fields.frameColumns);
     if (payload.fields.subtitleFile) {
       form.append('subtitle', payload.fields.subtitleFile, payload.fields.subtitleFile.name);
     }
