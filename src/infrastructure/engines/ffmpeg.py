@@ -201,7 +201,7 @@ class MediaEngine:
                     except subprocess.TimeoutExpired:
                         proc.kill()
                     output.unlink(missing_ok=True)
-                    return Result.failure("已取消")
+                    return Result.failure("已取消", code="common.canceled")
                 if "=" in line:
                     key, _, val = line.partition("=")
                     if key in _PROGRESS_KEYS:
@@ -282,7 +282,7 @@ class MediaEngine:
                 except subprocess.TimeoutExpired:
                     proc.kill()
                 output.unlink(missing_ok=True)
-                return Result.failure("已取消")
+                return Result.failure("已取消", code="common.canceled")
             try:
                 proc.wait(timeout=0.1)
             except subprocess.TimeoutExpired:
@@ -316,13 +316,16 @@ class MediaEngine:
         for i, at in enumerate(self._frame_times(duration, count), start=1):
             if cancel is not None and cancel.is_set():
                 shutil.rmtree(output, ignore_errors=True)
-                return Result.failure("已取消")
+                return Result.failure("已取消", code="common.canceled")
             path = output / f"frame-{i:03d}.png"
             err = self._grab_frame(job.primary_source, at, path, cancel,
                                    label=f"第 {i} 帧")
             if err:
                 shutil.rmtree(output, ignore_errors=True)
-                return Result.failure(err)
+                return Result.failure(
+                    err,
+                    code="common.canceled" if err == "已取消" else None,
+                )
             job.progress = min(0.95, 0.1 + 0.85 * i / count)
         job.progress = 1.0
         return Result.success(output)

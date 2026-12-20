@@ -34,36 +34,45 @@ class BaseConverter:
 
         # 1. 引擎可用性检查
         if not eng.available():
-            return Result.failure("转换引擎未就绪，请先安装。")
+            return Result.failure("转换引擎未就绪，请先安装。",
+                                  code="job.engine_unavailable")
 
         # 2. 探测真实格式（不信任扩展名）
         try:
             real_src = self.detector.detect(job.primary_source)
         except Exception as exc:
-            return Result.failure(f"无法识别源文件：{exc}")
+            return Result.failure(f"无法识别源文件：{exc}",
+                                  code="job.source_unreadable",
+                                  params={"detail": exc})
 
         # 3. 校验格式对是否支持
         if not self.supports(real_src, job.target_format):
             return Result.failure(
-                f"不支持 {real_src.ext} → {job.target_format.ext} 的转换"
+                f"不支持 {real_src.ext} → {job.target_format.ext} 的转换",
+                code="job.unsupported_pair",
+                params={"src": real_src.ext, "dst": job.target_format.ext},
             )
 
         # 4. 执行转换（子类只关心这一步）
         try:
             result = self.do_convert(job, eng, real_src)
         except Exception as exc:
-            return Result.failure(f"转换失败：{exc}")
+            return Result.failure(f"转换失败：{exc}",
+                                  code="job.convert_failed",
+                                  params={"detail": exc})
 
         # 5. 结果校验：产物必须存在且非空（解压产物是目录：存在即可）
         if result.ok:
             out = result.output
             if out is None or not out.exists():
-                return Result.failure("转换产物为空，请检查源文件。")
+                return Result.failure("转换产物为空，请检查源文件。",
+                                      code="job.empty_output")
             if out.is_file() and out.stat().st_size == 0:
                 # 单文件压缩流解出的空文件是合法结果；其他空产物仍视为失败
                 if not (job.target_format.ext == "unzip"
                         and real_src.category == ARCHIVE):
-                    return Result.failure("转换产物为空，请检查源文件。")
+                    return Result.failure("转换产物为空，请检查源文件。",
+                                          code="job.empty_output")
 
         return result
 

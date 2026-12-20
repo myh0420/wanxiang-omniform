@@ -87,10 +87,11 @@ def _conn() -> http.client.HTTPConnection:
     return http.client.HTTPConnection("127.0.0.1", PORT, timeout=60)
 
 
-def get_json(path: str):
+def get_json(path: str, lang: str | None = None):
     conn = _conn()
     try:
-        conn.request("GET", path)
+        headers = {"Accept-Language": lang} if lang else {}
+        conn.request("GET", path, headers=headers)
         resp = conn.getresponse()
         body = resp.read()
         return resp.status, json.loads(body)
@@ -118,14 +119,17 @@ def post_json(path: str):
         conn.close()
 
 
-def post_json_body(path: str, payload: dict):
+def post_json_body(path: str, payload: dict, lang: str | None = None):
     conn = _conn()
     try:
         body = json.dumps(payload).encode("utf-8")
-        conn.request("POST", path, body=body, headers={
+        headers = {
             "Content-Type": "application/json",
             "Content-Length": str(len(body)),
-        })
+        }
+        if lang:
+            headers["Accept-Language"] = lang
+        conn.request("POST", path, body=body, headers=headers)
         resp = conn.getresponse()
         return resp.status, json.loads(resp.read())
     finally:
@@ -134,7 +138,8 @@ def post_json_body(path: str, payload: dict):
 
 def post_convert(filename: str, content: bytes, target: str, profile: str = "compat",
                  extra_fields: dict | None = None,
-                 subtitle: tuple[str, bytes] | None = None):
+                 subtitle: tuple[str, bytes] | None = None,
+                 lang: str | None = None):
     boundary = "----wba" + uuid.uuid4().hex
     parts = []
     fields = [("target", target), ("quality", "85"), ("profile", profile)]
@@ -161,10 +166,13 @@ def post_convert(filename: str, content: bytes, target: str, profile: str = "com
     conn = _conn()
     try:
         t0 = time.perf_counter()
-        conn.request("POST", "/api/convert", body=body, headers={
+        headers = {
             "Content-Type": f"multipart/form-data; boundary={boundary}",
             "Content-Length": str(len(body)),
-        })
+        }
+        if lang:
+            headers["Accept-Language"] = lang
+        conn.request("POST", "/api/convert", body=body, headers=headers)
         resp = conn.getresponse()
         data = json.loads(resp.read())
         return resp.status, data, time.perf_counter() - t0
@@ -204,11 +212,12 @@ def post_convert_files(files: list[tuple[str, bytes]], target: str,
         conn.close()
 
 
-def wait_job(jid: str, timeout: float = 60.0, interval: float = 0.12):
+def wait_job(jid: str, timeout: float = 60.0, interval: float = 0.12,
+             lang: str | None = None):
     deadline = time.time() + timeout
     last = None
     while time.time() < deadline:
-        code, data = get_json(f"/api/job?id={jid}")
+        code, data = get_json(f"/api/job?id={jid}", lang=lang)
         if code == 200:
             last = data
             if data["status"] in ("done", "failed"):
@@ -1657,6 +1666,44 @@ if pdf_blobs:
     check("Web 原因带当前跳数上限",
           bool(view) and "已检查最多 3 跳" in view.get("error", ""),
           str(view or data)[:200])
+
+print("\n=== 25. 后端错误本地化 ===")
+code, en_unknown = get_json("/api/job?id=no-such-job", lang="en")
+check("英文请求返回英文未知任务",
+      code == 404
+      and en_unknown.get("error") == "Task not found or already cleaned up"
+      and en_unknown.get("error_code") == "http.unknown_job",
+      str(en_unknown))
+code, zh_unknown = get_json("/api/job?id=no-such-job&lang=zh")
+check("查询参数可覆盖请求语言",
+      code == 404
+      and zh_unknown.get("error") == "任务不存在或已被清理"
+      and zh_unknown.get("error_code") == "http.unknown_job",
+      str(zh_unknown))
+code, bad_lang = post_json_body("/api/settings", {"language": "fr-CA"},
+                                lang="en")
+check("设置接口英文返回不支持语言",
+      code == 400
+      and bad_lang.get("error") == "Unsupported language: fr-CA"
+      and bad_lang.get("error_code") == "http.unsupported_language",
+      str(bad_lang))
+code, bad_target, _ = post_convert(
+    f"{PREFIX}_en_bad.csv", b"a\n1\n", "xyz", lang="en")
+check("上传接口英文返回不支持目标",
+      code == 200
+      and bad_target.get("error") == "Converting to XYZ is not supported yet"
+      and bad_target.get("error_code") == "http.unsupported_target",
+      str(bad_target)[:200])
+if pdf_blobs:
+    code, route_data, _ = post_convert(
+        f"{PREFIX}_en_route.pdf", pdf_blobs[0], "ico", lang="en")
+    route_view = (wait_job(route_data.get("job_id"), lang="en")
+                  if route_data.get("job_id") else None)
+    check("任务路由失败返回英文原因与错误码",
+          bool(route_view) and route_view.get("status") == "failed"
+          and route_view.get("error_code") == "route.no_path"
+          and "no conversion path was found" in route_view.get("error", ""),
+          str(route_view or route_data)[:220])
 
 print(f"\n结果：{passed} 通过，{failed} 失败")
 

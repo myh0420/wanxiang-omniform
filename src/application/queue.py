@@ -110,8 +110,11 @@ class JobQueue:
             try:
                 result = converter.convert(job)
             except Exception as exc:            # 插件抛穿时也要落一个终态，不能永远 running
-                result = Result(output=None, ok=False,
-                                error=f"{type(exc).__name__}: {exc}")
+                result = Result.failure(
+                    f"{type(exc).__name__}: {exc}",
+                    code="job.exception",
+                    params={"detail": f"{type(exc).__name__}: {exc}"},
+                )
             if result.ok or attempt >= max_attempts:
                 break
             if not self._is_transient(result.error):
@@ -119,6 +122,8 @@ class JobQueue:
 
             delay = self._retry_delay_for(attempt)
             job.error = result.error
+            job.error_code = result.error_code
+            job.error_params = dict(result.error_params)
             self.bus.emit(Events.RETRY, job_id=jid, job=job,
                           attempt=attempt, max_attempts=max_attempts,
                           delay=delay, error=result.error)
@@ -133,10 +138,14 @@ class JobQueue:
             job.status = "done"
             job.output = result.output
             job.error = None
+            job.error_code = None
+            job.error_params = {}
             self.bus.emit(Events.DONE, job_id=jid, job=job, result=result)
         else:
             job.status = "failed"
             job.error = result.error
+            job.error_code = result.error_code
+            job.error_params = dict(result.error_params)
             self.bus.emit(Events.FAILED, job_id=jid, job=job, error=result.error)
         job.finished_at = time.time()
         with self._lock:

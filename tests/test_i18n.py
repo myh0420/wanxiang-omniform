@@ -55,6 +55,20 @@ check("未知 key 返回 fallback",
 check("消息词条可读取",
       service.translate("zh-CN", "common.canceled") == "已取消",
       service.translate("zh-CN", "common.canceled"))
+zh_msg = service.messages("zh-CN")
+en_msg = service.messages("en")
+check("中英消息词条 key 集合一致", set(zh_msg) == set(en_msg),
+      f"zh={len(zh_msg)} en={len(en_msg)}")
+check("后端错误词条可本地化",
+      service.translate("en", "job.source_unreadable", {"detail": "x"})
+      == "Cannot read the source file: x",
+      service.translate("en", "job.source_unreadable", {"detail": "x"}))
+check("路由错误词条保留参数替换",
+      "no conversion path was found" in service.translate(
+          "en", "route.no_path",
+          {"src": "pdf", "dst": "ico", "limit": 3}),
+      service.translate("en", "route.no_path",
+                        {"src": "pdf", "dst": "ico", "limit": 3}))
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)

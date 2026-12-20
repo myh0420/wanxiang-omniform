@@ -131,20 +131,29 @@ class RoutePlanner:
     def explain(self, src: Format, target: Format,
                 max_hops: int | None = None) -> str:
         """目标不可达时给出可执行的中文原因，而不是只报一句“不支持”。"""
+        return self.explain_parts(src, target, max_hops)[0]
+
+    def explain_parts(self, src: Format, target: Format,
+                      max_hops: int | None = None) -> tuple[str, str, dict]:
+        """返回 (兜底文案, 错误码, 参数)，供 Web/CLI 按语言渲染。"""
         limit = max_hops or self.max_hops
         prefix = f"不支持 {src.ext} → {target.ext}："
+        common = {"src": src.ext, "dst": target.ext}
 
         direct = self.registry.find(src, target)
         if direct is not None:
-            return f"{src.ext} → {target.ext} 可直接转换"
+            return (f"{src.ext} → {target.ext} 可直接转换",
+                    "route.direct", common)
 
         if _key(src) == _key(target):
-            return prefix + "源格式与目标格式相同，无需转换。"
+            return (prefix + "源格式与目标格式相同，无需转换。",
+                    "route.same_format", common)
 
         if target.ext.lower() in _PSEUDO:
             label = _PSEUDO_LABELS.get(target.ext.lower(), target.ext)
             return (prefix + f"「{label}」需要特定源格式或额外参数，"
-                    "不能作为当前文件的普通转换目标。")
+                    "不能作为当前文件的普通转换目标。",
+                    "route.pseudo_target", {**common, "label": label})
 
         longer = self._search(src, target, max(limit + 3, 6))
         if longer is not None:
@@ -152,10 +161,14 @@ class RoutePlanner:
             first = longer.steps[0].dst.ext
             return (prefix + f"至少需要 {len(longer)} 跳（{path}），"
                     f"超过当前最多 {limit} 跳；请先转换为 {first}，再继续转换为 "
-                    f"{target.ext}。")
+                    f"{target.ext}。",
+                    "route.too_many_hops",
+                    {**common, "hops": len(longer), "path": path,
+                     "first": first, "limit": limit})
 
         return (prefix + f"没有可用转换路径（已检查最多 {limit} 跳）；"
-                "当前转换图缺少可串联的中间格式，或目标格式还没有对应转换器。")
+                "当前转换图缺少可串联的中间格式，或目标格式还没有对应转换器。",
+                "route.no_path", {**common, "limit": limit})
 
     def extra_targets(self, src: Format,
                       direct: list[Format]) -> list[Format]:
@@ -221,9 +234,13 @@ class RouteConverter:
                     if result.output is not None:
                         self.storage.release_reservation(result.output)
                 if not result.ok or result.output is None:
+                    detail = result.error or "未产出文件"
                     return Result.failure(
                         f"第 {index} 步 {step.src.ext} → {step.dst.ext} 失败："
-                        f"{result.error or '未产出文件'}"
+                        f"{detail}",
+                        code="job.route_step_failed",
+                        params={"index": index, "src": step.src.ext,
+                                "dst": step.dst.ext, "detail": detail},
                     )
                 current = result.output
                 job.progress = max(job.progress, index / total * 0.99)
@@ -239,7 +256,9 @@ class RouteConverter:
             job.progress = 1.0
             return Result.success(final)
         except Exception as exc:
-            return Result.failure(f"多跳转换失败：{type(exc).__name__}: {exc}")
+            return Result.failure(f"多跳转换失败：{type(exc).__name__}: {exc}",
+                                  code="job.route_failed",
+                                  params={"detail": f"{type(exc).__name__}: {exc}"})
         finally:
             shutil.rmtree(work, ignore_errors=True)
             # 临时目录的父目录空了就一并收掉，不在输出目录留 .route-tmp

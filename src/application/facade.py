@@ -46,21 +46,31 @@ class ConversionService:
             src = self.detector.detect(job.primary_source)
         except Exception as exc:
             # 源文件不可读（权限 / 已被删除）也要给出可读原因，不能抛穿入口层
-            return self._reject(job, f"无法识别源文件：{exc}")
+            return self._reject(job, f"无法识别源文件：{exc}",
+                                code="job.source_unreadable",
+                                params={"detail": exc})
         route = self.planner.plan(src, target)
         if route is None:
-            return self._reject(job, self.planner.explain(src, target))
+            fallback, code, params = self.planner.explain_parts(src, target)
+            return self._reject(job, fallback, code=code, params=params)
         if len(route) == 1:
             converter = route.steps[0].converter
         else:
             converter = RouteConverter(route, self.storage)
         return self.queue.submit(job, converter)
 
-    def _reject(self, job: Job, error: str) -> str:
+    def _reject(self, job: Job, error: str, *, code: str | None = None,
+                params: dict | None = None) -> str:
         """无可用策略/源文件不可读：生成可追踪 job id 并缓存失败状态。"""
         import uuid
         job.status = "failed"
         job.error = error
+        job.error_code = code
+        job.error_params = {
+            key: value if isinstance(value, (str, int, float, bool))
+            else str(value)
+            for key, value in (params or {}).items()
+        }
         jid = f"rejected-{uuid.uuid4().hex[:8]}"
         self._rejected[jid] = job
         while len(self._rejected) > self.MAX_REJECTED:
@@ -73,21 +83,26 @@ class ConversionService:
         return self.convert([source], target, preset)
 
     def retry(self, job_id: str) -> tuple[str | None, str | None]:
-        """重跑一个失败任务；源文件还在才允许，返回 (新 job_id, 错误)。
+        """重跑一个失败任务；源文件还在才允许，返回 (新 job_id, 错误)。"""
+        new_id, error, _, _ = self.retry_detail(job_id)
+        return new_id, error
 
-        旧任务保持失败状态，新任务使用独立 id。Web 端失败后会先把上传目录
-        移到重试缓存，因此页面刷新后仍能从这里重跑。
-        """
+    def retry_detail(self, job_id: str) -> tuple[
+            str | None, str | None, str | None, dict]:
+        """同 retry，但额外返回错误码与参数，供接口层按语言渲染。"""
         old = self.status(job_id)
         if old is None:
-            return None, "任务不存在或已被清理"
+            return None, "任务不存在或已被清理", "retry.job_missing", {}
         if old.status != "failed":
-            return None, f"任务当前状态为 {old.status}，只有失败任务可以重试"
-        if old.error == "已取消":
-            return None, "已取消的任务不自动重跑"
+            return (None,
+                    f"任务当前状态为 {old.status}，只有失败任务可以重试",
+                    "retry.not_failed", {"status": old.status})
+        if old.error_code == "common.canceled" or old.error == "已取消":
+            return None, "已取消的任务不自动重跑", "retry.canceled", {}
         sources = [Path(p) for p in old.sources]
         if not sources or any(not p.exists() for p in sources):
-            return None, "源临时文件已清理，请重新上传"
+            return (None, "源临时文件已清理，请重新上传",
+                    "retry.source_missing", {})
         preset = dict(old.retry_preset or {
             k: v for k, v in old.preset.items() if k != "cancel_event"
         })
@@ -97,10 +112,13 @@ class ConversionService:
         try:
             src = self.detector.detect(sources[0])
         except Exception as exc:
-            return None, f"无法识别源文件：{exc}"
+            return (None, f"无法识别源文件：{exc}",
+                    "retry.source_unreadable", {"detail": exc})
         route = self.planner.plan(src, old.target_format)
         if route is None:
-            return None, self.planner.explain(src, old.target_format)
+            fallback, code, params = self.planner.explain_parts(
+                src, old.target_format)
+            return None, fallback, code, params
         converter = (route.steps[0].converter if len(route) == 1
                      else RouteConverter(route, self.storage))
         new_job = Job(sources=sources, target_format=old.target_format,
@@ -108,7 +126,7 @@ class ConversionService:
                       retry_preset=dict(old.retry_preset or {
                           k: v for k, v in preset.items() if k != "cancel_event"
                       }))
-        return self.queue.submit(new_job, converter), None
+        return self.queue.submit(new_job, converter), None, None, {}
 
     def targets_for(self, source: Path) -> list[Format]:
         return self.targets_for_format(self.detector.detect(source))

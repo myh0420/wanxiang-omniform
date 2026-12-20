@@ -52,6 +52,9 @@ class Job:
     progress: float = 0.0
     output: Path | None = None
     error: str | None = None
+    # 可本地化的错误身份：error 始终保留原始兜底文案，前端/接口按 code+params 翻译。
+    error_code: str | None = None
+    error_params: dict[str, Any] = field(default_factory=dict)
     attempt: int = 0              # 当前第几次执行（1 基；服务端自动重试用）
     max_attempts: int = 1
     retry_preset: dict[str, Any] = field(default_factory=dict)
@@ -70,14 +73,23 @@ class Result:
     output: Path | None
     ok: bool
     error: str | None = None
+    error_code: str | None = None
+    error_params: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def success(cls, output: Path) -> Result:
         return cls(output=output, ok=True, error=None)
 
     @classmethod
-    def failure(cls, error: str) -> Result:
-        return cls(output=None, ok=False, error=error)
+    def failure(cls, error: str, *, code: str | None = None,
+                params: dict[str, Any] | None = None) -> Result:
+        clean = {
+            key: value if isinstance(value, (str, int, float, bool))
+            else str(value)
+            for key, value in (params or {}).items()
+        }
+        return cls(output=None, ok=False, error=error, error_code=code,
+                   error_params=clean)
 
 
 # 常用格式常量（供注册表与插件声明）

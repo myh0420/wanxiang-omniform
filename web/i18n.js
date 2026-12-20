@@ -19,6 +19,20 @@
   let autoMode = false;
   const aliasMap = new Map();
 
+  // 所有同源请求都带上当前语言：后端错误、任务失败原因按同一语言渲染。
+  // 包一层 fetch，避免在每个业务调用点重复写 header，也避免漏掉轮询请求。
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = function localizedFetch(input, init) {
+    const options = Object.assign({}, init || {});
+    const baseHeaders = (typeof Request !== 'undefined' && input instanceof Request)
+      ? input.headers
+      : (init && init.headers);
+    const headers = new Headers(baseHeaders || {});
+    if (!headers.has('Accept-Language')) headers.set('Accept-Language', current);
+    options.headers = headers;
+    return nativeFetch(input, options);
+  };
+
   const $ = (id) => document.getElementById(id);
   const readStorage = (key) => {
     try { return localStorage.getItem(key); } catch (err) { return null; }

@@ -313,7 +313,7 @@ def _retain_failed_upload(job_id: str, job) -> None:
 
 
 def _handle_failed(job_id: str, job, error: str) -> None:
-    if error == "已取消":
+    if error == "已取消" or job.error_code == "common.canceled":
         _cleanup_upload(job)
     else:
         _retain_failed_upload(job_id, job)
@@ -333,7 +333,17 @@ def get_service():
     return _service
 
 
-def job_view(svc, job_id: str) -> dict | None:
+def localized_job_error(job, locale: str | None) -> str | None:
+    """按请求语言渲染任务错误；没有错误码时保留引擎原始兜底文案。"""
+    if job.status != "failed" or not job.error:
+        return None
+    if job.error_code:
+        return LOCALE_SERVICE.translate(locale, job.error_code,
+                                        job.error_params, fallback=job.error)
+    return job.error
+
+
+def job_view(svc, job_id: str, locale: str | None = None) -> dict | None:
     """把内部 Job 转成接口视图：进度统一为 0-100 百分比，产物只暴露文件名。"""
     job = svc.status(job_id)
     if job is None:
@@ -347,14 +357,18 @@ def job_view(svc, job_id: str) -> dict | None:
     elif status == "pending":
         percent = 0.0
     out = job.output
+    error = localized_job_error(job, locale)
     return {
         "job_id": job_id,
         "status": status,
         "progress": round(max(0.0, min(100.0, percent)), 1),
         "output": out.name if out is not None else None,
         "is_dir": bool(out is not None and out.is_dir()),
-        "error": job.error if status == "failed" else None,
-        "canceled": status == "failed" and job.error == "已取消",
+        "error": error,
+        "error_code": job.error_code if status == "failed" else None,
+        "error_params": dict(job.error_params) if status == "failed" and job.error_params else None,
+        "canceled": status == "failed" and (
+            job.error_code == "common.canceled" or job.error == "已取消"),
         # 服务端自动重试：attempt 为当前第几次执行，retrying 只在重试等待/执行中为 True
         "attempt": job.attempt,
         "max_attempts": job.max_attempts,
@@ -366,6 +380,16 @@ def job_view(svc, job_id: str) -> dict | None:
 
 class _UploadTooLarge(Exception):
     """上传体积超过上限。"""
+
+
+class _RequestError(ValueError):
+    """JSON 请求体校验失败，带可本地化的错误码。"""
+
+    def __init__(self, code: str, fallback: str,
+                 params: dict | None = None) -> None:
+        super().__init__(fallback)
+        self.code = code
+        self.params = params or {}
 
 
 class _LimitedReader:
@@ -489,9 +513,47 @@ class _MultipartReader:
 
 
 class APIHandler(BaseHTTPRequestHandler):
+    locale = LOCALE_SERVICE.default
+
     def log_message(self, fmt, *args):
         # 静默访问日志，避免刷屏
         pass
+
+    def _pick_locale(self) -> str:
+        """按 查询参数 > X-Omni-Locale > Accept-Language 的顺序取请求语言。"""
+        qs = parse_qs(urlparse(self.path).query)
+        candidates: list[str] = []
+        candidates.extend(qs.get("lang", []))
+        candidates.extend(self.headers.get_all("X-Omni-Locale") or [])
+        for header in self.headers.get_all("Accept-Language") or []:
+            candidates.extend(part.split(";", 1)[0].strip()
+                              for part in header.split(","))
+        for raw in candidates:
+            code = LOCALE_SERVICE.normalize(raw)
+            if code:
+                return code
+        return LOCALE_SERVICE.default
+
+    def _t(self, key: str, params: dict | None = None,
+           fallback: str | None = None) -> str:
+        return LOCALE_SERVICE.translate(self.locale, key, params,
+                                        fallback=fallback)
+
+    def _err(self, status: int, code: str, params: dict | None = None,
+             fallback: str | None = None) -> None:
+        """统一的本地化错误响应；error_code 供客户端二次翻译/判断。"""
+        clean = {
+            key: value if isinstance(value, (str, int, float, bool))
+            else str(value)
+            for key, value in (params or {}).items()
+        }
+        payload: dict = {
+            "error": self._t(code, clean, fallback=fallback or code),
+            "error_code": code,
+        }
+        if clean:
+            payload["error_params"] = clean
+        self._json(status, payload)
 
     def _send(self, status: int, body: bytes, content_type: str,
               extra_headers: dict | None = None) -> None:
@@ -510,7 +572,7 @@ class APIHandler(BaseHTTPRequestHandler):
 
     def _serve_file(self, path: Path, content_type: str) -> None:
         if not path.exists():
-            self._json(404, {"error": "not found"})
+            self._err(404, "http.not_found")
             return
         self._send(200, path.read_bytes(), content_type)
 
@@ -518,22 +580,23 @@ class APIHandler(BaseHTTPRequestHandler):
         """只开放已注册语言包的 ui.json / messages.json，不接受任意路径。"""
         parts = rel.split("/")
         if len(parts) != 2 or parts[1] not in ("ui.json", "messages.json"):
-            self._json(404, {"error": "not found"})
+            self._err(404, "http.not_found")
             return
         code = LOCALE_SERVICE.normalize(parts[0])
         if code is None:
-            self._json(404, {"error": "not found"})
+            self._err(404, "http.not_found")
             return
         for root in (EXTERNAL_LOCALES_DIR, LOCALES_DIR):
             path = root / code / parts[1]
             if path.is_file():
                 self._serve_file(path, "application/json; charset=utf-8")
                 return
-        self._json(404, {"error": "not found"})
+        self._err(404, "http.not_found")
 
     def do_GET(self) -> None:
+        self.locale = self._pick_locale()
         if not self._same_origin():
-            self._json(403, {"error": "cross-origin request rejected"})
+            self._err(403, "http.cross_origin")
             return
         parsed = urlparse(self.path)
         route = parsed.path
@@ -574,7 +637,7 @@ class APIHandler(BaseHTTPRequestHandler):
         elif route == "/api/job":
             self._api_job(parsed.query)
         else:
-            self._json(404, {"error": "unknown route"})
+            self._err(404, "http.unknown_route")
 
     def _api_targets(self, query: str) -> None:
         """根据扩展名查询真实支持的目标格式（来自注册表，不硬编码）。
@@ -605,16 +668,16 @@ class APIHandler(BaseHTTPRequestHandler):
         self._json(200, {
             "targets": sorted(set(targets)),
             "category": "folder" if is_folder else src.category,
-            "reason": None if targets else "该格式暂不支持转换",
+            "reason": None if targets else self._t("http.no_targets"),
         })
 
     def _api_job(self, query: str) -> None:
         """查询任务实时状态：直接读共享服务里的 Job，进度是活的。"""
         qs = parse_qs(query)
         jid = qs.get("id", [""])[0]
-        view = job_view(get_service(), jid) if jid else None
+        view = job_view(get_service(), jid, self.locale) if jid else None
         if view is None:
-            self._json(404, {"error": "unknown job"})
+            self._err(404, "http.unknown_job")
         else:
             self._json(200, view)
 
@@ -625,44 +688,46 @@ class APIHandler(BaseHTTPRequestHandler):
         svc = get_service()
         job = svc.status(jid) if jid else None
         if job is None:
-            self._json(404, {"error": "unknown job"})
+            self._err(404, "http.unknown_job")
             return
         if job.status in ("done", "failed"):
             self._json(200, {"job_id": jid, "canceled": False,
-                             "reason": "任务已结束"})
+                             "reason": self._t("http.job_finished")})
             return
         event = job.preset.get("cancel_event") if isinstance(job.preset, dict) else None
         if event is None:
             self._json(200, {"job_id": jid, "canceled": False,
-                             "reason": "该类型任务耗时很短，不支持中途取消"})
+                             "reason": self._t("http.cancel_unsupported")})
             return
         event.set()
-        self._json(200, {"job_id": jid, "canceled": True, "reason": "已请求取消"})
+        self._json(200, {"job_id": jid, "canceled": True,
+                         "reason": self._t("http.cancel_requested")})
 
     def _api_retry(self, query: str) -> None:
         """重跑失败任务：只接受失败状态，且源临时文件必须还在。"""
         qs = parse_qs(query)
         job_id = (qs.get("id", [""])[0] or "").strip()
         if not job_id:
-            self._json(400, {"error": "缺少任务 id"})
+            self._err(400, "http.missing_job_id")
             return
         svc = get_service()
         old = svc.status(job_id)
         if old is None:
-            self._json(404, {"error": "任务不存在或已被清理"})
+            self._err(404, "http.unknown_job")
             return
         if old.status != "failed":
-            self._json(409, {"error": "只有失败任务可以重试"})
+            self._err(409, "http.only_failed_retry")
             return
         raw = old.preset.get("upload_dir") if isinstance(old.preset, dict) else None
         _cancel_retry_timer(raw)   # 重试期间不要让缓存清理撞上新任务
-        new_id, error = svc.retry(job_id)
+        new_id, error, code, params = svc.retry_detail(job_id)
         if error or not new_id:
             if raw:
                 _schedule_retry_cleanup(raw)
-            self._json(409, {"error": error or "重试失败"})
+            self._err(409, code or "http.retry_failed", params,
+                      fallback=error or "重试失败")
             return
-        view = job_view(svc, new_id)
+        view = job_view(svc, new_id, self.locale)
         self._json(200, view or {"job_id": new_id, "status": "pending"})
 
     def _api_history(self, query: str) -> None:
@@ -683,8 +748,14 @@ class APIHandler(BaseHTTPRequestHandler):
                 "status": job.status,
                 "output": out.name if out is not None else None,
                 "is_dir": bool(out is not None and out.is_dir()),
-                "error": job.error if job.status == "failed" else None,
-                "retryable": bool(job.status == "failed" and job.error != "已取消"
+                "error": localized_job_error(job, self.locale),
+                "error_code": job.error_code if job.status == "failed" else None,
+                "error_params": (dict(job.error_params)
+                                 if job.status == "failed" and job.error_params
+                                 else None),
+                "retryable": bool(job.status == "failed"
+                                  and job.error_code != "common.canceled"
+                                  and job.error != "已取消"
                                   and job.sources
                                   and all(Path(p).exists() for p in job.sources)),
                 "created_at": job.created_at,
@@ -695,21 +766,25 @@ class APIHandler(BaseHTTPRequestHandler):
     def _read_json(self, limit: int = 64 * 1024) -> dict:
         length = int(self.headers.get("Content-Length", 0) or 0)
         if length <= 0:
-            raise ValueError("空请求体")
+            raise _RequestError("http.empty_body", "空请求体")
         if length > limit:
-            raise ValueError("请求体过大")
+            raise _RequestError("http.request_too_large", "请求体过大")
         raw = self.rfile.read(length)
         data = json.loads(raw.decode("utf-8"))
         if not isinstance(data, dict):
-            raise ValueError("请求体必须是 JSON 对象")
+            raise _RequestError("http.request_not_json",
+                                "请求体必须是 JSON 对象")
         return data
 
     def _api_save_settings(self) -> None:
         """保存设置：输出目录、界面语言。目录必须真实可写，不做静默失败。"""
         try:
             data = self._read_json()
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
         except (ValueError, json.JSONDecodeError) as exc:
-            self._json(400, {"error": f"请求解析失败：{exc}"})
+            self._err(400, "http.request_parse_failed", {"detail": exc})
             return
 
         cfg = get_config()
@@ -720,20 +795,21 @@ class APIHandler(BaseHTTPRequestHandler):
                 svc = get_service()
                 applied = svc.storage.set_default_dir(target)
             except OSError as exc:
-                self._json(400, {"error": f"输出目录不可写：{exc}"})
+                self._err(400, "http.output_not_writable", {"detail": exc})
                 return
             cfg.set("output_dir", str(applied))
         if "language" in data:
             raw_lang = str(data.get("language") or "").strip()
             lang = LOCALE_SERVICE.normalize(raw_lang, allow_auto=True)
             if lang is None:
-                self._json(400, {"error": f"不支持的语言：{raw_lang}"})
+                self._err(400, "http.unsupported_language",
+                          {"language": raw_lang})
                 return
             cfg.set("language", lang)
         if "allow_unsigned_updates" in data:
             enabled = data.get("allow_unsigned_updates") is True
             if enabled and data.get("confirm_unsigned") is not True:
-                self._json(400, {"error": "开启未签名更新通道需要明确确认"})
+                self._err(400, "http.confirm_unsigned")
                 return
             cfg.set("allow_unsigned_updates", enabled)
         self._json(200, settings_view())
@@ -742,13 +818,16 @@ class APIHandler(BaseHTTPRequestHandler):
         """新增/覆盖预设：name 唯一，同名的直接替换。"""
         try:
             data = self._read_json()
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
         except (ValueError, json.JSONDecodeError) as exc:
-            self._json(400, {"error": f"请求解析失败：{exc}"})
+            self._err(400, "http.request_parse_failed", {"detail": exc})
             return
         name = str(data.get("name") or "").strip()[:40]
         target = str(data.get("target") or "").strip().lower().lstrip(".")[:16]
         if not name or not target:
-            self._json(400, {"error": "名称与目标格式都不能为空"})
+            self._err(400, "http.name_target_required")
             return
         try:
             quality = int(data.get("quality", 85))
@@ -770,8 +849,11 @@ class APIHandler(BaseHTTPRequestHandler):
     def _api_delete_preset(self) -> None:
         try:
             data = self._read_json()
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
         except (ValueError, json.JSONDecodeError) as exc:
-            self._json(400, {"error": f"请求解析失败：{exc}"})
+            self._err(400, "http.request_parse_failed", {"detail": exc})
             return
         name = str(data.get("name") or "").strip()
         cfg = get_config()
@@ -791,7 +873,13 @@ class APIHandler(BaseHTTPRequestHandler):
         try:
             info = self._update_info()
         except UpdateError as exc:
-            self._json(400, {"error": str(exc), "current": __version__})
+            self._json(400, {
+                "error": self._t("http.update_failed", {"detail": exc},
+                                 fallback=str(exc)),
+                "error_code": "http.update_failed",
+                "error_params": {"detail": str(exc)},
+                "current": __version__,
+            })
             return
         self._json(200, {
             "configured": True,
@@ -810,15 +898,16 @@ class APIHandler(BaseHTTPRequestHandler):
         try:
             info = self._update_info()
             if not info.available:
-                self._json(409, {"error": "当前已是最新版本"})
+                self._err(409, "http.already_latest")
                 return
             with _update_lock:
                 path = download_update(info, UPDATE_ROOT)
         except UpdateError as exc:
-            self._json(400, {"error": str(exc)})
+            self._err(400, "http.update_failed", {"detail": exc},
+                      fallback=str(exc))
             return
         except OSError as exc:
-            self._json(500, {"error": f"写入更新文件失败：{exc}"})
+            self._err(500, "http.write_update_failed", {"detail": exc})
             return
         self._json(200, {
             "version": info.latest_version,
@@ -832,43 +921,52 @@ class APIHandler(BaseHTTPRequestHandler):
         global _installing
         try:
             data = self._read_json()
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
         except (ValueError, json.JSONDecodeError) as exc:
-            self._json(400, {"error": f"请求解析失败：{exc}"})
+            self._err(400, "http.request_parse_failed", {"detail": exc})
             return
         if data.get("confirm") is not True:
-            self._json(400, {"error": "需要明确确认后才能安装更新"})
+            self._err(400, "http.confirm_install")
             return
         if not is_installed_build():
-            self._json(409, {"error": "当前是便携版或源码运行，不能自动替换；"
-                                      "请手动运行下载好的安装包"})
+            self._err(409, "http.portable_no_install")
             return
         if _installing:
-            self._json(409, {"error": "已有安装任务在进行中"})
+            self._err(409, "http.install_in_progress")
             return
         try:
             info = self._update_info()
             requested = str(data.get("version") or "").strip()
             if requested and requested != info.latest_version:
-                self._json(409, {"error": "更新清单已变化，请重新检查更新"})
+                self._err(409, "http.manifest_changed")
                 return
             if not info.available:
-                self._json(409, {"error": "当前已是最新版本"})
+                self._err(409, "http.already_latest")
                 return
             with _update_lock:
                 installer = download_update(info, UPDATE_ROOT)
             signature = verify_authenticode(installer)
         except (UpdateError, SignatureError, OSError) as exc:
-            self._json(400, {"error": str(exc)})
+            self._json(400, {
+                "error": self._t("http.update_failed", {"detail": exc},
+                                 fallback=str(exc)),
+                "error_code": "http.update_failed",
+                "error_params": {"detail": str(exc)},
+            })
             return
         unsigned = not signature.valid
         if unsigned:
             if not (unsigned_updates_allowed() and signature.status == "NotSigned"):
-                detail = f"（{signature.status} {signature.detail}）" if signature.detail else ""
-                self._json(400, {"error": f"安装包未通过签名校验，已拒绝自动安装{detail}"})
+                detail = (f"（{signature.status} {signature.detail}）"
+                          if signature.detail else "")
+                self._err(400, "http.signature_verify_failed",
+                          {"detail": detail},
+                          fallback=f"安装包未通过签名校验，已拒绝自动安装{detail}")
                 return
             if info.publisher or info.signer_thumbprint:
-                self._json(400, {"error": "更新清单声明了发布者，但安装包未签名，"
-                                          "已拒绝自动安装"})
+                self._err(400, "http.publisher_unsigned")
                 return
         elif info.publisher or info.signer_thumbprint:
             try:
@@ -876,7 +974,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 require_expected_signer(identity, info.publisher,
                                         info.signer_thumbprint)
             except SignatureError as exc:
-                self._json(400, {"error": f"安装包证书身份不符，已拒绝自动安装：{exc}"})
+                self._err(400, "http.signer_mismatch", {"detail": exc},
+                          fallback=f"安装包证书身份不符，已拒绝自动安装：{exc}")
                 return
 
         _installing = True
@@ -887,7 +986,8 @@ class APIHandler(BaseHTTPRequestHandler):
                                 expected_sha256=info.sha256)
         except (UpdateError, OSError) as exc:
             _installing = False
-            self._json(500, {"error": f"启动安装助手失败：{exc}"})
+            self._err(500, "http.install_helper_failed", {"detail": exc},
+                      fallback=f"启动安装助手失败：{exc}")
             return
         self._json(202, {"ok": True, "restarting": True,
                          "version": info.latest_version, "unsigned": unsigned})
@@ -902,31 +1002,39 @@ class APIHandler(BaseHTTPRequestHandler):
         global _installing
         try:
             data = self._read_json()
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
         except (ValueError, json.JSONDecodeError) as exc:
-            self._json(400, {"error": f"请求解析失败：{exc}"})
+            self._err(400, "http.request_parse_failed", {"detail": exc})
             return
         if data.get("confirm") is not True:
-            self._json(400, {"error": "需要明确确认后才能回滚"})
+            self._err(400, "http.confirm_rollback")
             return
         if not is_installed_build():
-            self._json(409, {"error": "当前是便携版或源码运行，不能自动回滚"})
+            self._err(409, "http.portable_no_rollback")
             return
         if _installing:
-            self._json(409, {"error": "已有安装任务在进行中"})
+            self._err(409, "http.install_in_progress")
             return
         previous = find_previous_installer(UPDATE_ROOT, __version__)
         if previous is None:
-            self._json(409, {"error": "data/updates 里没有可回滚的旧版安装包"})
+            self._err(409, "http.no_previous_installer")
             return
         try:
             signature = verify_authenticode(previous)
         except SignatureError as exc:
-            self._json(400, {"error": f"旧版安装包签名校验失败：{exc}"})
+            self._err(400, "http.old_signature_verify_failed",
+                      {"detail": exc},
+                      fallback=f"旧版安装包签名校验失败：{exc}")
             return
         if not signature.valid:
             if not (unsigned_updates_allowed() and signature.status == "NotSigned"):
-                detail = f"（{signature.status} {signature.detail}）" if signature.detail else ""
-                self._json(400, {"error": f"旧版安装包未通过签名校验，已拒绝回滚{detail}"})
+                detail = (f"（{signature.status} {signature.detail}）"
+                          if signature.detail else "")
+                self._err(400, "http.old_signature_rejected",
+                          {"detail": detail},
+                          fallback=f"旧版安装包未通过签名校验，已拒绝回滚{detail}")
                 return
         _installing = True
         try:
@@ -936,7 +1044,8 @@ class APIHandler(BaseHTTPRequestHandler):
                                 expected_sha256=sha256_file(previous))
         except (UpdateError, OSError) as exc:
             _installing = False
-            self._json(500, {"error": f"启动回滚助手失败：{exc}"})
+            self._err(500, "http.rollback_helper_failed", {"detail": exc},
+                      fallback=f"启动回滚助手失败：{exc}")
             return
         self._json(202, {"ok": True, "restarting": True,
                          "version": previous.stem.removeprefix("OmniForm-Setup-"),
@@ -947,12 +1056,12 @@ class APIHandler(BaseHTTPRequestHandler):
     def _api_update_file(self, query: str) -> None:
         name = parse_qs(query).get("name", [""])[0]
         if not name or not name.startswith("OmniForm-Setup-") or not name.endswith(".exe"):
-            self._json(400, {"error": "invalid name"})
+            self._err(400, "http.invalid_name")
             return
         path = (UPDATE_ROOT / name).resolve()
         root = UPDATE_ROOT.resolve()
         if not (root in path.parents or path.parent == root) or not path.is_file():
-            self._json(404, {"error": "file not found"})
+            self._err(404, "http.file_not_found")
             return
         from urllib.parse import quote
         self.send_response(200)
@@ -975,15 +1084,15 @@ class APIHandler(BaseHTTPRequestHandler):
         name = qs.get("name", [""])[0]
         # 安全检查：只允许文件名，不允许路径穿越
         if not name or "/" in name or "\\" in name or ".." in name:
-            self._json(400, {"error": "invalid name"})
+            self._err(400, "http.invalid_name")
             return
         path = (output_root() / name).resolve()
         root = output_root().resolve()
         if root not in path.parents and path.parent != root:
-            self._json(400, {"error": "invalid name"})
+            self._err(400, "http.invalid_name")
             return
         if not path.exists():
-            self._json(404, {"error": "file not found"})
+            self._err(404, "http.file_not_found")
             return
         # 带上 Content-Disposition：否则浏览器只能按 URL 末段存成 "download"（无扩展名）
         from urllib.parse import quote
@@ -1009,8 +1118,9 @@ class APIHandler(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
 
     def do_POST(self) -> None:
+        self.locale = self._pick_locale()
         if not self._same_origin():
-            self._json(403, {"error": "cross-origin request rejected"})
+            self._err(403, "http.cross_origin")
             return
         parsed = urlparse(self.path)
         if parsed.path == "/api/engines/install":
@@ -1042,12 +1152,12 @@ class APIHandler(BaseHTTPRequestHandler):
             self._api_delete_preset()
             return
         if parsed.path != "/api/convert":
-            self._json(404, {"error": "unknown route"})
+            self._err(404, "http.unknown_route")
             return
 
         content_type = self.headers.get("Content-Type", "")
         if "multipart/form-data" not in content_type:
-            self._json(400, {"error": "expected multipart/form-data"})
+            self._err(400, "http.expected_multipart")
             return
 
         boundary = ""
@@ -1056,15 +1166,16 @@ class APIHandler(BaseHTTPRequestHandler):
             if part.startswith("boundary="):
                 boundary = part[len("boundary="):].strip('"')
         if not boundary:
-            self._json(400, {"error": "missing boundary"})
+            self._err(400, "http.missing_boundary")
             return
 
         length = int(self.headers.get("Content-Length", 0) or 0)
         if length <= 0:
-            self._json(400, {"error": "empty body"})
+            self._err(400, "http.empty_body")
             return
         if length > MAX_UPLOAD_BYTES:
-            self._json(413, {"error": f"上传体积超过上限 {MAX_UPLOAD_MB} MB"})
+            self._err(413, "http.upload_too_large",
+                      {"limit": MAX_UPLOAD_MB})
             return
 
         # 流式落盘：内存里只留一个 chunk，文件内容边读边写
@@ -1076,16 +1187,17 @@ class APIHandler(BaseHTTPRequestHandler):
             fields, sources, rel_map = self._receive_parts(reader, batch_dir)
         except _UploadTooLarge:
             shutil.rmtree(batch_dir, ignore_errors=True)
-            self._json(413, {"error": f"上传体积超过上限 {MAX_UPLOAD_MB} MB"})
+            self._err(413, "http.upload_too_large",
+                      {"limit": MAX_UPLOAD_MB})
             return
         except Exception as exc:
             shutil.rmtree(batch_dir, ignore_errors=True)
-            self._json(400, {"error": f"上传解析失败：{exc}"})
+            self._err(400, "http.upload_parse_failed", {"detail": exc})
             return
 
         if not sources:
             shutil.rmtree(batch_dir, ignore_errors=True)
-            self._json(400, {"error": "no file uploaded"})
+            self._err(400, "http.no_file_uploaded")
             return
 
         target_ext = fields.get("target", "webp").lower().lstrip(".")
@@ -1107,7 +1219,10 @@ class APIHandler(BaseHTTPRequestHandler):
                 "job_id": None, "status": "failed", "progress": 0,
                 "output": None, "is_dir": False, "canceled": False,
                 "cancelable": False,
-                "error": f"暂不支持转换为 {target_ext.upper()} 格式",
+                "error": self._t("http.unsupported_target",
+                                 {"ext": target_ext.upper()}),
+                "error_code": "http.unsupported_target",
+                "error_params": {"ext": target_ext.upper()},
             })
             return
 
@@ -1198,9 +1313,10 @@ class APIHandler(BaseHTTPRequestHandler):
             jid = svc.convert(job_sources, target, preset=preset)
         except Exception as exc:
             shutil.rmtree(batch_dir, ignore_errors=True)
-            self._json(500, {"error": f"任务创建失败：{type(exc).__name__}: {exc}"})
+            self._err(500, "http.job_create_failed",
+                      {"detail": f"{type(exc).__name__}: {exc}"})
             return
-        view = job_view(svc, jid) or {
+        view = job_view(svc, jid, self.locale) or {
             "job_id": jid, "status": "pending", "progress": 0.0,
             "output": None, "is_dir": False, "error": None,
             "canceled": False, "cancelable": False,

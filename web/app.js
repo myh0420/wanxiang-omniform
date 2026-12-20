@@ -553,6 +553,24 @@ function refreshDynamicLabels() {
   });
   if (!state.targets.length && state.reason) renderTargets();
   refreshSettingsLabels();
+  refreshTaskErrors();
+}
+
+/* 语言切换后向服务端重取失败原因：后端按 Accept-Language 返回对应语言。 */
+async function refreshTaskErrors() {
+  const cards = [...document.querySelectorAll('.task-card[data-job-id]')];
+  await Promise.all(cards.map(async (card) => {
+    const jid = card.dataset.jobId;
+    if (!jid) return;
+    try {
+      const res = await fetch(`/api/job?id=${encodeURIComponent(jid)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.status !== 'failed') return;
+      updateTaskCard(card.id.replace(/^task-/, ''), 'failed', null,
+                     data.error || t('task.failed'), false);
+    } catch (err) { /* 服务端任务已清理：保留原文案 */ }
+  }));
 }
 
 function refreshSettingsLabels() {
