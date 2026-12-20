@@ -310,6 +310,14 @@ function selectTarget(target) {
     $('autocropMargin').value = '';
     $('autocropThreshold').value = '';
   }
+  $('pageLabelsRow').hidden = target !== 'pdf-page-labels';
+  if (target !== 'pdf-page-labels') {
+    $('labelStartsAt').value = '';
+    $('labelStart').value = '';
+    $('labelStyle').value = 'decimal';
+    $('labelPrefix').value = '';
+    $('labelFront').value = 'roman';
+  }
   if (!MEDIA_TARGETS.includes(target) || target === 'frame') {
     $('trimStart').value = '';
     $('trimEnd').value = '';
@@ -364,6 +372,7 @@ function renderTargets() {
   $('splitPartsRow').hidden = true;
   $('resizeRow').hidden = true;
   $('autocropRow').hidden = true;
+  $('pageLabelsRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -502,6 +511,11 @@ function capturePayload(entries, target) {
       resizeMode: $('resizeMode') ? $('resizeMode').value : '',
       autocropMargin: $('autocropMargin') && $('autocropMargin').value.trim(),
       autocropThreshold: $('autocropThreshold') && $('autocropThreshold').value.trim(),
+      labelStartsAt: $('labelStartsAt') && $('labelStartsAt').value.trim(),
+      labelStart: $('labelStart') && $('labelStart').value.trim(),
+      labelStyle: $('labelStyle') ? $('labelStyle').value : '',
+      labelPrefix: $('labelPrefix') ? $('labelPrefix').value : '',
+      labelFront: $('labelFront') ? $('labelFront').value : '',
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
@@ -573,6 +587,11 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.resizeMode) form.append('resize_mode', payload.fields.resizeMode);
     if (payload.fields.autocropMargin) form.append('autocrop_margin', payload.fields.autocropMargin);
     if (payload.fields.autocropThreshold) form.append('autocrop_threshold', payload.fields.autocropThreshold);
+    if (payload.fields.labelStartsAt) form.append('label_starts_at', payload.fields.labelStartsAt);
+    if (payload.fields.labelStart) form.append('label_start', payload.fields.labelStart);
+    if (payload.fields.labelStyle) form.append('label_style', payload.fields.labelStyle);
+    if (payload.fields.labelPrefix) form.append('label_prefix', payload.fields.labelPrefix);
+    if (payload.fields.labelFront) form.append('label_front', payload.fields.labelFront);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);

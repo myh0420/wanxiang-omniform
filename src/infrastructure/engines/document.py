@@ -316,6 +316,17 @@ class DocumentEngine:
                 return self._extract_attachments(
                     job, Path(src), Path(output)
                 )
+            if target_ext == "pdf-cropbox-reset":
+                return self._restore_cropbox(job, Path(src), Path(output))
+            if target_ext == "pdf-page-labels":
+                return self._set_page_labels(
+                    job, Path(src), Path(output),
+                    preset.get("label_starts_at"), preset.get("label_start"),
+                    preset.get("label_style"), preset.get("label_prefix"),
+                    preset.get("label_front"),
+                )
+            if target_ext == "pdf-link-report":
+                return self._link_report(Path(src), Path(output))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -2342,6 +2353,216 @@ class DocumentEngine:
                 return Result.failure("附件都无法读取，未导出任何文件。")
         finally:
             doc.close()
+        return Result.success(output)
+
+    def _restore_cropbox(self, job: Job, src: Path, output: Path) -> Result:
+        """把每页 CropBox 还原成 MediaBox：某些 PDF 的历史裁边会吃掉页边内容。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 还原裁边需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        restored = 0
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再还原裁边。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+
+            for index in range(total):
+                page = doc.load_page(index)
+                crop = page.cropbox
+                media = page.mediabox
+                # CropBox 与 MediaBox 差不到 0.01pt 视为本来就没裁
+                if (abs(crop.x0 - media.x0) < 0.01
+                        and abs(crop.y0 - media.y0) < 0.01
+                        and abs(crop.x1 - media.x1) < 0.01
+                        and abs(crop.y1 - media.y1) < 0.01):
+                    continue
+                page.set_cropbox(media)
+                restored += 1
+                job.progress = (index + 1) / total
+
+            if restored == 0:
+                return Result.failure("所有页面都没有裁剪区域，无需还原。")
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    # PDF 页码标签样式：PyMuPDF 用 PDF 规范的样式字符
+    _LABEL_STYLES = {
+        "decimal": "D",
+        "roman": "r",
+        "roman-upper": "R",
+        "letter": "a",
+        "letter-upper": "A",
+    }
+
+    def _set_page_labels(self, job: Job, src: Path, output: Path,
+                         starts_at, start, style, prefix, front) -> Result:
+        """写 PDF 页码标签：正文十进制，前置页可自动用罗马数字。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 页码标签需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            first_page = int(str(starts_at if starts_at not in (None, "") else "1"))
+        except ValueError:
+            return Result.failure(f"编号起始页必须是整数，当前：{starts_at}")
+        try:
+            first_number = int(str(start if start not in (None, "") else "1"))
+        except ValueError:
+            return Result.failure(f"起始页码必须是整数，当前：{start}")
+        if first_number < 1 or first_number > 99999:
+            return Result.failure("起始页码需在 1-99999 之间。")
+
+        style_key = str(style or "decimal").strip().lower()
+        if style_key not in self._LABEL_STYLES:
+            return Result.failure(
+                "页码样式只支持 decimal / roman / roman-upper / letter / letter-upper。"
+            )
+        label_prefix = str(prefix or "")
+        if len(label_prefix) > 32:
+            return Result.failure("页码前缀最长 32 个字符。")
+        front_key = str(front or "roman").strip().lower()
+        if front_key not in ("roman", "none"):
+            return Result.failure("前置页编号只支持 roman（小写罗马数字）或 none。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再写页码标签。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+            if first_page < 1 or first_page > total:
+                return Result.failure(
+                    f"编号起始页需在 1-{total} 之间，当前：{first_page}"
+                )
+
+            rules: list[dict] = []
+            if first_page > 1 and front_key == "roman":
+                rules.append({"startpage": 0, "prefix": "",
+                              "style": "r", "firstpagenum": 1})
+            rules.append({
+                "startpage": first_page - 1,
+                "prefix": label_prefix,
+                "style": self._LABEL_STYLES[style_key],
+                "firstpagenum": first_number,
+            })
+            if list(doc.get_page_labels() or []) == rules:
+                return Result.failure("页码标签已经是这个规则，无需重写。")
+            doc.set_page_labels(rules)
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _link_report(self, src: Path, output: Path) -> Result:
+        """导出书签、内部跳转、外部链接与命名目标为一张 CSV 清单。"""
+        try:
+            import csv
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 链接清单需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        rows: list[list[str]] = []
+        kinds = {
+            getattr(fitz, "LINK_GOTO", 1): "内部跳转",
+            getattr(fitz, "LINK_URI", 2): "外部网址",
+            getattr(fitz, "LINK_LAUNCH", 3): "打开文件",
+            getattr(fitz, "LINK_NAMED", 4): "命名目标",
+            getattr(fitz, "LINK_GOTOR", 5): "远程跳转",
+        }
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再导出链接。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+
+            def label_of(page_no: int) -> str:
+                if 1 <= page_no <= total:
+                    return str(doc.load_page(page_no - 1).get_label() or "")
+                return ""
+
+            for level, title, page_no in doc.get_toc(simple=True) or []:
+                rows.append([
+                    "书签", str(page_no), str(level), str(title),
+                    str(page_no), label_of(page_no), "",
+                    "", "", "", "",
+                ])
+            for index in range(total):
+                page = doc.load_page(index)
+                for order, link in enumerate(page.get_links() or [], start=1):
+                    kind = kinds.get(link.get("kind"), "其他")
+                    target = link.get("page")
+                    target_page = ""
+                    if isinstance(target, int) and target >= 0:
+                        target_page = str(target + 1)
+                    text = ""
+                    if kind == "外部网址":
+                        text = str(link.get("uri") or "")
+                    elif kind == "打开文件":
+                        text = str(link.get("file") or "")
+                    elif kind in ("命名目标", "远程跳转"):
+                        text = str(link.get("nameddest")
+                                   or link.get("name") or "")
+                    rect = link.get("from")
+                    rows.append([
+                        kind, str(index + 1), str(order), text,
+                        target_page, label_of(target + 1)
+                        if target_page else "", str(link.get("uri") or ""),
+                        f"{rect.x0:.1f}" if rect else "",
+                        f"{rect.y0:.1f}" if rect else "",
+                        f"{rect.x1:.1f}" if rect else "",
+                        f"{rect.y1:.1f}" if rect else "",
+                    ])
+            try:
+                named = doc.resolve_names() or {}
+            except Exception:
+                named = {}
+            for name, dest in sorted(named.items()):
+                page_no = ""
+                if isinstance(dest, (tuple, list)) and dest:
+                    page_no = str(int(dest[0]) + 1)
+                rows.append([
+                    "命名目标", page_no, "", str(name), page_no,
+                    label_of(int(page_no)) if page_no else "", "",
+                    "", "", "", "",
+                ])
+            if not rows:
+                return Result.failure("这个 PDF 没有书签、链接或命名目标。")
+        finally:
+            doc.close()
+
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("w", newline="", encoding="utf-8-sig") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["类型", "页", "序号", "内容", "目标页",
+                             "目标页码标签", "URI", "左", "上", "右", "下"])
+            writer.writerows(rows)
         return Result.success(output)
 
     @staticmethod

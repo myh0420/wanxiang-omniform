@@ -55,6 +55,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-resize", DOCUMENT),  # 统一纸张尺寸
                     Format("pdf-autocrop", DOCUMENT), # 自动裁白边
                     Format("pdf-attachments", DOCUMENT), # 导出内嵌附件
+                    Format("pdf-cropbox-reset", DOCUMENT), # 还原 CropBox
+                    Format("pdf-page-labels", DOCUMENT), # 写页码标签
+                    Format("pdf-link-report", DOCUMENT), # 链接与书签清单
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -167,6 +170,15 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-autocrop":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("autocrop", "自动裁边"))
+        elif target_ext == "pdf-cropbox-reset":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("cropbox_reset", "还原裁边"))
+        elif target_ext == "pdf-page-labels":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("page_labels", "页码标签"))
+        elif target_ext == "pdf-link-report":
+            output = self.storage.plan_output(
+                job.primary_source, "csv", name=name("link_report", "链接清单"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

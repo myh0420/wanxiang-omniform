@@ -1621,7 +1621,9 @@ class APIHandler(BaseHTTPRequestHandler):
                     "booklet_gap", "split_level", "flatten_scope",
                     "shrink_dpi", "shrink_quality", "split_parts",
                     "split_every", "resize_paper", "resize_mode",
-                    "autocrop_margin", "autocrop_threshold"):
+                    "autocrop_margin", "autocrop_threshold",
+                    "label_starts_at", "label_start", "label_style",
+                    "label_prefix", "label_front"):
             raw = (fields.get(key) or "").strip()
             if raw:
                 preset[key] = raw                    # 页码/书签/加密/拼版/小册子参数

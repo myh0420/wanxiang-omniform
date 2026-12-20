@@ -134,5 +134,8 @@
   "name.split_parts": "أجزاء",
   "name.resize": "معاد التحجيم",
   "name.autocrop": "مقصوص",
-  "name.attachments": "مرفقات"
+  "name.attachments": "مرفقات",
+  "name.cropbox_reset": "هوامش مستعادة",
+  "name.page_labels": "بتسميات صفحات",
+  "name.link_report": "روابط"
 }

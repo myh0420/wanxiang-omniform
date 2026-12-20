@@ -83,6 +83,9 @@ _PSEUDO_CATEGORY = {
     "pdf-resize": "document",
     "pdf-autocrop": "document",
     "pdf-attachments": "document",
+    "pdf-cropbox-reset": "document",
+    "pdf-page-labels": "document",
+    "pdf-link-report": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -567,6 +570,16 @@ def cmd_convert(args) -> None:
         preset["autocrop_margin"] = args.autocrop_margin
     if getattr(args, "autocrop_threshold", None) is not None:
         preset["autocrop_threshold"] = args.autocrop_threshold
+    if getattr(args, "label_starts_at", None) is not None:
+        preset["label_starts_at"] = args.label_starts_at
+    if getattr(args, "label_start", None) is not None:
+        preset["label_start"] = args.label_start
+    if getattr(args, "label_style", None):
+        preset["label_style"] = args.label_style
+    if getattr(args, "label_prefix", None) is not None:
+        preset["label_prefix"] = args.label_prefix
+    if getattr(args, "label_front", None):
+        preset["label_front"] = args.label_front
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -1066,6 +1079,28 @@ def main() -> None:
     p_conv.add_argument(
         "--autocrop-threshold", type=int, default=None,
         help="pdf-autocrop 目标：白度阈值 1-255，默认 245（越高裁得越狠）",
+    )
+    p_conv.add_argument(
+        "--label-starts-at", type=int, default=None,
+        help="pdf-page-labels 目标：从第几页开始编号（物理页号），默认 1",
+    )
+    p_conv.add_argument(
+        "--label-start", type=int, default=None,
+        help="pdf-page-labels 目标：起始页码数字，默认 1",
+    )
+    p_conv.add_argument(
+        "--label-style", default=None,
+        help="pdf-page-labels 目标：decimal / roman / roman-upper / letter / "
+             "letter-upper，默认 decimal",
+    )
+    p_conv.add_argument(
+        "--label-prefix", default=None,
+        help="pdf-page-labels 目标：页码前缀，如 A-，最长 32 字符",
+    )
+    p_conv.add_argument(
+        "--label-front", default=None,
+        help="pdf-page-labels 目标：起始页之前的页面编号 roman（小写罗马）"
+             "或 none，默认 roman",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

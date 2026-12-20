@@ -144,6 +144,9 @@ class HeaderDetector:
         "pdf-resize": Format("pdf-resize", "document"),     # 伪目标：统一纸张尺寸
         "pdf-autocrop": Format("pdf-autocrop", "document"), # 伪目标：自动裁白边
         "pdf-attachments": Format("pdf-attachments", "document"), # 伪目标：导出内嵌附件
+        "pdf-cropbox-reset": Format("pdf-cropbox-reset", "document"), # 伪目标：还原裁边
+        "pdf-page-labels": Format("pdf-page-labels", "document"), # 伪目标：页码标签
+        "pdf-link-report": Format("pdf-link-report", "document"), # 伪目标：链接清单
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),
         "slides-jpg": Format("slides-jpg", "document"),

@@ -2257,6 +2257,103 @@ if pdf_blobs:
           and att_dir.joinpath("web附件.txt").read_bytes() == b"web-attachment",
           str(names))
 
+print("\n=== 31. Web 还原裁边 / 页码标签 / 链接清单 ===")
+if pdf_blobs:
+    from urllib.parse import quote as _quote4
+
+    import pymupdf as _fitz4
+
+    def fetch_bytes(name: str):
+        code, body = get_raw(f"/api/download?name={_quote4(name)}")
+        return body if code == 200 else None
+
+    crop_doc = _fitz4.open()
+    for i in range(3):
+        cp = crop_doc.new_page(width=500, height=700)
+        cp.insert_text((60, 90), f"WEB-CROP-{i + 1}", fontsize=14)
+        if i == 0:
+            cp.set_cropbox(_fitz4.Rect(40, 40, 460, 660))
+    crop_blob = crop_doc.tobytes()
+    crop_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_还原裁边.pdf", crop_blob, "pdf-cropbox-reset")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-cropbox-reset 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    reset_name = (view or {}).get("output") or ""
+    check("Web 还原裁边产物命名",
+          reset_name.endswith("-还原裁边.pdf"), reset_name)
+    if reset_name:
+        blob = fetch_bytes(reset_name)
+        tmp = TMP / f"{PREFIX}_dl_reset.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz4.open(tmp) if tmp.is_file() else None
+        same = bool(doc) and all(
+            abs(p.cropbox.x0 - p.mediabox.x0) < 0.01 for p in doc)
+        size = (round(doc[0].rect.width), round(doc[0].rect.height)) if doc else ()
+        if doc:
+            doc.close()
+        check("Web 还原后 CropBox 等于 MediaBox", same, str(size))
+        check("Web 还原后页面尺寸回到 500×700", size == (500, 700), str(size))
+
+    five = _fitz4.open()
+    for i in range(5):
+        fp = five.new_page(width=400, height=560)
+        fp.insert_text((40, 70), f"WEB-LABEL-{i + 1}", fontsize=12)
+    five_blob = five.tobytes()
+    five.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_标签.pdf", five_blob, "pdf-page-labels",
+        extra_fields={"label_starts_at": "3", "label_prefix": "B-"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-page-labels 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    label_name = (view or {}).get("output") or ""
+    check("Web 页码标签产物命名",
+          label_name.endswith("-页码标签.pdf"), label_name)
+    if label_name:
+        blob = fetch_bytes(label_name)
+        tmp = TMP / f"{PREFIX}_dl_labels.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz4.open(tmp) if tmp.is_file() else None
+        labels = [p.get_label() for p in doc] if doc else []
+        if doc:
+            doc.close()
+        check("Web 前置页罗马、正文带前缀",
+              labels[:2] == ["i", "ii"] and labels[2:] == ["B-1", "B-2", "B-3"],
+              str(labels))
+
+    link = _fitz4.open()
+    for i in range(3):
+        lp = link.new_page(width=400, height=560)
+        lp.insert_text((40, 70), f"WEB-LINK-{i + 1}", fontsize=12)
+    link[0].insert_link({"kind": _fitz4.LINK_URI,
+                         "from": _fitz4.Rect(30, 100, 200, 130),
+                         "uri": "https://example.com/web"})
+    link.set_toc([[1, "Web 第一章", 2]])
+    link_blob = link.tobytes()
+    link.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_链接.pdf", link_blob, "pdf-link-report")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-link-report 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    report_name = (view or {}).get("output") or ""
+    check("Web 链接清单为 CSV",
+          report_name.endswith("-链接清单.csv"), report_name)
+    if report_name:
+        blob = fetch_bytes(report_name) or b""
+        text = blob.decode("utf-8-sig")
+        check("Web 清单含书签与外部网址",
+              "书签" in text and "Web 第一章" in text
+              and "https://example.com/web" in text, text[:120])
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

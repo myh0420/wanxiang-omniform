@@ -313,6 +313,10 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 混排.pdf pdf-resize --resize-paper a4 --resize-mode fit
 .venv\Scripts\python.exe src\interfaces\cli.py convert 扫描件.pdf pdf-autocrop --autocrop-margin 3
 .venv\Scripts\python.exe src\interfaces\cli.py convert 投标文件.pdf pdf-attachments
+# 救回被裁掉的页边 / 写阅读器页码标签 / 导出书签与链接清单
+.venv\Scripts\python.exe src\interfaces\cli.py convert 裁坏.pdf pdf-cropbox-reset
+.venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-page-labels --label-starts-at 3 --label-prefix A-
+.venv\Scripts\python.exe src\interfaces\cli.py convert 论文.pdf pdf-link-report
 # 提取纯文本
 .venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf txt
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报告.docx txt
@@ -335,6 +339,9 @@
 - `pdf-resize` 生成 `<文件名>-改纸张.pdf`：把每页统一到 `--resize-paper`（`a3`/`a4`/`a5`/`letter`），`--resize-mode` 为 `fit`（等比缩放居中，默认）或 `stretch`（拉伸填满，会变形）；只换纸张不改页面内容，文字仍可搜索。
 - `pdf-autocrop` 生成 `<文件名>-自动裁边.pdf`：以 100 DPI 渲染后找非白像素包围盒，四周留 `--autocrop-margin` 毫米白边（0–30，默认 3），写进 CropBox；`--autocrop-threshold` 为白度阈值 1–255（默认 245，调高会裁得更狠）。纯白页跳过，全部页面都没白边时明确报错；旋转页面会先换算回未旋转坐标再裁。
 - `pdf-attachments` 生成 `<文件名>-附件/` 目录：把 PDF 内嵌附件全部导出，文件名冲突自动加 `-2`。PDF 里附件名按字节存储，中文常被解成 `æ\x95°...` 这类乱码，这里会自动按 UTF-8 还原一次；没有附件时明确提示。
+- `pdf-cropbox-reset` 生成 `<文件名>-还原裁边.pdf`：把每页 CropBox 恢复成 MediaBox，救回被历史裁边吃掉的内容；本来没裁过会明确提示无需还原，旋转页保留原旋转角。
+- `pdf-page-labels` 生成 `<文件名>-页码标签.pdf`：`--label-starts-at` 指定从第几页开始编号、`--label-start` 指定首个页码数字、`--label-style` 选 `decimal`/`roman`/`roman-upper`/`letter`/`letter-upper`、`--label-prefix` 加前缀（如 `A-`）；起始页之前的页面默认用 `--label-front roman` 编成 i、ii，也可设 `none` 不编号。这是阅读器显示的页码标签，不改页面上的文字。
+- `pdf-link-report` 生成 `<文件名>-链接清单.csv`：导出书签、内部跳转、外部网址、打开文件、命名目标的来源页、目标页、页码标签、URI 和链接矩形，按 UTF-8 BOM 写，Excel 直接打开不乱码；没有任何链接时明确报错。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。

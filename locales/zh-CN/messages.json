@@ -134,5 +134,8 @@
   "name.split_parts": "分卷",
   "name.resize": "改纸张",
   "name.autocrop": "自动裁边",
-  "name.attachments": "附件"
+  "name.attachments": "附件",
+  "name.cropbox_reset": "还原裁边",
+  "name.page_labels": "页码标签",
+  "name.link_report": "链接清单"
 }

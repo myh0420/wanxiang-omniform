@@ -134,5 +134,8 @@
   "name.split_parts": "parts",
   "name.resize": "resized",
   "name.autocrop": "autocropped",
-  "name.attachments": "attachments"
+  "name.attachments": "attachments",
+  "name.cropbox_reset": "uncropped",
+  "name.page_labels": "labelled",
+  "name.link_report": "links"
 }
