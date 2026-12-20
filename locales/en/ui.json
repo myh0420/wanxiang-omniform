@@ -264,5 +264,10 @@
   "ui.files.count.zero": "{count} files",
   "ui.files.count.two": "{count} files",
   "ui.files.count.few": "{count} files",
-  "ui.files.count.many": "{count} files"
+  "ui.files.count.many": "{count} files",
+  "settings.numerals": "Number style",
+  "settings.numeralsDefault": "Follow language",
+  "settings.numeralsLatn": "Western digits 0123",
+  "settings.numeralsArab": "Arabic-Indic digits ٠١٢٣",
+  "settings.numeralsHint": "Affects counts, percentages, dates and file sizes in the interface only; file names and format names stay unchanged."
 }

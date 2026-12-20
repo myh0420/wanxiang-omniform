@@ -37,6 +37,15 @@ function t(key, params, fallback) {
   return fallback !== undefined ? fallback : key;
 }
 
+// 所有界面数字走同一入口：阿拉伯-印度数字设置只影响显示，不影响参数值。
+function num(value, options) {
+  if (window.OmniI18n && window.OmniI18n.formatNumber) {
+    return window.OmniI18n.formatNumber(value, options);
+  }
+  const number = Number(value);
+  return Number.isFinite(number) ? String(number) : String(value);
+}
+
 function targetLabel(target) {
   return t(`ui.target.${target}`, null, target);
 }
@@ -298,7 +307,7 @@ function renderTargets() {
   if (state.pendingPreset) {
     const p = state.pendingPreset;
     if (selectTarget(p.target)) {
-      if (p.quality) { $('quality').value = p.quality; $('qualityValue').textContent = p.quality; }
+      if (p.quality) { $('quality').value = p.quality; $('qualityValue').textContent = num(p.quality); }
       if (p.profile) $('profile').value = p.profile;
     }
     state.pendingPreset = null;
@@ -320,7 +329,7 @@ $('clearBtn').addEventListener('click', () => {
 });
 
 $('quality').addEventListener('input', (e) => {
-  $('qualityValue').textContent = e.target.value;
+  $('qualityValue').textContent = num(e.target.value);
 });
 
 /* ---------- 开始转换 ---------- */
@@ -461,7 +470,7 @@ $('startBtn').addEventListener('click', async () => {
   if (ARCHIVE_OUTPUTS.includes(target)) {
     // 压缩：全部文件一次提交，保留相对路径
     const tid = `local-${Date.now()}-a-${suffix()}`;
-    addTaskCard(tid, `${state.entries.length} → ${target.toUpperCase()}`, target);
+    addTaskCard(tid, `${num(state.entries.length)} → ${target.toUpperCase()}`, target);
     tasks = [submitJob(tid, state.entries, target)];
   } else if (target === 'unzip') {
     // 解压：只处理第一个压缩包
@@ -533,6 +542,19 @@ function addTaskCard(id, filename, target) {
 
 /* 语言切换后刷新已渲染的动态文案（不重建任务、不丢状态） */
 function refreshDynamicLabels() {
+  updateTaskCount();
+  if ($('quality') && $('qualityValue')) {
+    $('qualityValue').textContent = num($('quality').value);
+  }
+  document.querySelectorAll('.task-card[id^="task-"]').forEach(card => {
+    const id = card.id.slice(5);
+    if (!card.dataset.progress) return;
+    updateTaskProgress(id, Number(card.dataset.progress || 0),
+                       card.dataset.progressStatus || 'running',
+                       Number(card.dataset.attempt || 0),
+                       Number(card.dataset.maxAttempts || 0),
+                       card.dataset.retrying === '1');
+  });
   if (state.entries.length) {
     const first = state.entries[0];
     const folder = first.rel.includes('/') ? first.rel.split('/')[0] : null;
@@ -601,6 +623,11 @@ function updateTaskProgress(id, percent, status, attempt, maxAttempts, retrying)
   const s = $(`status-${id}`);
   if (!card || !s) return;
   const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+  card.dataset.progress = String(pct);
+  card.dataset.progressStatus = status || '';
+  card.dataset.attempt = String(attempt || '');
+  card.dataset.maxAttempts = String(maxAttempts || '');
+  card.dataset.retrying = retrying ? '1' : '0';
   const fill = card.querySelector('.progress-fill');
   if (fill) fill.style.width = pct + '%';
   const label = s.querySelector('span:last-child');
@@ -608,10 +635,10 @@ function updateTaskProgress(id, percent, status, attempt, maxAttempts, retrying)
     if (status === 'pending') {
       label.textContent = t('task.pending');
     } else if (retrying) {
-      label.textContent = `${t('task.retrying')} ${attempt || 1}/${maxAttempts || attempt || 1}`;
+      label.textContent = `${t('task.retrying')} ${num(attempt || 1)}/${num(maxAttempts || attempt || 1)}`;
     } else {
       label.textContent = pct >= 1
-        ? `${t('task.running')} ${Math.round(pct)}%`
+        ? `${t('task.running')} ${num(Math.round(pct))}%`
         : t('task.running');
     }
   }
@@ -713,7 +740,7 @@ function updateTaskCard(id, status, output, error, isDir) {
 
 function updateTaskCount() {
   const n = document.querySelectorAll('.task-card').length;
-  $('taskCount').textContent = n;
+  $('taskCount').textContent = num(n);
 }
 
 function escapeHtml(s) {
@@ -833,7 +860,7 @@ async function loadPresets() {
       row.className = 'preset-row';
       row.innerHTML = `
         <div class="preset-name">${escapeHtml(p.name)}</div>
-        <div class="preset-meta">${escapeHtml(p.target)} · Q${p.quality} · ${escapeHtml(p.profile)}</div>
+        <div class="preset-meta">${escapeHtml(p.target)} · Q${num(p.quality)} · ${escapeHtml(p.profile)}</div>
         <button class="link-btn apply">${t('presets.apply')}</button>
         <button class="link-btn delete">${t('presets.delete')}</button>
       `;
@@ -890,7 +917,7 @@ function renderEngines(engines) {
     row.className = 'engine-row';
     let stateText = e.ready ? t('settings.ready')
       : t(e.optional ? 'settings.optional' : 'settings.missing');
-    if (busy) stateText = `${e.progress || 0}%`;
+    if (busy) stateText = `${num(e.progress || 0)}%`;
     else if (failed) stateText = t('settings.installFailed');
     const detail = busy || failed ? (e.message || '') : (e.path || e.message || '—');
     const displayName = t(`engine.name.${e.id}`, null, e.name);
@@ -1240,7 +1267,7 @@ function showUpdateDownload() {
   const status = $('updateStatus');
   if (!updateFile) return;
   const sizeMb = window.OmniI18n
-    ? window.OmniI18n.formatNumber(updateFile.size / 1048576, { maximumFractionDigits: 1 })
+    ? num(updateFile.size / 1048576, { maximumFractionDigits: 1 })
     : (updateFile.size / 1048576).toFixed(1);
   status.textContent = `${t('settings.updateDownloaded')} ${sizeMb} MB`;
   appendUpdateLink();
@@ -1439,6 +1466,7 @@ document.querySelectorAll('.quick-card').forEach(card => {
 (async function boot() {
   try { await window.i18nReady; } catch (err) { /* 语言包失败也继续启动 */ }
   state.lang = (window.OmniI18n && window.OmniI18n.code) || window.OMNI_LANG || 'zh-CN';
+  refreshDynamicLabels();
   try {
     const res = await fetch('/api/settings');
     const s = await res.json();
@@ -1453,5 +1481,9 @@ document.querySelectorAll('.quick-card').forEach(card => {
 
 document.addEventListener('omniform:languagechange', (event) => {
   state.lang = event.detail.code;
+  refreshDynamicLabels();
+});
+
+document.addEventListener('omniform:numeralschange', () => {
   refreshDynamicLabels();
 });

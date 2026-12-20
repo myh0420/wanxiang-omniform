@@ -249,6 +249,14 @@
           <h2 class="panel-title" data-i18n="settings.language">界面语言</h2>
           <select id="languageSelect" class="select-input narrow"></select>
 
+          <h2 class="panel-title" data-i18n="settings.numerals">数字样式</h2>
+          <select id="numeralsSelect" class="select-input narrow">
+            <option value="default" data-i18n="settings.numeralsDefault">跟随语言</option>
+            <option value="latn" data-i18n="settings.numeralsLatn">西式数字 0123</option>
+            <option value="arab" data-i18n="settings.numeralsArab">阿拉伯-印度数字 ٠١٢٣</option>
+          </select>
+          <p class="hint" data-i18n="settings.numeralsHint">仅影响界面里的数量、百分比、日期和文件大小，不改变文件名与格式名。</p>
+
           <h2 class="panel-title" data-i18n="settings.localePacks">语言包</h2>
           <p class="hint" data-i18n="settings.localePacksHint"></p>
           <div class="form-grid two">

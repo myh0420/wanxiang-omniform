@@ -21,12 +21,21 @@
   --surface: #ffffff;
   --radius: 12px;
   --radius-sm: 8px;
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-ui-ar: "Segoe UI", "Dubai", "Noto Naskh Arabic", "Noto Sans Arabic",
+                "Geeza Pro", "Tahoma", "Arial", sans-serif;
+}
+
+/* 阿拉伯语优先用系统里的阿拉伯字体；没有专用字体时回退到 Segoe UI / Tahoma。 */
+:root[lang="ar"],
+:root[lang^="ar-"] {
+  --font-ui: var(--font-ui-ar);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-family: var(--font-ui);
   background: var(--bg);
   color: var(--ink);
   font-size: 13px;
@@ -338,6 +347,18 @@ html.i18n-loading body { visibility: hidden; }
 @media (max-width: 900px) {
   .form-grid { grid-template-columns: 1fr; }
   .preset-row, .history-row, .engine-row, .locale-row { grid-template-columns: 1fr; }
+}
+
+/* 阿拉伯语：Naskh 字形需要更松的行距，品牌字距也不应拉宽。 */
+:root[lang="ar"] body,
+:root[lang^="ar-"] body {
+  line-height: 1.75;
+}
+:root[lang="ar"] .brand-name,
+:root[lang="ar"] .brand-sub,
+:root[lang^="ar-"] .brand-name,
+:root[lang^="ar-"] .brand-sub {
+  letter-spacing: 0;
 }
 
 /* RTL：布局走逻辑属性，URL、数字与路径保持 LTR，避免输入框反向 */

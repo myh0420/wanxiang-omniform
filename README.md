@@ -58,13 +58,13 @@
 
 - **格式预设**：把常用的目标格式、质量、编码预设存成命名预设（落 `data/config.json`），下次在主页选好文件即可一键套用。
 - **转换历史**：列出最近完成与失败的任务（源文件、目标格式、时间、产物），成功的可直接下载；失败且源临时文件还在的会显示「重试」，页面刷新后也能用。只保留已结束任务，不显示进行中的。
-- **设置**：改输出目录（会做真实写入校验，不可写直接报错并保留原目录）、切换界面语言（内置简体中文 / English / العربية，支持运行时加载 `data/locales` 中的语言包，无需刷新）、在线语言包目录与安装/更新/卸载、查看 FFmpeg / UnRAR / LibreOffice 就位状态、按需下载安装 LibreOffice、查看单次上传上限。语言选择同时写入浏览器和 `data/config.json`。
+- **设置**：改输出目录（会做真实写入校验，不可写直接报错并保留原目录）、切换界面语言（内置简体中文 / English / العربية，支持运行时加载 `data/locales` 中的语言包，无需刷新）、切换数字样式（跟随语言 / 西式 / 阿拉伯-印度）、在线语言包目录与安装/更新/卸载、查看 FFmpeg / UnRAR / LibreOffice 就位状态、按需下载安装 LibreOffice、查看单次上传上限。语言选择同时写入浏览器和 `data/config.json`；数字样式只写入浏览器。
 
 #### 界面语言与语言包
 
 界面语言不再写死中英两套分支，而是“一套代码 + 语言包”。内置 `locales/registry.json`、`locales/zh-CN/`、`locales/en/`、`locales/ar/`（阿拉伯语，RTL）；把同结构的语言包放到 `data/locales/<code>/`，并在 `data/locales/registry.json` 注册，即可在语言菜单里出现。语言代码支持别名（如 `zh`、`zh-Hans`、`en-US`、`ar-EG`）归一化；未知代码不会被拼进文件路径。切换语言只重载词条，不刷新页面，也不影响正在运行的任务。
 
-优先级：URL `?lang=<code>` > 浏览器 `localStorage` > 服务端设置 > 浏览器语言 > 默认语言。没有词条时按注册表回退链显示，不自动翻译。后端错误同样按请求语言渲染：接口返回 `error`、`error_code`、`error_params`，前端所有请求自动带 `Accept-Language`，切换语言后失败任务原因会重新拉取并更新。当前覆盖前端 UI、动态数量/复数、54 个目标格式标签、HTTP/上传/设置/更新接口与任务生命周期错误；引擎内部的格式细节错误仍保留中文兜底，需要逐引擎补码。`/api/locales` 返回按实际词条计算的覆盖率与缺词数，`scripts/locales_tool.py check/export/import/pack/verify/install` 可审计、批量维护并安装语言包。远程安装走 `locales` 子命令：`remote-install`、`update`、`uninstall`，设置页也能直接操作。历史时间与下载体积用所选语言的 `Intl` 格式化；语言包 `dir` 会同步到 `<html dir>`，RTL 下侧栏、任务栏、菜单和表单已镜像，英文回退文案与句末标点不会错位。内置阿拉伯语包 266 个 UI key、107 个消息 key 全部翻译，`audit("ar")` 覆盖率 100%，`ui.files.count` 已覆盖 zero / one / two / few / many / other 六类。PDF 操作、PSD 分层、幻灯片、抽帧、分卷等产物后缀会跟随请求语言生成，例如英文 `-compressed.pdf`、阿拉伯语 `-ضغط.pdf`；中文仍保持原有 `-压缩.pdf`、`-split` 等命名。阿拉伯语专用字体与阿拉伯-印度数字仍未做。
+优先级：URL `?lang=<code>` > 浏览器 `localStorage` > 服务端设置 > 浏览器语言 > 默认语言。没有词条时按注册表回退链显示，不自动翻译。后端错误同样按请求语言渲染：接口返回 `error`、`error_code`、`error_params`，前端所有请求自动带 `Accept-Language`，切换语言后失败任务原因会重新拉取并更新。当前覆盖前端 UI、动态数量/复数、54 个目标格式标签、HTTP/上传/设置/更新接口与任务生命周期错误；引擎内部的格式细节错误仍保留中文兜底，需要逐引擎补码。`/api/locales` 返回按实际词条计算的覆盖率与缺词数，`scripts/locales_tool.py check/export/import/pack/verify/install` 可审计、批量维护并安装语言包。远程安装走 `locales` 子命令：`remote-install`、`update`、`uninstall`，设置页也能直接操作。历史时间与下载体积用所选语言的 `Intl` 格式化；语言包 `dir` 会同步到 `<html dir>`，RTL 下侧栏、任务栏、菜单和表单已镜像，英文回退文案与句末标点不会错位。内置阿拉伯语包 271 个 UI key、107 个消息 key 全部翻译，`audit("ar")` 覆盖率 100%，`ui.files.count` 已覆盖 zero / one / two / few / many / other 六类。PDF 操作、PSD 分层、幻灯片、抽帧、分卷等产物后缀会跟随请求语言生成，例如英文 `-compressed.pdf`、阿拉伯语 `-ضغط.pdf`；中文仍保持原有 `-压缩.pdf`、`-split` 等命名。阿拉伯语界面优先使用系统里的 Naskh/Arabic 字体（Noto Naskh Arabic、Noto Sans Arabic、Geeza Pro、Segoe UI、Tahoma 依次回退），行距单独放宽。数字样式可在设置页切换：跟随语言时阿拉伯语默认阿拉伯-印度数字（٢ ملفان），英文/中文默认西式数字；选择只影响数量、百分比、日期、文件大小等界面数字，文件名、格式名和版本号保持原样，偏好存 `localStorage` 的 `omniform.numerals`，也可用 `?numerals=arab|latn|default` 临时指定。
 
 语言包维护：`python scripts/locales_tool.py check` 检查覆盖率/缺词/占位符；`export --code en --out en.csv` 导出翻译表；`import --code en --input en.csv --write` 写入 `data/locales/en/`（不加 `--write` 只校验）。分发用 `pack --code en --out en.zip` 打包，接收方 `verify --zip en.zip` 后 `install --zip en.zip`，重启应用即可选择。
 
@@ -440,7 +440,7 @@ JSON 作为中间格式，可与常见配置文件互转：
 .venv\Scripts\python.exe tests\test_archive_encrypt.py # 加密 ZIP（AES-256）/7Z 创建与解压（20 项）
 .venv\Scripts\python.exe tests\test_rar_password.py # RAR 只读解压与加密包密码（52 项）
 .venv\Scripts\python.exe tests\test_web_async.py # Web 异步/上传/跨站/合并、GIF/WebP/抽帧/均匀序列/拼版、字幕烧录、TXT/MD、响度、截取、缩放、页码/删页/重排/插入/解密/裁剪/水印、图片/旋转/压缩、PDF→PPTX/XLSX/EPUB、EPUB 回读、PSD 分层目标、DBF/SQLite/Avro/Parquet/ORC 目标与上传、JXL / HDR / EXR / DSF / APE / ALAC 目标与上传、ICO、不可达原因、语言注册与语言包路由、后端错误码与多语产物命名、在线目录与设置项（244 项）
-.venv\Scripts\python.exe tests\test_i18n.py      # 默认语言、别名归一化、回退链、三语 key 对齐、占位符、外部语言包合并、消息词条对齐与路由参数、覆盖率审计、翻译工具、语言包打包/安装/在线目录/签名/卸载、RTL 方向、阿拉伯语 100% 覆盖、复数六分类、产物后缀本地化（65 项）
+.venv\Scripts\python.exe tests\test_i18n.py      # 默认语言、别名归一化、回退链、三语 key 对齐、占位符、外部语言包合并、消息词条对齐与路由参数、覆盖率审计、翻译工具、语言包打包/安装/在线目录/签名/卸载、RTL 方向、阿拉伯语 100% 覆盖、复数六分类、产物后缀本地化、字体栈与数字样式入口（68 项）
 ```
 
 三十三套脚本式测试由 `tests/test_suites.py` 作为子进程统一调度，任一失败即 `pytest` 失败；`tests/test_retry_api.py` 另走真实 HTTP 验证“上传失败→历史可重试→新任务完成”；更新/签名/安装链路另有 `tests/test_updater.py` 18 项、`tests/test_signature.py` 5 项、`tests/test_update_api.py` 9 项和 `tests/test_update_signing.py` 6 项，合计 38 项。文档与 Web 的 `docx→PDF` 用例依赖本机 LibreOffice；Parquet / ORC 实体用例在未装 PyArrow 时会自动 SKIP，JPEG XL 实体用例在未装插件时自动 SKIP，不把缺可选引擎算成失败；HDR / EXR 读写器随主包，实体用例不 SKIP；APE 实体解码需要设置 `OMNIFORM_APE_SAMPLE` 或本地放样本，未提供时只验证识别与目标列表。Windows 上必须优先使用 `soffice.com`，否则 `soffice.exe` 的启动器会在转换完成前返回。

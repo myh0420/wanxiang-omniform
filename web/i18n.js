@@ -2,8 +2,11 @@
 (function () {
   const STORAGE_KEY = 'omniform.locale';
   const LEGACY_KEY = 'omniform.lang';
+  const NUMERAL_KEY = 'omniform.numerals';
+  const NUMERAL_MODES = new Set(['default', 'latn', 'arab']);
   const DEFAULT_CODE = 'zh-CN';
   const FALLBACK_CODES = ['en', 'zh-CN'];
+  const ARABIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 
   let registry = {
     default: DEFAULT_CODE,
@@ -17,6 +20,7 @@
   let dict = {};
   let fallbackDict = {};
   let autoMode = false;
+  let numerals = 'default';
   const aliasMap = new Map();
 
   // 所有同源请求都带上当前语言：后端错误、任务失败原因按同一语言渲染。
@@ -107,10 +111,42 @@
     rebuildAliases();
   }
 
+  function baseLanguage(code) {
+    return String(code || current).split('-')[0].toLowerCase();
+  }
+
+  // 数字样式是纯展示偏好：界面跟随语言时，阿拉伯语默认用阿拉伯-印度数字；
+  // 用户也可以强制西式数字或阿拉伯-印度数字，互不改变语言与文件名。
+  function effectiveNumerals() {
+    if (numerals === 'latn' || numerals === 'arab') return numerals;
+    return baseLanguage() === 'ar' ? 'arab' : 'latn';
+  }
+
+  function numeralLocale(code) {
+    return `${code || current}-u-nu-${effectiveNumerals()}`;
+  }
+
+  function asciiToArabicDigits(value) {
+    return String(value).replace(/[0-9]/g, (digit) => ARABIC_DIGITS[Number(digit)]);
+  }
+
+  function localizeDigits(value) {
+    return effectiveNumerals() === 'arab'
+      ? asciiToArabicDigits(value)
+      : String(value);
+  }
+
   function format(template, params) {
     if (!params) return template;
     return String(template).replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name) => {
-      if (Object.prototype.hasOwnProperty.call(params, name)) return String(params[name]);
+      if (Object.prototype.hasOwnProperty.call(params, name)) {
+        const value = params[name];
+        // 只本地化真正的数字参数（count / mb 等）；版本号、文件名保持原样。
+        if (typeof value === 'number' && Number.isFinite(value)) {
+          return localizeDigits(value);
+        }
+        return String(value);
+      }
       return match;
     });
   }
@@ -173,7 +209,7 @@
       || Object.prototype.hasOwnProperty.call(fallbackDict, key);
   }
 
-  // 日期/数字按当前语言格式化，而不是跟随浏览器默认语言。
+  // 日期/数字按当前语言与数字样式格式化，而不是跟随浏览器默认语言。
   function formatDateTime(sec, options) {
     const value = Number(sec);
     if (!Number.isFinite(value) || value <= 0) return '—';
@@ -184,19 +220,19 @@
       hour: '2-digit', minute: '2-digit',
     };
     try {
-      return new Intl.DateTimeFormat(current, opts).format(date);
+      return new Intl.DateTimeFormat(numeralLocale(), opts).format(date);
     } catch (err) {
-      return date.toISOString().slice(0, 16).replace('T', ' ');
+      return localizeDigits(date.toISOString().slice(0, 16).replace('T', ' '));
     }
   }
 
   function formatNumber(value, options) {
     const number = Number(value);
-    if (!Number.isFinite(number)) return String(value);
+    if (!Number.isFinite(number)) return localizeDigits(value);
     try {
-      return new Intl.NumberFormat(current, options || {}).format(number);
+      return new Intl.NumberFormat(numeralLocale(), options || {}).format(number);
     } catch (err) {
-      return String(number);
+      return localizeDigits(number);
     }
   }
 
@@ -220,6 +256,7 @@
     const info = languageInfo(current);
     document.documentElement.lang = current;
     document.documentElement.dir = (info && info.dir) || 'ltr';
+    document.documentElement.dataset.numerals = effectiveNumerals();
     document.title = t('meta.title', null, document.title);
     applyAttributes();
 
@@ -231,6 +268,7 @@
     }
     updateMenuState();
     updateSelectState();
+    updateNumeralsState();
     document.documentElement.classList.remove('i18n-loading');
   }
 
@@ -295,6 +333,35 @@
     select.value = autoMode ? 'auto' : current;
   }
 
+  function updateNumeralsState() {
+    const select = $('numeralsSelect');
+    if (select) select.value = numerals;
+  }
+
+  function setNumerals(mode, options) {
+    const requested = String(mode || '').toLowerCase();
+    const next = NUMERAL_MODES.has(requested) ? requested : 'default';
+    const opts = options || {};
+    if (next === numerals && !opts.force) return true;
+    numerals = next;
+    if (opts.persist !== false) {
+      writeStorage(NUMERAL_KEY, numerals);
+      // 手动切换后去掉一次性 ?numerals=，避免刷新时 URL 又覆盖用户选择。
+      try {
+        const url = new URL(location.href);
+        if (url.searchParams.has('numerals')) {
+          url.searchParams.delete('numerals');
+          history.replaceState(null, '', url);
+        }
+      } catch (err) { /* 静态文件协议下忽略 */ }
+    }
+    applyI18n();
+    document.dispatchEvent(new CustomEvent('omniform:numeralschange', {
+      detail: { mode: numerals, effective: effectiveNumerals() },
+    }));
+    return true;
+  }
+
   function openMenu() {
     const menu = $('langMenu');
     const button = $('langBtn');
@@ -331,6 +398,12 @@
     if (select) {
       select.addEventListener('change', async (event) => {
         await setLanguage(event.target.value);
+      });
+    }
+    const numeralSelect = $('numeralsSelect');
+    if (numeralSelect) {
+      numeralSelect.addEventListener('change', (event) => {
+        setNumerals(event.target.value);
       });
     }
   }
@@ -391,6 +464,13 @@
     const stored = readStorage(STORAGE_KEY);
     const legacy = readStorage(LEGACY_KEY);
     const raw = urlLang || stored || legacy || settingsLanguage(settings);
+    const urlNumerals = new URLSearchParams(location.search).get('numerals');
+    const storedNumerals = readStorage(NUMERAL_KEY);
+    numerals = NUMERAL_MODES.has(String(urlNumerals || '').toLowerCase())
+      ? String(urlNumerals).toLowerCase()
+      : (NUMERAL_MODES.has(String(storedNumerals || '').toLowerCase())
+        ? String(storedNumerals).toLowerCase()
+        : 'default');
     autoMode = String(raw || '').toLowerCase() === 'auto';
     const target = autoMode ? resolveAuto() : (normalize(raw, false) || resolveAuto());
     const [nextDict, nextFallback] = await Promise.all([
@@ -425,6 +505,7 @@
   window.OmniI18n = {
     init,
     setLanguage,
+    setNumerals,
     t,
     applyI18n,
     normalize,
@@ -432,8 +513,11 @@
     has: hasKey,
     formatDateTime,
     formatNumber,
+    localizeDigits,
     get code() { return current; },
     get auto() { return autoMode; },
+    get numerals() { return numerals; },
+    get effectiveNumerals() { return effectiveNumerals(); },
     get registry() { return registry; },
     get languages() { return registry.languages || []; },
   };

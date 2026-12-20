@@ -264,5 +264,10 @@
   "ui.files.count.zero": "{count} 个文件",
   "ui.files.count.two": "{count} 个文件",
   "ui.files.count.few": "{count} 个文件",
-  "ui.files.count.many": "{count} 个文件"
+  "ui.files.count.many": "{count} 个文件",
+  "settings.numerals": "数字样式",
+  "settings.numeralsDefault": "跟随语言",
+  "settings.numeralsLatn": "西式数字 0123",
+  "settings.numeralsArab": "阿拉伯-印度数字 ٠١٢٣",
+  "settings.numeralsHint": "仅影响界面里的数量、百分比、日期和文件大小，不改变文件名与格式名。"
 }

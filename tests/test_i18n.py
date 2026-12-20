@@ -116,6 +116,23 @@ check("三语消息词条均为 107 个",
       and len(service.messages("en")) == 107
       and len(ar_msg) == 107,
       f"zh={len(zh_msg)} en={len(service.messages('en'))} ar={len(ar_msg)}")
+check("三语 UI 词条均为 271 个",
+      len(service.ui("zh-CN")) == 271
+      and len(service.ui("en")) == 271
+      and len(ar_ui) == 271,
+      f"zh={len(service.ui('zh-CN'))} en={len(service.ui('en'))} "
+      f"ar={len(ar_ui)}")
+check("数字样式词条三语齐全",
+      all(all(f"settings.numerals{suffix}" in service.ui(code)
+              for suffix in ("", "Default", "Latn", "Arab", "Hint"))
+          for code in ("zh-CN", "en", "ar")),
+      str([key for key in ar_ui if key.startswith("settings.numerals")]))
+check("阿拉伯语字体栈与数字样式入口已落地",
+      "--font-ui-ar" in (ROOT / "web" / "app.css").read_text(encoding="utf-8")
+      and "Noto Naskh Arabic" in (ROOT / "web" / "app.css").read_text(encoding="utf-8")
+      and "omniform.numerals" in (ROOT / "web" / "i18n.js").read_text(encoding="utf-8")
+      and "numeralsSelect" in (ROOT / "web" / "index.html").read_text(encoding="utf-8"),
+      "缺少字体或数字样式入口")
 check("产物后缀中文保持旧命名",
       output_suffix("zh-CN", "compress", "压缩") == "-压缩"
       and output_suffix("zh-CN", "merge", "合并") == "-合并",
