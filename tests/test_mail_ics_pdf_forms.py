@@ -348,6 +348,66 @@ if created and created.is_file():
           and "rect 太窄" in narrow_error,
           f"{narrow_job.status if narrow_job else 'no job'} {narrow_error}")
 
+print("\n=== 6. 历史中文状态名单选组可填写 ===")
+hist_src = None
+if created and created.is_file():
+    from pypdf import PdfWriter
+    from pypdf.generic import DictionaryObject, NameObject
+
+    hist_writer = PdfWriter()
+    hist_writer.append(PdfReader(str(created)))
+    acro = hist_writer._root_object["/AcroForm"]
+    patched = False
+    for ref in acro["/Fields"].get_object():
+        field = ref.get_object()
+        if str(field.get("/T")) != "性别":
+            continue
+        field.pop(NameObject("/Opt"), None)
+        kids = field.get("/Kids")
+        for kid_ref in (kids.get_object() if kids else []):
+            widget = kid_ref.get_object()
+            normal = widget["/AP"]["/N"].get_object()
+            renamed = {}
+            for key, stream in normal.items():
+                text = str(key)[1:]
+                renamed[NameObject(
+                    "/" + {"0": "男", "1": "女"}.get(text, text)
+                )] = stream
+            widget[NameObject("/AP")][NameObject("/N")] = DictionaryObject(
+                renamed
+            )
+            widget[NameObject("/AS")] = NameObject(
+                "/女" if str(widget.get("/AS")) == "/1" else "/男"
+            )
+        field[NameObject("/V")] = NameObject("/女")
+        patched = True
+    if patched:
+        hist_src = TMP / f"{PREFIX}_历史表单.pdf"
+        with open(hist_src, "wb") as fh:
+            hist_writer.write(fh)
+
+if hist_src is not None:
+    hist_job = run_convert(
+        [hist_src], Format("pdf-forms", "document"),
+        preset={"form": ["性别=男"]},
+    )
+    check("历史表单填写完成",
+          hist_job is not None and hist_job.status == "done",
+          f"{hist_job.status if hist_job else 'no job'} "
+          f"{hist_job.error if hist_job else ''}")
+    if hist_job and hist_job.status == "done":
+        hist_fields = PdfReader(hist_job.output).get_fields() or {}
+        hist_value = str((hist_fields.get("性别") or {}).get("/V"))
+        check("历史中文状态名可命中 /男", hist_value == "/男", hist_value)
+        import pymupdf as _pymupdf
+
+        hist_doc = _pymupdf.open(hist_job.output)
+        states = [w.field_value for w in hist_doc[0].widgets()
+                  if w.field_name == "性别"]
+        hist_doc.close()
+        check("历史单选组只有选中项为开",
+              states.count("男") == 1 and states.count("Off") == 1, str(states))
+
 for p in OUT.glob(f"{PREFIX}*"):
     if p.is_dir():
         shutil.rmtree(p, ignore_errors=True)

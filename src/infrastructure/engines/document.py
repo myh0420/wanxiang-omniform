@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 import uuid
+import warnings
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,6 +36,17 @@ from .manager import find_soffice as _find_soffice
 # 避免多实例同时启动时互相抢配置锁导致"无产物"或卡死
 _SOFFICE_LOCK = threading.Lock()
 _SOFFICE_LOCK_TIMEOUT = 240.0
+
+
+def _load_pdf2docx():
+    """导入 pdf2docx；它内部仍 `import fitz`，会打一条 FutureWarning，这里只压这条。"""
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", category=FutureWarning,
+            message=r".*`fitz` API is deprecated.*",
+        )
+        import pdf2docx
+    return pdf2docx
 
 
 class _Markdown:
@@ -164,7 +176,7 @@ class DocumentEngine:
 
     def available(self) -> bool:
         try:
-            import pdf2docx  # noqa: F401
+            _load_pdf2docx()
             return True
         except ImportError:
             pass
@@ -847,6 +859,33 @@ class DocumentEngine:
             pairs[key] = value
         return pairs
 
+    @staticmethod
+    def _pdf_name_text(key: object) -> str:
+        """把 PDF 名字对象还原成可读文本（处理 #XX 转义与 UTF-8/GBK 编码）。"""
+        raw = str(key or "")
+        if raw.startswith("/"):
+            raw = raw[1:]
+        data = bytearray()
+        index = 0
+        while index < len(raw):
+            char = raw[index]
+            if char == "#" and index + 3 <= len(raw):
+                try:
+                    data.append(int(raw[index + 1:index + 3], 16))
+                except ValueError:
+                    data.extend(char.encode("latin-1", "ignore"))
+                else:
+                    index += 3
+                    continue
+            data.extend(char.encode("utf-8", "ignore"))
+            index += 1
+        for codec in ("utf-8", "gb18030"):
+            try:
+                return data.decode(codec)
+            except UnicodeDecodeError:
+                continue
+        return raw
+
     def _fill_pdf_form(self, job: Job, src: Path, output: Path,
                        raw_form: object, flatten: object = False) -> Result:
         """填写 AcroForm 文本/选择字段；不创建签名，也不做 PDF/A。"""
@@ -879,6 +918,7 @@ class DocumentEngine:
             # 覆盖成 /Off；这里把单选组单独拿出来，更新完文本字段后再统一设为
             # 选中状态。
             radio_updates: dict[str, str] = {}
+            radio_labels: dict[str, str] = {}
             text_values = dict(values)
             for name, value in values.items():
                 field = fields.get(name)
@@ -892,8 +932,11 @@ class DocumentEngine:
                 states = [
                     str(item) for item in (field.get("/_States_") or [])
                 ]
+                radio_labels[name] = value
                 if options and value in options and value not in states:
-                    value = str(options.index(value))
+                    index_state = str(options.index(value))
+                    if index_state in states:
+                        value = index_state
                 radio_updates[name] = value
                 text_values.pop(name, None)
             writer = PdfWriter()
@@ -918,17 +961,42 @@ class DocumentEngine:
                             break
                     if target is None:
                         continue
-                    state_name = NameObject("/" + state)
-                    target[NameObject("/V")] = state_name
                     kids = target.get("/Kids")
-                    for ref in (kids.get_object() if kids else []):
+                    kid_refs = list(kids.get_object()) if kids else []
+                    # 历史 PDF（Word / Acrobat 另存）常把状态名直接写成中文，
+                    # 并转义成 /#E7#94#B7 这种形式；先还原成文本再比对，
+                    # 才能让用户填的「男/女」命中真实状态，而不是一律 /Off。
+                    states: dict[str, str] = {}
+                    for ref in kid_refs:
                         widget = ref.get_object()
                         appearance = widget.get("/AP")
                         normal = (appearance.get_object().get("/N")
                                   if appearance else None)
-                        normal = normal.get_object() if normal else {}
+                        for key in (normal.get_object() if normal else {}):
+                            if str(key) == "/Off":
+                                continue
+                            states.setdefault(
+                                self._pdf_name_text(key), str(key)
+                            )
+                    label = radio_labels.get(name, state)
+                    if label in states:
+                        state = label
+                    elif state not in states and str(state) not in states:
+                        state = next(iter(states), state)
+                    state_name = NameObject("/" + state)
+                    target[NameObject("/V")] = state_name
+                    for ref in kid_refs:
+                        widget = ref.get_object()
+                        appearance = widget.get("/AP")
+                        normal = (appearance.get_object().get("/N")
+                                  if appearance else None)
+                        texts = {
+                            self._pdf_name_text(key)
+                            for key in (normal.get_object() if normal else {})
+                        }
                         widget[NameObject("/AS")] = (
-                            state_name if state_name in normal
+                            state_name
+                            if state in texts or str(state_name)[1:] in texts
                             else NameObject("/Off")
                         )
             with open(output, "wb") as fh:
@@ -2657,7 +2725,7 @@ section.epub-chapter + section.epub-chapter {
 
     def _pdf_to_docx(self, src: Path, output: Path) -> Result:
         try:
-            from pdf2docx import Converter as Pdf2Docx
+            Pdf2Docx = _load_pdf2docx().Converter
         except ImportError:
             return Result.failure(
                 "缺少 PDF→Word 支持库 pdf2docx，请先运行 安装依赖.bat / install.sh 安装依赖。"

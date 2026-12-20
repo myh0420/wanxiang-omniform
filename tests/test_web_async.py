@@ -1799,6 +1799,50 @@ if pdf_blobs:
           and "no conversion path was found" in route_view.get("error", ""),
           str(route_view or route_data)[:220])
 
+print("\n=== 26. Web 新建 PDF 表单 ===")
+if pdf_blobs:
+    web_spec = {
+        "page": 1,
+        "fields": [
+            {"name": "姓名", "type": "text", "rect": [72, 120, 200, 24],
+             "label": "姓名", "value": "张三", "font_size": 12},
+            {"name": "性别", "type": "radio", "rect": [72, 200, 240, 20],
+             "options": ["男", "女"], "value": "女"},
+        ],
+    }
+    code, data, _ = post_convert(
+        f"{PREFIX}_表单底稿.pdf", pdf_blobs[0], "pdf-form-create",
+        extra_fields={"form_spec": json.dumps(web_spec, ensure_ascii=False)},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 新建表单完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    form_name = (view or {}).get("output")
+    check("Web 新建表单产物命名带 -新建表单",
+          bool(form_name) and form_name.endswith("-新建表单.pdf"), str(form_name))
+    if form_name:
+        from urllib.parse import quote
+
+        dl_code, dl_body = get_raw(
+            f"/api/download?name={quote(form_name)}"
+        )
+        check("Web 新建表单产物可下载且含 AcroForm",
+              dl_code == 200 and b"/AcroForm" in dl_body,
+              f"{dl_code} / {len(dl_body)}B")
+    narrow_spec = {"page": 1, "fields": [
+        {"name": "性别", "type": "radio", "rect": [72, 200, 16, 16],
+         "options": ["男", "女"]}]}
+    code, data, _ = post_convert(
+        f"{PREFIX}_表单过窄.pdf", pdf_blobs[0], "pdf-form-create",
+        extra_fields={"form_spec": json.dumps(narrow_spec, ensure_ascii=False)},
+    )
+    narrow_view = (wait_job(data.get("job_id"))
+                   if data.get("job_id") else None)
+    check("Web 表单规格过窄返回可读原因",
+          bool(narrow_view) and narrow_view.get("status") == "failed"
+          and "rect 太窄" in narrow_view.get("error", ""),
+          str(narrow_view or data)[:220])
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理
