@@ -109,6 +109,9 @@ _PSEUDO_CATEGORY = {
     "pdf-rasterize": "document",
     "pdf-longimage": "document",
     "pdf-margin": "document",
+    "pdf-to-tiff": "document",
+    "pdf-thumbnails": "document",
+    "pdf-crop-marks": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -655,13 +658,15 @@ def cmd_convert(args) -> None:
         preset["compare_threshold"] = args.compare_threshold
     for key in ("font_format", "attach_files", "attach_desc", "bates_prefix",
                 "bates_suffix", "bates_at", "outline_format",
-                "raster_color"):
+                "raster_color", "tiff_color", "tiff_compress"):
         value = getattr(args, key, None)
         if value:
             preset[key] = value
     for key in ("bates_start", "bates_digits", "bates_size",
                 "raster_dpi", "long_dpi", "long_gap", "long_max_height",
-                "margin_size", "margin_gutter"):
+                "margin_size", "margin_gutter", "tiff_dpi", "thumb_cols",
+                "thumb_width", "thumb_gap", "marks_bleed", "marks_length",
+                "marks_offset"):
         value = getattr(args, key, None)
         if value is not None:
             preset[key] = value
@@ -1318,6 +1323,43 @@ def main() -> None:
     p_conv.add_argument(
         "--margin-gutter", type=float, default=None,
         help="pdf-margin 目标：左侧额外装订边毫米 0-50，默认 0",
+    )
+    p_conv.add_argument(
+        "--tiff-dpi", type=int, default=None,
+        help="pdf-to-tiff 目标：渲染精度 150-600，默认 300",
+    )
+    p_conv.add_argument(
+        "--tiff-color", default=None,
+        help="pdf-to-tiff 目标：色彩模式 rgb / gray / bw，默认 rgb",
+    )
+    p_conv.add_argument(
+        "--tiff-compress", default=None,
+        help="pdf-to-tiff 目标：压缩 lzw / group4 / none；"
+             "bw 默认 group4，其余默认 lzw",
+    )
+    p_conv.add_argument(
+        "--thumb-cols", type=int, default=None,
+        help="pdf-thumbnails 目标：每行列数 1-8，默认 4",
+    )
+    p_conv.add_argument(
+        "--thumb-width", type=int, default=None,
+        help="pdf-thumbnails 目标：单页缩略图宽度 80-600 像素，默认 220",
+    )
+    p_conv.add_argument(
+        "--thumb-gap", type=int, default=None,
+        help="pdf-thumbnails 目标：缩略图间距 4-40 像素，默认 12",
+    )
+    p_conv.add_argument(
+        "--marks-bleed", type=float, default=None,
+        help="pdf-crop-marks 目标：出血毫米 0-20，默认 3",
+    )
+    p_conv.add_argument(
+        "--marks-length", type=float, default=None,
+        help="pdf-crop-marks 目标：标记长度毫米 0-20，默认 5",
+    )
+    p_conv.add_argument(
+        "--marks-offset", type=float, default=None,
+        help="pdf-crop-marks 目标：标记与成品线的距离毫米 0-20，默认 3",
     )
     p_conv.add_argument(
         "--font-format", default=None,

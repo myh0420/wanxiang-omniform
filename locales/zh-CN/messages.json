@@ -158,5 +158,8 @@
   "name.bookmark_copy": "书签移植",
   "name.raster": "纯图",
   "name.long": "长图",
-  "name.margin": "加边"
+  "name.margin": "加边",
+  "name.tiff": "多页",
+  "name.thumbs": "缩略图",
+  "name.crop_marks": "裁切标记"
 }

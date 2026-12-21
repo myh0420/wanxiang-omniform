@@ -81,6 +81,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-rasterize", DOCUMENT), # 纯图 PDF（摆脱字体依赖）
                     Format("pdf-longimage", DOCUMENT), # 多页拼长图
                     Format("pdf-margin", DOCUMENT), # 四周加白边 / 装订边
+                    Format("pdf-to-tiff", DOCUMENT), # 多页 TIFF（印厂/档案）
+                    Format("pdf-thumbnails", DOCUMENT), # 缩略图总览
+                    Format("pdf-crop-marks", DOCUMENT), # 出血与裁切标记
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -284,6 +287,15 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-margin":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("margin", "加边"))
+        elif target_ext == "pdf-to-tiff":
+            output = self.storage.plan_output(
+                job.primary_source, "tiff", name=name("tiff", "多页"))
+        elif target_ext == "pdf-thumbnails":
+            output = self.storage.plan_output(
+                job.primary_source, "png", name=name("thumbs", "缩略图"))
+        elif target_ext == "pdf-crop-marks":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("crop_marks", "裁切标记"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

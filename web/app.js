@@ -218,7 +218,7 @@ function selectTarget(target) {
   $('subtitleRow').hidden = !canBurn;
   if (!canBurn) $('subtitleFile').value = '';
   const pageTargets = ['pdf-range', 'pdf-delete', 'pdf-reorder', 'pdf-stamp',
-    'pdf-pagenum'];
+    'pdf-pagenum', 'pdf-to-tiff'];
   $('pageRangeRow').hidden = !pageTargets.includes(target);
   if (!pageTargets.includes(target)) {
     $('pageRange').value = '';
@@ -410,6 +410,30 @@ function selectTarget(target) {
   $('longRow').hidden = !wantLong;
   $('longMoreRow').hidden = !wantLong;
   $('marginRow').hidden = target !== 'pdf-margin';
+  const wantTiff = target === 'pdf-to-tiff';
+  $('tiffRow').hidden = !wantTiff;
+  $('tiffMoreRow').hidden = !wantTiff;
+  const wantThumbs = target === 'pdf-thumbnails';
+  $('thumbRow').hidden = !wantThumbs;
+  $('thumbMoreRow').hidden = !wantThumbs;
+  const wantMarks = target === 'pdf-crop-marks';
+  $('marksRow').hidden = !wantMarks;
+  $('marksMoreRow').hidden = !wantMarks;
+  if (!wantTiff) {
+    $('tiffDpi').value = '';
+    $('tiffColor').value = 'rgb';
+    $('tiffCompress').value = '';
+  }
+  if (!wantThumbs) {
+    $('thumbCols').value = '';
+    $('thumbWidth').value = '';
+    $('thumbGap').value = '';
+  }
+  if (!wantMarks) {
+    $('marksBleed').value = '';
+    $('marksLength').value = '';
+    $('marksOffset').value = '';
+  }
   if (!wantRaster) {
     $('rasterDpi').value = '';
     $('rasterColor').value = 'rgb';
@@ -517,6 +541,12 @@ function renderTargets() {
   $('longRow').hidden = true;
   $('longMoreRow').hidden = true;
   $('marginRow').hidden = true;
+  $('tiffRow').hidden = true;
+  $('tiffMoreRow').hidden = true;
+  $('thumbRow').hidden = true;
+  $('thumbMoreRow').hidden = true;
+  $('marksRow').hidden = true;
+  $('marksMoreRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -685,6 +715,15 @@ function capturePayload(entries, target) {
         && $('longMaxHeight').value.trim(),
       marginSize: $('marginSize') && $('marginSize').value.trim(),
       marginGutter: $('marginGutter') && $('marginGutter').value.trim(),
+      tiffDpi: $('tiffDpi') && $('tiffDpi').value.trim(),
+      tiffColor: $('tiffColor') && $('tiffColor').value,
+      tiffCompress: $('tiffCompress') && $('tiffCompress').value,
+      thumbCols: $('thumbCols') && $('thumbCols').value.trim(),
+      thumbWidth: $('thumbWidth') && $('thumbWidth').value.trim(),
+      thumbGap: $('thumbGap') && $('thumbGap').value.trim(),
+      marksBleed: $('marksBleed') && $('marksBleed').value.trim(),
+      marksLength: $('marksLength') && $('marksLength').value.trim(),
+      marksOffset: $('marksOffset') && $('marksOffset').value.trim(),
       tileText: $('tileText') && $('tileText').value.trim(),
       tileAngle: $('tileAngle') && $('tileAngle').value.trim(),
       tileSize: $('tileSize') && $('tileSize').value.trim(),
@@ -815,6 +854,29 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.longMaxHeight) form.append('long_max_height', payload.fields.longMaxHeight);
     if (payload.fields.marginSize) form.append('margin_size', payload.fields.marginSize);
     if (payload.fields.marginGutter) form.append('margin_gutter', payload.fields.marginGutter);
+    if (payload.fields.tiffDpi) form.append('tiff_dpi', payload.fields.tiffDpi);
+    if (payload.fields.tiffColor && payload.fields.tiffColor !== 'rgb') {
+      form.append('tiff_color', payload.fields.tiffColor);
+    }
+    if (payload.fields.tiffCompress) {
+      form.append('tiff_compress', payload.fields.tiffCompress);
+    }
+    if (payload.fields.thumbCols) {
+      form.append('thumb_cols', payload.fields.thumbCols);
+    }
+    if (payload.fields.thumbWidth) {
+      form.append('thumb_width', payload.fields.thumbWidth);
+    }
+    if (payload.fields.thumbGap) form.append('thumb_gap', payload.fields.thumbGap);
+    if (payload.fields.marksBleed) {
+      form.append('marks_bleed', payload.fields.marksBleed);
+    }
+    if (payload.fields.marksLength) {
+      form.append('marks_length', payload.fields.marksLength);
+    }
+    if (payload.fields.marksOffset) {
+      form.append('marks_offset', payload.fields.marksOffset);
+    }
     if (payload.fields.findText) form.append('find_text', payload.fields.findText);
     if (payload.fields.findContext) form.append('find_context', payload.fields.findContext);
     if (payload.fields.findFormat) form.append('find_format', payload.fields.findFormat);

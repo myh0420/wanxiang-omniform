@@ -423,6 +423,19 @@ class DocumentEngine:
                 return self._add_page_margin(
                     job, Path(src), Path(output), preset.get("margin_size"),
                     preset.get("margin_gutter"))
+            if target_ext == "pdf-to-tiff":
+                return self._to_tiff(
+                    job, Path(src), Path(output), preset.get("tiff_dpi"),
+                    preset.get("tiff_color"), preset.get("tiff_compress"),
+                    preset.get("pages"))
+            if target_ext == "pdf-thumbnails":
+                return self._contact_sheet(
+                    job, Path(src), Path(output), preset.get("thumb_cols"),
+                    preset.get("thumb_width"), preset.get("thumb_gap"))
+            if target_ext == "pdf-crop-marks":
+                return self._crop_marks(
+                    job, Path(src), Path(output), preset.get("marks_bleed"),
+                    preset.get("marks_length"), preset.get("marks_offset"))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -4668,6 +4681,297 @@ class DocumentEngine:
                 kind, crop = doc.xref_get_key(xref, "CropBox")
                 if kind == "array" and crop:
                     doc.xref_set_key(xref, "CropBox", expand(crop))
+                job.progress = (index + 1) / total
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _to_tiff(self, job: Job, src: Path, output: Path,
+                 dpi, color, compress, pages_spec) -> Result:
+        """把每页渲染成多页 TIFF：印厂、传真、档案系统常用的交付格式。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "多页 TIFF 需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+        try:
+            from PIL import Image
+        except ImportError:
+            return Result.failure(
+                "多页 TIFF 需要 Pillow，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            render_dpi = int(str(dpi if dpi not in (None, "") else "300"))
+        except ValueError:
+            return Result.failure(f"渲染精度必须是整数，当前：{dpi}")
+        if render_dpi < 150 or render_dpi > 600:
+            return Result.failure("渲染精度需在 150-600 DPI 之间。")
+        mode = str(color if color not in (None, "") else "rgb").strip().lower()
+        if mode not in ("rgb", "gray", "bw"):
+            return Result.failure(f"色彩模式只能是 rgb / gray / bw，当前：{color}")
+        pack = str(compress if compress not in (None, "") else "").strip().lower()
+        if pack not in ("", "lzw", "group4", "none"):
+            return Result.failure(
+                f"压缩方式只能是 lzw / group4 / none，当前：{compress}")
+        if pack == "group4" and mode != "bw":
+            return Result.failure("group4 只适用于 bw（黑白二值），请改色彩模式。")
+        if not pack:
+            pack = "group4" if mode == "bw" else "lzw"
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再转 TIFF。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可渲染的页面。")
+            if pages_spec:
+                picked, error = self._parse_pages(pages_spec, total)
+                if error:
+                    return Result.failure(error)
+            else:
+                picked = list(range(1, total + 1))
+
+            # 多页 TIFF 必须一次写盘，先把内存占用算清楚再决定做不做
+            probe = doc.load_page(picked[0] - 1).get_pixmap(
+                dpi=render_dpi, colorspace=fitz.csRGB, alpha=False)
+            pixels = probe.width * probe.height
+            probe = None
+            channel = 1 if mode in ("gray", "bw") else 3
+            estimate = pixels * channel * len(picked)
+            if estimate > 900 * 1024 * 1024:
+                return Result.failure(
+                    f"预计占用约 {estimate // (1024 * 1024)} MB 内存，"
+                    "超出安全上限。请降低精度，或用 --pages 分几批导出。")
+
+            space = fitz.csGRAY if mode in ("gray", "bw") else fitz.csRGB
+            pil_mode = "L" if mode in ("gray", "bw") else "RGB"
+            frames = []
+            for order, number in enumerate(picked):
+                pix = doc.load_page(number - 1).get_pixmap(
+                    dpi=render_dpi, colorspace=space, alpha=False)
+                image = Image.frombytes(pil_mode, (pix.width, pix.height),
+                                        pix.samples)
+                if mode == "bw":
+                    # 先按灰度做阈值再转二值，比直接抖动更能保住细笔画
+                    image = image.point(lambda v: 255 if v > 160 else 0)
+                    image = image.convert("1")
+                frames.append(image)
+                job.progress = (order + 1) / len(picked) * 0.9
+            if not frames:
+                return Result.failure("没有可导出的页面。")
+
+            save_kwargs = {"save_all": True, "append_images": frames[1:],
+                           "dpi": (render_dpi, render_dpi)}
+            if pack == "none":
+                save_kwargs["compression"] = "raw"
+            elif pack == "group4":
+                save_kwargs["compression"] = "group4"
+            else:
+                save_kwargs["compression"] = "tiff_lzw"
+            frames[0].save(str(output), "TIFF", **save_kwargs)
+            job.progress = 1.0
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _contact_sheet(self, job: Job, src: Path, output: Path,
+                       cols, width, gap) -> Result:
+        """把每页缩略图拼成一张总览图，用来给客户过目或做纸质索引。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "缩略图总览需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            return Result.failure(
+                "缩略图总览需要 Pillow，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            columns = int(str(cols if cols not in (None, "") else "4"))
+        except ValueError:
+            return Result.failure(f"每行列数必须是整数，当前：{cols}")
+        if columns < 1 or columns > 8:
+            return Result.failure("每行列数需在 1-8 之间。")
+        try:
+            thumb_width = int(str(width if width not in (None, "") else "220"))
+        except ValueError:
+            return Result.failure(f"缩略图宽度必须是整数，当前：{width}")
+        if thumb_width < 80 or thumb_width > 600:
+            return Result.failure("缩略图宽度需在 80-600 像素之间。")
+        try:
+            spacing = int(str(gap if gap not in (None, "") else "12"))
+        except ValueError:
+            return Result.failure(f"间距必须是整数，当前：{gap}")
+        if spacing < 4 or spacing > 40:
+            return Result.failure("间距需在 4-40 像素之间。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再生成缩略图。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可渲染的页面。")
+
+            thumbs = []
+            tallest = 0
+            for index in range(total):
+                page = doc.load_page(index)
+                ratio = thumb_width / max(1.0, page.rect.width)
+                thumb_height = max(1, int(round(page.rect.height * ratio)))
+                pix = page.get_pixmap(matrix=fitz.Matrix(ratio, ratio),
+                                      colorspace=fitz.csRGB, alpha=False)
+                image = Image.frombytes("RGB", (pix.width, pix.height),
+                                        pix.samples)
+                if image.size != (thumb_width, thumb_height):
+                    image = image.resize((thumb_width, thumb_height),
+                                         Image.LANCZOS)
+                thumbs.append(image)
+                tallest = max(tallest, thumb_height)
+                job.progress = (index + 1) / total * 0.85
+            if not thumbs:
+                return Result.failure("没有可渲染的页面。")
+
+            rows = (len(thumbs) + columns - 1) // columns
+            canvas_width = columns * thumb_width + (columns + 1) * spacing
+            canvas_height = rows * tallest + (rows + 1) * spacing
+            if (canvas_height > 30000
+                    or canvas_width * canvas_height > 250_000_000):
+                return Result.failure(
+                    f"总览图 {canvas_width}x{canvas_height} 过大，"
+                    "请调小缩略图宽度或分页处理。")
+            canvas = Image.new("RGB", (canvas_width, canvas_height),
+                               (255, 255, 255))
+            draw = ImageDraw.Draw(canvas)
+            for index, image in enumerate(thumbs):
+                row, column = divmod(index, columns)
+                left = spacing + column * (thumb_width + spacing)
+                top = spacing + row * (tallest + spacing)
+                canvas.paste(image, (left, top))     # 顶端对齐，短页下方留白
+                draw.rectangle([left - 1, top - 1,
+                                left + thumb_width, top + image.height],
+                               outline=(205, 210, 216))
+                draw.text((left + 4, top + 2), str(index + 1),
+                          fill=(120, 126, 136))
+            canvas.save(str(output), "PNG")
+            canvas.close()
+            job.progress = 1.0
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _crop_marks(self, job: Job, src: Path, output: Path,
+                    bleed, length, offset) -> Result:
+        """加出血与裁切标记：告诉印厂从哪里下刀。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "裁切标记需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        def millimetres(value, label: str, limit: float) -> tuple[float, str]:
+            try:
+                number = float(str(value if value not in (None, "") else "0"))
+            except ValueError:
+                return -1.0, f"{label}必须是数字（毫米），当前：{value}"
+            if number < 0 or number > limit:
+                return -1.0, f"{label}需在 0-{limit:g} 毫米之间。"
+            return number, ""
+
+        bleed_mm, error = millimetres(
+            bleed if bleed not in (None, "") else "3", "出血", 20)
+        if error:
+            return Result.failure(error)
+        length_mm, error = millimetres(
+            length if length not in (None, "") else "5", "标记长度", 20)
+        if error:
+            return Result.failure(error)
+        offset_mm, error = millimetres(
+            offset if offset not in (None, "") else "3", "标记与成品的距离", 20)
+        if error:
+            return Result.failure(error)
+        if length_mm <= 0:
+            return Result.failure("标记长度必须大于 0，否则画不出裁切线。")
+
+        unit = 25.4 / 72.0                    # 1pt = 25.4/72 mm
+        bleed_pt = bleed_mm / unit
+        length_pt = length_mm / unit
+        offset_pt = offset_mm / unit
+        outer = bleed_pt + offset_pt + length_pt   # 四边各外扩多少
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再加裁切标记。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+
+            def expand(raw: str) -> str:
+                try:
+                    x0, y0, x1, y1 = [float(v) for v in raw.strip("[] ").split()]
+                except ValueError:
+                    return raw
+                return (f"[{x0 - outer:.4f} {y0 - outer:.4f} "
+                        f"{x1 + outer:.4f} {y1 + outer:.4f}]")
+
+            for index in range(total):
+                page = doc.load_page(index)
+                if page.rect.width <= 1 or page.rect.height <= 1:
+                    continue
+                xref = page.xref
+                kind, media = doc.xref_get_key(xref, "MediaBox")
+                if kind != "array" or not media:
+                    continue
+                # 先把纸面撑开，再按撑开后的视觉坐标画标记
+                doc.xref_set_key(xref, "MediaBox", expand(media))
+                kind, crop = doc.xref_get_key(xref, "CropBox")
+                if kind == "array" and crop:
+                    doc.xref_set_key(xref, "CropBox", expand(crop))
+
+                rect = page.rect                 # 已含旋转，取视觉坐标
+                trim_x0 = rect.x0 + outer
+                trim_y0 = rect.y0 + outer
+                trim_x1 = rect.x1 - outer
+                trim_y1 = rect.y1 - outer
+                if trim_x1 - trim_x0 < 10 or trim_y1 - trim_y0 < 10:
+                    continue
+                # 标记从成品线外侧留 offset 处起笔，长度由 length 决定
+                up_marks = (trim_y0 - offset_pt, trim_y1 + offset_pt)
+                side_marks = (trim_x0 - offset_pt, trim_x1 + offset_pt)
+                line_style = {"color": (0, 0, 0), "width": 0.4}
+                for start_x in side_marks:
+                    for start_y, direction in ((up_marks[0], -1),
+                                               (up_marks[1], 1)):
+                        page.draw_line((start_x, start_y),
+                                       (start_x,
+                                        start_y + direction * length_pt),
+                                       **line_style)
+                for start_y in up_marks:
+                    for start_x, direction in ((trim_x0 - offset_pt, -1),
+                                               (trim_x1 + offset_pt, 1)):
+                        page.draw_line((start_x, start_y),
+                                       (start_x + direction * length_pt,
+                                        start_y),
+                                       **line_style)
                 job.progress = (index + 1) / total
             doc.save(str(output), garbage=3, deflate=True)
         finally:

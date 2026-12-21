@@ -3199,6 +3199,81 @@ if pdf_blobs:
           and "72-600" in (view.get("error") or ""),
           str((view or {}).get("error")))
 
+print("\n=== 40. Web 多页 TIFF / 缩略图总览 / 裁切标记 ===")
+if pdf_blobs:
+    code, tdata = get_json("/api/targets?ext=pdf&count=1")
+    names40 = list(tdata.get("targets") or [])
+    check("Web 目标含三个印厂交付工具",
+          code == 200 and all(ext in names40 for ext in (
+              "pdf-to-tiff", "pdf-thumbnails", "pdf-crop-marks")),
+          str(names40[-4:]))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_多页.pdf", pdf_blobs[0], "pdf-to-tiff",
+        extra_fields={"tiff_dpi": "150", "tiff_color": "gray"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 多页 TIFF 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    tiff_name = (view or {}).get("output") or ""
+    check("Web TIFF 产物命名",
+          tiff_name.endswith("-多页.tiff"), tiff_name)
+    if tiff_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(tiff_name)}")
+        check("Web TIFF 可下载且是 TIFF",
+              dl_code == 200 and dl_body[:4] in (b"II*\x00", b"MM\x00*"),
+              f"{dl_code} {dl_body[:4]!r}")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_缩略.pdf", pdf_blobs[0], "pdf-thumbnails",
+        extra_fields={"thumb_cols": "2", "thumb_width": "160",
+                      "thumb_gap": "10"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 缩略图总览完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    thumb_name = (view or {}).get("output") or ""
+    check("Web 缩略图产物命名",
+          thumb_name.endswith("-缩略图.png"), thumb_name)
+    if thumb_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(thumb_name)}")
+        check("Web 缩略图可下载且是 PNG",
+              dl_code == 200 and dl_body[:8] == b"\x89PNG\r\n\x1a\n",
+              f"{dl_code} {dl_body[:8]!r}")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_裁切.pdf", pdf_blobs[0], "pdf-crop-marks",
+        extra_fields={"marks_bleed": "3", "marks_length": "5",
+                      "marks_offset": "3"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 裁切标记完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    marks_name = (view or {}).get("output") or ""
+    check("Web 裁切标记产物命名",
+          marks_name.endswith("-裁切标记.pdf"), marks_name)
+    if marks_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(marks_name)}")
+        tmp40 = TMP / f"{PREFIX}_dl_marks.pdf"
+        if dl_code == 200:
+            tmp40.write_bytes(dl_body)
+        import pymupdf as _fitz14
+
+        doc40 = _fitz14.open(tmp40) if tmp40.is_file() else None
+        grown40 = doc40[0].rect.width if doc40 else 0
+        lines40 = len(doc40[0].get_drawings()) if doc40 else 0
+        if doc40:
+            doc40.close()
+        check("Web 裁切标记把纸面撑开", grown40 > 520, f"{grown40:.1f}")
+        check("Web 裁切标记画在页面上", lines40 >= 8, str(lines40))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_压缩越界.pdf", pdf_blobs[0], "pdf-to-tiff",
+        extra_fields={"tiff_dpi": "150", "tiff_color": "rgb",
+                      "tiff_compress": "group4"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web rgb 配 group4 给出可读失败",
+          bool(view) and view.get("status") == "failed"
+          and "group4" in (view.get("error") or ""),
+          str((view or {}).get("error")))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

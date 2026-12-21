@@ -158,5 +158,8 @@
   "name.bookmark_copy": "إشارات منسوخة",
   "name.raster": "صور فقط",
   "name.long": "صورة طويلة",
-  "name.margin": "بهوامش"
+  "name.margin": "بهوامش",
+  "name.tiff": "متعدد",
+  "name.thumbs": "مصغرات",
+  "name.crop_marks": "علامات-القص"
 }

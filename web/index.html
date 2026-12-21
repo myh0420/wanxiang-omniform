@@ -415,6 +415,54 @@
               <span class="hint" data-i18n="hint.margin">页面变大、内容不缩放，装订边只加在左侧</span>
             </div>
 
+            <div class="quality-row" id="tiffRow" hidden>
+              <label data-i18n="label.rasterDpi">渲染精度(DPI)</label>
+              <input type="number" id="tiffDpi" class="text-input" min="150" max="600" step="1" data-i18n-placeholder="placeholder.tiffDpi" placeholder="默认 300" autocomplete="off">
+              <label data-i18n="label.rasterColor">色彩</label>
+              <select id="tiffColor" class="text-input">
+                <option value="rgb" data-i18n="option.raster.rgb">彩色</option>
+                <option value="gray" data-i18n="option.raster.gray">灰度</option>
+                <option value="bw" data-i18n="option.raster.bw">黑白二值</option>
+              </select>
+            </div>
+
+            <div class="quality-row" id="tiffMoreRow" hidden>
+              <label data-i18n="label.tiffCompress">压缩方式</label>
+              <select id="tiffCompress" class="text-input">
+                <option value="" data-i18n="option.tiff.auto">自动</option>
+                <option value="lzw" data-i18n="option.tiff.lzw">LZW</option>
+                <option value="group4" data-i18n="option.tiff.group4">Group 4（二值）</option>
+                <option value="none" data-i18n="option.tiff.none">不压缩</option>
+              </select>
+              <span class="hint" data-i18n="hint.tiff">多页 TIFF 一次写盘，页数太多会提示改用页码分批</span>
+            </div>
+
+            <div class="quality-row" id="thumbRow" hidden>
+              <label data-i18n="label.thumbCols">每行列数</label>
+              <input type="number" id="thumbCols" class="text-input" min="1" max="8" step="1" data-i18n-placeholder="placeholder.thumbCols" placeholder="默认 4" autocomplete="off">
+              <label data-i18n="label.thumbWidth">单页宽度(px)</label>
+              <input type="number" id="thumbWidth" class="text-input" min="80" max="600" step="10" data-i18n-placeholder="placeholder.thumbWidth" placeholder="默认 220" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="thumbMoreRow" hidden>
+              <label data-i18n="label.thumbGap">间距(px)</label>
+              <input type="number" id="thumbGap" class="text-input" min="4" max="40" step="2" data-i18n-placeholder="placeholder.thumbGap" placeholder="默认 12" autocomplete="off">
+              <span class="hint" data-i18n="hint.thumb">缩略图顶端对齐，右下角补齐留白，页码标在左上角</span>
+            </div>
+
+            <div class="quality-row" id="marksRow" hidden>
+              <label data-i18n="label.marksBleed">出血(mm)</label>
+              <input type="number" id="marksBleed" class="text-input" min="0" max="20" step="0.5" data-i18n-placeholder="placeholder.marksBleed" placeholder="默认 3" autocomplete="off">
+              <label data-i18n="label.marksLength">标记长度(mm)</label>
+              <input type="number" id="marksLength" class="text-input" min="0" max="20" step="0.5" data-i18n-placeholder="placeholder.marksLength" placeholder="默认 5" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="marksMoreRow" hidden>
+              <label data-i18n="label.marksOffset">与成品线距离(mm)</label>
+              <input type="number" id="marksOffset" class="text-input" min="0" max="20" step="0.5" data-i18n-placeholder="placeholder.marksOffset" placeholder="默认 3" autocomplete="off">
+              <span class="hint" data-i18n="hint.marks">页面四边各外扩「出血+距离+长度」，四角各画两条裁切线</span>
+            </div>
+
             <div class="quality-row" id="tileRow" hidden>
               <label data-i18n="label.tileText">平铺文字</label>
               <input type="text" id="tileText" class="text-input" data-i18n-placeholder="placeholder.tileText" placeholder="如 内部资料" autocomplete="off">

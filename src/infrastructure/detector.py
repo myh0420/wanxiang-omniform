@@ -169,6 +169,9 @@ class HeaderDetector:
     "pdf-rasterize": Format("pdf-rasterize", "document"), # 伪目标：纯图 PDF
     "pdf-longimage": Format("pdf-longimage", "document"), # 伪目标：多页拼长图
     "pdf-margin": Format("pdf-margin", "document"), # 伪目标：四周加白边
+    "pdf-to-tiff": Format("pdf-to-tiff", "document"), # 伪目标：多页 TIFF
+    "pdf-thumbnails": Format("pdf-thumbnails", "document"), # 伪目标：缩略图总览
+    "pdf-crop-marks": Format("pdf-crop-marks", "document"), # 伪目标：裁切标记
         "pdf-bookmark-copy": Format("pdf-bookmark-copy", "document"), # 伪目标：书签移植
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),

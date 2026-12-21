@@ -158,5 +158,8 @@
   "name.bookmark_copy": "bookmarks-copied",
   "name.raster": "image-only",
   "name.long": "long-image",
-  "name.margin": "margined"
+  "name.margin": "margined",
+  "name.tiff": "multi-page",
+  "name.thumbs": "thumbnails",
+  "name.crop_marks": "crop-marks"
 }
