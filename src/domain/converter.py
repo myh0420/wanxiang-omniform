@@ -56,10 +56,12 @@ class BaseConverter:
         # 3.5 目标体积只对图片域有意义：其它域收到这个参数必须明说，
         #     否则用户会以为「压到 200KB」生效了，实际是静默忽略
         target_kb = (job.preset or {}).get("target_kb")
-        if target_kb not in (None, "") and job.target_format.category != "image":
+        size_ok = (job.target_format.category == "image"
+                   or job.target_format.ext == "pdf-shrink")
+        if target_kb not in (None, "") and not size_ok:
             return Result.failure(
-                "目标体积只对图片目标有效（jpg / webp / png / avif / heic / jxl）；"
-                "PDF 请用「PDF 瘦身」按 DPI 压缩。",
+                "目标体积只对图片目标（jpg / webp / png / avif / heic / jxl）"
+                "和「PDF 瘦身」有效；其它 PDF 目标请改用「PDF 瘦身」。",
                 code="job.target_size_unsupported",
             )
 

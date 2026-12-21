@@ -43,6 +43,8 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-info", DOCUMENT),    # 结构概览 JSON
                     Format("pdf-metadata", DOCUMENT), # 写入元数据
                     Format("pdf-stamp", DOCUMENT),   # 签名图片/文字盖章
+                    Format("pdf-ocr", DOCUMENT),     # 扫描页叠不可见文字层
+                    Format("pdf-ocr-text", DOCUMENT),  # 扫描页 OCR 出文本
                     Format("pdf-pagenum", DOCUMENT), # 加页码
                     Format("pdf-toc", DOCUMENT),     # 写入书签目录
                     Format("pdf-encrypt", DOCUMENT), # AES-256 加密与权限
@@ -135,6 +137,12 @@ class DocumentConverter(BaseConverter):
                 job.primary_source,
                 suffix=output_suffix(job.language, *suffix_key),
             )
+        elif target_ext == "pdf-ocr":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("ocr", "OCR"))
+        elif target_ext == "pdf-ocr-text":
+            output = self.storage.plan_output(
+                job.primary_source, "txt", name=name("ocr", "OCR"))
         elif target_ext == "pdf-merge":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("merge", "合并"))

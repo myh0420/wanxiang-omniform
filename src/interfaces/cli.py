@@ -54,6 +54,10 @@ from infrastructure.pseudo_locale import write_pseudo_locale  # noqa: E402
 from paths import BASE_ROOT, EXTERNAL_LOCALES_DIR, LOCALES_DIR  # noqa: E402
 
 _PSEUDO_CATEGORY = {
+    "image-grid": "image",
+    "image-ocr": "image",
+    "pdf-ocr": "document",
+    "pdf-ocr-text": "document",
     "pdf-merge": "document",
     "pdf-insert": "document",
     "pdf-pages": "document",
@@ -690,7 +694,9 @@ def cmd_convert(args) -> None:
                 "marks_offset", "signature_size", "bleed_size", "fold_cols",
                 "fold_rows", "fold_length", "reg_offset", "reg_length",
                 "pc_dpi", "pc_bleed", "tile_overlap", "guide_overlap",
-                "guide_width", "mirror_size", "mirror_dpi", "target_kb"):
+                "guide_width", "mirror_size", "mirror_dpi", "target_kb",
+                "grid_cols", "grid_cell", "grid_gap",
+                "ocr_dpi", "ocr_min_chars"):
         value = getattr(args, key, None)
         if value is not None:
             preset[key] = value
@@ -700,6 +706,16 @@ def cmd_convert(args) -> None:
         preset["media_no_audio"] = True
     if getattr(args, "flatten", False):
         preset["flatten"] = True
+    if getattr(args, "grid_label", False):
+        preset["grid_label"] = True
+    if getattr(args, "grid_bg", None):
+        preset["grid_bg"] = args.grid_bg
+    if getattr(args, "grid_fit", None):
+        preset["grid_fit"] = args.grid_fit
+    if getattr(args, "ocr_lang", None):
+        preset["ocr_lang"] = args.ocr_lang
+    if getattr(args, "ocr_pages", None):
+        preset["ocr_pages"] = args.ocr_pages
     if getattr(args, "sheet", None):
         preset["sheet"] = args.sheet
     if getattr(args, "password", None):
@@ -715,6 +731,10 @@ def cmd_convert(args) -> None:
     elif ext in ("pdf-merge", "pdf-insert", "pdf-compare", "pdf-forms-import",
                  "pdf-attach-add", "pdf-outline-import", "pdf-bookmark-copy"):
         # 多源目标：合并 / 插入 / 对比 / 回填 / 加附件 / 书签回填与移植
+        job_ids = [svc.convert(sources, target, preset=preset,
+                                language=language)]
+    elif ext == "image-grid":
+        # 多图拼一张联系表：所有源文件进同一个任务
         job_ids = [svc.convert(sources, target, preset=preset,
                                 language=language)]
     elif ext == "pdf" and len(sources) > 1 and all(
@@ -1471,7 +1491,47 @@ def main() -> None:
     )
     p_conv.add_argument(
         "--target-kb", type=int, default=None,
-        help="图片目标体积（KB）：6-204800，支持 jpg / webp / png / avif / heic / jxl",
+        help="目标体积（KB）：图片 6-204800（jpg / webp / png / avif / heic / jxl），PDF 瘦身 10-512000",
+    )
+    p_conv.add_argument(
+        "--ocr-dpi", type=int, default=None,
+        help="OCR 渲染 DPI（100-400，默认 200；扫描件模糊可调 300）",
+    )
+    p_conv.add_argument(
+        "--ocr-lang", default=None,
+        help="OCR 语言：auto / ch / en（RapidOCR 内置中英，Tesseract 走 chi_sim/eng）",
+    )
+    p_conv.add_argument(
+        "--ocr-min-chars", type=int, default=None,
+        help="已有文字达到该字符数就跳过该页（0-10000，默认 30；0 表示全部重做）",
+    )
+    p_conv.add_argument(
+        "--ocr-pages", default=None,
+        help="只识别指定页，例如 1-5,8（留空为全部页）",
+    )
+    p_conv.add_argument(
+        "--grid-cols", type=int, default=None,
+        help="宫格拼图每行几张（1-10，默认 3）",
+    )
+    p_conv.add_argument(
+        "--grid-cell", type=int, default=None,
+        help="宫格拼图单格边长（64-4096 像素，默认 512）",
+    )
+    p_conv.add_argument(
+        "--grid-gap", type=int, default=None,
+        help="宫格拼图格间距（0-200 像素，默认 8）",
+    )
+    p_conv.add_argument(
+        "--grid-bg", default=None,
+        help="宫格拼图底色：white / black / transparent",
+    )
+    p_conv.add_argument(
+        "--grid-fit", default=None,
+        help="宫格填充：contain 完整显示（默认）/ cover 居中裁切",
+    )
+    p_conv.add_argument(
+        "--grid-label", action="store_true",
+        help="宫格每格下方标注文件名",
     )
     p_conv.add_argument(
         "--bind-side", default=None,

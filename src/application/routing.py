@@ -22,6 +22,7 @@ _PSEUDO = {
     "pdf-delete", "pdf-reorder",
     "pdf-decrypt", "pdf-crop", "pdf-watermark",
     "pdf-fields", "pdf-forms", "zip-split", "7z-split",
+    "image-grid", "pdf-ocr", "pdf-ocr-text", "image-ocr",
 }
 _ALIASES = {"jpeg": "jpg", "heif": "heic", "tif": "tiff"}
 _PSEUDO_LABELS = {
@@ -43,6 +44,10 @@ _PSEUDO_LABELS = {
     "pdf-forms": "填写 PDF 表单",
     "zip-split": "ZIP 分卷压缩",
     "7z-split": "7Z 分卷压缩",
+    "image-grid": "图片宫格拼图",
+    "pdf-ocr": "扫描 PDF 加文字层",
+    "pdf-ocr-text": "扫描 PDF 识别文本",
+    "image-ocr": "图片识别文字",
 }
 
 

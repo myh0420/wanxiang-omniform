@@ -29,6 +29,8 @@ _FALLBACK = {
     "toc": "书签",
     "encrypt": "加密",
     "nup": "拼版",
+    "grid": "拼图",
+    "ocr": "OCR",
     "booklet": "小册子",
     "flatten": "压平",
     "shrink": "瘦身",

@@ -1672,7 +1672,10 @@ class APIHandler(BaseHTTPRequestHandler):
                     "reg_offset", "reg_length", "reg_bars", "pc_dpi",
                     "pc_bleed", "color_format", "tile_paper", "tile_overlap",
                     "tile_marks", "guide_paper", "guide_overlap", "guide_width",
-                    "mirror_size", "mirror_dpi"):
+                    "mirror_size", "mirror_dpi",
+                    "grid_cols", "grid_cell", "grid_gap",
+                    "ocr_dpi", "ocr_lang", "ocr_min_chars", "ocr_pages",
+                    "grid_bg", "grid_fit"):
             raw = (fields.get(key) or "").strip()
             if raw:
                 preset[key] = raw                    # 页码/书签/加密/拼版/小册子参数
@@ -1701,6 +1704,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 job_sources = sources          # 第一份是 PDF，其余作为附件嵌入
             elif target.ext in ("pdf-outline-import", "pdf-bookmark-copy"):
                 job_sources = sources          # 第一份是待处理 PDF，第二份是数据源
+            elif target.ext == "image-grid":
+                job_sources = sources              # 多张图片拼一张联系表
             elif target.ext == "pdf":
                 try:
                     if svc.detector.detect(sources[0]).category == "image":

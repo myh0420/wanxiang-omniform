@@ -67,6 +67,14 @@ a = Analysis(
         "compression.zstd",
         "cryptography",
         "cryptography.hazmat.primitives.asymmetric.ed25519",
+        # Windows 内置 OCR（Windows.Media.Ocr）：纯投影，体积小，打包版默认后端
+        "winrt.windows.media.ocr",
+        "winrt.windows.graphics.imaging",
+        "winrt.windows.storage",
+        "winrt.windows.storage.streams",
+        "winrt.windows.globalization",
+        "winrt.windows.foundation",
+        "winrt.windows.foundation.collections",
     ],
     hookspath=[],
     hooksconfig={},
@@ -83,6 +91,9 @@ a = Analysis(
         # 可选引擎（PyArrow / JPEG XL），设置页按需下载；开发环境装了也不打进主包
         "pyarrow",
         "pillow_jxl",
+        # OCR 可选高精度后端：约 200 MB，不进主包，源码环境按需 pip install
+        "rapidocr_onnxruntime",
+        "onnxruntime",
     ],
     noarchive=False,
 )
@@ -135,6 +146,14 @@ a_cli = Analysis(
         "compression.zstd",
         "cryptography",
         "cryptography.hazmat.primitives.asymmetric.ed25519",
+        # Windows 内置 OCR（Windows.Media.Ocr）：纯投影，体积小，打包版默认后端
+        "winrt.windows.media.ocr",
+        "winrt.windows.graphics.imaging",
+        "winrt.windows.storage",
+        "winrt.windows.storage.streams",
+        "winrt.windows.globalization",
+        "winrt.windows.foundation",
+        "winrt.windows.foundation.collections",
     ],
     hookspath=[],
     hooksconfig={},
@@ -151,6 +170,9 @@ a_cli = Analysis(
         # 可选引擎（PyArrow / JPEG XL），设置页按需下载；开发环境装了也不打进主包
         "pyarrow",
         "pillow_jxl",
+        # OCR 可选高精度后端：约 200 MB，不进主包，源码环境按需 pip install
+        "rapidocr_onnxruntime",
+        "onnxruntime",
     ],
     noarchive=False,
 )

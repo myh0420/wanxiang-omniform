@@ -437,6 +437,51 @@
               <span class="hint" data-i18n="hint.tiff">多页 TIFF 一次写盘，页数太多会提示改用页码分批</span>
             </div>
 
+            <div class="quality-row" id="ocrRow" hidden>
+              <label data-i18n="label.ocrLang">识别语言</label>
+              <select id="ocrLang" class="select-input">
+                <option value="auto" data-i18n="option.ocrLangAuto">自动（中英）</option>
+                <option value="ch" data-i18n="option.ocrLangCh">中文</option>
+                <option value="en" data-i18n="option.ocrLangEn">英文</option>
+              </select>
+              <label data-i18n="label.ocrDpi">识别 DPI</label>
+              <input type="number" id="ocrDpi" class="text-input" min="100" max="400" step="10" data-i18n-placeholder="placeholder.ocrDpi" placeholder="默认 200" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="ocrPdfRow" hidden>
+              <label data-i18n="label.ocrMinChars">跳过阈值(字符)</label>
+              <input type="number" id="ocrMinChars" class="text-input" min="0" max="10000" step="10" data-i18n-placeholder="placeholder.ocrMinChars" placeholder="默认 30，0=全部重做" autocomplete="off">
+              <label data-i18n="label.ocrPages">识别页码</label>
+              <input type="text" id="ocrPages" class="text-input" data-i18n-placeholder="placeholder.ocrPages" placeholder="留空=全部，如 1-5,8" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="gridRow" hidden>
+              <label data-i18n="label.gridCols">每行列数</label>
+              <input type="number" id="gridCols" class="text-input" min="1" max="10" step="1" data-i18n-placeholder="placeholder.gridCols" placeholder="默认 3" autocomplete="off">
+              <label data-i18n="label.gridCell">单格边长(px)</label>
+              <input type="number" id="gridCell" class="text-input" min="64" max="4096" step="32" data-i18n-placeholder="placeholder.gridCell" placeholder="默认 512" autocomplete="off">
+              <label data-i18n="label.gridGap">间距(px)</label>
+              <input type="number" id="gridGap" class="text-input" min="0" max="200" step="2" data-i18n-placeholder="placeholder.gridGap" placeholder="默认 8" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="gridMoreRow" hidden>
+              <label data-i18n="label.gridBg">底色</label>
+              <select id="gridBg" class="select-input">
+                <option value="white" data-i18n="option.gridBgWhite">白色</option>
+                <option value="black" data-i18n="option.gridBgBlack">黑色</option>
+                <option value="transparent" data-i18n="option.gridBgTransparent">透明</option>
+              </select>
+              <label data-i18n="label.gridFit">填充方式</label>
+              <select id="gridFit" class="select-input">
+                <option value="contain" data-i18n="option.gridFitContain">完整显示</option>
+                <option value="cover" data-i18n="option.gridFitCover">居中裁切</option>
+              </select>
+              <label class="check-label">
+                <input type="checkbox" id="gridLabel">
+                <span data-i18n="label.gridLabel">标注文件名</span>
+              </label>
+            </div>
+
             <div class="quality-row" id="thumbRow" hidden>
               <label data-i18n="label.thumbCols">每行列数</label>
               <input type="number" id="thumbCols" class="text-input" min="1" max="8" step="1" data-i18n-placeholder="placeholder.thumbCols" placeholder="默认 4" autocomplete="off">

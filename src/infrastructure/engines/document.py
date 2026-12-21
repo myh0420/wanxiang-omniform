@@ -296,7 +296,16 @@ class DocumentEngine:
                 return self._flatten_pdf(
                     job, Path(src), Path(output), preset.get("flatten_scope")
                 )
+            if target_ext == "pdf-ocr":
+                return self._ocr_pdf(job, Path(src), Path(output), preset,
+                                     text_only=False)
+            if target_ext == "pdf-ocr-text":
+                return self._ocr_pdf(job, Path(src), Path(output), preset,
+                                     text_only=True)
             if target_ext == "pdf-shrink":
+                if preset.get("target_kb") not in (None, ""):
+                    return self._shrink_pdf_target(
+                        job, Path(src), Path(output), preset.get("target_kb"))
                 return self._shrink_pdf(
                     job, Path(src), Path(output), preset.get("shrink_dpi"),
                     preset.get("shrink_quality"),
@@ -2107,6 +2116,223 @@ class DocumentEngine:
         finally:
             doc.close()
         return Result.success(output)
+
+    # ------------------------------------------------------------ OCR
+    def _ocr_params(self, preset: dict):
+        """解析 OCR 参数，返回 (dpi, lang, min_chars, pages, 错误)。"""
+        def _num(key: str, label: str, default: int, low: int, high: int):
+            raw = preset.get(key)
+            if raw in (None, ""):
+                return default, None
+            try:
+                value = int(str(raw).strip())
+            except ValueError:
+                return None, f"{label}必须是整数，当前：{raw}"
+            if value < low or value > high:
+                return None, f"{label}需在 {low}-{high} 之间。"
+            return value, None
+
+        dpi, err = _num("ocr_dpi", "识别 DPI", 200, 100, 400)
+        if err:
+            return None, None, None, None, err
+        min_chars, err = _num("ocr_min_chars", "跳过阈值", 30, 0, 10000)
+        if err:
+            return None, None, None, None, err
+        lang = str(preset.get("ocr_lang") or "auto").strip().lower()
+        if lang not in ("auto", "ch", "en", "chi_sim", "eng"):
+            return None, None, None, None, (
+                f"识别语言只能是 auto / ch / en，当前：{lang}"
+            )
+        return dpi, lang, min_chars, preset.get("ocr_pages"), None
+
+    def _ocr_pdf(self, job: Job, src: Path, output: Path, preset: dict,
+                 *, text_only: bool) -> Result:
+        """给扫描页叠不可见文字层（可搜索 PDF），或直接产出 OCR 文本。
+
+        - 已有足够文字层的页面默认跳过（min_chars 可调，0 表示全部重做）；
+        - 识别按「页面渲染 → OCR → 按行写回」进行，坐标按 dpi 折算回 PDF 点；
+        - 文字层用 render_mode=3（不可见）：看着还是原扫描件，但能选、能搜。
+        """
+        try:
+            import pymupdf as fitz
+        except ImportError:
+            try:
+                import fitz  # type: ignore
+            except ImportError:
+                return Result.failure(
+                    "PDF OCR 需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+                )
+        from PIL import Image
+
+        from . import ocr
+
+        dpi, lang, min_chars, spec, err = self._ocr_params(preset)
+        if err:
+            return Result.failure(err)
+        if ocr.available() is None:
+            return Result.failure(ocr.hint())
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再做 OCR。")
+            total = doc.page_count
+            if not total:
+                return Result.failure("PDF 没有可识别的页面。")
+            if spec in (None, ""):
+                indexes = list(range(total))
+            else:
+                parsed, page_err = self._parse_pages(spec, total)
+                if page_err:
+                    return Result.failure(page_err)
+                # _parse_pages 给的是 1 基页码，doc[page] 要 0 基
+                indexes = [i - 1 for i in parsed if 1 <= i <= total]
+                if not indexes:
+                    return Result.failure("指定的页码超出文档范围。")
+
+            updated = empty = reused = 0
+            chunks: list[str] = []
+            for step, index in enumerate(indexes):
+                page = doc[index]
+                existing = (page.get_text() or "").strip()
+                if min_chars > 0 and existing and len(existing) >= min_chars:
+                    reused += 1
+                    if text_only:
+                        chunks.append(existing)
+                    job.progress = 0.1 + 0.85 * (step + 1) / len(indexes)
+                    continue
+
+                pix = page.get_pixmap(dpi=dpi, annots=True)
+                mode = "RGB" if pix.n >= 3 else "L"
+                image = Image.frombytes(mode, (pix.width, pix.height),
+                                        pix.samples)
+                lines, kind, ocr_err = ocr.recognize(image, lang)
+                if ocr_err:
+                    return Result.failure(f"识别失败：{ocr_err}")
+                if not lines:
+                    empty += 1
+                    job.progress = 0.1 + 0.85 * (step + 1) / len(indexes)
+                    continue
+
+                if text_only:
+                    chunks.append("\n".join(ln.text for ln in lines))
+                else:
+                    scale = 72.0 / dpi
+                    for ln in lines:
+                        size = max(4.0, min(ln.height * scale * 0.85, 200.0))
+                        x = ln.x0 * scale
+                        y = ln.y1 * scale - size * 0.18
+                        fontname = "china-s" if self._has_cjk(ln.text) \
+                            else "helv"
+                        try:
+                            page.insert_text(
+                                (x, y), ln.text, fontname=fontname,
+                                fontsize=size, render_mode=3, overlay=True,
+                            )
+                        except Exception:
+                            continue      # 单行写不进不影响整页
+                updated += 1
+                job.progress = 0.1 + 0.85 * (step + 1) / len(indexes)
+
+            if text_only:
+                text = "\n\n".join(c.strip() for c in chunks if c.strip())
+                if not text.strip():
+                    return Result.failure(
+                        "OCR 没有识别到文字（扫描过于模糊？可把识别 DPI 调到 300 "
+                        "再试）。"
+                    )
+                try:
+                    Path(output).write_text(text + "\n", encoding="utf-8")
+                except OSError as exc:
+                    return Result.failure(f"写入文本失败：{exc}")
+                job.progress = 1.0
+                return Result.success(output)
+
+            if updated == 0:
+                if reused:
+                    return Result.failure(
+                        f"这份 PDF 已含文字层（{reused} 页达标，阈值 {min_chars} "
+                        "字符），无需 OCR；想强制重做可把「跳过阈值」设为 0，"
+                        "或直接用「PDF 提取文本」。"
+                    )
+                return Result.failure(
+                    "OCR 没有识别到文字（扫描过于模糊？可把识别 DPI 调到 300 再试）。"
+                )
+            try:
+                doc.save(str(output), garbage=4, deflate=True)
+            except Exception as exc:
+                return Result.failure(f"写出可搜索 PDF 失败：{exc}")
+            job.progress = 1.0
+            return Result.success(output)
+        finally:
+            doc.close()
+
+    def _shrink_pdf_target(self, job: Job, src: Path, output: Path,
+                           target_kb) -> Result:
+        """按目标体积压 PDF：多档 DPI × 质量逐级试，取第一个达标的。
+
+        每一档都写到临时文件，达标才替换到正式产物；全部试完仍不达标时，
+        如实报出实测最小体积，而不是留一个「看起来成功」的文件。
+        """
+        try:
+            target = int(str(target_kb).strip())
+        except ValueError:
+            return Result.failure(f"目标体积必须是整数（KB），当前：{target_kb}")
+        if target < 10 or target > 512000:
+            return Result.failure("PDF 目标体积需在 10-512000 KB 之间。")
+
+        limit = target * 1024
+        try:
+            current = src.stat().st_size
+        except OSError as exc:
+            return Result.failure(f"读取源文件大小失败：{exc}")
+        if current <= limit:
+            # 本来就在目标以内：原样复制，别为了「压过」反而把字压糊
+            try:
+                import shutil
+
+                shutil.copyfile(src, output)
+            except OSError as exc:
+                return Result.failure(f"复制原文件失败：{exc}")
+            job.progress = 1.0
+            return Result.success(output)
+
+        tmp = output.with_name(output.stem + ".trying.pdf")
+        best_kb: float | None = None
+        best_plan = ""
+        try:
+            plans = [(d, q) for d in (300, 250, 200, 150, 120, 96, 72)
+                     for q in (75, 60, 45, 30)]
+            for dpi, quality in plans:
+                step = self._shrink_pdf(job, src, tmp, dpi, quality)
+                if not step.ok:
+                    # 高档位常见「图片分辨率都不高于 N DPI」——这是正常的：
+                    # 本档没图可降不等于更低 DPI 也压不动，继续往下试。
+                    continue
+                size = tmp.stat().st_size if tmp.exists() else 0
+                if not size:
+                    continue
+                size_kb = size / 1024
+                if best_kb is None or size_kb < best_kb:
+                    best_kb = size_kb
+                    best_plan = f"{dpi} DPI / 质量 {quality}"
+                if size <= limit:
+                    tmp.replace(output)
+                    job.progress = 1.0
+                    return Result.success(output)
+        finally:
+            if tmp.exists():
+                tmp.unlink(missing_ok=True)
+
+        if best_kb is None:
+            return Result.failure(
+                "这份 PDF 没有可降采样的图片（矢量或纯文本稿），压体积无从下手；"
+                "可改用「PDF 压缩」做结构化瘦身，或先删空白页。"
+            )
+        return Result.failure(
+            f"压到 {target} KB 做不到：最小只能到 {best_kb:.0f} KB"
+            f"（{best_plan}）。可先删空白页/拆卷，或把目标体积调大。"
+        )
 
     def _shrink_pdf(self, job: Job, src: Path, output: Path,
                     dpi, quality) -> Result:

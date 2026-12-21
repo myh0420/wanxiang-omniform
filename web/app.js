@@ -242,7 +242,8 @@ function selectTarget(target) {
     $('mediaNoAudio').checked = false;
   }
   // 目标体积只对可调质量/减色的位图目标有效
-  const sizeTargets = ['jpg', 'jpeg', 'webp', 'png', 'avif', 'heic', 'jxl'];
+  const sizeTargets = ['jpg', 'jpeg', 'webp', 'png', 'avif', 'heic', 'jxl',
+  'pdf-shrink'];
   $('targetRow').hidden = !sizeTargets.includes(target);
   if (!sizeTargets.includes(target)) $('targetKb').value = '';
   const bindTarget = target === 'pdf-binding-marks';
@@ -469,6 +470,29 @@ function selectTarget(target) {
   const wantTiff = target === 'pdf-to-tiff';
   $('tiffRow').hidden = !wantTiff;
   $('tiffMoreRow').hidden = !wantTiff;
+  const ocrTargets = ['pdf-ocr', 'pdf-ocr-text', 'image-ocr'];
+  const wantOcr = ocrTargets.includes(target);
+  $('ocrRow').hidden = !wantOcr;
+  $('ocrPdfRow').hidden = !(target === 'pdf-ocr' || target === 'pdf-ocr-text');
+  if (!wantOcr) {
+    $('ocrLang').value = 'auto';
+    $('ocrDpi').value = '';
+  }
+  if ($('ocrPdfRow').hidden) {
+    $('ocrMinChars').value = '';
+    $('ocrPages').value = '';
+  }
+  const gridTarget = target === 'image-grid';
+  $('gridRow').hidden = !gridTarget;
+  $('gridMoreRow').hidden = !gridTarget;
+  if (!gridTarget) {
+    $('gridCols').value = '';
+    $('gridCell').value = '';
+    $('gridGap').value = '';
+    $('gridBg').value = 'white';
+    $('gridFit').value = 'contain';
+    $('gridLabel').checked = false;
+  }
   const wantThumbs = target === 'pdf-thumbnails';
   $('thumbRow').hidden = !wantThumbs;
   $('thumbMoreRow').hidden = !wantThumbs;
@@ -631,6 +655,10 @@ function renderTargets() {
   $('splitTocRow').hidden = true;
   $('flattenScopeRow').hidden = true;
   $('shrinkRow').hidden = true;
+  $('gridRow').hidden = true;
+  $('gridMoreRow').hidden = true;
+  $('ocrRow').hidden = true;
+  $('ocrPdfRow').hidden = true;
   $('splitPartsRow').hidden = true;
   $('resizeRow').hidden = true;
   $('autocropRow').hidden = true;
@@ -812,6 +840,16 @@ function capturePayload(entries, target) {
       bookletGap: $('bookletGap') && $('bookletGap').value.trim(),
       splitLevel: $('splitLevel') ? $('splitLevel').value : '',
       flattenScope: $('flattenScope') ? $('flattenScope').value : '',
+      ocrLang: $('ocrLang') ? $('ocrLang').value : 'auto',
+      ocrDpi: $('ocrDpi') && $('ocrDpi').value.trim(),
+      ocrMinChars: $('ocrMinChars') && $('ocrMinChars').value.trim(),
+      ocrPages: $('ocrPages') && $('ocrPages').value.trim(),
+      gridCols: $('gridCols') && $('gridCols').value.trim(),
+      gridCell: $('gridCell') && $('gridCell').value.trim(),
+      gridGap: $('gridGap') && $('gridGap').value.trim(),
+      gridBg: $('gridBg') ? $('gridBg').value : 'white',
+      gridFit: $('gridFit') ? $('gridFit').value : 'contain',
+      gridLabel: $('gridLabel') && $('gridLabel').checked,
       shrinkDpi: $('shrinkDpi') && $('shrinkDpi').value.trim(),
       shrinkQuality: $('shrinkQuality') && $('shrinkQuality').value.trim(),
       splitParts: $('splitParts') && $('splitParts').value.trim(),
@@ -989,6 +1027,16 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.bookletGap) form.append('booklet_gap', payload.fields.bookletGap);
     if (payload.fields.splitLevel) form.append('split_level', payload.fields.splitLevel);
     if (payload.fields.flattenScope) form.append('flatten_scope', payload.fields.flattenScope);
+    if (payload.fields.ocrLang) form.append('ocr_lang', payload.fields.ocrLang);
+    if (payload.fields.ocrDpi) form.append('ocr_dpi', payload.fields.ocrDpi);
+    if (payload.fields.ocrMinChars) form.append('ocr_min_chars', payload.fields.ocrMinChars);
+    if (payload.fields.ocrPages) form.append('ocr_pages', payload.fields.ocrPages);
+    if (payload.fields.gridCols) form.append('grid_cols', payload.fields.gridCols);
+    if (payload.fields.gridCell) form.append('grid_cell', payload.fields.gridCell);
+    if (payload.fields.gridGap) form.append('grid_gap', payload.fields.gridGap);
+    if (payload.fields.gridBg) form.append('grid_bg', payload.fields.gridBg);
+    if (payload.fields.gridFit) form.append('grid_fit', payload.fields.gridFit);
+    if (payload.fields.gridLabel) form.append('grid_label', '1');
     if (payload.fields.shrinkDpi) form.append('shrink_dpi', payload.fields.shrinkDpi);
     if (payload.fields.shrinkQuality) form.append('shrink_quality', payload.fields.shrinkQuality);
     if (payload.fields.splitParts) form.append('split_parts', payload.fields.splitParts);

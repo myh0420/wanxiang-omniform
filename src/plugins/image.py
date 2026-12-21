@@ -73,6 +73,10 @@ class ImageConverter(BaseConverter):
         targets = list(image_formats)
         # 多张图片可合成一个多页 PDF（单张也成立，产物是单页 PDF）
         targets.append(Format("pdf", DOCUMENT))
+        # 多张图片拼成一张联系表 / 九宫格
+        targets.append(Format("image-grid", IMAGE))
+        # 单图 OCR 出文本
+        targets.append(Format("image-ocr", IMAGE))
         # PSD 额外支持分层导出：每层 PNG + layers.json
         if src.ext.lower() == "psd":
             targets.append(Format("psd-layers", IMAGE))
@@ -97,7 +101,20 @@ class ImageConverter(BaseConverter):
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
         # 基础设施职责：规划输出路径（命名冲突处理）
-        if job.target_format.ext == "psd-layers":
+        if job.target_format.ext == "image-ocr":
+            output = self.storage.plan_output(
+                job.primary_source, "txt",
+                name=job.primary_source.stem
+                + output_suffix(job.language, "ocr", "OCR"),
+            )
+        elif job.target_format.ext == "image-grid":
+            # 拼图产物固定 PNG：无损、可带透明底，不因质量参数反复编码
+            output = self.storage.plan_output(
+                job.primary_source, "png",
+                name=job.primary_source.stem
+                + output_suffix(job.language, "grid", "拼图"),
+            )
+        elif job.target_format.ext == "psd-layers":
             output = self.storage.plan_output_dir(
                 job.primary_source,
                 suffix=output_suffix(job.language, "layers", "图层"),

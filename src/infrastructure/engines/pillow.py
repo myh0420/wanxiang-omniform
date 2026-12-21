@@ -115,6 +115,10 @@ class PillowEngine:
 
         if target_ext == "pdf":
             return self._save_pdf(job, output)
+        if target_ext == "image-grid":
+            return self._grid(job, output, preset)
+        if target_ext == "image-ocr":
+            return self._ocr_image(job, output, preset)
         if target_ext == "psd-layers":
             return self._save_psd_layers(job, src, Path(output))
 
@@ -573,6 +577,199 @@ class PillowEngine:
         if target_ext == "webp":
             save_kwargs["quality"] = quality
         frames[0].save(output, **save_kwargs)
+        return Result.success(output)
+
+    def _ocr_image(self, job: Job, output: object, preset: dict) -> Result:
+        """单张图片 → OCR 文本（.txt）。后端与 PDF OCR 共用一套回退链。"""
+        from PIL import Image, ImageOps
+
+        from . import ocr
+
+        lang = str(preset.get("ocr_lang") or "auto").strip().lower()
+        if lang not in ("auto", "ch", "en", "chi_sim", "eng"):
+            return Result.failure(
+                f"识别语言只能是 auto / ch / en，当前：{lang}"
+            )
+        if ocr.available() is None:
+            return Result.failure(ocr.hint())
+
+        src = job.primary_source
+        try:
+            img, needs_close = self._open_any(src, Image, ImageOps)
+        except Exception as exc:
+            return Result.failure(f"读取图片失败：{exc}")
+        try:
+            lines, _kind, err = ocr.recognize(img, lang)
+        finally:
+            if needs_close:
+                try:
+                    img.close()
+                except Exception:
+                    pass
+        if err:
+            return Result.failure(f"识别失败：{err}")
+        text = "\n".join(ln.text for ln in lines if ln.text.strip())
+        if not text.strip():
+            return Result.failure(
+                "这张图没有识别到文字（太模糊或本就没有文字）。"
+            )
+        try:
+            Path(output).write_text(text + "\n", encoding="utf-8")
+        except OSError as exc:
+            return Result.failure(f"写入文本失败：{exc}")
+        job.progress = 1.0
+        return Result.success(output)
+
+    # ------------------------------------------------------------ 宫格拼图
+    _GRID_BG = {"white": (255, 255, 255), "black": (0, 0, 0),
+                "transparent": None}
+
+    def _open_any(self, path: Path, Image, ImageOps):
+        """按扩展名取图（HEIC / HDR 走各自读写器），统一 EXIF 转正。"""
+        ext = path.suffix.lower().lstrip(".")
+        if ext in _HDR_EXTS:
+            from .hdr import load_image
+
+            return load_image(path), False
+        img = Image.open(path)
+        if ext in _HEIF_EXTS and not heif_available():
+            img.close()
+            raise RuntimeError("读取 HEIC/AVIF 需要 pillow-heif")
+        frames = getattr(img, "n_frames", 1) or 1
+        if frames > 1:
+            img.seek(0)                 # 动图只取首帧拼版，避免整屏乱帧
+        try:
+            out = ImageOps.exif_transpose(img) or img
+        except Exception:
+            out = img
+        return out, True
+
+    def _grid(self, job: Job, output: object, preset: dict) -> Result:
+        """多张图拼成联系表 / 九宫格。
+
+        参数：grid_cols(1-10，默认 3)、grid_cell(64-4096，默认 512)、
+        grid_gap(0-200，默认 8)、grid_bg(white/black/transparent)、
+        grid_fit(contain 完整显示 / cover 居中裁切)、grid_label(画文件名)。
+        """
+        from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+        sources = [Path(p) for p in
+                   (getattr(job, "sources", None) or [job.primary_source])]
+        if len(sources) < 2:
+            return Result.failure("宫格拼图至少需要 2 张图片，当前只有 1 张。")
+
+        def _int(name: str, label: str, default: int, low: int, high: int):
+            raw = preset.get(name)
+            if raw in (None, ""):
+                return default, None
+            try:
+                value = int(str(raw).strip())
+            except ValueError:
+                return None, f"{label}必须是整数，当前：{raw}"
+            if value < low or value > high:
+                return None, f"{label}需在 {low}-{high} 之间。"
+            return value, None
+
+        cols, err = _int("grid_cols", "列数", 3, 1, 10)
+        if err:
+            return Result.failure(err)
+        cell, err = _int("grid_cell", "单格尺寸", 512, 64, 4096)
+        if err:
+            return Result.failure(err)
+        gap, err = _int("grid_gap", "间距", 8, 0, 200)
+        if err:
+            return Result.failure(err)
+
+        bg_key = str(preset.get("grid_bg") or "white").strip().lower()
+        if bg_key not in self._GRID_BG:
+            return Result.failure(
+                f"底色只能是 white / black / transparent，当前：{bg_key}"
+            )
+        fit = str(preset.get("grid_fit") or "contain").strip().lower()
+        if fit not in ("contain", "cover"):
+            return Result.failure(
+                f"填充方式只能是 contain（完整显示）/ cover（居中裁切），"
+                f"当前：{fit}"
+            )
+        label_on = bool(preset.get("grid_label"))
+
+        rows = -(-len(sources) // cols)
+        label_h = max(18, cell // 9) if label_on else 0
+        width = cols * cell + (cols + 1) * gap
+        height = rows * (cell + label_h) + (rows + 1) * gap
+        if width > 20000 or height > 20000:
+            return Result.failure(
+                f"拼图尺寸 {width}×{height} 超出 20000 像素上限，"
+                "请减少列数或调小单格。"
+            )
+
+        bg = self._GRID_BG[bg_key]
+        canvas = Image.new("RGBA" if bg is None else "RGB",
+                           (width, height),
+                           None if bg is None else bg)
+        draw = ImageDraw.Draw(canvas)
+
+        font = None
+        if label_on:
+            try:
+                from .document import DocumentEngine
+
+                path = DocumentEngine._cjk_font_path()
+                font = (ImageFont.truetype(str(path), max(12, label_h - 6))
+                        if path else ImageFont.load_default())
+            except Exception:
+                font = ImageFont.load_default()
+
+        opened = []
+        try:
+            for index, path in enumerate(sources):
+                try:
+                    img, needs_close = self._open_any(path, Image, ImageOps)
+                except Exception as exc:
+                    return Result.failure(f"第 {index + 1} 张读取失败：{exc}")
+                if needs_close:
+                    opened.append(img)
+                row, col = divmod(index, cols)
+                x = gap + col * (cell + gap)
+                y = gap + row * (cell + label_h + gap)
+                thumb = img.convert("RGBA") if img.mode in ("P", "LA", "RGBA") \
+                    else img.convert("RGB")
+                if fit == "cover":
+                    thumb = ImageOps.fit(thumb, (cell, cell), Image.LANCZOS,
+                                         centering=(0.5, 0.5))
+                else:
+                    inner = cell - 2 * max(2, cell // 64)   # 单格内留一圈细边
+                    thumb.thumbnail((inner, inner), Image.LANCZOS)
+                tw, th = thumb.size
+                canvas.paste(thumb,
+                             (x + (cell - tw) // 2, y + (cell - th) // 2),
+                             thumb if thumb.mode == "RGBA" else None)
+                if label_on:
+                    text = path.name
+                    limit = max(6, int(cell / max(6, label_h * 0.55)))
+                    if len(text) > limit:
+                        text = text[:limit - 1] + "…"
+                    ty = y + cell + 2
+                    draw.text((x + 4, ty), text,
+                              fill=(40, 40, 40) if bg != (0, 0, 0)
+                              else (235, 235, 235), font=font)
+                job.progress = 0.05 + 0.9 * (index + 1) / len(sources)
+        finally:
+            for img in opened:
+                try:
+                    img.close()
+                except Exception:
+                    pass
+
+        try:
+            if bg is None:
+                canvas.save(str(output), format="PNG", optimize=True)
+            else:
+                canvas.convert("RGB").save(str(output), format="PNG",
+                                           optimize=True)
+        except OSError as exc:
+            return Result.failure(f"拼图写出失败：{exc}")
+        job.progress = 1.0
         return Result.success(output)
 
     @staticmethod
