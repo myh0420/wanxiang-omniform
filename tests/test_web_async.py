@@ -2656,6 +2656,97 @@ if pdf_blobs:
         content = (payload.get("annotations") or [{}])[0].get("content", "")
         check("Web 批注内容正确", content == "Please reword", content)
 
+print("\n=== 35. Web 批注统计 / 书签编号 / 关键词检索 ===")
+if pdf_blobs:
+    from urllib.parse import quote as _quote8
+
+    import pymupdf as _fitz8
+
+    def fetch_bytes5(name: str):
+        code, body = get_raw(f"/api/download?name={_quote8(name)}")
+        return body if code == 200 else None
+
+    report_doc = _fitz8.open()
+    rp1 = report_doc.new_page(width=420, height=600)
+    rp1.insert_text((30, 60), "Review draft", fontsize=14)
+    rnote = rp1.add_text_annot((90, 90), "Fix the heading")
+    rnote.set_info(title="Reviewer")
+    rmark = rp1.add_highlight_annot(_fitz8.Rect(30, 55, 150, 72))
+    rmark.set_info(title="Reviewer")
+    rp2 = report_doc.new_page(width=420, height=600)
+    rp2.insert_text((30, 60), "Payment terms apply", fontsize=12)
+    rnote2 = rp2.add_text_annot((90, 90), "Second note")
+    rnote2.set_info(title="Editor")
+    report_blob = report_doc.tobytes()
+    report_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_统计.pdf", report_blob, "pdf-annot-summary")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-annot-summary 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    summary_name = (view or {}).get("output") or ""
+    check("Web 批注统计产物命名",
+          summary_name.endswith("-批注统计.json"), summary_name)
+    if summary_name:
+        import json as _json8
+        payload = _json8.loads(
+            (fetch_bytes5(summary_name) or b"{}").decode("utf-8"))
+        check("Web 批注统计总数为 3", payload.get("total") == 3,
+              str(payload.get("total")))
+        authors = {item["author"] for item in payload.get("by_author", [])}
+        check("Web 批注作者聚合",
+              authors == {"Reviewer", "Editor"}, str(authors))
+
+    outlined_doc = _fitz8.open()
+    for _ in range(3):
+        outlined_doc.new_page(width=420, height=600).insert_text(
+            (30, 60), "Page", fontsize=12)
+    outlined_doc.set_toc([[1, "Intro", 1], [2, "Scope", 2],
+                          [1, "Duties", 3]])
+    outlined_blob = outlined_doc.tobytes()
+    outlined_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_编号.pdf", outlined_blob, "pdf-outline-number",
+        extra_fields={"outline_number_sep": "."},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-outline-number 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    number_name = (view or {}).get("output") or ""
+    check("Web 书签编号产物命名",
+          number_name.endswith("-书签编号.pdf"), number_name)
+    if number_name:
+        blob = fetch_bytes5(number_name)
+        tmp = TMP / f"{PREFIX}_dl_number.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz8.open(tmp) if tmp.is_file() else None
+        titles = [item[1] for item in doc.get_toc()] if doc else []
+        if doc:
+            doc.close()
+        check("Web 编号写入书签",
+              titles == ["1 Intro", "1.1 Scope", "2 Duties"], str(titles))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_检索.pdf", report_blob, "pdf-text-find",
+        extra_fields={"find_text": "Payment", "find_format": "json"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-text-find 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    find_name = (view or {}).get("output") or ""
+    check("Web 检索产物命名", find_name.endswith("-检索.json"), find_name)
+    if find_name:
+        import json as _json8b
+        payload = _json8b.loads(
+            (fetch_bytes5(find_name) or b"{}").decode("utf-8"))
+        check("Web 检索命中 1 处", payload.get("total") == 1,
+              str(payload.get("total")))
+        hit = (payload.get("hits") or [{}])[0]
+        check("Web 命中页号为 2", hit.get("page") == 2, str(hit.get("page")))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

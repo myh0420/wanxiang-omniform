@@ -95,6 +95,9 @@ _PSEUDO_CATEGORY = {
     "pdf-outline-generate": "document",
     "pdf-watermark-tile": "document",
     "pdf-annots-export": "document",
+    "pdf-annot-summary": "document",
+    "pdf-outline-number": "document",
+    "pdf-text-find": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -625,6 +628,18 @@ def cmd_convert(args) -> None:
         preset["tile_opacity"] = args.tile_opacity
     if getattr(args, "annots_format", None):
         preset["annots_format"] = args.annots_format
+    if getattr(args, "outline_number_sep", None):
+        preset["outline_number_sep"] = args.outline_number_sep
+    if getattr(args, "outline_number_suffix", None) is not None:
+        preset["outline_number_suffix"] = args.outline_number_suffix
+    if getattr(args, "outline_number_force", False):
+        preset["outline_number_force"] = True
+    if getattr(args, "find_text", None):
+        preset["find_text"] = args.find_text
+    if getattr(args, "find_context", None) is not None:
+        preset["find_context"] = args.find_context
+    if getattr(args, "find_format", None):
+        preset["find_format"] = args.find_format
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -1219,6 +1234,30 @@ def main() -> None:
     p_conv.add_argument(
         "--annots-format", default=None,
         help="pdf-annots-export 目标：导出格式 csv / json，默认 csv",
+    )
+    p_conv.add_argument(
+        "--outline-number-sep", default=None,
+        help="pdf-outline-number 目标：编号分隔符，1-3 个字符，默认 .",
+    )
+    p_conv.add_argument(
+        "--outline-number-suffix", default=None,
+        help="pdf-outline-number 目标：编号与标题之间的后缀，默认一个空格",
+    )
+    p_conv.add_argument(
+        "--outline-number-force", action="store_true",
+        help="pdf-outline-number 目标：已有编号的书签也重新编号（默认跳过）",
+    )
+    p_conv.add_argument(
+        "--find-text", default=None,
+        help="pdf-text-find 目标：要检索的关键词，多个用逗号分隔",
+    )
+    p_conv.add_argument(
+        "--find-context", type=int, default=None,
+        help="pdf-text-find 目标：命中处前后各保留多少字，0-100，默认 30",
+    )
+    p_conv.add_argument(
+        "--find-format", default=None,
+        help="pdf-text-find 目标：导出格式 csv / json，默认 csv",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

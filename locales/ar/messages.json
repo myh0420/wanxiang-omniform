@@ -146,5 +146,8 @@
   "name.strip_meta": "بلا بيانات وصفية",
   "name.outline_generate": "إشارات تلقائية",
   "name.watermark_tile": "علامة مبلّطة",
-  "name.annots": "تعليقات"
+  "name.annots": "تعليقات",
+  "name.annots_summary": "إحصاء التعليقات",
+  "name.outline_number": "إشارات مرقّمة",
+  "name.find": "نتائج البحث"
 }

@@ -330,6 +330,10 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-outline-generate --outline-ratio 1.15
 .venv\Scripts\python.exe src\interfaces\cli.py convert 外发稿.pdf pdf-watermark-tile --tile-text 内部资料 --tile-angle 30
 .venv\Scripts\python.exe src\interfaces\cli.py convert 审校稿.pdf pdf-annots-export --annots-format json
+# 批注统计 / 书签自动编号 / 全文关键词检索
+.venv\Scripts\python.exe src\interfaces\cli.py convert 审校稿.pdf pdf-annot-summary
+.venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-outline-number
+.venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-text-find --find-text "违约金,付款"
 # 提取纯文本
 .venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf txt
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报告.docx txt
@@ -365,6 +369,9 @@
 - `pdf-outline-generate` 生成 `<文件名>-自动书签.pdf`：按字号识别标题——正文基准取「覆盖字符数最多的字号」，标题阈值 = 正文 × `--outline-ratio`（1.05–3.0，默认 1.2），字号越大层级越高，最多 `--outline-max-level` 级（1–4，默认 3）；在多数页面重复出现的文字（页眉页脚）自动剔除，首条书签固定为 1 级且层级只逐级加一（否则 PDF 目录树非法）。原文件已有书签时默认拒绝覆盖，确认重写要加 `--outline-overwrite`。
 - `pdf-watermark-tile` 生成 `<文件名>-平铺水印.pdf`：整页斜向铺满半透明文字，隔行错位半格；`--tile-text` 为文字（≤100 字），`--tile-angle` 倾斜角 -90~90（默认 30），`--tile-size` 字号 8–72 pt（默认 28），`--tile-gap` 间距 20–300 pt（默认 90），`--tile-opacity` 不透明度 1–60（默认 12）。文字层照旧可搜索，只是多了一层水印文字；倾斜后复制英文时阅读器可能把整句拆成几段，中文样本不受影响。
 - `pdf-annots-export` 生成 `<文件名>-批注.csv` 或 `<文件名>-批注.json`：导出每条批注的页号、类型（Text/Highlight/Underline/StrikeOut/Ink…）、作者、内容、修改时间与矩形；`--annots-format` 选 `csv`（默认，UTF-8 BOM，Excel 直接开）或 `json`（含 `count` 与 `annotations` 数组）。没有批注时明确报错。
+- `pdf-annot-summary` 生成 `<文件名>-批注统计.json`：按类型、按作者（含每人各类型的明细）、按页面三个维度汇总批注数量，未署名的批注归到「（未署名）」，用于审校进度对账和“谁还没看”。没有批注时明确报错。
+- `pdf-outline-number` 生成 `<文件名>-书签编号.pdf`：按层级生成 `1` / `1.1` / `1.1.1` 前缀，`--outline-number-sep` 换分隔符（默认 `.`，可填 `-`、`、`），`--outline-number-suffix` 控编号与标题之间（默认一个空格）。标题已带编号的书签默认原样保留（避免把“2026 年度报告”改坏），要整体重排加 `--outline-number-force`；已经全部编号的文件再跑会直接提示无需重排。没有书签时提示先用 `pdf-outline-generate` 或 `pdf-toc`。
+- `pdf-text-find` 生成 `<文件名>-检索.csv` 或 `<文件名>-检索.json`：用 `--find-text` 给关键词（逗号分隔，最多 50 个），逐页记录命中页号与前后 `--find-context` 字（0–100，默认 30）的上下文；`--find-format` 选 `csv`（UTF-8 BOM）或 `json`（`total` / `keywords` / `hits`）。命中超过 5000 处会提示缩小范围，一处都没命中则报错不落盘。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。

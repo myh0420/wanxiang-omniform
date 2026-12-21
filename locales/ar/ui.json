@@ -409,5 +409,20 @@
   "placeholder.tileAngle": "الافتراضي 30",
   "placeholder.tileSize": "الافتراضي 28",
   "placeholder.tileGap": "الافتراضي 90",
-  "placeholder.tileOpacity": "الافتراضي 12"
+  "placeholder.tileOpacity": "الافتراضي 12",
+  "ui.target.pdf-annot-summary": "إحصاء التعليقات",
+  "ui.target.pdf-outline-number": "ترقيم الإشارات",
+  "ui.target.pdf-text-find": "البحث عن نص",
+  "label.outlineNumberSep": "فاصل الترقيم",
+  "label.outlineNumberSuffix": "لاحقة الرقم",
+  "label.outlineNumberForce": "إعادة ترقيم الموجود",
+  "label.findText": "كلمات البحث",
+  "label.findContext": "عدد أحرف السياق",
+  "label.findFormat": "صيغة التصدير",
+  "option.find.csv": "جدول CSV",
+  "option.find.json": "بيانات JSON",
+  "placeholder.outlineNumberSep": "الافتراضي .",
+  "placeholder.outlineNumberSuffix": "الافتراضي مسافة واحدة",
+  "placeholder.findText": "افصل الكلمات بفواصل",
+  "placeholder.findContext": "الافتراضي 30"
 }

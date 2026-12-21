@@ -146,5 +146,8 @@
   "name.strip_meta": "清元数据",
   "name.outline_generate": "自动书签",
   "name.watermark_tile": "平铺水印",
-  "name.annots": "批注"
+  "name.annots": "批注",
+  "name.annots_summary": "批注统计",
+  "name.outline_number": "书签编号",
+  "name.find": "检索"
 }

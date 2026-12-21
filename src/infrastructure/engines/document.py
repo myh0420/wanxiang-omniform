@@ -369,6 +369,20 @@ class DocumentEngine:
                 return self._export_annotations(
                     Path(src), Path(output), preset.get("annots_format")
                 )
+            if target_ext == "pdf-annot-summary":
+                return self._summarize_annotations(Path(src), Path(output))
+            if target_ext == "pdf-outline-number":
+                return self._number_outline(
+                    job, Path(src), Path(output),
+                    preset.get("outline_number_sep"),
+                    preset.get("outline_number_suffix"),
+                    preset.get("outline_number_force"),
+                )
+            if target_ext == "pdf-text-find":
+                return self._find_text(
+                    job, Path(src), Path(output), preset.get("find_text"),
+                    preset.get("find_context"), preset.get("find_format"),
+                )
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -3329,6 +3343,218 @@ class DocumentEngine:
                     writer.writerow([row["page"], row["type"], row["author"],
                                      row["content"], row["modified"],
                                      *row["rect"]])
+        return Result.success(output)
+
+    def _summarize_annotations(self, src: Path, output: Path) -> Result:
+        """统计批注：按类型、按作者、按页面汇总，供审校进度对账。"""
+        try:
+            import json
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "批注统计需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        by_type: dict[str, int] = {}
+        by_author: dict[str, dict] = {}
+        by_page: dict[int, int] = {}
+        total = 0
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再统计批注。")
+            if doc.page_count == 0:
+                return Result.failure("PDF 没有可检查的页面。")
+            for page in doc:
+                for annot in page.annots() or []:
+                    kind = str(annot.type[1]) if annot.type else "Unknown"
+                    info = annot.info or {}
+                    author = str(info.get("title", "") or "").strip() or "（未署名）"
+                    total += 1
+                    by_type[kind] = by_type.get(kind, 0) + 1
+                    by_page[page.number + 1] = by_page.get(page.number + 1, 0) + 1
+                    entry = by_author.setdefault(
+                        author, {"author": author, "count": 0, "types": {}})
+                    entry["count"] += 1
+                    entry["types"][kind] = entry["types"].get(kind, 0) + 1
+            if total == 0:
+                return Result.failure("这个 PDF 没有批注或评论。")
+        finally:
+            doc.close()
+
+        payload = {
+            "total": total,
+            "page_count_with_annots": len(by_page),
+            "by_type": [{"type": name, "count": count}
+                        for name, count in sorted(by_type.items(),
+                                                  key=lambda kv: (-kv[1], kv[0]))],
+            "by_author": sorted(by_author.values(),
+                                key=lambda item: (-item["count"],
+                                                  item["author"])),
+            "by_page": [{"page": page_no, "count": count}
+                        for page_no, count in sorted(by_page.items())],
+        }
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
+                          encoding="utf-8")
+        return Result.success(output)
+
+    def _number_outline(self, job: Job, src: Path, output: Path, sep, suffix,
+                        force) -> Result:
+        """给书签标题加 1 / 1.1 / 1.1.1 编号；已有编号默认跳过，避免猜错正文。"""
+        try:
+            import re
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "书签编号需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        separator = str(sep if sep not in (None, "") else ".")
+        if not 1 <= len(separator) <= 3 or separator.isspace():
+            return Result.failure("编号分隔符需为 1-3 个非空白字符，如 . 或 - 或 、")
+        tail = str(suffix if suffix is not None else " ")
+        if len(tail) > 3:
+            return Result.failure("编号后缀最多 3 个字符（通常是一个空格）。")
+        keep_existing = force not in (True, "1", "true", "on")
+        numbered = re.compile(r"^\d+(?:[.\u3001\uff0e-]\d+)*[.\u3001\uff0e]?\s")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再给书签编号。")
+            toc = doc.get_toc(simple=True)
+            if not toc:
+                return Result.failure(
+                    "这个 PDF 没有书签。可先用 pdf-outline-generate 自动生成，"
+                    "或用 pdf-toc 写入目录。"
+                )
+
+            counters = [0] * 7
+            result: list[list] = []
+            skipped = 0
+            for level, title, page_no in toc:
+                depth = max(1, min(6, int(level or 1)))
+                counters[depth] += 1
+                for deeper in range(depth + 1, 7):
+                    counters[deeper] = 0
+                number = separator.join(str(counters[index])
+                                        for index in range(1, depth + 1))
+                clean = str(title or "")
+                if keep_existing and numbered.match(clean):
+                    skipped += 1
+                    result.append([depth, clean, page_no])
+                    continue
+                if not keep_existing:
+                    clean = numbered.sub("", clean).strip() or clean.strip()
+                result.append([depth, f"{number}{tail}{clean.strip()}", page_no])
+
+            if skipped == len(toc):
+                return Result.failure(
+                    "所有书签都已带编号，无需重排；确实要重新编号请勾选强制模式。"
+                )
+            doc.set_toc(result)
+            job.progress = 1.0
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _find_text(self, job: Job, src: Path, output: Path, words, context,
+                   fmt) -> Result:
+        """在全文检索关键词：导出页码与上下文，交付前自己先定位一遍。"""
+        try:
+            import csv
+            import json
+            import re
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "关键词检索需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        keywords: list[str] = []
+        for token in re.split(r"[,，、;；\n]+", str(words or "")):
+            token = token.strip()
+            if token and token not in keywords:
+                keywords.append(token)
+        if not keywords:
+            return Result.failure("请填写要检索的关键词，多个用逗号分隔。")
+        if len(keywords) > 50:
+            return Result.failure("一次最多检索 50 个关键词。")
+
+        try:
+            span = int(str(context if context not in (None, "") else "30"))
+        except ValueError:
+            return Result.failure(f"上下文字数必须是整数，当前：{context}")
+        if span < 0 or span > 100:
+            return Result.failure("上下文字数需在 0-100 之间。")
+
+        style = str(fmt or "csv").strip().lower()
+        if style not in ("csv", "json"):
+            return Result.failure("导出格式只支持 csv / json。")
+
+        doc = fitz.open(str(src))
+        hits: list[dict] = []
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再检索。")
+            total_pages = doc.page_count
+            if total_pages == 0:
+                return Result.failure("PDF 没有可检索的页面。")
+            for page in doc:
+                text = " ".join(page.get_text().split())
+                if not text:
+                    continue
+                page_no = page.number + 1
+                for word in keywords:
+                    start = text.find(word)
+                    while start >= 0:
+                        left = max(0, start - span)
+                        right = min(len(text), start + len(word) + span)
+                        hits.append({
+                            "page": page_no,
+                            "keyword": word,
+                            "context": text[left:right],
+                        })
+                        if len(hits) > 5000:
+                            return Result.failure(
+                                "命中超过 5000 处，请缩小关键词范围后再试。"
+                            )
+                        start = text.find(word, start + len(word))
+                job.progress = (page.number + 1) / total_pages
+            if not hits:
+                return Result.failure("全文没有找到这些关键词，未生成文件。")
+        finally:
+            doc.close()
+
+        output.parent.mkdir(parents=True, exist_ok=True)
+        if style == "json":
+            payload = {"total": len(hits), "keywords": keywords,
+                       "hits": hits}
+            output.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        else:
+            with output.open("w", newline="", encoding="utf-8-sig") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["页", "关键词", "上下文"])
+                for hit in hits:
+                    writer.writerow([hit["page"], hit["keyword"],
+                                     hit["context"]])
         return Result.success(output)
 
     @staticmethod

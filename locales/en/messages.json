@@ -146,5 +146,8 @@
   "name.strip_meta": "metadata-stripped",
   "name.outline_generate": "auto bookmarks",
   "name.watermark_tile": "tiled watermark",
-  "name.annots": "annotations"
+  "name.annots": "annotations",
+  "name.annots_summary": "annotation summary",
+  "name.outline_number": "numbered bookmarks",
+  "name.find": "search hits"
 }

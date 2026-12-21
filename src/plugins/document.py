@@ -67,6 +67,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-outline-generate", DOCUMENT), # 按字号自动生成书签
                     Format("pdf-watermark-tile", DOCUMENT), # 斜向平铺水印
                     Format("pdf-annots-export", DOCUMENT), # 批注清单导出
+                    Format("pdf-annot-summary", DOCUMENT), # 批注统计
+                    Format("pdf-outline-number", DOCUMENT), # 书签自动编号
+                    Format("pdf-text-find", DOCUMENT), # 关键词检索清单
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -218,6 +221,18 @@ class DocumentConverter(BaseConverter):
             output = self.storage.plan_output(
                 job.primary_source, "json" if annots_style == "json" else "csv",
                 name=name("annots", "批注"))
+        elif target_ext == "pdf-annot-summary":
+            output = self.storage.plan_output(
+                job.primary_source, "json", name=name("annots_summary", "批注统计"))
+        elif target_ext == "pdf-outline-number":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("outline_number", "书签编号"))
+        elif target_ext == "pdf-text-find":
+            find_style = str(
+                job.preset.get("find_format") or "csv").strip().lower()
+            output = self.storage.plan_output(
+                job.primary_source, "json" if find_style == "json" else "csv",
+                name=name("find", "检索"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

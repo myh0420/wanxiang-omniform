@@ -409,5 +409,20 @@
   "placeholder.tileAngle": "Default 30",
   "placeholder.tileSize": "Default 28",
   "placeholder.tileGap": "Default 90",
-  "placeholder.tileOpacity": "Default 12"
+  "placeholder.tileOpacity": "Default 12",
+  "ui.target.pdf-annot-summary": "Annotation summary",
+  "ui.target.pdf-outline-number": "Number bookmarks",
+  "ui.target.pdf-text-find": "Find text",
+  "label.outlineNumberSep": "Number separator",
+  "label.outlineNumberSuffix": "Number suffix",
+  "label.outlineNumberForce": "Renumber existing numbers",
+  "label.findText": "Keywords",
+  "label.findContext": "Context chars",
+  "label.findFormat": "Format",
+  "option.find.csv": "CSV table",
+  "option.find.json": "JSON data",
+  "placeholder.outlineNumberSep": "Default .",
+  "placeholder.outlineNumberSuffix": "Default one space",
+  "placeholder.findText": "Separate keywords with commas",
+  "placeholder.findContext": "Default 30"
 }

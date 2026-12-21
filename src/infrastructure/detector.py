@@ -156,6 +156,9 @@ class HeaderDetector:
         "pdf-outline-generate": Format("pdf-outline-generate", "document"), # 伪目标：自动生成书签
         "pdf-watermark-tile": Format("pdf-watermark-tile", "document"), # 伪目标：平铺水印
         "pdf-annots-export": Format("pdf-annots-export", "document"), # 伪目标：批注导出
+        "pdf-annot-summary": Format("pdf-annot-summary", "document"), # 伪目标：批注统计
+        "pdf-outline-number": Format("pdf-outline-number", "document"), # 伪目标：书签编号
+        "pdf-text-find": Format("pdf-text-find", "document"), # 伪目标：关键词检索
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),
         "slides-jpg": Format("slides-jpg", "document"),

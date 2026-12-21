@@ -347,6 +347,18 @@ function selectTarget(target) {
   }
   $('annotsRow').hidden = target !== 'pdf-annots-export';
   if (target !== 'pdf-annots-export') $('annotsFormat').value = 'csv';
+  $('outlineNumberRow').hidden = target !== 'pdf-outline-number';
+  if (target !== 'pdf-outline-number') {
+    $('outlineNumberSep').value = '';
+    $('outlineNumberSuffix').value = '';
+    $('outlineNumberForce').checked = false;
+  }
+  $('findRow').hidden = target !== 'pdf-text-find';
+  if (target !== 'pdf-text-find') {
+    $('findText').value = '';
+    $('findContext').value = '';
+    $('findFormat').value = 'csv';
+  }
   $('pageLabelsRow').hidden = target !== 'pdf-page-labels';
   if (target !== 'pdf-page-labels') {
     $('labelStartsAt').value = '';
@@ -419,6 +431,8 @@ function renderTargets() {
   $('tileRow').hidden = true;
   $('tileMoreRow').hidden = true;
   $('annotsRow').hidden = true;
+  $('outlineNumberRow').hidden = true;
+  $('findRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -583,6 +597,15 @@ function capturePayload(entries, target) {
       tileGap: $('tileGap') && $('tileGap').value.trim(),
       tileOpacity: $('tileOpacity') && $('tileOpacity').value.trim(),
       annotsFormat: $('annotsFormat') ? $('annotsFormat').value : '',
+      outlineNumberSep: $('outlineNumberSep')
+        && $('outlineNumberSep').value.trim(),
+      outlineNumberSuffix: $('outlineNumberSuffix')
+        && $('outlineNumberSuffix').value,
+      outlineNumberForce: $('outlineNumberForce')
+        && $('outlineNumberForce').checked ? '1' : '0',
+      findText: $('findText') && $('findText').value.trim(),
+      findContext: $('findContext') && $('findContext').value.trim(),
+      findFormat: $('findFormat') ? $('findFormat').value : '',
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
@@ -677,6 +700,12 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.tileGap) form.append('tile_gap', payload.fields.tileGap);
     if (payload.fields.tileOpacity) form.append('tile_opacity', payload.fields.tileOpacity);
     if (payload.fields.annotsFormat) form.append('annots_format', payload.fields.annotsFormat);
+    if (payload.fields.outlineNumberSep) form.append('outline_number_sep', payload.fields.outlineNumberSep);
+    if (payload.fields.outlineNumberSuffix) form.append('outline_number_suffix', payload.fields.outlineNumberSuffix);
+    form.append('outline_number_force', payload.fields.outlineNumberForce);
+    if (payload.fields.findText) form.append('find_text', payload.fields.findText);
+    if (payload.fields.findContext) form.append('find_context', payload.fields.findContext);
+    if (payload.fields.findFormat) form.append('find_format', payload.fields.findFormat);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);

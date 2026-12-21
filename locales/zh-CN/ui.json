@@ -409,5 +409,20 @@
   "placeholder.tileAngle": "默认 30",
   "placeholder.tileSize": "默认 28",
   "placeholder.tileGap": "默认 90",
-  "placeholder.tileOpacity": "默认 12"
+  "placeholder.tileOpacity": "默认 12",
+  "ui.target.pdf-annot-summary": "批注统计",
+  "ui.target.pdf-outline-number": "书签自动编号",
+  "ui.target.pdf-text-find": "关键词检索",
+  "label.outlineNumberSep": "编号分隔符",
+  "label.outlineNumberSuffix": "编号后缀",
+  "label.outlineNumberForce": "已有编号也重排",
+  "label.findText": "检索关键词",
+  "label.findContext": "上下文字数",
+  "label.findFormat": "导出格式",
+  "option.find.csv": "CSV 表格",
+  "option.find.json": "JSON 数据",
+  "placeholder.outlineNumberSep": "默认 .",
+  "placeholder.outlineNumberSuffix": "默认一个空格",
+  "placeholder.findText": "多个关键词用逗号分隔",
+  "placeholder.findContext": "默认 30"
 }
