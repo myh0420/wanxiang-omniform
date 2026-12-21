@@ -161,6 +161,9 @@ class HeaderDetector:
         "pdf-text-find": Format("pdf-text-find", "document"), # 伪目标：关键词检索
         "pdf-compare": Format("pdf-compare", "document"), # 伪目标：两版对比
         "pdf-forms-import": Format("pdf-forms-import", "document"), # 伪目标：CSV 回填
+        "pdf-font-report": Format("pdf-font-report", "document"), # 伪目标：字体清单
+        "pdf-attach-add": Format("pdf-attach-add", "document"), # 伪目标：加附件
+        "pdf-bates-number": Format("pdf-bates-number", "document"), # 伪目标：卷宗编号
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),
         "slides-jpg": Format("slides-jpg", "document"),

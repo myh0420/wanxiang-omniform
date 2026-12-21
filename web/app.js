@@ -375,6 +375,21 @@ function selectTarget(target) {
     $('pairFile').value = '';
     $('compareThreshold').value = '';
   }
+  $('fontRow').hidden = target !== 'pdf-font-report';
+  if (target !== 'pdf-font-report') $('fontFormat').value = 'csv';
+  $('attachRow').hidden = target !== 'pdf-attach-add';
+  if (target !== 'pdf-attach-add') $('attachDesc').value = '';
+  const wantBates = target === 'pdf-bates-number';
+  $('batesRow').hidden = !wantBates;
+  $('batesMoreRow').hidden = !wantBates;
+  if (!wantBates) {
+    $('batesPrefix').value = '';
+    $('batesStart').value = '';
+    $('batesDigits').value = '';
+    $('batesSuffix').value = '';
+    $('batesAt').value = 'bottom-right';
+    $('batesSize').value = '';
+  }
   $('pageLabelsRow').hidden = target !== 'pdf-page-labels';
   if (target !== 'pdf-page-labels') {
     $('labelStartsAt').value = '';
@@ -624,6 +639,14 @@ function capturePayload(entries, target) {
       findFormat: $('findFormat') ? $('findFormat').value : '',
       compareThreshold: $('compareThreshold')
         && $('compareThreshold').value.trim(),
+      fontFormat: $('fontFormat') ? $('fontFormat').value : '',
+      attachDesc: $('attachDesc') && $('attachDesc').value.trim(),
+      batesPrefix: $('batesPrefix') && $('batesPrefix').value.trim(),
+      batesStart: $('batesStart') && $('batesStart').value.trim(),
+      batesDigits: $('batesDigits') && $('batesDigits').value.trim(),
+      batesSuffix: $('batesSuffix') && $('batesSuffix').value.trim(),
+      batesAt: $('batesAt') ? $('batesAt').value : '',
+      batesSize: $('batesSize') && $('batesSize').value.trim(),
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
@@ -725,6 +748,14 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.findContext) form.append('find_context', payload.fields.findContext);
     if (payload.fields.findFormat) form.append('find_format', payload.fields.findFormat);
     if (payload.fields.compareThreshold) form.append('compare_threshold', payload.fields.compareThreshold);
+    if (payload.fields.fontFormat) form.append('font_format', payload.fields.fontFormat);
+    if (payload.fields.attachDesc) form.append('attach_desc', payload.fields.attachDesc);
+    if (payload.fields.batesPrefix) form.append('bates_prefix', payload.fields.batesPrefix);
+    if (payload.fields.batesStart) form.append('bates_start', payload.fields.batesStart);
+    if (payload.fields.batesDigits) form.append('bates_digits', payload.fields.batesDigits);
+    if (payload.fields.batesSuffix) form.append('bates_suffix', payload.fields.batesSuffix);
+    if (payload.fields.batesAt) form.append('bates_at', payload.fields.batesAt);
+    if (payload.fields.batesSize) form.append('bates_size', payload.fields.batesSize);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);
@@ -787,6 +818,11 @@ $('startBtn').addEventListener('click', async () => {
         ? state.entries[0].file.name
         : t('ui.merge.imagesToPdf', { count: state.entries.length }));
     addTaskCard(tid, title, target);
+    tasks = [submitJob(tid, state.entries, target)];
+  } else if (target === 'pdf-attach-add') {
+    // 加附件：第一个文件是 PDF，其余文件作为附件一起提交
+    const tid = `local-${Date.now()}-a-${suffix()}`;
+    addTaskCard(tid, state.entries[0].file.name, target);
     tasks = [submitJob(tid, state.entries, target)];
   } else if (target === 'pdf-compare' || target === 'pdf-forms-import') {
     // 双文件目标：主文件 + 第二个文件（参考版 / 表单值 CSV）进同一个任务

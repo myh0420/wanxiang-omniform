@@ -2861,6 +2861,117 @@ if pdf_blobs:
           and "2 个文件" in (view.get("error") or ""),
           str((view or {}).get("error")))
 
+print("\n=== 37. Web 字体清单 / 添加附件 / 卷宗编号 ===")
+if pdf_blobs:
+    import pymupdf as _fitz10
+
+    code, tdata = get_json("/api/targets?ext=pdf&count=1")
+    names = list(tdata.get("targets") or [])
+    check("Web 源目标含三个归档工具",
+          code == 200 and all(ext in names for ext in (
+              "pdf-font-report", "pdf-attach-add", "pdf-bates-number")),
+          str(names[-5:]))
+
+    archive_doc = _fitz10.open()
+    for _ in range(2):
+        archive_doc.new_page(width=500, height=700).insert_text(
+            (50, 80), "Contract body", fontsize=14)
+    archive_blob = archive_doc.tobytes()
+    archive_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_合同.pdf", archive_blob, "pdf-font-report")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-font-report 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    font_name = (view or {}).get("output") or ""
+    check("Web 字体清单产物命名",
+          font_name.endswith("-字体清单.csv"), font_name)
+    if font_name:
+        body = (fetch_bytes5(font_name) or b"").decode("utf-8-sig")
+        lines = [line for line in body.splitlines() if line.strip()]
+        check("Web 字体清单带表头", lines and "嵌入" in lines[0], str(lines[:1]))
+        check("Web 字体清单有数据行", len(lines) >= 2, str(len(lines)))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_合同.pdf", archive_blob, "pdf-font-report",
+        extra_fields={"font_format": "json"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    font_json = (view or {}).get("output") or ""
+    check("Web 字体清单 JSON 命名",
+          font_json.endswith("-字体清单.json"), font_json)
+    if font_json:
+        import json as _json10
+        payload = _json10.loads(
+            (fetch_bytes5(font_json) or b"{}").decode("utf-8"))
+        check("Web 字体清单 JSON 结构",
+              payload.get("page_count") == 2
+              and payload.get("font_count", 0) >= 1, str(payload)[:160])
+
+    attach_bytes = "附件正文".encode()
+    code, data = post_convert_files(
+        [(f"{PREFIX}_合同.pdf", archive_blob),
+         (f"{PREFIX}_授权书.txt", attach_bytes)],
+        "pdf-attach-add", extra_fields={"attach_desc": "授权材料"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-attach-add 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    attach_name = (view or {}).get("output") or ""
+    check("Web 加附件产物命名",
+          attach_name.endswith("-加附件.pdf"), attach_name)
+    if attach_name:
+        blob = fetch_bytes5(attach_name)
+        tmp = TMP / f"{PREFIX}_dl_attach.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz10.open(tmp) if tmp.is_file() else None
+        emb = list(doc.embfile_names() or []) if doc else []
+        raw = doc.embfile_get(emb[0]) if emb and doc else b""
+        if doc:
+            doc.close()
+        check("Web 附件写入且内容一致", len(emb) == 1 and raw == attach_bytes,
+              f"{emb} {raw[:12]}")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_合同.pdf", archive_blob, "pdf-attach-add")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 只给 PDF 时提示需要附件",
+          bool(view) and view.get("status") == "failed"
+          and "attach-files" in (view.get("error") or ""),
+          str((view or {}).get("error")))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_合同.pdf", archive_blob, "pdf-bates-number",
+        extra_fields={"bates_prefix": "WX-", "bates_start": "7",
+                      "bates_digits": "4", "bates_at": "bottom-right"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-bates-number 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    bates_name = (view or {}).get("output") or ""
+    check("Web 卷宗编号产物命名",
+          bates_name.endswith("-卷宗编号.pdf"), bates_name)
+    if bates_name:
+        blob = fetch_bytes5(bates_name)
+        tmp = TMP / f"{PREFIX}_dl_bates.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz10.open(tmp) if tmp.is_file() else None
+        texts = ["".join(page.get_text().split()) for page in doc] if doc else []
+        if doc:
+            doc.close()
+        check("Web 编号按起始号递增",
+              len(texts) == 2 and "0007" in texts[0] and "0008" in texts[1],
+              str(texts))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_合同.pdf", archive_blob, "pdf-bates-number",
+        extra_fields={"bates_digits": "2"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 编号位数非法时报错",
+          bool(view) and view.get("status") == "failed"
+          and "3-9" in (view.get("error") or ""),
+          str((view or {}).get("error")))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

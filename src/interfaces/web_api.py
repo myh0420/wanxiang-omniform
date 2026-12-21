@@ -1634,7 +1634,10 @@ class APIHandler(BaseHTTPRequestHandler):
                     "tile_size", "tile_gap", "tile_opacity",
                     "annots_format", "outline_number_sep",
                     "outline_number_suffix", "find_text", "find_context",
-                    "find_format", "compare_threshold"):
+                    "find_format", "compare_threshold", "font_format",
+                    "attach_files", "attach_desc", "bates_prefix",
+                    "bates_start", "bates_digits", "bates_suffix",
+                    "bates_at", "bates_size"):
             raw = (fields.get(key) or "").strip()
             if raw:
                 preset[key] = raw                    # 页码/书签/加密/拼版/小册子参数
@@ -1659,6 +1662,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 job_sources = sources          # 第一份是底稿，其余插入
             elif target.ext in ("pdf-compare", "pdf-forms-import"):
                 job_sources = sources          # 第一份是主体，第二份是参考/数据文件
+            elif target.ext == "pdf-attach-add":
+                job_sources = sources          # 第一份是 PDF，其余作为附件嵌入
             elif target.ext == "pdf":
                 try:
                     if svc.detector.detect(sources[0]).category == "image":

@@ -332,6 +332,7 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 审校稿.pdf pdf-annots-export --annots-format json
 # 批注统计 / 书签自动编号 / 全文关键词检索
 # 两版对比 / 表单值回填
+# 字体清单 / 添加附件 / 卷宗编号
 .venv\Scripts\python.exe src\interfaces\cli.py convert 审校稿.pdf pdf-annot-summary
 .venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-outline-number
 .venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-text-find --find-text "违约金,付款"
@@ -375,6 +376,9 @@
 - `pdf-text-find` 生成 `<文件名>-检索.csv` 或 `<文件名>-检索.json`：用 `--find-text` 给关键词（逗号分隔，最多 50 个），逐页记录命中页号与前后 `--find-context` 字（0–100，默认 30）的上下文；`--find-format` 选 `csv`（UTF-8 BOM）或 `json`（`total` / `keywords` / `hits`）。命中超过 5000 处会提示缩小范围，一处都没命中则报错不落盘。
 - `pdf-compare` 生成 `<文件名>-对比报告.json`：第一份当原版、第二份当新版，逐页输出 `status`（`same` / `changed` / `added` / `removed`）、`pixel_diff_percent`（72 DPI 灰度渲染的像素差异，单像素留 8 级容差）、`text_changed` 与两侧字数，汇总里给出 `changed_pages` 便于脚本判断。`--compare-threshold` 定“改动”门槛（0.01–20，默认 0.5%）：文字改了、或文字没改但排版挪位超过阈值，都算改动。必须正好给两个 PDF。
 - `pdf-forms-import` 生成 `<文件名>-表单回填.pdf`：吃 `pdf-forms-export` 导出的 CSV（表头需有「字段名」「当前值」，其余列忽略；UTF-8 BOM 与 GBK 都能读），按字段名把值写进 AcroForm，同名字段跨页全部写入；CSV 里多出的字段只跳过，一个都没命中才报错。加 `--flatten` 会把字段压平进页面（产物不再是表单），适合对外发版。
+- `pdf-font-report` 生成 `<文件名>-字体清单.csv` 或 `.json`：逐页读字体字典，按字体聚合出类型、编码、是否嵌入、是否子集、页数与具体页。判断“嵌入”靠 `extract_font` 能否取到真实字体流，因此内置 CJK 字体（如 `china-s`）会如实显示“未嵌入”。`--font-format` 选 `csv`（UTF-8 BOM）或 `json`；纯图片扫描件没有文字层时明确报错。
+- `pdf-attach-add` 生成 `<文件名>-加附件.pdf`：用 `--attach-files` 给要嵌入的文件（逗号分隔，最多 20 个），想改显示名写成 `名称=路径`，`--attach-desc` 给全部附件写一句描述；同名文件自动补 `-2`。单文件上限 50 MB、合计 200 MB。网页端则是多选文件：第一份当 PDF，其余作为附件一起提交。
+- `pdf-bates-number` 生成 `<文件名>-卷宗编号.pdf`：固定位数连续编号，`--bates-prefix` / `--bates-suffix`（各 ≤20 字）、`--bates-start` 起始号、`--bates-digits` 位数 3–9（默认 6，即 `000123`）、`--bates-at` 位置（右下角默认）、`--bates-size` 字号 6–36。与页码互不影响，不动书签结构。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。

@@ -72,6 +72,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-text-find", DOCUMENT), # 关键词检索清单
                     Format("pdf-compare", DOCUMENT), # 两版差异对比
                     Format("pdf-forms-import", DOCUMENT), # CSV 回填表单
+                    Format("pdf-font-report", DOCUMENT), # 字体清单
+                    Format("pdf-attach-add", DOCUMENT), # 添加内嵌附件
+                    Format("pdf-bates-number", DOCUMENT), # 卷宗编号
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -241,6 +244,18 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-forms-import":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("forms_import", "表单回填"))
+        elif target_ext == "pdf-font-report":
+            font_style = str(
+                job.preset.get("font_format") or "csv").strip().lower()
+            output = self.storage.plan_output(
+                job.primary_source, "json" if font_style == "json" else "csv",
+                name=name("font", "字体清单"))
+        elif target_ext == "pdf-attach-add":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("attach_add", "加附件"))
+        elif target_ext == "pdf-bates-number":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("bates", "卷宗编号"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

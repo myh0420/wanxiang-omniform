@@ -100,6 +100,9 @@ _PSEUDO_CATEGORY = {
     "pdf-text-find": "document",
     "pdf-compare": "document",
     "pdf-forms-import": "document",
+    "pdf-font-report": "document",
+    "pdf-attach-add": "document",
+    "pdf-bates-number": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -644,6 +647,15 @@ def cmd_convert(args) -> None:
         preset["find_format"] = args.find_format
     if getattr(args, "compare_threshold", None) is not None:
         preset["compare_threshold"] = args.compare_threshold
+    for key in ("font_format", "attach_files", "attach_desc", "bates_prefix",
+                "bates_suffix", "bates_at"):
+        value = getattr(args, key, None)
+        if value:
+            preset[key] = value
+    for key in ("bates_start", "bates_digits", "bates_size"):
+        value = getattr(args, key, None)
+        if value is not None:
+            preset[key] = value
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -1262,6 +1274,44 @@ def main() -> None:
     p_conv.add_argument(
         "--find-format", default=None,
         help="pdf-text-find 目标：导出格式 csv / json，默认 csv",
+    )
+    p_conv.add_argument(
+        "--font-format", default=None,
+        help="pdf-font-report 目标：字体清单格式 csv / json，默认 csv",
+    )
+    p_conv.add_argument(
+        "--attach-files", default=None,
+        help="pdf-attach-add 目标：要嵌入的文件，多个用逗号分隔；"
+             "改显示名写「名称=路径」",
+    )
+    p_conv.add_argument(
+        "--attach-desc", default=None,
+        help="pdf-attach-add 目标：附件描述（对本次全部附件生效）",
+    )
+    p_conv.add_argument(
+        "--bates-prefix", default=None,
+        help="pdf-bates-number 目标：编号前缀，如 ABC-（≤20 字）",
+    )
+    p_conv.add_argument(
+        "--bates-start", type=int, default=None,
+        help="pdf-bates-number 目标：起始编号，默认 1",
+    )
+    p_conv.add_argument(
+        "--bates-digits", type=int, default=None,
+        help="pdf-bates-number 目标：编号位数 3-9，默认 6（000123）",
+    )
+    p_conv.add_argument(
+        "--bates-suffix", default=None,
+        help="pdf-bates-number 目标：编号后缀（≤20 字）",
+    )
+    p_conv.add_argument(
+        "--bates-at", default=None,
+        help="pdf-bates-number 目标：位置 bottom-right（默认）/ bottom-center"
+             " / bottom-left / top-*",
+    )
+    p_conv.add_argument(
+        "--bates-size", type=float, default=None,
+        help="pdf-bates-number 目标：字号 6-36，默认 10",
     )
     p_conv.add_argument(
         "--compare-threshold", type=float, default=None,

@@ -426,6 +426,44 @@
               </select>
             </div>
 
+            <div class="quality-row" id="fontRow" hidden>
+              <label data-i18n="label.fontFormat">清单格式</label>
+              <select id="fontFormat" class="text-input">
+                <option value="csv" data-i18n="option.font.csv">CSV 表格</option>
+                <option value="json" data-i18n="option.font.json">JSON 数据</option>
+              </select>
+              <span class="hint" data-i18n="hint.fontFormat">记录类型、编码、是否嵌入与子集</span>
+            </div>
+
+            <div class="quality-row" id="attachRow" hidden>
+              <label data-i18n="label.attachDesc">附件说明</label>
+              <input type="text" id="attachDesc" class="text-input" data-i18n-placeholder="placeholder.attachDesc" placeholder="可留空，例如：源文件与授权书" autocomplete="off">
+              <span class="hint" data-i18n="hint.attachFiles">多选文件时：第一个当 PDF，其余作为附件嵌入</span>
+            </div>
+
+            <div class="quality-row" id="batesRow" hidden>
+              <label data-i18n="label.batesPrefix">编号前缀</label>
+              <input type="text" id="batesPrefix" class="text-input" data-i18n-placeholder="placeholder.batesPrefix" placeholder="如 ABC-" autocomplete="off">
+              <label data-i18n="label.batesStart">起始号</label>
+              <input type="number" id="batesStart" class="text-input" min="0" max="999999999" step="1" data-i18n-placeholder="placeholder.batesStart" placeholder="默认 1" autocomplete="off">
+              <label data-i18n="label.batesDigits">位数</label>
+              <input type="number" id="batesDigits" class="text-input" min="3" max="9" step="1" data-i18n-placeholder="placeholder.batesDigits" placeholder="默认 6" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="batesMoreRow" hidden>
+              <label data-i18n="label.batesSuffix">编号后缀</label>
+              <input type="text" id="batesSuffix" class="text-input" data-i18n-placeholder="placeholder.batesSuffix" placeholder="可留空" autocomplete="off">
+              <label data-i18n="label.batesAt">位置</label>
+              <select id="batesAt" class="text-input">
+                <option value="bottom-right" data-i18n="option.bates.br">右下角</option>
+                <option value="bottom-center" data-i18n="option.bates.bc">底部居中</option>
+                <option value="bottom-left" data-i18n="option.bates.bl">左下角</option>
+                <option value="top-right" data-i18n="option.bates.tr">右上角</option>
+              </select>
+              <label data-i18n="label.batesSize">字号</label>
+              <input type="number" id="batesSize" class="text-input" min="6" max="36" step="0.5" data-i18n-placeholder="placeholder.batesSize" placeholder="默认 10" autocomplete="off">
+            </div>
+
             <div class="quality-row" id="dbTableRow" hidden>
               <label data-i18n="label.dbTable">数据表</label>
               <input type="text" id="dbTable" class="text-input" data-i18n-placeholder="placeholder.dbTable" placeholder="留空使用第一张表，可填表名" autocomplete="off">

@@ -389,6 +389,19 @@ class DocumentEngine:
             if target_ext == "pdf-forms-import":
                 return self._import_form_values(
                     job, Path(output), preset.get("flatten"))
+            if target_ext == "pdf-font-report":
+                return self._report_fonts(
+                    job, Path(src), Path(output), preset.get("font_format"))
+            if target_ext == "pdf-attach-add":
+                return self._attach_files(
+                    job, Path(src), Path(output), preset.get("attach_files"),
+                    preset.get("attach_desc"))
+            if target_ext == "pdf-bates-number":
+                return self._bates_number(
+                    job, Path(src), Path(output), preset.get("bates_prefix"),
+                    preset.get("bates_start"), preset.get("bates_digits"),
+                    preset.get("bates_suffix"), preset.get("bates_at"),
+                    preset.get("bates_size"))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -3819,6 +3832,303 @@ class DocumentEngine:
             if flatten in (True, "1", "true", "on"):
                 doc.bake()
             job.progress = 0.9
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _report_fonts(self, job: Job, src: Path, output: Path,
+                      fmt) -> Result:
+        """列出 PDF 用到的字体：类型、编码、是否嵌入、是否子集、出现在哪些页。"""
+        try:
+            import csv
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "字体清单需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        style = str(fmt or "csv").strip().lower()
+        if style not in ("csv", "json"):
+            return Result.failure(f"字体清单格式只支持 csv / json，当前：{fmt}")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再列字体。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可检查的页面。")
+
+            fonts: dict[tuple, dict] = {}
+            for index in range(total):
+                page = doc.load_page(index)
+                try:
+                    entries = page.get_fonts(full=True) or []
+                except Exception:
+                    continue
+                for entry in entries:
+                    if len(entry) < 6:
+                        continue
+                    xref = entry[0]
+                    ext = str(entry[1] or "")
+                    ftype = str(entry[2] or "")
+                    basefont = str(entry[3] or "").strip()
+                    refname = str(entry[4] or "").strip()
+                    encoding = str(entry[5] or "").strip()
+                    base = basefont or refname
+                    if not base:
+                        continue
+                    embedded = False
+                    if xref:
+                        try:
+                            info = doc.extract_font(xref)
+                            embedded = bool(info and len(info) > 3 and info[3])
+                        except Exception:
+                            embedded = False
+                    # 子集字体名形如 ABCDEF+Arial：六位大写字母前缀
+                    subset = False
+                    if "+" in base:
+                        prefix = base.split("+", 1)[0]
+                        subset = (len(prefix) == 6 and prefix.isalpha()
+                                  and prefix.isupper())
+                    key = (base, ftype, embedded, subset)
+                    item = fonts.setdefault(key, {
+                        "name": base,
+                        "full_name": basefont or refname,
+                        "type": ftype,
+                        "encoding": encoding,
+                        "ext": ext,
+                        "embedded": embedded,
+                        "subset": subset,
+                        "pages": set(),
+                    })
+                    item["pages"].add(index + 1)
+                    if not item["encoding"] and encoding:
+                        item["encoding"] = encoding
+                job.progress = (index + 1) / total * 0.9
+
+            if not fonts:
+                return Result.failure(
+                    "这份 PDF 没有可提取的字体（可能是纯图片扫描件，先用 OCR 加文字层）。"
+                )
+
+            rows = []
+            for item in fonts.values():
+                pages = sorted(item["pages"])
+                rows.append({
+                    "name": item["name"],
+                    "full_name": item["full_name"],
+                    "type": item["type"],
+                    "encoding": item["encoding"],
+                    "embedded": item["embedded"],
+                    "subset": item["subset"],
+                    "page_count": len(pages),
+                    "pages": pages,
+                })
+            rows.sort(key=lambda row: (-row["page_count"], row["name"]))
+
+            if style == "csv":
+                with output.open("w", encoding="utf-8-sig", newline="") as handle:
+                    writer = csv.writer(handle)
+                    writer.writerow(["字体名", "类型", "编码", "嵌入",
+                                     "子集", "页数", "出现页"])
+                    for row in rows:
+                        writer.writerow([
+                            row["name"], row["type"], row["encoding"],
+                            "是" if row["embedded"] else "否",
+                            "是" if row["subset"] else "否",
+                            row["page_count"],
+                            " ".join(str(page) for page in row["pages"]),
+                        ])
+            else:
+                payload = {
+                    "page_count": total,
+                    "font_count": len(rows),
+                    "unembedded_count": sum(
+                        1 for row in rows if not row["embedded"]),
+                    "fonts": rows,
+                }
+                output.write_text(
+                    json.dumps(payload, ensure_ascii=False, indent=2),
+                    encoding="utf-8")
+        finally:
+            doc.close()
+        job.progress = 1.0
+        return Result.success(output)
+
+    def _attach_files(self, job: Job, src: Path, output: Path,
+                      spec, desc) -> Result:
+        """把本地文件作为内嵌附件写进 PDF；名称可用「显示名=路径」指定。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 添加附件需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        raw = str(spec or "").strip()
+        items = [part.strip() for part in re.split(r"[,;\n，；]", raw)
+                 if part.strip()] if raw else []
+        # 网页端把“多选的其余文件”当作附件一起传进来，与 CLI 的路径参数等价
+        extra_sources = self._pair_sources(job)[1:]
+        if not items and not extra_sources:
+            return Result.failure(
+                "请用 --attach-files 指定要嵌入的文件，多个用逗号分隔；"
+                "网页里则多选几个文件，第一个当 PDF、其余当附件。"
+            )
+        if len(items) + len(extra_sources) > 20:
+            return Result.failure("一次最多嵌入 20 个文件。")
+
+        total_bytes = 0
+        payloads: list[tuple[str, bytes]] = []
+        for extra in extra_sources:
+            if not extra.is_file():
+                return Result.failure(f"找不到附件文件：{extra.name}")
+            size = extra.stat().st_size
+            if size > 50 * 1024 * 1024:
+                return Result.failure(
+                    f"{extra.name} 超过 50 MB，PDF 附件不适合塞这么大的文件。")
+            total_bytes += size
+            if total_bytes > 200 * 1024 * 1024:
+                return Result.failure("附件合计超过 200 MB，请改用外部网盘链接。")
+            payloads.append((extra.name, extra.read_bytes()))
+        for item in items:
+            display = ""
+            raw_path = item
+            if "=" in item:
+                display, raw_path = item.split("=", 1)
+                display, raw_path = display.strip(), raw_path.strip()
+            path = Path(raw_path).expanduser()
+            if not path.is_absolute():
+                path = (src.parent / path) if not path.is_file() else path
+            if not path.is_file():
+                return Result.failure(f"找不到附件文件：{raw_path}")
+            size = path.stat().st_size
+            if size > 50 * 1024 * 1024:
+                return Result.failure(
+                    f"{path.name} 超过 50 MB，PDF 附件不适合塞这么大的文件。")
+            total_bytes += size
+            if total_bytes > 200 * 1024 * 1024:
+                return Result.failure("附件合计超过 200 MB，请改用外部网盘链接。")
+            name = (display or path.name).replace("\\", "/").split("/")[-1]
+            payloads.append((name or f"附件-{len(payloads) + 1}", path.read_bytes()))
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再添加附件。")
+            existing = {self._repair_attachment_name(str(name)).lower()
+                        for name in (doc.embfile_names() or [])}
+            added = 0
+            for name, data in payloads:
+                candidate = name
+                counter = 2
+                while candidate.lower() in existing:
+                    stem = Path(name).stem
+                    suffix = Path(name).suffix
+                    candidate = f"{stem}-{counter}{suffix}"
+                    counter += 1
+                existing.add(candidate.lower())
+                try:
+                    doc.embfile_add(candidate, data,
+                                    desc=str(desc).strip() or None)
+                except Exception as exc:
+                    return Result.failure(f"嵌入 {candidate} 失败：{exc}")
+                added += 1
+                job.progress = added / len(payloads) * 0.9
+            if added == 0:
+                return Result.failure("没有写入任何附件。")
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _bates_number(self, job: Job, src: Path, output: Path, prefix,
+                      start, digits, suffix, at, size) -> Result:
+        """卷宗连续编号：固定位数 + 前缀后缀，位置与字号可配。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "卷宗编号需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        where = str(at or "bottom-right").strip().lower()
+        if where not in self._PAGENUM_AT:
+            options = " / ".join(self._PAGENUM_AT)
+            return Result.failure(f"编号位置不支持：{where}；可用：{options}。")
+        ratio, align_name, at_bottom = self._PAGENUM_AT[where]
+
+        head = str(prefix or "")
+        tail = str(suffix or "")
+        if len(head) > 20 or len(tail) > 20:
+            return Result.failure("编号前缀/后缀请控制在 20 字以内。")
+
+        try:
+            width = int(str(digits if digits not in (None, "") else "6"))
+        except ValueError:
+            return Result.failure(f"编号位数必须是整数，当前：{digits}")
+        if width < 3 or width > 9:
+            return Result.failure("编号位数需在 3-9 之间（如 6 位 → 000123）。")
+
+        try:
+            first = int(str(start if start not in (None, "") else "1"))
+        except ValueError:
+            return Result.failure(f"起始编号必须是整数，当前：{start}")
+        if first < 0 or first > 999999999:
+            return Result.failure("起始编号需在 0-999999999 之间。")
+
+        try:
+            font_size = float(size if size not in (None, "") else 10)
+        except (TypeError, ValueError):
+            return Result.failure(f"编号字号必须是数字，当前：{size}")
+        if font_size < 6 or font_size > 36:
+            return Result.failure("编号字号需在 6-36 之间。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再编号。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可编号的页面。")
+
+            margin = 10 / 25.4 * 72
+            align_code = {"left": 0, "center": 1, "right": 2}[align_name]
+            for index in range(total):
+                page = doc.load_page(index)
+                rect = page.rect
+                text = f"{head}{first + index:0{width}d}{tail}"
+                box_w = min(max(font_size * len(text) * 0.62, 40.0),
+                            max(rect.width - margin * 2, 40.0))
+                x0 = (rect.width - box_w) * ratio + rect.x0
+                height = font_size * 1.9
+                if at_bottom:
+                    box = fitz.Rect(x0, rect.y1 - margin - height,
+                                    x0 + box_w, rect.y1 - margin)
+                else:
+                    box = fitz.Rect(x0, rect.y0 + margin,
+                                    x0 + box_w, rect.y0 + margin + height)
+                font_name = "china-s" if self._has_cjk(text) else "helv"
+                try:
+                    page.insert_textbox(box, text, fontname=font_name,
+                                        fontsize=font_size, align=align_code,
+                                        color=(0.1, 0.1, 0.1))
+                except Exception:
+                    continue
+                job.progress = (index + 1) / total * 0.95
+
             doc.save(str(output), garbage=3, deflate=True)
         finally:
             doc.close()
