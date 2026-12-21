@@ -172,6 +172,9 @@ class HeaderDetector:
     "pdf-to-tiff": Format("pdf-to-tiff", "document"), # 伪目标：多页 TIFF
     "pdf-thumbnails": Format("pdf-thumbnails", "document"), # 伪目标：缩略图总览
     "pdf-crop-marks": Format("pdf-crop-marks", "document"), # 伪目标：裁切标记
+    "pdf-signature": Format("pdf-signature", "document"), # 伪目标：按印张拆分
+    "pdf-bleed-add": Format("pdf-bleed-add", "document"), # 伪目标：加出血
+    "pdf-fold-marks": Format("pdf-fold-marks", "document"), # 伪目标：折页标记
         "pdf-bookmark-copy": Format("pdf-bookmark-copy", "document"), # 伪目标：书签移植
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),

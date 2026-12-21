@@ -463,6 +463,43 @@
               <span class="hint" data-i18n="hint.marks">页面四边各外扩「出血+距离+长度」，四角各画两条裁切线</span>
             </div>
 
+            <div class="quality-row" id="signatureRow" hidden>
+              <label data-i18n="label.signatureSize">每帖页数</label>
+              <input type="number" id="signatureSize" class="text-input" min="4" max="64" step="4" data-i18n-placeholder="placeholder.signatureSize" placeholder="默认 16" autocomplete="off">
+              <label data-i18n="label.signaturePad">末帖补齐</label>
+              <select id="signaturePad" class="text-input">
+                <option value="none" data-i18n="option.signature.none">不补齐</option>
+                <option value="blank" data-i18n="option.signature.blank">补空白页</option>
+              </select>
+            </div>
+
+            <div class="quality-row" id="signatureHintRow" hidden>
+              <span class="hint" data-i18n="hint.signature">按 4 的倍数拆分，每帖一个 PDF，产物是文件夹</span>
+            </div>
+
+            <div class="quality-row" id="bleedRow" hidden>
+              <label data-i18n="label.bleedSize">四边出血(mm)</label>
+              <input type="number" id="bleedSize" class="text-input" min="0.1" max="20" step="0.5" data-i18n-placeholder="placeholder.bleedSize" placeholder="默认 3" autocomplete="off">
+              <span class="hint" data-i18n="hint.bleed">原纸面记为成品线，四边撑开写入出血区，印厂据此下刀</span>
+            </div>
+
+            <div class="quality-row" id="foldRow" hidden>
+              <label data-i18n="label.foldCols">纵向折数</label>
+              <input type="number" id="foldCols" class="text-input" min="0" max="8" step="1" data-i18n-placeholder="placeholder.foldCols" placeholder="默认 2" autocomplete="off">
+              <label data-i18n="label.foldRows">横向折数</label>
+              <input type="number" id="foldRows" class="text-input" min="0" max="8" step="1" data-i18n-placeholder="placeholder.foldRows" placeholder="默认 1" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="foldMoreRow" hidden>
+              <label data-i18n="label.foldLength">标记长度(mm)</label>
+              <input type="number" id="foldLength" class="text-input" min="2" max="20" step="0.5" data-i18n-placeholder="placeholder.foldLength" placeholder="默认 5" autocomplete="off">
+              <label data-i18n="label.foldStyle">标记样式</label>
+              <select id="foldStyle" class="text-input">
+                <option value="ticks" data-i18n="option.fold.ticks">页边短线</option>
+                <option value="lines" data-i18n="option.fold.lines">整页虚线</option>
+              </select>
+            </div>
+
             <div class="quality-row" id="tileRow" hidden>
               <label data-i18n="label.tileText">平铺文字</label>
               <input type="text" id="tileText" class="text-input" data-i18n-placeholder="placeholder.tileText" placeholder="如 内部资料" autocomplete="off">

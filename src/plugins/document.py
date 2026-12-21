@@ -84,6 +84,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-to-tiff", DOCUMENT), # 多页 TIFF（印厂/档案）
                     Format("pdf-thumbnails", DOCUMENT), # 缩略图总览
                     Format("pdf-crop-marks", DOCUMENT), # 出血与裁切标记
+                    Format("pdf-signature", DOCUMENT), # 按印张拆分
+                    Format("pdf-bleed-add", DOCUMENT), # 加出血并写 TrimBox
+                    Format("pdf-fold-marks", DOCUMENT), # 折页标记
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -110,13 +113,15 @@ class DocumentConverter(BaseConverter):
             return f"{stem}{output_suffix(job.language, key, fallback)}"
 
         if target_ext in ("pdf-split", "pdf-pages", "pdf-images", "pdf-split-toc",
-                          "pdf-split-parts", "pdf-attachments"):
+                          "pdf-split-parts", "pdf-attachments",
+                          "pdf-signature"):
             suffix_key = {"pdf-split": ("split", "split"),
                           "pdf-pages": ("pages", "pages"),
                           "pdf-images": ("images", "图片"),
                           "pdf-split-toc": ("split_toc", "书签拆分"),
                           "pdf-split-parts": ("split_parts", "分卷"),
-                          "pdf-attachments": ("attachments", "附件")}[target_ext]
+                          "pdf-attachments": ("attachments", "附件"),
+                          "pdf-signature": ("signature", "折手")}[target_ext]
             output = self.storage.plan_output_dir(
                 job.primary_source,
                 suffix=output_suffix(job.language, *suffix_key),
@@ -296,6 +301,12 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-crop-marks":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("crop_marks", "裁切标记"))
+        elif target_ext == "pdf-bleed-add":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("bleed", "出血"))
+        elif target_ext == "pdf-fold-marks":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("fold", "折页标记"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

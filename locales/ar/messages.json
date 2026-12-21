@@ -161,5 +161,8 @@
   "name.margin": "بهوامش",
   "name.tiff": "متعدد",
   "name.thumbs": "مصغرات",
-  "name.crop_marks": "علامات-القص"
+  "name.crop_marks": "علامات-القص",
+  "name.signature": "ملازم",
+  "name.bleed": "هامش-قص",
+  "name.fold": "علامات-الطي"
 }

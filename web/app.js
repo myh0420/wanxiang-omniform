@@ -416,6 +416,24 @@ function selectTarget(target) {
   const wantThumbs = target === 'pdf-thumbnails';
   $('thumbRow').hidden = !wantThumbs;
   $('thumbMoreRow').hidden = !wantThumbs;
+  const wantSignature = target === 'pdf-signature';
+  $('signatureRow').hidden = !wantSignature;
+  $('signatureHintRow').hidden = !wantSignature;
+  if (!wantSignature) {
+    $('signatureSize').value = '';
+    $('signaturePad').value = 'none';
+  }
+  $('bleedRow').hidden = target !== 'pdf-bleed-add';
+  if (target !== 'pdf-bleed-add') $('bleedSize').value = '';
+  const wantFold = target === 'pdf-fold-marks';
+  $('foldRow').hidden = !wantFold;
+  $('foldMoreRow').hidden = !wantFold;
+  if (!wantFold) {
+    $('foldCols').value = '';
+    $('foldRows').value = '';
+    $('foldLength').value = '';
+    $('foldStyle').value = 'ticks';
+  }
   const wantMarks = target === 'pdf-crop-marks';
   $('marksRow').hidden = !wantMarks;
   $('marksMoreRow').hidden = !wantMarks;
@@ -547,6 +565,11 @@ function renderTargets() {
   $('thumbMoreRow').hidden = true;
   $('marksRow').hidden = true;
   $('marksMoreRow').hidden = true;
+  $('signatureRow').hidden = true;
+  $('signatureHintRow').hidden = true;
+  $('bleedRow').hidden = true;
+  $('foldRow').hidden = true;
+  $('foldMoreRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -724,6 +747,13 @@ function capturePayload(entries, target) {
       marksBleed: $('marksBleed') && $('marksBleed').value.trim(),
       marksLength: $('marksLength') && $('marksLength').value.trim(),
       marksOffset: $('marksOffset') && $('marksOffset').value.trim(),
+      signatureSize: $('signatureSize') && $('signatureSize').value.trim(),
+      signaturePad: $('signaturePad') && $('signaturePad').value,
+      bleedSize: $('bleedSize') && $('bleedSize').value.trim(),
+      foldCols: $('foldCols') && $('foldCols').value.trim(),
+      foldRows: $('foldRows') && $('foldRows').value.trim(),
+      foldLength: $('foldLength') && $('foldLength').value.trim(),
+      foldStyle: $('foldStyle') && $('foldStyle').value,
       tileText: $('tileText') && $('tileText').value.trim(),
       tileAngle: $('tileAngle') && $('tileAngle').value.trim(),
       tileSize: $('tileSize') && $('tileSize').value.trim(),
@@ -876,6 +906,23 @@ async function submitJob(tid, entries, target, savedPayload) {
     }
     if (payload.fields.marksOffset) {
       form.append('marks_offset', payload.fields.marksOffset);
+    }
+    if (payload.fields.signatureSize) {
+      form.append('signature_size', payload.fields.signatureSize);
+    }
+    if (payload.fields.signaturePad && payload.fields.signaturePad !== 'none') {
+      form.append('signature_pad', payload.fields.signaturePad);
+    }
+    if (payload.fields.bleedSize) {
+      form.append('bleed_size', payload.fields.bleedSize);
+    }
+    if (payload.fields.foldCols) form.append('fold_cols', payload.fields.foldCols);
+    if (payload.fields.foldRows) form.append('fold_rows', payload.fields.foldRows);
+    if (payload.fields.foldLength) {
+      form.append('fold_length', payload.fields.foldLength);
+    }
+    if (payload.fields.foldStyle && payload.fields.foldStyle !== 'ticks') {
+      form.append('fold_style', payload.fields.foldStyle);
     }
     if (payload.fields.findText) form.append('find_text', payload.fields.findText);
     if (payload.fields.findContext) form.append('find_context', payload.fields.findContext);

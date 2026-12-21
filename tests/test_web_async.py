@@ -3274,6 +3274,76 @@ if pdf_blobs:
           and "group4" in (view.get("error") or ""),
           str((view or {}).get("error")))
 
+print("\n=== 41. Web 按印张拆分 / 加出血 / 折页标记 ===")
+if pdf_blobs:
+    code, tdata = get_json("/api/targets?ext=pdf&count=1")
+    names41 = list(tdata.get("targets") or [])
+    check("Web 目标含三个印前工具",
+          code == 200 and all(ext in names41 for ext in (
+              "pdf-signature", "pdf-bleed-add", "pdf-fold-marks")),
+          str(names41[-4:]))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_折手.pdf", pdf_blobs[0], "pdf-signature",
+        extra_fields={"signature_size": "4"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 按印张拆分完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    sig_out = (view or {}).get("output") or ""
+    check("Web 折手产物命名", "-折手" in sig_out, sig_out)
+    sig_dir = OUT / Path(sig_out).name if sig_out else None
+    sig_parts = sorted(p.name for p in sig_dir.glob("*.pdf")) if (
+        sig_dir and sig_dir.is_dir()) else []
+    check("Web 折手按帖产出", bool(sig_parts) and all(
+        name.endswith(".pdf") for name in sig_parts), str(sig_parts))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_出血.pdf", pdf_blobs[0], "pdf-bleed-add",
+        extra_fields={"bleed_size": "3"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 加出血完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    bleed_name = (view or {}).get("output") or ""
+    check("Web 出血产物命名", bleed_name.endswith("-出血.pdf"), bleed_name)
+    if bleed_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(bleed_name)}")
+        tmp41 = TMP / f"{PREFIX}_dl_bleed.pdf"
+        if dl_code == 200:
+            tmp41.write_bytes(dl_body)
+        import pymupdf as _fitz15
+
+        doc41 = _fitz15.open(tmp41) if tmp41.is_file() else None
+        grown41 = doc41[0].rect.width if doc41 else 0
+        trim41 = doc41.xref_get_key(doc41[0].xref, "TrimBox") if doc41 else None
+        if doc41:
+            doc41.close()
+        check("Web 出血把纸面撑开", grown41 > 508, f"{grown41:.1f}")
+        trim_width = 0.0
+        if trim41 and trim41[0] == "array":
+            trim_width = float(trim41[1].strip("[] ").split()[2])
+        check("Web 出血写入 TrimBox（成品线小于纸面）",
+              trim41 is not None and trim41[0] == "array"
+              and 0 < trim_width < grown41, f"{trim41} / {grown41:.1f}")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_折页.pdf", pdf_blobs[0], "pdf-fold-marks",
+        extra_fields={"fold_cols": "2", "fold_rows": "1"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 折页标记完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    fold_name = (view or {}).get("output") or ""
+    check("Web 折页产物命名",
+          fold_name.endswith("-折页标记.pdf"), fold_name)
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_折数越界.pdf", pdf_blobs[0], "pdf-fold-marks",
+        extra_fields={"fold_cols": "0", "fold_rows": "0"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 折数全 0 给出可读失败",
+          bool(view) and view.get("status") == "failed"
+          and "折页线" in (view.get("error") or ""),
+          str((view or {}).get("error")))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

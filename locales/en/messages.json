@@ -161,5 +161,8 @@
   "name.margin": "margined",
   "name.tiff": "multi-page",
   "name.thumbs": "thumbnails",
-  "name.crop_marks": "crop-marks"
+  "name.crop_marks": "crop-marks",
+  "name.signature": "signatures",
+  "name.bleed": "bleed",
+  "name.fold": "fold-marks"
 }

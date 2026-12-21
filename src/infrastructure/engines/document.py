@@ -436,6 +436,18 @@ class DocumentEngine:
                 return self._crop_marks(
                     job, Path(src), Path(output), preset.get("marks_bleed"),
                     preset.get("marks_length"), preset.get("marks_offset"))
+            if target_ext == "pdf-signature":
+                return self._signature(
+                    job, Path(src), Path(output), preset.get("signature_size"),
+                    preset.get("signature_pad"))
+            if target_ext == "pdf-bleed-add":
+                return self._bleed_add(
+                    job, Path(src), Path(output), preset.get("bleed_size"))
+            if target_ext == "pdf-fold-marks":
+                return self._fold_marks(
+                    job, Path(src), Path(output), preset.get("fold_cols"),
+                    preset.get("fold_rows"), preset.get("fold_length"),
+                    preset.get("fold_style"))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -4681,6 +4693,209 @@ class DocumentEngine:
                 kind, crop = doc.xref_get_key(xref, "CropBox")
                 if kind == "array" and crop:
                     doc.xref_set_key(xref, "CropBox", expand(crop))
+                job.progress = (index + 1) / total
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _signature(self, job: Job, src: Path, output: Path,
+                   size, pad) -> Result:
+        """按印张（折手）把 PDF 拆成若干份，每份正好一个印张的页数。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "按印张拆分需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            per_signature = int(str(size if size not in (None, "") else "16"))
+        except ValueError:
+            return Result.failure(f"每个印张页数必须是整数，当前：{size}")
+        if per_signature < 4 or per_signature > 64:
+            return Result.failure("每个印张页数需在 4-64 之间。")
+        if per_signature % 4 != 0:
+            return Result.failure(
+                "每个印张页数必须是 4 的倍数（一张全张纸最多折出 4 的倍数页）。")
+        mode = str(pad if pad not in (None, "") else "none").strip().lower()
+        if mode not in ("none", "blank"):
+            return Result.failure(
+                f"补齐方式只能是 none / blank，当前：{pad}")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再按印张拆分。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可拆分的页面。")
+
+            blocks = [(start, min(start + per_signature, total))
+                      for start in range(0, total, per_signature)]
+            padded = []
+            for start, end in blocks:
+                missing = per_signature - (end - start)
+                if mode == "blank" and missing:
+                    padded.append((start, end, end + missing))
+                else:
+                    padded.append((start, end, end))
+
+            output.mkdir(parents=True, exist_ok=True)
+            digits = max(2, len(str(len(blocks))))
+            width = max(len(str(total)), 4)
+            last_width = doc[-1].rect.width
+            last_height = doc[-1].rect.height
+            for index, (start, end, end_padded) in enumerate(padded, start=1):
+                part = fitz.open()
+                try:
+                    part.insert_pdf(doc, from_page=start, to_page=end - 1)
+                    for _ in range(end_padded - end):
+                        part.new_page(width=last_width, height=last_height)
+                    name = (f"{index:0{digits}d}-"
+                            f"p{start + 1:0{width}d}-{end_padded:0{width}d}.pdf")
+                    part.save(str(output / name))
+                finally:
+                    part.close()
+                job.progress = index / len(padded)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _bleed_add(self, job: Job, src: Path, output: Path, bleed) -> Result:
+        """加出血：撑开纸面并写入 TrimBox / BleedBox，让印厂知道从哪下刀。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "加出血需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            bleed_mm = float(str(bleed if bleed not in (None, "") else "3"))
+        except ValueError:
+            return Result.failure(f"出血必须是数字（毫米），当前：{bleed}")
+        if bleed_mm <= 0 or bleed_mm > 20:
+            return Result.failure("出血需在 0.1-20 毫米之间。")
+
+        offset = bleed_mm / (25.4 / 72.0)      # 毫米 → 点
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再加出血。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+
+            def grow(raw: str) -> str:
+                try:
+                    x0, y0, x1, y1 = [float(v) for v in raw.strip("[] ").split()]
+                except ValueError:
+                    return raw
+                return (f"[{x0 - offset:.4f} {y0 - offset:.4f} "
+                        f"{x1 + offset:.4f} {y1 + offset:.4f}]")
+
+            for index in range(total):
+                page = doc.load_page(index)
+                if page.rect.width <= 1 or page.rect.height <= 1:
+                    continue
+                xref = page.xref
+                kind, media = doc.xref_get_key(xref, "MediaBox")
+                if kind != "array" or not media:
+                    continue
+                # 原来的纸面就是成品尺寸：先记成 TrimBox，再把纸面撑开
+                doc.xref_set_key(xref, "TrimBox", media)
+                doc.xref_set_key(xref, "BleedBox", grow(media))
+                doc.xref_set_key(xref, "MediaBox", grow(media))
+                kind, crop = doc.xref_get_key(xref, "CropBox")
+                if kind == "array" and crop:
+                    doc.xref_set_key(xref, "CropBox", grow(crop))
+                job.progress = (index + 1) / total
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _fold_marks(self, job: Job, src: Path, output: Path,
+                    cols, rows, length, style) -> Result:
+        """画折页标记：告诉装订工序在哪里压痕/折页。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "折页标记需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        def whole(value, label: str, low: int, high: int) -> tuple[int, str]:
+            try:
+                number = int(str(value if value not in (None, "") else "0"))
+            except ValueError:
+                return -1, f"{label}必须是整数，当前：{value}"
+            if number < low or number > high:
+                return -1, f"{label}需在 {low}-{high} 之间。"
+            return number, ""
+
+        columns, error = whole(
+            cols if cols not in (None, "") else "2", "纵向折数", 0, 8)
+        if error:
+            return Result.failure(error)
+        bands, error = whole(
+            rows if rows not in (None, "") else "1", "横向折数", 0, 8)
+        if error:
+            return Result.failure(error)
+        if columns == 0 and bands == 0:
+            return Result.failure("纵向与横向折数都为 0 时没有折页线可画。")
+        try:
+            length_mm = float(
+                str(length if length not in (None, "") else "5"))
+        except ValueError:
+            return Result.failure(f"标记长度必须是数字（毫米），当前：{length}")
+        if length_mm < 2 or length_mm > 20:
+            return Result.failure("标记长度需在 2-20 毫米之间。")
+        how = str(style if style not in (None, "") else "ticks").strip().lower()
+        if how not in ("ticks", "lines"):
+            return Result.failure(f"标记样式只能是 ticks / lines，当前：{style}")
+
+        tick = length_mm / (25.4 / 72.0)
+        ink = {"color": (0.45, 0.45, 0.45), "width": 0.4}
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再画折页标记。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+
+            for index in range(total):
+                page = doc.load_page(index)
+                rect = page.rect
+                if rect.width <= 20 or rect.height <= 20:
+                    continue
+                for step in range(1, columns + 1):
+                    x = rect.x0 + rect.width * step / (columns + 1)
+                    if how == "lines":
+                        page.draw_line((x, rect.y0), (x, rect.y1),
+                                       dashes="[3 3] 0", **ink)
+                    else:
+                        page.draw_line((x, rect.y0), (x, rect.y0 + tick), **ink)
+                        page.draw_line((x, rect.y1 - tick), (x, rect.y1), **ink)
+                for step in range(1, bands + 1):
+                    y = rect.y0 + rect.height * step / (bands + 1)
+                    if how == "lines":
+                        page.draw_line((rect.x0, y), (rect.x1, y),
+                                       dashes="[3 3] 0", **ink)
+                    else:
+                        page.draw_line((rect.x0, y), (rect.x0 + tick, y), **ink)
+                        page.draw_line((rect.x1 - tick, y), (rect.x1, y), **ink)
                 job.progress = (index + 1) / total
             doc.save(str(output), garbage=3, deflate=True)
         finally:

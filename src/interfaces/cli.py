@@ -112,6 +112,9 @@ _PSEUDO_CATEGORY = {
     "pdf-to-tiff": "document",
     "pdf-thumbnails": "document",
     "pdf-crop-marks": "document",
+    "pdf-signature": "document",
+    "pdf-bleed-add": "document",
+    "pdf-fold-marks": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -658,7 +661,8 @@ def cmd_convert(args) -> None:
         preset["compare_threshold"] = args.compare_threshold
     for key in ("font_format", "attach_files", "attach_desc", "bates_prefix",
                 "bates_suffix", "bates_at", "outline_format",
-                "raster_color", "tiff_color", "tiff_compress"):
+                "raster_color", "tiff_color", "tiff_compress",
+                "signature_pad", "fold_style"):
         value = getattr(args, key, None)
         if value:
             preset[key] = value
@@ -666,7 +670,8 @@ def cmd_convert(args) -> None:
                 "raster_dpi", "long_dpi", "long_gap", "long_max_height",
                 "margin_size", "margin_gutter", "tiff_dpi", "thumb_cols",
                 "thumb_width", "thumb_gap", "marks_bleed", "marks_length",
-                "marks_offset"):
+                "marks_offset", "signature_size", "bleed_size", "fold_cols",
+                "fold_rows", "fold_length"):
         value = getattr(args, key, None)
         if value is not None:
             preset[key] = value
@@ -1360,6 +1365,34 @@ def main() -> None:
     p_conv.add_argument(
         "--marks-offset", type=float, default=None,
         help="pdf-crop-marks 目标：标记与成品线的距离毫米 0-20，默认 3",
+    )
+    p_conv.add_argument(
+        "--signature-size", type=int, default=None,
+        help="pdf-signature 目标：每个印张的页数 4-64 且为 4 的倍数，默认 16",
+    )
+    p_conv.add_argument(
+        "--signature-pad", default=None,
+        help="pdf-signature 目标：末帖补齐 none / blank，默认 none",
+    )
+    p_conv.add_argument(
+        "--bleed-size", type=float, default=None,
+        help="pdf-bleed-add 目标：四边出血毫米 0.1-20，默认 3",
+    )
+    p_conv.add_argument(
+        "--fold-cols", type=int, default=None,
+        help="pdf-fold-marks 目标：纵向折数 0-8，默认 2",
+    )
+    p_conv.add_argument(
+        "--fold-rows", type=int, default=None,
+        help="pdf-fold-marks 目标：横向折数 0-8，默认 1",
+    )
+    p_conv.add_argument(
+        "--fold-length", type=float, default=None,
+        help="pdf-fold-marks 目标：标记长度毫米 2-20，默认 5",
+    )
+    p_conv.add_argument(
+        "--fold-style", default=None,
+        help="pdf-fold-marks 目标：标记样式 ticks / lines，默认 ticks",
     )
     p_conv.add_argument(
         "--font-format", default=None,
