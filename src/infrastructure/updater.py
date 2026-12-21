@@ -148,11 +148,17 @@ def _github_release_asset_url(url: str, timeout: float) -> str:
 
 
 def _open_update_stream(url: str, headers: dict[str, str], timeout: float):
-    """打开下载流；GitHub Release 优先走 api.github.com 资产地址。"""
+    """打开下载流；GitHub Release 优先走 api.github.com 资产地址。
+
+    走 api 资产地址时必须显式要 octet-stream：GitHub 默认返回资产元数据
+    JSON（name/size/url），拿到的是描述而不是文件内容，清单解析会失败。
+    """
     api_url = _github_release_asset_url(url, timeout)
     if api_url:
+        api_headers = dict(headers)
+        api_headers["Accept"] = "application/octet-stream"
         try:
-            req = urllib.request.Request(api_url, headers=headers)
+            req = urllib.request.Request(api_url, headers=api_headers)
             return urllib.request.urlopen(req, timeout=timeout)
         except Exception:
             pass

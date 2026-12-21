@@ -382,9 +382,11 @@ def test_check_update_uses_github_api_when_web_url_fails(monkeypatch, tmp_path):
     installer.write_bytes(b"x")
     manifest = make_manifest("1.2.0", installer, "https://example.com/")
     calls: list[str] = []
+    accepts: list[str] = []
 
     def fake_urlopen(req, timeout=0):
         calls.append(req.full_url)
+        accepts.append(req.get_header("Accept") or "")
         if req.full_url.endswith("/releases/latest"):
             return _FakeResponse(json.dumps({
                 "assets": [{"name": "update.json",
@@ -404,3 +406,31 @@ def test_check_update_uses_github_api_when_web_url_fails(monkeypatch, tmp_path):
         "https://api.github.com/repos/o/r/releases/latest",
         "https://api.github.com/assets/1",
     ]
+    # api 资产地址必须显式要二进制，否则 GitHub 回的是资产元数据 JSON
+    assert accepts[1] == "application/octet-stream"
+
+
+def test_installer_stream_asks_for_binary_not_asset_metadata(monkeypatch):
+    """回归：走 api 资产地址时若不带 Accept: octet-stream，GitHub 回资产元数据 JSON，
+    下载到的「安装包」只有几百字节，sha256 必然校验失败——国内的 github.com 不通时永远更不了。"""
+    seen: dict[str, str] = {}
+
+    def fake_urlopen(req, timeout=0):
+        if req.full_url.endswith("/releases/latest"):
+            return _FakeResponse(json.dumps({
+                "assets": [{"name": "OmniForm-Setup-1.2.0.exe",
+                            "url": "https://api.github.com/assets/9"}]
+            }).encode())
+        accept = req.get_header("Accept") or ""
+        seen["accept"] = accept
+        if accept == "application/octet-stream":
+            return _FakeResponse(b"MZ-fake-installer")
+        return _FakeResponse(json.dumps({"name": "OmniForm-Setup-1.2.0.exe",
+                                         "size": 18}).encode())
+
+    monkeypatch.setattr(updater.urllib.request, "urlopen", fake_urlopen)
+    url = "https://github.com/o/r/releases/latest/download/OmniForm-Setup-1.2.0.exe"
+    with updater._open_update_stream(url, {"User-Agent": "OmniForm-Updater/1.0"}, 5) as resp:
+        head = resp.read(64)
+    assert head.startswith(b"MZ")
+    assert seen["accept"] == "application/octet-stream"
