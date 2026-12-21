@@ -411,6 +411,18 @@ class DocumentEngine:
             if target_ext == "pdf-bookmark-copy":
                 return self._copy_outline(
                     job, Path(output), preset.get("outline_overwrite"))
+            if target_ext == "pdf-rasterize":
+                return self._rasterize_pdf(
+                    job, Path(src), Path(output), preset.get("raster_dpi"),
+                    preset.get("raster_color"))
+            if target_ext == "pdf-longimage":
+                return self._long_image(
+                    job, Path(src), Path(output), preset.get("long_dpi"),
+                    preset.get("long_gap"), preset.get("long_max_height"))
+            if target_ext == "pdf-margin":
+                return self._add_page_margin(
+                    job, Path(src), Path(output), preset.get("margin_size"),
+                    preset.get("margin_gutter"))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -4408,6 +4420,255 @@ class DocumentEngine:
                 adjusted.append([level, title, fixed])
             doc.set_toc(adjusted)
             job.progress = 0.9
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _rasterize_pdf(self, job: Job, src: Path, output: Path,
+                       dpi, color) -> Result:
+        """把每页渲染成图片再装回 PDF：彻底摆脱字体依赖，代价是文字不可复制。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "纯图 PDF 需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            render_dpi = int(str(dpi if dpi not in (None, "") else "150"))
+        except ValueError:
+            return Result.failure(f"渲染精度必须是整数，当前：{dpi}")
+        if render_dpi < 72 or render_dpi > 600:
+            return Result.failure("渲染精度需在 72-600 DPI 之间。")
+        mode = str(color if color not in (None, "") else "rgb").strip().lower()
+        if mode not in ("rgb", "gray"):
+            return Result.failure(f"色彩模式只能是 rgb / gray，当前：{color}")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再转纯图。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可渲染的页面。")
+            space = fitz.csGRAY if mode == "gray" else fitz.csRGB
+            out = fitz.open()
+            try:
+                for index in range(total):
+                    page = doc.load_page(index)
+                    pix = page.get_pixmap(dpi=render_dpi, colorspace=space,
+                                          alpha=False)
+                    if pix.width < 2 or pix.height < 2:
+                        continue
+                    # 纸张尺寸沿用原页（已经含旋转），图片拉伸不到 0.1% 看不出来
+                    sheet = out.new_page(width=page.rect.width,
+                                         height=page.rect.height)
+                    sheet.insert_image(
+                        sheet.rect,
+                        stream=pix.tobytes("jpeg", jpg_quality=82),
+                        keep_proportion=False,
+                    )
+                    job.progress = (index + 1) / total
+                if out.page_count == 0:
+                    return Result.failure("所有页面都渲染失败，未生成新文件。")
+                toc = doc.get_toc(simple=True) or []
+                if toc:
+                    out.set_toc(toc)          # 页号不变，书签照搬
+                meta = {key: value for key, value in (doc.metadata or {}).items()
+                        if value}
+                if meta:
+                    out.set_metadata(meta)
+                out.save(str(output), garbage=3, deflate=True)
+            finally:
+                out.close()
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _long_image(self, job: Job, src: Path, output: Path,
+                    dpi, gap, max_height) -> Result:
+        """把多页纵向拼成一张长图；超过高度上限时自动分片。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 转长图需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+        try:
+            from PIL import Image
+        except ImportError:
+            return Result.failure(
+                "PDF 转长图需要 Pillow，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            render_dpi = int(str(dpi if dpi not in (None, "") else "120"))
+        except ValueError:
+            return Result.failure(f"渲染精度必须是整数，当前：{dpi}")
+        if render_dpi < 72 or render_dpi > 300:
+            return Result.failure("渲染精度需在 72-300 DPI 之间。")
+        try:
+            gap_px = int(str(gap if gap not in (None, "") else "12"))
+        except ValueError:
+            return Result.failure(f"页间距必须是整数，当前：{gap}")
+        if gap_px < 0 or gap_px > 40:
+            return Result.failure("页间距需在 0-40 像素之间。")
+        try:
+            limit_px = int(str(max_height if max_height not in (None, "")
+                               else "20000"))
+        except ValueError:
+            return Result.failure(f"最大高度必须是整数，当前：{max_height}")
+        if limit_px < 2000 or limit_px > 40000:
+            return Result.failure("最大高度需在 2000-40000 像素之间。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再转长图。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可渲染的页面。")
+
+            pages = []
+            width = 0
+            for index in range(total):
+                page = doc.load_page(index)
+                pix = page.get_pixmap(dpi=render_dpi, colorspace=fitz.csRGB,
+                                      alpha=False)
+                img = Image.frombytes("RGB", (pix.width, pix.height),
+                                      pix.samples)
+                width = max(width, img.width)
+                pages.append(img)
+                job.progress = (index + 1) / total * 0.7        # 渲染占七成
+            if width < 2:
+                return Result.failure("页面尺寸异常，未生成长图。")
+
+            # 页宽不一致时统一到最宽页，等比缩放，不裁切
+            normalized = []
+            for img in pages:
+                if img.width != width:
+                    ratio = width / img.width
+                    height = max(1, int(round(img.height * ratio)))
+                    img = img.resize((width, height), Image.LANCZOS)
+                normalized.append(img)
+
+            chunks: list[list] = []
+            current: list = []
+            current_height = 0
+            for img in normalized:
+                extra = img.height + (gap_px if current else 0)
+                # 单页自身超过上限时仍单独成片，否则会死循环
+                if current and current_height + extra > limit_px:
+                    chunks.append(current)
+                    current, current_height = [img], img.height
+                else:
+                    current.append(img)
+                    current_height += extra
+            if current:
+                chunks.append(current)
+
+            multi = len(chunks) > 1
+            folder = output.with_suffix("") if multi else None
+            if folder is not None:
+                folder.mkdir(parents=True, exist_ok=True)
+            digits = max(2, len(str(len(chunks))))
+            for chunk_index, chunk in enumerate(chunks):
+                height = sum(item.height for item in chunk)
+                height += gap_px * max(0, len(chunk) - 1)
+                if height > 40000:
+                    return Result.failure(
+                        f"长图高度 {height} 像素过大，请降低精度或调小最大高度。")
+                canvas = Image.new("RGB", (width, height), (255, 255, 255))
+                offset = 0
+                for item in chunk:
+                    canvas.paste(item, (0, offset))
+                    offset += item.height + gap_px
+                if folder is None:
+                    target = output
+                else:
+                    target = folder / (f"{chunk_index + 1:0{digits}d}"
+                                       f"{output.suffix}")
+                canvas.save(str(target), "PNG", optimize=False)
+                canvas.close()
+                job.progress = 0.7 + (chunk_index + 1) / len(chunks) * 0.3
+        finally:
+            doc.close()
+        if multi:
+            return Result.success(folder)
+        return Result.success(output)
+
+    def _add_page_margin(self, job: Job, src: Path, output: Path,
+                         margin, gutter) -> Result:
+        """给每页四周加白边（可选左侧加装订边），页面变大、内容不缩放。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 加白边需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            margin_mm = float(str(margin if margin not in (None, "") else "10"))
+        except ValueError:
+            return Result.failure(f"边距必须是数字（毫米），当前：{margin}")
+        if margin_mm < 0 or margin_mm > 50:
+            return Result.failure("四周边距需在 0-50 毫米之间。")
+        try:
+            gutter_mm = float(str(gutter if gutter not in (None, "") else "0"))
+        except ValueError:
+            return Result.failure(f"装订边必须是数字（毫米），当前：{gutter}")
+        if gutter_mm < 0 or gutter_mm > 50:
+            return Result.failure("装订边需在 0-50 毫米之间。")
+        if margin_mm == 0 and gutter_mm == 0:
+            return Result.failure("四周边距和装订边都是 0，页面不会有变化。")
+
+        unit = 25.4 / 72.0        # 1pt = 25.4/72 mm
+        base = margin_mm / unit
+        extra_left = gutter_mm / unit
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再加白边。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+            def expand(raw: str) -> str:
+                """把 "[x0 y0 x1 y1]" 四周外扩；PDF 空间 x 不翻转，y 上下对称扩。"""
+                try:
+                    x0, y0, x1, y1 = [float(v) for v in raw.strip("[] ").split()]
+                except ValueError:
+                    return raw
+                left = x0 - base - extra_left
+                bottom = y0 - base
+                right = x1 + base
+                top = y1 + base
+                return f"[{left:.4f} {bottom:.4f} {right:.4f} {top:.4f}]"
+
+            for index in range(total):
+                page = doc.load_page(index)
+                if page.rect.width <= 1 or page.rect.height <= 1:
+                    continue
+                xref = page.xref
+                kind, media = doc.xref_get_key(xref, "MediaBox")
+                if kind != "array" or not media:
+                    continue
+                doc.xref_set_key(xref, "MediaBox", expand(media))
+                # CropBox 也要跟着外扩，否则可视区域不变或落在 MediaBox 之外
+                kind, crop = doc.xref_get_key(xref, "CropBox")
+                if kind == "array" and crop:
+                    doc.xref_set_key(xref, "CropBox", expand(crop))
+                job.progress = (index + 1) / total
             doc.save(str(output), garbage=3, deflate=True)
         finally:
             doc.close()

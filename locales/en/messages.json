@@ -149,5 +149,14 @@
   "name.annots": "annotations",
   "name.annots_summary": "annotation summary",
   "name.outline_number": "numbered bookmarks",
-  "name.find": "search hits"
+  "name.find": "search hits",
+  "name.font": "font-report",
+  "name.attach_add": "with-attachments",
+  "name.bates": "bates-numbered",
+  "name.outline": "outline-list",
+  "name.outline_import": "outline-applied",
+  "name.bookmark_copy": "bookmarks-copied",
+  "name.raster": "image-only",
+  "name.long": "long-image",
+  "name.margin": "margined"
 }

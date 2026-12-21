@@ -337,6 +337,10 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-outline-export --outline-format csv
 .venv\Scripts\python.exe src\interfaces\cli.py convert 分册.pdf 书稿-书签清单.csv pdf-outline-import
 .venv\Scripts\python.exe src\interfaces\cli.py convert 节选.pdf 书稿.pdf pdf-bookmark-copy
+# 纯图 PDF / 多页拼长图 / 四周加白边
+.venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-rasterize --raster-dpi 150
+.venv\Scripts\python.exe src\interfaces\cli.py convert 报告.pdf pdf-longimage --long-dpi 120 --long-gap 12
+.venv\Scripts\python.exe src\interfaces\cli.py convert 标书.pdf pdf-margin --margin-size 10 --margin-gutter 8
 .venv\Scripts\python.exe src\interfaces\cli.py convert 审校稿.pdf pdf-annot-summary
 .venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-outline-number
 .venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-text-find --find-text "违约金,付款"
@@ -386,6 +390,9 @@
 - `pdf-outline-export` 生成 `<文件名>-书签清单.csv` 或 `.json`：表头固定「层级 / 标题 / 页码」，UTF-8 BOM，Excel 双击不乱码；`--outline-format json` 给出 `{page_count, outline_count, items[]}`。产物可直接喂给回填工具。没有书签时明确报错，并提示先用 `pdf-outline-generate` 或 `pdf-toc`。
 - `pdf-outline-import` 生成 `<文件名>-书签回填.pdf`：第一份是要写书签的 PDF、第二份是书签表（`.csv` / `.json` / `.txt`）。表头接受别名（层级/级别/level、标题/书签名/title、页码/页/page），UTF-8 BOM 优先、回退 GBK。校验条目 ≤2000、层级 1–6 且首条为 1 级、只能逐级加深、页码必须在 1..总页数；已有书签默认拒绝覆盖，加 `--outline-overwrite` 才替换。这里页码越界直接报错（表是给这份文件写的），要“页数不同也对齐”请用移植。
 - `pdf-bookmark-copy` 生成 `<文件名>-书签移植.pdf`：第一份是目标 PDF、第二份是母版。母版没有书签时明确报错；页码越界夹到末页（`page > 总页数` → 末页，`< 1` → 首页），层级原样保留，适合“4 页母版 → 2 页节选”这类搬运。目标已有书签同样默认拒绝，加 `--outline-overwrite` 才覆盖。
+- `pdf-rasterize` 生成 `<文件名>-纯图.pdf`：每页渲染成图片再装回 PDF，字体彻底不参与，适合“对方缺字体/打印店错版”的交付。`--raster-dpi` 72–600（默认 150，屏幕与普通打印够用，印刷再调到 300 以上）、`--raster-color` 取 `rgb`（默认）或 `gray`（灰度，省彩色打印成本）。纸张尺寸沿用原页、书签与元数据照搬；代价是文字不可复制、不可检索，需要保留文字层请不要用这支。
+- `pdf-longimage` 生成 `<文件名>-长图.png`：把多页纵向拼成一张长图，适合公众号、聊天记录、手机阅读。`--long-dpi` 72–300（默认 120）、`--long-gap` 页间距 0–40 像素（默认 12）、`--long-max-height` 单张最大高度 2000–40000 像素（默认 20000）。超过上限自动切片，产物变成目录 `<文件名>-长图/01.png`、`02.png`；页宽不一致时统一到最宽页等比缩放，不裁切。
+- `pdf-margin` 生成 `<文件名>-加边.pdf`：给每页四周加白边，页面变大、内容不缩放。`--margin-size` 四周边距 0–50 毫米（默认 10）、`--margin-gutter` 左侧额外装订边 0–50 毫米（默认 0）。文字层、链接、批注、书签全部保留；先裁边再加边只会加白，不会把裁掉的内容还原。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。

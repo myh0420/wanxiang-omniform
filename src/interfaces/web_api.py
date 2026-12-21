@@ -1637,7 +1637,9 @@ class APIHandler(BaseHTTPRequestHandler):
                     "find_format", "compare_threshold", "font_format",
                     "attach_files", "attach_desc", "bates_prefix",
                     "bates_start", "bates_digits", "bates_suffix",
-                    "bates_at", "bates_size", "outline_format"):
+                    "bates_at", "bates_size", "outline_format",
+                    "raster_dpi", "raster_color", "long_dpi", "long_gap",
+                    "long_max_height", "margin_size", "margin_gutter"):
             raw = (fields.get(key) or "").strip()
             if raw:
                 preset[key] = raw                    # 页码/书签/加密/拼版/小册子参数

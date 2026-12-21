@@ -149,5 +149,14 @@
   "name.annots": "批注",
   "name.annots_summary": "批注统计",
   "name.outline_number": "书签编号",
-  "name.find": "检索"
+  "name.find": "检索",
+  "name.font": "字体清单",
+  "name.attach_add": "加附件",
+  "name.bates": "卷宗编号",
+  "name.outline": "书签清单",
+  "name.outline_import": "书签回填",
+  "name.bookmark_copy": "书签移植",
+  "name.raster": "纯图",
+  "name.long": "长图",
+  "name.margin": "加边"
 }

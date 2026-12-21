@@ -166,6 +166,9 @@ class HeaderDetector:
         "pdf-bates-number": Format("pdf-bates-number", "document"), # 伪目标：卷宗编号
         "pdf-outline-export": Format("pdf-outline-export", "document"), # 伪目标：书签导出
         "pdf-outline-import": Format("pdf-outline-import", "document"), # 伪目标：书签回填
+    "pdf-rasterize": Format("pdf-rasterize", "document"), # 伪目标：纯图 PDF
+    "pdf-longimage": Format("pdf-longimage", "document"), # 伪目标：多页拼长图
+    "pdf-margin": Format("pdf-margin", "document"), # 伪目标：四周加白边
         "pdf-bookmark-copy": Format("pdf-bookmark-copy", "document"), # 伪目标：书签移植
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),

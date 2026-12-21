@@ -3120,6 +3120,85 @@ if pdf_blobs:
           and "2 个文件" in (view.get("error") or ""),
           str((view or {}).get("error")))
 
+print("\n=== 39. Web 纯图 PDF / 长图 / 加白边 ===")
+if pdf_blobs:
+    code, tdata = get_json("/api/targets?ext=pdf&count=1")
+    names39 = list(tdata.get("targets") or [])
+    check("Web 目标含三个分发工具",
+          code == 200 and all(ext in names39 for ext in (
+              "pdf-rasterize", "pdf-longimage", "pdf-margin")),
+          str(names39[-4:]))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_纯图.pdf", pdf_blobs[0], "pdf-rasterize",
+        extra_fields={"raster_dpi": "96"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 纯图 PDF 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    raster_name = (view or {}).get("output") or ""
+    check("Web 纯图产物命名",
+          raster_name.endswith("-纯图.pdf"), raster_name)
+    if raster_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(raster_name)}")
+        tmp39 = TMP / f"{PREFIX}_dl_raster.pdf"
+        if dl_code == 200:
+            tmp39.write_bytes(dl_body)
+        import pymupdf as _fitz12
+
+        doc39 = _fitz12.open(tmp39) if tmp39.is_file() else None
+        images39 = len(doc39[0].get_images()) if doc39 else 0
+        text39 = doc39[0].get_text().strip() if doc39 else "x"
+        if doc39:
+            doc39.close()
+        check("Web 纯图产物每页是图片且无文字层",
+              images39 == 1 and text39 == "", f"{images39} / {text39[:20]!r}")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_长图.pdf", pdf_blobs[0], "pdf-longimage",
+        extra_fields={"long_dpi": "72", "long_gap": "8"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 长图完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    long_name = (view or {}).get("output") or ""
+    check("Web 长图产物命名",
+          long_name.endswith("-长图.png"), long_name)
+    if long_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(long_name)}")
+        check("Web 长图可下载且是 PNG",
+              dl_code == 200 and dl_body[:8] == b"\x89PNG\r\n\x1a\n",
+              f"{dl_code} {dl_body[:8]!r}")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_加边.pdf", pdf_blobs[0], "pdf-margin",
+        extra_fields={"margin_size": "10", "margin_gutter": "0"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 加边完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    margin_name = (view or {}).get("output") or ""
+    check("Web 加边产物命名",
+          margin_name.endswith("-加边.pdf"), margin_name)
+    if margin_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(margin_name)}")
+        tmp39b = TMP / f"{PREFIX}_dl_margin.pdf"
+        if dl_code == 200:
+            tmp39b.write_bytes(dl_body)
+        import pymupdf as _fitz13
+
+        doc39b = _fitz13.open(tmp39b) if tmp39b.is_file() else None
+        grown = doc39b[0].rect.width if doc39b else 0
+        if doc39b:
+            doc39b.close()
+        check("Web 加边后页面变宽", grown > 560, f"{grown:.1f}")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_越界.pdf", pdf_blobs[0], "pdf-rasterize",
+        extra_fields={"raster_dpi": "20"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 精度越界给出可读失败",
+          bool(view) and view.get("status") == "failed"
+          and "72-600" in (view.get("error") or ""),
+          str((view or {}).get("error")))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

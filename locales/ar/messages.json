@@ -149,5 +149,14 @@
   "name.annots": "تعليقات",
   "name.annots_summary": "إحصاء التعليقات",
   "name.outline_number": "إشارات مرقّمة",
-  "name.find": "نتائج البحث"
+  "name.find": "نتائج البحث",
+  "name.font": "قائمة الخطوط",
+  "name.attach_add": "مع مرفقات",
+  "name.bates": "مرقّم بأرقام الملف",
+  "name.outline": "قائمة الإشارات",
+  "name.outline_import": "إشارات مطبقة",
+  "name.bookmark_copy": "إشارات منسوخة",
+  "name.raster": "صور فقط",
+  "name.long": "صورة طويلة",
+  "name.margin": "بهوامش"
 }

@@ -383,6 +383,38 @@
               </label>
             </div>
 
+            <div class="quality-row" id="rasterRow" hidden>
+              <label data-i18n="label.rasterDpi">渲染精度(DPI)</label>
+              <input type="number" id="rasterDpi" class="text-input" min="72" max="600" step="1" data-i18n-placeholder="placeholder.rasterDpi" placeholder="默认 150" autocomplete="off">
+              <label data-i18n="label.rasterColor">色彩</label>
+              <select id="rasterColor" class="text-input">
+                <option value="rgb" data-i18n="option.raster.rgb">彩色</option>
+                <option value="gray" data-i18n="option.raster.gray">灰度</option>
+              </select>
+              <span class="hint" data-i18n="hint.raster">文字会变成图片，字体缺失不再影响显示</span>
+            </div>
+
+            <div class="quality-row" id="longRow" hidden>
+              <label data-i18n="label.longDpi">渲染精度(DPI)</label>
+              <input type="number" id="longDpi" class="text-input" min="72" max="300" step="1" data-i18n-placeholder="placeholder.longDpi" placeholder="默认 120" autocomplete="off">
+              <label data-i18n="label.longGap">页间距(px)</label>
+              <input type="number" id="longGap" class="text-input" min="0" max="40" step="1" data-i18n-placeholder="placeholder.longGap" placeholder="默认 12" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="longMoreRow" hidden>
+              <label data-i18n="label.longMaxHeight">最大高度(px)</label>
+              <input type="number" id="longMaxHeight" class="text-input" min="2000" max="40000" step="500" data-i18n-placeholder="placeholder.longMaxHeight" placeholder="默认 20000" autocomplete="off">
+              <span class="hint" data-i18n="hint.long">超过上限自动切成多张，产物变成文件夹</span>
+            </div>
+
+            <div class="quality-row" id="marginRow" hidden>
+              <label data-i18n="label.marginSize">四周边距(mm)</label>
+              <input type="number" id="marginSize" class="text-input" min="0" max="50" step="0.5" data-i18n-placeholder="placeholder.marginSize" placeholder="默认 10" autocomplete="off">
+              <label data-i18n="label.marginGutter">装订边(mm)</label>
+              <input type="number" id="marginGutter" class="text-input" min="0" max="50" step="0.5" data-i18n-placeholder="placeholder.marginGutter" placeholder="默认 0" autocomplete="off">
+              <span class="hint" data-i18n="hint.margin">页面变大、内容不缩放，装订边只加在左侧</span>
+            </div>
+
             <div class="quality-row" id="tileRow" hidden>
               <label data-i18n="label.tileText">平铺文字</label>
               <input type="text" id="tileText" class="text-input" data-i18n-placeholder="placeholder.tileText" placeholder="如 内部资料" autocomplete="off">

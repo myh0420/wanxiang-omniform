@@ -78,6 +78,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-outline-export", DOCUMENT), # 书签导出
                     Format("pdf-outline-import", DOCUMENT), # 书签回填
                     Format("pdf-bookmark-copy", DOCUMENT), # 书签移植
+                    Format("pdf-rasterize", DOCUMENT), # 纯图 PDF（摆脱字体依赖）
+                    Format("pdf-longimage", DOCUMENT), # 多页拼长图
+                    Format("pdf-margin", DOCUMENT), # 四周加白边 / 装订边
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -272,6 +275,15 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-bookmark-copy":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("bookmark_copy", "书签移植"))
+        elif target_ext == "pdf-rasterize":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("raster", "纯图"))
+        elif target_ext == "pdf-longimage":
+            output = self.storage.plan_output(
+                job.primary_source, "png", name=name("long", "长图"))
+        elif target_ext == "pdf-margin":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("margin", "加边"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

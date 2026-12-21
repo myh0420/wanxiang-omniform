@@ -404,6 +404,25 @@ function selectTarget(target) {
     || target === 'pdf-bookmark-copy';
   $('outlineOverwriteRow').hidden = !wantOverwriteRow;
   if (!wantOverwriteRow) $('outlineOverwrite2').checked = false;
+  const wantRaster = target === 'pdf-rasterize';
+  $('rasterRow').hidden = !wantRaster;
+  const wantLong = target === 'pdf-longimage';
+  $('longRow').hidden = !wantLong;
+  $('longMoreRow').hidden = !wantLong;
+  $('marginRow').hidden = target !== 'pdf-margin';
+  if (!wantRaster) {
+    $('rasterDpi').value = '';
+    $('rasterColor').value = 'rgb';
+  }
+  if (!wantLong) {
+    $('longDpi').value = '';
+    $('longGap').value = '';
+    $('longMaxHeight').value = '';
+  }
+  if (target !== 'pdf-margin') {
+    $('marginSize').value = '';
+    $('marginGutter').value = '';
+  }
   if (!wantBates) {
     $('batesPrefix').value = '';
     $('batesStart').value = '';
@@ -494,6 +513,10 @@ function renderTargets() {
   $('batesMoreRow').hidden = true;
   $('outlineExportRow').hidden = true;
   $('outlineOverwriteRow').hidden = true;
+  $('rasterRow').hidden = true;
+  $('longRow').hidden = true;
+  $('longMoreRow').hidden = true;
+  $('marginRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -654,6 +677,14 @@ function capturePayload(entries, target) {
         || ($('outlineOverwrite2') && $('outlineOverwrite2').checked)
         ? '1' : '0',
       outlineFormat: $('outlineFormat') ? $('outlineFormat').value : '',
+      rasterDpi: $('rasterDpi') && $('rasterDpi').value.trim(),
+      rasterColor: $('rasterColor') ? $('rasterColor').value : '',
+      longDpi: $('longDpi') && $('longDpi').value.trim(),
+      longGap: $('longGap') && $('longGap').value.trim(),
+      longMaxHeight: $('longMaxHeight')
+        && $('longMaxHeight').value.trim(),
+      marginSize: $('marginSize') && $('marginSize').value.trim(),
+      marginGutter: $('marginGutter') && $('marginGutter').value.trim(),
       tileText: $('tileText') && $('tileText').value.trim(),
       tileAngle: $('tileAngle') && $('tileAngle').value.trim(),
       tileSize: $('tileSize') && $('tileSize').value.trim(),
@@ -777,6 +808,13 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.outlineNumberSuffix) form.append('outline_number_suffix', payload.fields.outlineNumberSuffix);
     form.append('outline_number_force', payload.fields.outlineNumberForce);
     if (payload.fields.outlineFormat) form.append('outline_format', payload.fields.outlineFormat);
+    if (payload.fields.rasterDpi) form.append('raster_dpi', payload.fields.rasterDpi);
+    if (payload.fields.rasterColor) form.append('raster_color', payload.fields.rasterColor);
+    if (payload.fields.longDpi) form.append('long_dpi', payload.fields.longDpi);
+    if (payload.fields.longGap) form.append('long_gap', payload.fields.longGap);
+    if (payload.fields.longMaxHeight) form.append('long_max_height', payload.fields.longMaxHeight);
+    if (payload.fields.marginSize) form.append('margin_size', payload.fields.marginSize);
+    if (payload.fields.marginGutter) form.append('margin_gutter', payload.fields.marginGutter);
     if (payload.fields.findText) form.append('find_text', payload.fields.findText);
     if (payload.fields.findContext) form.append('find_context', payload.fields.findContext);
     if (payload.fields.findFormat) form.append('find_format', payload.fields.findFormat);

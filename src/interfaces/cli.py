@@ -106,6 +106,9 @@ _PSEUDO_CATEGORY = {
     "pdf-outline-export": "document",
     "pdf-outline-import": "document",
     "pdf-bookmark-copy": "document",
+    "pdf-rasterize": "document",
+    "pdf-longimage": "document",
+    "pdf-margin": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -651,11 +654,14 @@ def cmd_convert(args) -> None:
     if getattr(args, "compare_threshold", None) is not None:
         preset["compare_threshold"] = args.compare_threshold
     for key in ("font_format", "attach_files", "attach_desc", "bates_prefix",
-                "bates_suffix", "bates_at", "outline_format"):
+                "bates_suffix", "bates_at", "outline_format",
+                "raster_color"):
         value = getattr(args, key, None)
         if value:
             preset[key] = value
-    for key in ("bates_start", "bates_digits", "bates_size"):
+    for key in ("bates_start", "bates_digits", "bates_size",
+                "raster_dpi", "long_dpi", "long_gap", "long_max_height",
+                "margin_size", "margin_gutter"):
         value = getattr(args, key, None)
         if value is not None:
             preset[key] = value
@@ -1282,6 +1288,36 @@ def main() -> None:
     p_conv.add_argument(
         "--outline-format", default=None,
         help="pdf-outline-export 目标：书签清单格式 csv / json，默认 csv",
+    )
+    p_conv.add_argument(
+        "--raster-dpi", type=int, default=None,
+        help="pdf-rasterize 目标：渲染精度 72-600，默认 150；"
+             "纯图 PDF 靠图片交付，DPI 决定清晰度与体积",
+    )
+    p_conv.add_argument(
+        "--raster-color", default=None,
+        help="pdf-rasterize 目标：色彩模式 rgb / gray，默认 rgb",
+    )
+    p_conv.add_argument(
+        "--long-dpi", type=int, default=None,
+        help="pdf-longimage 目标：渲染精度 72-300，默认 120",
+    )
+    p_conv.add_argument(
+        "--long-gap", type=int, default=None,
+        help="pdf-longimage 目标：页与页之间的留白像素 0-40，默认 12",
+    )
+    p_conv.add_argument(
+        "--long-max-height", type=int, default=None,
+        help="pdf-longimage 目标：单张长图最大高度 2000-40000 像素，"
+             "超出自动切片成多张，默认 20000",
+    )
+    p_conv.add_argument(
+        "--margin-size", type=float, default=None,
+        help="pdf-margin 目标：四周边距毫米 0-50，默认 10",
+    )
+    p_conv.add_argument(
+        "--margin-gutter", type=float, default=None,
+        help="pdf-margin 目标：左侧额外装订边毫米 0-50，默认 0",
     )
     p_conv.add_argument(
         "--font-format", default=None,
