@@ -333,6 +333,10 @@
 # 批注统计 / 书签自动编号 / 全文关键词检索
 # 两版对比 / 表单值回填
 # 字体清单 / 添加附件 / 卷宗编号
+# 书签导出 / 书签回填 / 书签移植
+.venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-outline-export --outline-format csv
+.venv\Scripts\python.exe src\interfaces\cli.py convert 分册.pdf 书稿-书签清单.csv pdf-outline-import
+.venv\Scripts\python.exe src\interfaces\cli.py convert 节选.pdf 书稿.pdf pdf-bookmark-copy
 .venv\Scripts\python.exe src\interfaces\cli.py convert 审校稿.pdf pdf-annot-summary
 .venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-outline-number
 .venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-text-find --find-text "违约金,付款"
@@ -379,6 +383,9 @@
 - `pdf-font-report` 生成 `<文件名>-字体清单.csv` 或 `.json`：逐页读字体字典，按字体聚合出类型、编码、是否嵌入、是否子集、页数与具体页。判断“嵌入”靠 `extract_font` 能否取到真实字体流，因此内置 CJK 字体（如 `china-s`）会如实显示“未嵌入”。`--font-format` 选 `csv`（UTF-8 BOM）或 `json`；纯图片扫描件没有文字层时明确报错。
 - `pdf-attach-add` 生成 `<文件名>-加附件.pdf`：用 `--attach-files` 给要嵌入的文件（逗号分隔，最多 20 个），想改显示名写成 `名称=路径`，`--attach-desc` 给全部附件写一句描述；同名文件自动补 `-2`。单文件上限 50 MB、合计 200 MB。网页端则是多选文件：第一份当 PDF，其余作为附件一起提交。
 - `pdf-bates-number` 生成 `<文件名>-卷宗编号.pdf`：固定位数连续编号，`--bates-prefix` / `--bates-suffix`（各 ≤20 字）、`--bates-start` 起始号、`--bates-digits` 位数 3–9（默认 6，即 `000123`）、`--bates-at` 位置（右下角默认）、`--bates-size` 字号 6–36。与页码互不影响，不动书签结构。
+- `pdf-outline-export` 生成 `<文件名>-书签清单.csv` 或 `.json`：表头固定「层级 / 标题 / 页码」，UTF-8 BOM，Excel 双击不乱码；`--outline-format json` 给出 `{page_count, outline_count, items[]}`。产物可直接喂给回填工具。没有书签时明确报错，并提示先用 `pdf-outline-generate` 或 `pdf-toc`。
+- `pdf-outline-import` 生成 `<文件名>-书签回填.pdf`：第一份是要写书签的 PDF、第二份是书签表（`.csv` / `.json` / `.txt`）。表头接受别名（层级/级别/level、标题/书签名/title、页码/页/page），UTF-8 BOM 优先、回退 GBK。校验条目 ≤2000、层级 1–6 且首条为 1 级、只能逐级加深、页码必须在 1..总页数；已有书签默认拒绝覆盖，加 `--outline-overwrite` 才替换。这里页码越界直接报错（表是给这份文件写的），要“页数不同也对齐”请用移植。
+- `pdf-bookmark-copy` 生成 `<文件名>-书签移植.pdf`：第一份是目标 PDF、第二份是母版。母版没有书签时明确报错；页码越界夹到末页（`page > 总页数` → 末页，`< 1` → 首页），层级原样保留，适合“4 页母版 → 2 页节选”这类搬运。目标已有书签同样默认拒绝，加 `--outline-overwrite` 才覆盖。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。

@@ -458,5 +458,16 @@
   "option.bates.bl": "左下角",
   "option.bates.tr": "右上角",
   "label.batesSize": "字号",
-  "placeholder.batesSize": "默认 10"
+  "placeholder.batesSize": "默认 10",
+  "ui.target.pdf-outline-export": "书签导出",
+  "ui.target.pdf-outline-import": "书签回填",
+  "ui.target.pdf-bookmark-copy": "书签移植",
+  "label.outlineFormat": "清单格式",
+  "option.outline.csv": "CSV 表格",
+  "option.outline.json": "JSON 数据",
+  "hint.outlineFormat": "导出的表格改完可直接回填",
+  "label.pairOutline": "书签表",
+  "hint.pairOutline": "用 pdf-outline-export 导出的 CSV/JSON",
+  "label.pairMaster": "母版 PDF",
+  "hint.pairMaster": "先选要写入的目标，这里选带书签的母版"
 }

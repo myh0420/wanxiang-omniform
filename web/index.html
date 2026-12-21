@@ -367,6 +367,22 @@
               </label>
             </div>
 
+            <div class="quality-row" id="outlineExportRow" hidden>
+              <label data-i18n="label.outlineFormat">清单格式</label>
+              <select id="outlineFormat" class="text-input">
+                <option value="csv" data-i18n="option.outline.csv">CSV 表格</option>
+                <option value="json" data-i18n="option.outline.json">JSON 数据</option>
+              </select>
+              <span class="hint" data-i18n="hint.outlineFormat">导出的表格改完可直接回填</span>
+            </div>
+
+            <div class="quality-row" id="outlineOverwriteRow" hidden>
+              <label class="check-label">
+                <input type="checkbox" id="outlineOverwrite2">
+                <span data-i18n="label.outlineOverwrite">覆盖已有书签</span>
+              </label>
+            </div>
+
             <div class="quality-row" id="tileRow" hidden>
               <label data-i18n="label.tileText">平铺文字</label>
               <input type="text" id="tileText" class="text-input" data-i18n-placeholder="placeholder.tileText" placeholder="如 内部资料" autocomplete="off">

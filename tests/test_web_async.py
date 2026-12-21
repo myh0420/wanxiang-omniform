@@ -2972,6 +2972,154 @@ if pdf_blobs:
           and "3-9" in (view.get("error") or ""),
           str((view or {}).get("error")))
 
+print("\n=== 38. Web 书签导出 / 回填 / 移植 ===")
+if pdf_blobs:
+    import pymupdf as _fitz11
+
+    def fetch55(name: str):
+        code, body = get_raw(f"/api/download?name={quote(name)}")
+        return body if code == 200 else None
+
+    def toc_of55(name: str):
+        blob = fetch55(name) if name else None
+        if not blob:
+            return []
+        target = TMP / f"{PREFIX}_dl_{uuid.uuid4().hex}.pdf"
+        target.write_bytes(blob)
+        doc = _fitz11.open(target)
+        toc = doc.get_toc(simple=True)
+        doc.close()
+        return toc
+
+    code, tdata = get_json("/api/targets?ext=pdf&count=2")
+    names = list(tdata.get("targets") or [])
+    check("Web 源目标含三个书签工具",
+          code == 200 and all(ext in names for ext in (
+              "pdf-outline-export", "pdf-outline-import",
+              "pdf-bookmark-copy")),
+          str(names[-4:]))
+
+    master = _fitz11.open()
+    for _ in range(4):
+        mp11 = master.new_page(width=500, height=700)
+        mp11.insert_text((50, 80), "Chapter body", fontsize=14)
+    master.set_toc([[1, "Chapter 1", 1], [2, "1.1 Scope", 2],
+                    [1, "Chapter 2", 3]])
+    master_blob = master.tobytes()
+    master.close()
+
+    plain4 = _fitz11.open()
+    for _ in range(4):
+        plain4.new_page(width=500, height=700).insert_text(
+            (50, 80), "Plain body", fontsize=12)
+    plain4_blob = plain4.tobytes()
+    plain4.close()
+
+    sheet2 = _fitz11.open()
+    for _ in range(2):
+        sheet2.new_page(width=500, height=700).insert_text(
+            (50, 80), "Sheet body", fontsize=12)
+    sheet2_blob = sheet2.tobytes()
+    sheet2.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_书稿.pdf", master_blob, "pdf-outline-export")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-outline-export 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    outline_name = (view or {}).get("output") or ""
+    check("Web 书签清单产物命名",
+          outline_name.endswith("-书签清单.csv"), outline_name)
+    export_lines = []
+    if outline_name:
+        export_body = fetch55(outline_name) or b""
+        export_lines = [line for line in
+                        export_body.decode("utf-8-sig").splitlines()
+                        if line.strip()]
+    check("Web 书签清单表头与三条记录",
+          bool(export_lines) and export_lines[0] == "层级,标题,页码"
+          and len(export_lines) == 4, str(export_lines[:2]))
+    check("Web 书签清单保留层级与页码",
+          len(export_lines) == 4
+          and export_lines[2].startswith("2,1.1 Scope,2"),
+          str(export_lines[2] if len(export_lines) > 2 else export_lines))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_书稿.pdf", master_blob, "pdf-outline-export",
+        extra_fields={"outline_format": "json"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    json_name = (view or {}).get("output") or ""
+    json_body = {}
+    if json_name:
+        raw = fetch55(json_name) or b"{}"
+        json_body = json.loads(raw.decode("utf-8"))
+    check("Web 书签清单 JSON 格式",
+          json_name.endswith(".json") and json_body.get("outline_count") == 3,
+          f"{json_name} / {list(json_body)[:4]}")
+
+    table_bytes = ("层级,标题,页码\n1,项目背景,1\n2,1.1 立项依据,2\n"
+                   "1,实施计划,4\n").encode("utf-8-sig")
+
+    code, data = post_convert_files(
+        [(f"{PREFIX}_书稿.pdf", master_blob),
+         (f"{PREFIX}_书签表.csv", table_bytes)],
+        "pdf-outline-import")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 已有书签默认拒绝回填",
+          bool(view) and view.get("status") == "failed"
+          and "条书签" in (view.get("error") or "")
+          and "outline-overwrite" in (view.get("error") or ""),
+          str((view or {}).get("error")))
+
+    code, data = post_convert_files(
+        [(f"{PREFIX}_书稿.pdf", master_blob),
+         (f"{PREFIX}_书签表.csv", table_bytes)],
+        "pdf-outline-import", extra_fields={"outline_overwrite": "1"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 勾选覆盖后回填完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    overwrite_name = (view or {}).get("output") or ""
+    check("Web 书签回填产物命名",
+          overwrite_name.endswith("-书签回填.pdf"), overwrite_name)
+    check("Web 覆盖后书签已替换",
+          [item[1] for item in toc_of55(overwrite_name)]
+          == ["项目背景", "1.1 立项依据", "实施计划"],
+          str(toc_of55(overwrite_name)))
+
+    code, data = post_convert_files(
+        [(f"{PREFIX}_空白书稿.pdf", plain4_blob),
+         (f"{PREFIX}_书签表.csv", table_bytes)],
+        "pdf-outline-import")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 空书签 PDF 回填完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    blank_toc = toc_of55((view or {}).get("output") or "")
+    check("Web 回填层级正确",
+          [item[0] for item in blank_toc] == [1, 2, 1], str(blank_toc))
+
+    code, data = post_convert_files(
+        [(f"{PREFIX}_两页分册.pdf", sheet2_blob),
+         (f"{PREFIX}_书稿.pdf", master_blob)],
+        "pdf-bookmark-copy")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-bookmark-copy 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    copy_name = (view or {}).get("output") or ""
+    check("Web 书签移植产物命名",
+          copy_name.endswith("-书签移植.pdf"), copy_name)
+    copy_toc = toc_of55(copy_name)
+    check("Web 移植三条书签并夹到末页",
+          [item[2] for item in copy_toc] == [1, 2, 2],
+          str(copy_toc))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_书稿.pdf", master_blob, "pdf-outline-import")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 只给 PDF 时提示需要书签表",
+          bool(view) and view.get("status") == "failed"
+          and "2 个文件" in (view.get("error") or ""),
+          str((view or {}).get("error")))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

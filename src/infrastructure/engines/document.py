@@ -402,6 +402,15 @@ class DocumentEngine:
                     preset.get("bates_start"), preset.get("bates_digits"),
                     preset.get("bates_suffix"), preset.get("bates_at"),
                     preset.get("bates_size"))
+            if target_ext == "pdf-outline-export":
+                return self._export_outline(
+                    job, Path(src), Path(output), preset.get("outline_format"))
+            if target_ext == "pdf-outline-import":
+                return self._import_outline(
+                    job, Path(output), preset.get("outline_overwrite"))
+            if target_ext == "pdf-bookmark-copy":
+                return self._copy_outline(
+                    job, Path(output), preset.get("outline_overwrite"))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -4129,6 +4138,276 @@ class DocumentEngine:
                     continue
                 job.progress = (index + 1) / total * 0.95
 
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _export_outline(self, job: Job, src: Path, output: Path,
+                        fmt) -> Result:
+        """把书签树导成 CSV / JSON，供人工修订后再回填。"""
+        try:
+            import csv
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "书签导出需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        style = str(fmt or "csv").strip().lower()
+        if style not in ("csv", "json"):
+            return Result.failure(f"书签导出格式只支持 csv / json，当前：{fmt}")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再导出书签。")
+            total = doc.page_count
+            items = [list(item) for item in (doc.get_toc(simple=True) or [])]
+        finally:
+            doc.close()
+        if not items:
+            return Result.failure(
+                "这份 PDF 没有书签，先用 pdf-outline-generate 自动生成或 pdf-toc 手工写入。"
+            )
+
+        if style == "csv":
+            with output.open("w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["层级", "标题", "页码"])
+                for level, title, page in items:
+                    writer.writerow([level, title, page])
+        else:
+            payload = {
+                "page_count": total,
+                "outline_count": len(items),
+                "items": [
+                    {"level": level, "title": title, "page": page}
+                    for level, title, page in items
+                ],
+            }
+            output.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2),
+                encoding="utf-8")
+        job.progress = 1.0
+        return Result.success(output)
+
+    @staticmethod
+    def _outline_rows(path: Path) -> tuple[list[list], str | None]:
+        """读书签表：CSV 需含「层级/标题/页码」列，JSON 接受 items 或三元组数组。"""
+        import csv
+
+        suffix = path.suffix.lower()
+        if suffix == ".json":
+            try:
+                data = json.loads(path.read_text(encoding="utf-8",
+                                                 errors="replace"))
+            except json.JSONDecodeError as exc:
+                return [], f"{path.name} 不是合法 JSON：{exc.msg}"
+            if isinstance(data, dict):
+                data = data.get("items") or data.get("toc") or []
+            if not isinstance(data, list):
+                return [], f"{path.name} 里应是书签数组。"
+            rows = []
+            for item in data:
+                if isinstance(item, dict):
+                    rows.append([item.get("level"), item.get("title"),
+                                 item.get("page")])
+                elif isinstance(item, (list, tuple)) and len(item) >= 3:
+                    rows.append([item[0], item[1], item[2]])
+                else:
+                    return [], f"{path.name} 里有无法识别的书签条目：{item}"
+            return rows, None
+
+        rows = []
+        try:
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                reader = csv.reader(handle)
+                header = next(reader, None)
+                if not header:
+                    return [], f"{path.name} 是空文件。"
+                names = [str(cell).strip() for cell in header]
+                index = {}
+                for label, aliases in (
+                        ("level", ("层级", "级别", "level")),
+                        ("title", ("标题", "书签名", "title")),
+                        ("page", ("页码", "页", "page"))):
+                    for alias in aliases:
+                        if alias in names:
+                            index[label] = names.index(alias)
+                            break
+                missing = [key for key in ("level", "title", "page")
+                           if key not in index]
+                if missing:
+                    return [], (
+                        f"{path.name} 缺少「层级」「标题」「页码」列；"
+                        "可直接用 pdf-outline-export 导出的表格。")
+                for row in reader:
+                    if len(row) <= max(index.values()):
+                        continue
+                    rows.append([row[index["level"]], row[index["title"]],
+                                 row[index["page"]]])
+        except UnicodeDecodeError:
+            with path.open(encoding="gbk", newline="") as handle:
+                reader = csv.reader(handle)
+                header = next(reader, None) or []
+                names = [str(cell).strip() for cell in header]
+                if not all(label in names for label in ("层级", "标题", "页码")):
+                    return [], f"{path.name} 需要「层级」「标题」「页码」三列。"
+                li, ti, pi = (names.index("层级"), names.index("标题"),
+                              names.index("页码"))
+                for row in reader:
+                    if len(row) <= max(li, ti, pi):
+                        continue
+                    rows.append([row[li], row[ti], row[pi]])
+        except Exception as exc:
+            return [], f"读取 {path.name} 失败：{exc}"
+        return rows, None
+
+    def _import_outline(self, job: Job, output: Path, overwrite) -> Result:
+        """用导出的书签表回填书签（层级/标题/页码）。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "书签回填需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        sources = self._pair_sources(job)
+        src = sources[0]
+        table = next((p for p in sources[1:]
+                      if p.suffix.lower() in (".csv", ".json", ".txt")), None)
+        if table is None:
+            return Result.failure(
+                "书签回填需要 2 个文件：要写入的 PDF + 书签表（CSV/JSON）。"
+            )
+
+        rows, error = self._outline_rows(table)
+        if error:
+            return Result.failure(error)
+        if not rows:
+            return Result.failure(f"{table.name} 里没有书签条目。")
+        if len(rows) > 2000:
+            return Result.failure("书签条目过多（上限 2000 条）。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再回填书签。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有页面，无法写书签。")
+            existing = doc.get_toc(simple=True) or []
+            if existing and str(overwrite) not in ("1", "true", "True", "on"):
+                return Result.failure(
+                    f"这份 PDF 已有 {len(existing)} 条书签，确认替换请加 "
+                    "--outline-overwrite（网页端勾选「覆盖已有书签」）。")
+
+            toc: list[list] = []
+            previous = 0
+            for index, row in enumerate(rows, start=1):
+                try:
+                    level = int(str(row[0]).strip())
+                except (TypeError, ValueError):
+                    return Result.failure(
+                        f"第 {index} 条书签的层级不是数字：{row[0]}")
+                title = str(row[1] if len(row) > 1 else "").strip()
+                if not title:
+                    return Result.failure(f"第 {index} 条书签没有标题。")
+                if len(title) > 300:
+                    return Result.failure(
+                        f"第 {index} 条书签标题过长（上限 300 字）。")
+                try:
+                    page = int(float(str(row[2]).strip()))
+                except (TypeError, ValueError):
+                    return Result.failure(
+                        f"第 {index} 条书签的页码不是数字：{row[2]}")
+                if level < 1 or level > 6:
+                    return Result.failure(
+                        f"第 {index} 条书签层级需在 1-6，当前：{level}")
+                if index == 1 and level != 1:
+                    return Result.failure(
+                        "第一条书签必须是 1 级（PDF 目录树不允许直接以子级开头）。")
+                if level > previous + 1:
+                    return Result.failure(
+                        f"第 {index} 条书签从 {previous} 级跳到 {level} 级；"
+                        "层级只能逐级加深。")
+                if page < 1 or page > total:
+                    return Result.failure(
+                        f"第 {index} 条书签页码 {page} 超出范围（1-{total}）。")
+                toc.append([level, title, page])
+                previous = level
+
+            doc.set_toc(toc)
+            job.progress = 0.9
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _copy_outline(self, job: Job, output: Path, overwrite) -> Result:
+        """把一份 PDF 的书签搬到另一份结构相近的 PDF 上，越界页码夹到末页。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "书签移植需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        sources = self._pair_sources(job)
+        if len(sources) != 2:
+            return Result.failure(
+                "书签移植需要正好 2 个 PDF：第一份是要写入的目标，"
+                "第二份是带书签的母版。"
+            )
+        target, master = sources
+        for path in (target, master):
+            if path.suffix.lower() != ".pdf":
+                return Result.failure(f"{path.name} 不是 PDF，书签移植只接受 PDF。")
+
+        master_doc = fitz.open(str(master))
+        try:
+            if master_doc.needs_pass:
+                return Result.failure(f"{master.name} 已加密，请先解密。")
+            toc = [list(item) for item in (master_doc.get_toc(simple=True) or [])]
+        finally:
+            master_doc.close()
+        if not toc:
+            return Result.failure(
+                f"{master.name} 没有书签，先用 pdf-outline-generate 生成一份。")
+
+        doc = fitz.open(str(target))
+        try:
+            if doc.needs_pass:
+                return Result.failure(f"{target.name} 已加密，请先解密。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure(f"{target.name} 没有页面。")
+            existing = doc.get_toc(simple=True) or []
+            if existing and str(overwrite) not in ("1", "true", "True", "on"):
+                return Result.failure(
+                    f"{target.name} 已有 {len(existing)} 条书签，确认替换请加 "
+                    "--outline-overwrite（网页端勾选「覆盖已有书签」）。")
+
+            adjusted = []
+            clamped = 0
+            for level, title, page in toc:
+                fixed = page if 1 <= page <= total else total if page > total else 1
+                if fixed != page:
+                    clamped += 1
+                adjusted.append([level, title, fixed])
+            doc.set_toc(adjusted)
+            job.progress = 0.9
             doc.save(str(output), garbage=3, deflate=True)
         finally:
             doc.close()

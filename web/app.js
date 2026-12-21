@@ -359,18 +359,34 @@ function selectTarget(target) {
     $('findContext').value = '';
     $('findFormat').value = 'csv';
   }
-  const wantPair = target === 'pdf-compare' || target === 'pdf-forms-import';
+  const wantPair = target === 'pdf-compare' || target === 'pdf-forms-import'
+    || target === 'pdf-outline-import' || target === 'pdf-bookmark-copy';
   $('pairRow').hidden = !wantPair;
   $('compareRow').hidden = target !== 'pdf-compare';
   if (wantPair) {
-    const isCompare = target === 'pdf-compare';
+    let labelKey = 'label.pairCsv';
+    let hintKey = 'hint.pairForms';
+    let accept = '.csv,.txt';
+    if (target === 'pdf-compare') {
+      labelKey = 'label.pairFile';
+      hintKey = 'hint.pairCompare';
+      accept = '.pdf';
+    } else if (target === 'pdf-outline-import') {
+      labelKey = 'label.pairOutline';
+      hintKey = 'hint.pairOutline';
+      accept = '.csv,.json,.txt';
+    } else if (target === 'pdf-bookmark-copy') {
+      labelKey = 'label.pairMaster';
+      hintKey = 'hint.pairMaster';
+      accept = '.pdf';
+    }
     const pairLabel = $('pairLabel');
-    pairLabel.dataset.i18n = isCompare ? 'label.pairFile' : 'label.pairCsv';
-    pairLabel.textContent = t(pairLabel.dataset.i18n);
+    pairLabel.dataset.i18n = labelKey;
+    pairLabel.textContent = t(labelKey);
     const pairHint = $('pairHint');
-    pairHint.dataset.i18n = isCompare ? 'hint.pairCompare' : 'hint.pairForms';
-    pairHint.textContent = t(pairHint.dataset.i18n);
-    $('pairFile').accept = isCompare ? '.pdf' : '.csv,.txt';
+    pairHint.dataset.i18n = hintKey;
+    pairHint.textContent = t(hintKey);
+    $('pairFile').accept = accept;
   } else {
     $('pairFile').value = '';
     $('compareThreshold').value = '';
@@ -382,6 +398,12 @@ function selectTarget(target) {
   const wantBates = target === 'pdf-bates-number';
   $('batesRow').hidden = !wantBates;
   $('batesMoreRow').hidden = !wantBates;
+  $('outlineExportRow').hidden = target !== 'pdf-outline-export';
+  if (target !== 'pdf-outline-export') $('outlineFormat').value = 'csv';
+  const wantOverwriteRow = target === 'pdf-outline-import'
+    || target === 'pdf-bookmark-copy';
+  $('outlineOverwriteRow').hidden = !wantOverwriteRow;
+  if (!wantOverwriteRow) $('outlineOverwrite2').checked = false;
   if (!wantBates) {
     $('batesPrefix').value = '';
     $('batesStart').value = '';
@@ -464,6 +486,14 @@ function renderTargets() {
   $('annotsRow').hidden = true;
   $('outlineNumberRow').hidden = true;
   $('findRow').hidden = true;
+  $('pairRow').hidden = true;
+  $('compareRow').hidden = true;
+  $('fontRow').hidden = true;
+  $('attachRow').hidden = true;
+  $('batesRow').hidden = true;
+  $('batesMoreRow').hidden = true;
+  $('outlineExportRow').hidden = true;
+  $('outlineOverwriteRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -620,8 +650,10 @@ function capturePayload(entries, target) {
       outlineRatio: $('outlineRatio') && $('outlineRatio').value.trim(),
       outlineMaxLevel: $('outlineMaxLevel')
         && $('outlineMaxLevel').value.trim(),
-      outlineOverwrite: $('outlineOverwrite') && $('outlineOverwrite').checked
+      outlineOverwrite: ($('outlineOverwrite') && $('outlineOverwrite').checked)
+        || ($('outlineOverwrite2') && $('outlineOverwrite2').checked)
         ? '1' : '0',
+      outlineFormat: $('outlineFormat') ? $('outlineFormat').value : '',
       tileText: $('tileText') && $('tileText').value.trim(),
       tileAngle: $('tileAngle') && $('tileAngle').value.trim(),
       tileSize: $('tileSize') && $('tileSize').value.trim(),
@@ -744,6 +776,7 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.outlineNumberSep) form.append('outline_number_sep', payload.fields.outlineNumberSep);
     if (payload.fields.outlineNumberSuffix) form.append('outline_number_suffix', payload.fields.outlineNumberSuffix);
     form.append('outline_number_force', payload.fields.outlineNumberForce);
+    if (payload.fields.outlineFormat) form.append('outline_format', payload.fields.outlineFormat);
     if (payload.fields.findText) form.append('find_text', payload.fields.findText);
     if (payload.fields.findContext) form.append('find_context', payload.fields.findContext);
     if (payload.fields.findFormat) form.append('find_format', payload.fields.findFormat);
@@ -824,7 +857,9 @@ $('startBtn').addEventListener('click', async () => {
     const tid = `local-${Date.now()}-a-${suffix()}`;
     addTaskCard(tid, state.entries[0].file.name, target);
     tasks = [submitJob(tid, state.entries, target)];
-  } else if (target === 'pdf-compare' || target === 'pdf-forms-import') {
+  } else if (target === 'pdf-compare' || target === 'pdf-forms-import'
+             || target === 'pdf-outline-import'
+             || target === 'pdf-bookmark-copy') {
     // 双文件目标：主文件 + 第二个文件（参考版 / 表单值 CSV）进同一个任务
     const primary = state.entries[0];
     const picked = $('pairFile') && $('pairFile').files

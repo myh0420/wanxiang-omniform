@@ -103,6 +103,9 @@ _PSEUDO_CATEGORY = {
     "pdf-font-report": "document",
     "pdf-attach-add": "document",
     "pdf-bates-number": "document",
+    "pdf-outline-export": "document",
+    "pdf-outline-import": "document",
+    "pdf-bookmark-copy": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -648,7 +651,7 @@ def cmd_convert(args) -> None:
     if getattr(args, "compare_threshold", None) is not None:
         preset["compare_threshold"] = args.compare_threshold
     for key in ("font_format", "attach_files", "attach_desc", "bates_prefix",
-                "bates_suffix", "bates_at"):
+                "bates_suffix", "bates_at", "outline_format"):
         value = getattr(args, key, None)
         if value:
             preset[key] = value
@@ -670,8 +673,9 @@ def cmd_convert(args) -> None:
             sources if ext != "unzip" else [sources[0]], target, preset=preset,
             language=language,
         )]
-    elif ext in ("pdf-merge", "pdf-insert", "pdf-compare", "pdf-forms-import"):
-        # PDF 合并 / 插入 / 两版对比 / 表单回填：全部源文件一次性交给同一个任务
+    elif ext in ("pdf-merge", "pdf-insert", "pdf-compare", "pdf-forms-import",
+                 "pdf-attach-add", "pdf-outline-import", "pdf-bookmark-copy"):
+        # 多源目标：合并 / 插入 / 对比 / 回填 / 加附件 / 书签回填与移植
         job_ids = [svc.convert(sources, target, preset=preset,
                                 language=language)]
     elif ext == "pdf" and len(sources) > 1 and all(
@@ -1274,6 +1278,10 @@ def main() -> None:
     p_conv.add_argument(
         "--find-format", default=None,
         help="pdf-text-find 目标：导出格式 csv / json，默认 csv",
+    )
+    p_conv.add_argument(
+        "--outline-format", default=None,
+        help="pdf-outline-export 目标：书签清单格式 csv / json，默认 csv",
     )
     p_conv.add_argument(
         "--font-format", default=None,

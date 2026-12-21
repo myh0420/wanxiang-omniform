@@ -458,5 +458,16 @@
   "option.bates.bl": "Bottom left",
   "option.bates.tr": "Top right",
   "label.batesSize": "Font size",
-  "placeholder.batesSize": "Default 10"
+  "placeholder.batesSize": "Default 10",
+  "ui.target.pdf-outline-export": "Export bookmarks",
+  "ui.target.pdf-outline-import": "Import bookmarks",
+  "ui.target.pdf-bookmark-copy": "Copy bookmarks",
+  "label.outlineFormat": "Format",
+  "option.outline.csv": "CSV table",
+  "option.outline.json": "JSON data",
+  "hint.outlineFormat": "Edit the exported table, then import it back",
+  "label.pairOutline": "Bookmark table",
+  "hint.pairOutline": "CSV/JSON exported by pdf-outline-export",
+  "label.pairMaster": "Master PDF",
+  "hint.pairMaster": "Pick the target first, then the PDF that has bookmarks"
 }

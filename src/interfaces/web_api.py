@@ -1637,7 +1637,7 @@ class APIHandler(BaseHTTPRequestHandler):
                     "find_format", "compare_threshold", "font_format",
                     "attach_files", "attach_desc", "bates_prefix",
                     "bates_start", "bates_digits", "bates_suffix",
-                    "bates_at", "bates_size"):
+                    "bates_at", "bates_size", "outline_format"):
             raw = (fields.get(key) or "").strip()
             if raw:
                 preset[key] = raw                    # 页码/书签/加密/拼版/小册子参数
@@ -1664,6 +1664,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 job_sources = sources          # 第一份是主体，第二份是参考/数据文件
             elif target.ext == "pdf-attach-add":
                 job_sources = sources          # 第一份是 PDF，其余作为附件嵌入
+            elif target.ext in ("pdf-outline-import", "pdf-bookmark-copy"):
+                job_sources = sources          # 第一份是待处理 PDF，第二份是数据源
             elif target.ext == "pdf":
                 try:
                     if svc.detector.detect(sources[0]).category == "image":

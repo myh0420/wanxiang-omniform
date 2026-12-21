@@ -164,6 +164,9 @@ class HeaderDetector:
         "pdf-font-report": Format("pdf-font-report", "document"), # 伪目标：字体清单
         "pdf-attach-add": Format("pdf-attach-add", "document"), # 伪目标：加附件
         "pdf-bates-number": Format("pdf-bates-number", "document"), # 伪目标：卷宗编号
+        "pdf-outline-export": Format("pdf-outline-export", "document"), # 伪目标：书签导出
+        "pdf-outline-import": Format("pdf-outline-import", "document"), # 伪目标：书签回填
+        "pdf-bookmark-copy": Format("pdf-bookmark-copy", "document"), # 伪目标：书签移植
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),
         "slides-jpg": Format("slides-jpg", "document"),

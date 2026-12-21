@@ -458,5 +458,16 @@
   "option.bates.bl": "أسفل اليسار",
   "option.bates.tr": "أعلى اليمين",
   "label.batesSize": "حجم الخط",
-  "placeholder.batesSize": "الافتراضي 10"
+  "placeholder.batesSize": "الافتراضي 10",
+  "ui.target.pdf-outline-export": "تصدير الإشارات",
+  "ui.target.pdf-outline-import": "استيراد الإشارات",
+  "ui.target.pdf-bookmark-copy": "نسخ الإشارات",
+  "label.outlineFormat": "الصيغة",
+  "option.outline.csv": "جدول CSV",
+  "option.outline.json": "بيانات JSON",
+  "hint.outlineFormat": "عدّل الجدول المصدَّر ثم استورده",
+  "label.pairOutline": "جدول الإشارات",
+  "hint.pairOutline": "ملف CSV/JSON من pdf-outline-export",
+  "label.pairMaster": "ملف PDF الرئيسي",
+  "hint.pairMaster": "اختر الهدف أولاً ثم الملف الذي يحتوي الإشارات"
 }

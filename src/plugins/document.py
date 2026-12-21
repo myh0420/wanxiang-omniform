@@ -75,6 +75,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-font-report", DOCUMENT), # 字体清单
                     Format("pdf-attach-add", DOCUMENT), # 添加内嵌附件
                     Format("pdf-bates-number", DOCUMENT), # 卷宗编号
+                    Format("pdf-outline-export", DOCUMENT), # 书签导出
+                    Format("pdf-outline-import", DOCUMENT), # 书签回填
+                    Format("pdf-bookmark-copy", DOCUMENT), # 书签移植
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -256,6 +259,19 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-bates-number":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("bates", "卷宗编号"))
+        elif target_ext == "pdf-outline-export":
+            outline_style = str(
+                job.preset.get("outline_format") or "csv").strip().lower()
+            output = self.storage.plan_output(
+                job.primary_source,
+                "json" if outline_style == "json" else "csv",
+                name=name("outline", "书签清单"))
+        elif target_ext == "pdf-outline-import":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("outline_import", "书签回填"))
+        elif target_ext == "pdf-bookmark-copy":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("bookmark_copy", "书签移植"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext
