@@ -181,6 +181,12 @@ class HeaderDetector:
         "pdf-print-check", "document"), # 伪目标：印前体检
     "pdf-color-report": Format(
         "pdf-color-report", "document"), # 伪目标：颜色清单
+    "pdf-tile-poster": Format(
+        "pdf-tile-poster", "document"), # 伪目标：分块打印
+    "pdf-tile-guide": Format(
+        "pdf-tile-guide", "document"),  # 伪目标：拼贴示意
+    "pdf-bleed-mirror": Format(
+        "pdf-bleed-mirror", "document"), # 伪目标：镜像出血
         "pdf-bookmark-copy": Format("pdf-bookmark-copy", "document"), # 伪目标：书签移植
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),

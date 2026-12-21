@@ -557,5 +557,20 @@
   "label.colorFormat": "Output format",
   "option.color.csv": "CSV",
   "option.color.json": "JSON",
-  "hint.colorReport": "Collects fills, strokes, text and image colors to spot stray RGB or spot inks"
+  "hint.colorReport": "Collects fills, strokes, text and image colors to spot stray RGB or spot inks",
+  "label.tilePaper": "Tile paper",
+  "label.tileOverlap": "Overlap (mm)",
+  "label.tileMarks": "Alignment marks",
+  "hint.tilePoster": "Splits the page into tiles, one per sheet; print at 100% and join",
+  "label.guidePaper": "Tile paper",
+  "label.guideWidth": "Tile width (px)",
+  "hint.tileGuide": "Layout guide: rows, columns, tile numbers and overlap",
+  "label.mirrorSize": "Mirror bleed (mm)",
+  "hint.mirrorBleed": "Mirrors edge content into the bleed area, closer to print practice",
+  "placeholder.tileOverlap": "default 5",
+  "placeholder.guideWidth": "default 220",
+  "placeholder.mirrorSize": "default 3",
+  "option.tile.cross": "Corner crosses",
+  "option.tile.number": "Crosses + row/col",
+  "option.tile.none": "No marks"
 }

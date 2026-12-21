@@ -459,6 +459,18 @@ class DocumentEngine:
             if target_ext == "pdf-color-report":
                 return self._color_report(
                     job, Path(src), Path(output), preset.get("color_format"))
+            if target_ext == "pdf-tile-poster":
+                return self._tile_poster(
+                    job, Path(src), Path(output), preset.get("tile_paper"),
+                    preset.get("tile_overlap"), preset.get("tile_marks"))
+            if target_ext == "pdf-tile-guide":
+                return self._tile_guide(
+                    job, Path(src), Path(output), preset.get("guide_paper"),
+                    preset.get("guide_overlap"), preset.get("guide_width"))
+            if target_ext == "pdf-bleed-mirror":
+                return self._bleed_mirror(
+                    job, Path(src), Path(output), preset.get("mirror_size"),
+                    preset.get("mirror_dpi"))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -5136,6 +5148,394 @@ class DocumentEngine:
                                          shown])
             job.progress = 1.0
         finally:
+            doc.close()
+        return Result.success(output)
+
+    @staticmethod
+    def _tile_grid(page_w: float, page_h: float, sheet: tuple[float, float],
+                   overlap: float) -> tuple[float, int, int, float, float]:
+        """算出分块网格：缩放比、列数、行数、纸面与步长。"""
+        import math
+
+        sheet_w, sheet_h = sheet
+        # 只在“整页比纸面小”时放大到纸面，绝不缩小（缩小用 pdf-resize）
+        scale = min(sheet_w / page_w, sheet_h / page_h)
+        if scale < 1:
+            scale = 1.0
+        scaled_w = page_w * scale
+        scaled_h = page_h * scale
+        step_x = max(1.0, sheet_w - overlap)
+        step_y = max(1.0, sheet_h - overlap)
+        cols = max(1, math.ceil((scaled_w - overlap) / step_x))
+        rows = max(1, math.ceil((scaled_h - overlap) / step_y))
+        return scale, cols, rows, step_x, step_y
+
+    def _tile_poster(self, job: Job, src: Path, output: Path,
+                     paper, overlap, marks) -> Result:
+        """按纸面把大幅面页面切成若干块，每块一页，供拼贴成原大海报。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "分块打印需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        unit = 25.4 / 72.0
+        paper_name = str(paper or "a4").strip().lower()
+        sheet = self._paper_size(paper_name)
+        if sheet is None:
+            return Result.failure("分块打印的纸张只支持 a3 / a4 / a5 / letter。")
+        raw_overlap = str(overlap if overlap not in (None, "") else "5")
+        try:
+            overlap_mm = float(raw_overlap)
+        except ValueError:
+            return Result.failure(f"重叠宽度必须是数字（毫米），当前：{overlap}")
+        if overlap_mm < 0 or overlap_mm > 20:
+            return Result.failure("重叠宽度需在 0-20 毫米之间。")
+        mark_mode = str(marks if marks not in (None, "") else "cross").strip().lower()
+        if mark_mode not in ("cross", "number", "none"):
+            return Result.failure(
+                f"对位标记只能是 cross / number / none，当前：{marks}")
+
+        overlap_pt = overlap_mm / unit
+        doc = fitz.open(str(src))
+        out_doc = fitz.open()
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再分块打印。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+
+            # 纸面方向按“块数最少”选，平手保持纵向
+            portrait = sheet
+            landscape = (sheet[1], sheet[0])
+            first = doc.load_page(0)
+            if first.rect.width <= 1 or first.rect.height <= 1:
+                return Result.failure("首页尺寸异常，无法分块。")
+            best = None
+            best_sheet = portrait
+            for candidate in (portrait, landscape):
+                scale, cols, rows, step_x, step_y = self._tile_grid(
+                    first.rect.width, first.rect.height, candidate, overlap_pt)
+                if best is None or cols * rows < best[1] * best[2]:
+                    best = (scale, cols, rows, step_x, step_y)
+                    best_sheet = candidate
+            scale, cols, rows, step_x, step_y = best
+            sheet_w, sheet_h = best_sheet
+            if cols * rows > 400:
+                return Result.failure(
+                    f"按 {paper_name} 会切成 {rows} 行 × {cols} 列 = {cols * rows} 块，"
+                    "数量过多，请改用更大的纸张。")
+
+            margin = 6.0 / unit
+            arm = 4.0 / unit
+            for index in range(total):
+                page = doc.load_page(index)
+                page_w = page.rect.width
+                page_h = page.rect.height
+                if page_w <= 1 or page_h <= 1:
+                    continue
+                page_scale = scale
+                page_cols, page_rows = cols, rows
+                if abs(page_w - first.rect.width) > 0.5 or abs(
+                        page_h - first.rect.height) > 0.5:
+                    page_scale, page_cols, page_rows, _, _ = self._tile_grid(
+                        page_w, page_h, best_sheet, overlap_pt)
+                scaled_w = page_w * page_scale
+                scaled_h = page_h * page_scale
+                for row in range(page_rows):
+                    for col in range(page_cols):
+                        tile = out_doc.new_page(width=sheet_w, height=sheet_h)
+                        left = -col * step_x
+                        top = -row * step_y
+                        tile.show_pdf_page(
+                            fitz.Rect(left, top, left + scaled_w, top + scaled_h),
+                            doc, index)
+                        if mark_mode != "none":
+                            for cx, cy in ((margin, margin),
+                                           (sheet_w - margin, margin),
+                                           (margin, sheet_h - margin),
+                                           (sheet_w - margin, sheet_h - margin)):
+                                tile.draw_line((cx - arm, cy), (cx + arm, cy),
+                                               color=(0.45, 0.45, 0.45),
+                                               width=0.4)
+                                tile.draw_line((cx, cy - arm), (cx, cy + arm),
+                                               color=(0.45, 0.45, 0.45),
+                                               width=0.4)
+                            if mark_mode == "number":
+                                tile.insert_text(
+                                    (sheet_w - margin - 62, sheet_h - margin - 2),
+                                    f"R{row + 1}C{col + 1}  {page_cols}x{page_rows}",
+                                    fontsize=7,
+                                    color=(0.45, 0.45, 0.45))
+                job.progress = (index + 1) / total
+            out_doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            out_doc.close()
+            doc.close()
+        return Result.success(output)
+
+    def _tile_guide(self, job: Job, src: Path, output: Path,
+                    paper, overlap, width) -> Result:
+        """画一张拼贴示意图：几行几列、每块编号、重叠多少、按 100% 打印。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "拼贴示意需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+        except ImportError:
+            return Result.failure(
+                "拼贴示意需要 Pillow，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        unit = 25.4 / 72.0
+        paper_name = str(paper or "a4").strip().lower()
+        sheet = self._paper_size(paper_name)
+        if sheet is None:
+            return Result.failure("拼贴示意的纸张只支持 a3 / a4 / a5 / letter。")
+        raw_overlap = str(overlap if overlap not in (None, "") else "5")
+        try:
+            overlap_mm = float(raw_overlap)
+        except ValueError:
+            return Result.failure(f"重叠宽度必须是数字（毫米），当前：{overlap}")
+        if overlap_mm < 0 or overlap_mm > 20:
+            return Result.failure("重叠宽度需在 0-20 毫米之间。")
+        try:
+            block_width = int(str(width if width not in (None, "") else "220"))
+        except ValueError:
+            return Result.failure(f"每块宽度必须是整数，当前：{width}")
+        if block_width < 80 or block_width > 600:
+            return Result.failure("每块宽度需在 80-600 像素之间。")
+
+        overlap_pt = overlap_mm / unit
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再生成拼贴示意。")
+            if doc.page_count == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+            first = doc.load_page(0)
+            page_w, page_h = first.rect.width, first.rect.height
+            if page_w <= 1 or page_h <= 1:
+                return Result.failure("首页尺寸异常，无法计算网格。")
+            best = None
+            best_sheet = sheet
+            for candidate in (sheet, (sheet[1], sheet[0])):
+                scale, cols, rows, step_x, step_y = self._tile_grid(
+                    page_w, page_h, candidate, overlap_pt)
+                if best is None or cols * rows < best[1] * best[2]:
+                    best = (scale, cols, rows, step_x, step_y)
+                    best_sheet = candidate
+            scale, cols, rows, step_x, step_y = best
+            sheet_w, sheet_h = best_sheet
+            if cols * rows > 400:
+                return Result.failure(
+                    f"会切成 {rows} 行 × {cols} 列，数量过多，请改用更大的纸张。")
+        finally:
+            doc.close()
+
+        block_h = max(40, int(round(block_width * sheet_h / sheet_w)))
+        gap = 10
+        pad = 16
+        header = 34
+        footer = 30
+        canvas_w = pad * 2 + cols * block_width + (cols - 1) * gap
+        canvas_h = pad * 2 + header + rows * block_h + (rows - 1) * gap + footer
+        if canvas_w > 20000 or canvas_h > 20000 or (
+                canvas_w * canvas_h > 80_000_000):
+            return Result.failure(
+                f"示意图 {canvas_w}x{canvas_h} 过大，请调小每块宽度。")
+
+        font_path = self._cjk_font_path()
+        try:
+            title_font = (ImageFont.truetype(str(font_path), 16)
+                          if font_path else ImageFont.load_default())
+            label_font = (ImageFont.truetype(str(font_path), 11)
+                          if font_path else ImageFont.load_default())
+        except OSError:
+            title_font = ImageFont.load_default()
+            label_font = ImageFont.load_default()
+
+        canvas = Image.new("RGB", (canvas_w, canvas_h), (255, 255, 255))
+        draw = ImageDraw.Draw(canvas)
+        page_mm = (f"{page_w * unit:.0f}x{page_h * unit:.0f}mm")
+        paper_mm = f"{sheet_w * unit:.0f}x{sheet_h * unit:.0f}mm"
+        how = ("按原大" if scale == 1.0 else f"放大 {scale * 100:.0f}%")
+        title = (f"{page_mm} -> {paper_name.upper()} {paper_mm} · "
+                 f"{rows} 行 x {cols} 列 · 重叠 {overlap_mm:g}mm · {how}")
+        if not font_path:
+            title = (f"{page_mm} -> {paper_name.upper()} {paper_mm} | "
+                     f"{rows}x{cols} | overlap {overlap_mm:g}mm")
+        draw.text((pad, pad), title, fill=(32, 36, 44), font=title_font)
+
+        top0 = pad + header
+        for row in range(rows):
+            for col in range(cols):
+                left = pad + col * (block_width + gap)
+                top = top0 + row * (block_h + gap)
+                draw.rectangle([left, top, left + block_width, top + block_h],
+                               outline=(120, 126, 136), width=2)
+                draw.text((left + 5, top + 4), f"R{row + 1}C{col + 1}",
+                          fill=(90, 96, 108), font=label_font)
+                order = row * cols + col + 1
+                draw.text((left + block_width - 5,
+                           top + block_h - 16 + 2), f"#{order}",
+                          fill=(150, 156, 166), font=label_font, anchor="ra")
+                if col < cols - 1 and overlap_mm > 0:
+                    mark_x = left + block_width
+                    draw.line([mark_x, top + 6, mark_x, top + block_h - 6],
+                              fill=(235, 196, 120), width=3)
+        footer_text = ("打印时选「实际大小 / 100%」，不要选「适应页面」；"
+                       "沿灰色边框裁掉多余白边，按 R/C 编号拼贴。")
+        if not font_path:
+            footer_text = ("Print at 100% (actual size), trim the white border, "
+                           "then join by R/C numbers.")
+        draw.text((pad, canvas_h - pad - footer + 8), footer_text,
+                  fill=(90, 96, 108), font=label_font)
+        canvas.save(str(output), "PNG")
+        canvas.close()
+        job.progress = 1.0
+        return Result.success(output)
+
+    def _bleed_mirror(self, job: Job, src: Path, output: Path,
+                      bleed, dpi) -> Result:
+        """镜像出血：把边缘内容镜像填进出血区，比留白更接近实际工艺。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "镜像出血需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+        try:
+            from PIL import Image
+        except ImportError:
+            return Result.failure(
+                "镜像出血需要 Pillow，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        unit = 25.4 / 72.0
+        raw_bleed = str(bleed if bleed not in (None, "") else "3")
+        try:
+            bleed_mm = float(raw_bleed)
+        except ValueError:
+            return Result.failure(f"出血宽度必须是数字（毫米），当前：{bleed}")
+        if bleed_mm <= 0 or bleed_mm > 20:
+            return Result.failure("出血宽度需在 0.1-20 毫米之间。")
+        try:
+            resolution = int(str(dpi if dpi not in (None, "") else "300"))
+        except ValueError:
+            return Result.failure(f"精度必须是整数，当前：{dpi}")
+        if resolution < 150 or resolution > 600:
+            return Result.failure("精度需在 150-600 DPI 之间。")
+
+        bleed_pt = bleed_mm / unit
+        zoom = resolution / 72.0
+        doc = fitz.open(str(src))
+        out_doc = fitz.open()
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再加镜像出血。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+
+            for index in range(total):
+                page = doc.load_page(index)
+                page_w = page.rect.width
+                page_h = page.rect.height
+                if page_w <= 1 or page_h <= 1 or page_w + bleed_pt > 5000:
+                    continue
+                tile = out_doc.new_page(width=page_w + bleed_pt * 2,
+                                        height=page_h + bleed_pt * 2)
+                # 正文保持矢量，整体右移下移一个出血宽度
+                tile.show_pdf_page(
+                    fitz.Rect(bleed_pt, bleed_pt, bleed_pt + page_w,
+                              bleed_pt + page_h), doc, index)
+
+                # 边缘条带：渲染后镜像贴进出血区（出血 3mm 在 300DPI 下仅 35px）
+                strips = (
+                    # (裁剪区域, 目标区域, 是否左右翻, 是否上下翻)
+                    (fitz.Rect(0, 0, page_w, bleed_pt),
+                     fitz.Rect(bleed_pt, 0, bleed_pt + page_w, bleed_pt),
+                     False, True),
+                    (fitz.Rect(0, page_h - bleed_pt, page_w, page_h),
+                     fitz.Rect(bleed_pt, bleed_pt + page_h,
+                               bleed_pt + page_w, page_h + bleed_pt * 2),
+                     False, True),
+                    (fitz.Rect(0, 0, bleed_pt, page_h),
+                     fitz.Rect(0, bleed_pt, bleed_pt, bleed_pt + page_h),
+                     True, False),
+                    (fitz.Rect(page_w - bleed_pt, 0, page_w, page_h),
+                     fitz.Rect(bleed_pt + page_w, bleed_pt,
+                               page_w + bleed_pt * 2, bleed_pt + page_h),
+                     True, False),
+                    (fitz.Rect(0, 0, bleed_pt, bleed_pt),
+                     fitz.Rect(0, 0, bleed_pt, bleed_pt), True, True),
+                    (fitz.Rect(page_w - bleed_pt, 0, page_w, bleed_pt),
+                     fitz.Rect(bleed_pt + page_w, 0,
+                               page_w + bleed_pt * 2, bleed_pt), True, True),
+                    (fitz.Rect(0, page_h - bleed_pt, bleed_pt, page_h),
+                     fitz.Rect(0, bleed_pt + page_h, bleed_pt,
+                               page_h + bleed_pt * 2), True, True),
+                    (fitz.Rect(page_w - bleed_pt, page_h - bleed_pt,
+                               page_w, page_h),
+                     fitz.Rect(bleed_pt + page_w, bleed_pt + page_h,
+                               page_w + bleed_pt * 2, page_h + bleed_pt * 2),
+                     True, True),
+                )
+                for clip, target, flip_x, flip_y in strips:
+                    if clip.width <= 0 or clip.height <= 0:
+                        continue
+                    pix = page.get_pixmap(clip=clip, matrix=fitz.Matrix(zoom, zoom),
+                                          colorspace=fitz.csRGB, alpha=False)
+                    image = Image.frombytes("RGB", (pix.width, pix.height),
+                                            pix.samples)
+                    if flip_x or flip_y:
+                        image = image.transpose(
+                            Image.FLIP_LEFT_RIGHT if flip_x and not flip_y
+                            else Image.FLIP_TOP_BOTTOM if flip_y and not flip_x
+                            else Image.ROTATE_180)
+                    import io
+
+                    buffer = io.BytesIO()
+                    image.save(buffer, "PNG")
+                    image.close()
+                    tile.insert_image(target, stream=buffer.getvalue())
+
+                # 盒子关系：原纸面写 TrimBox，BleedBox 与 MediaBox 外扩
+                xref = tile.xref
+                kind, media = doc.xref_get_key(page.xref, "MediaBox")
+                if kind == "array" and media:
+                    try:
+                        x0, y0, x1, y1 = [float(v) for v in
+                                          media.strip("[] ").split()]
+                    except ValueError:
+                        x0 = y0 = 0.0
+                        x1, y1 = page_w, page_h
+                    out_doc.xref_set_key(
+                        xref, "TrimBox",
+                        f"[{x0:.4f} {y0:.4f} {x1:.4f} {y1:.4f}]")
+                    out_doc.xref_set_key(
+                        xref, "BleedBox",
+                        f"[{x0 - bleed_pt:.4f} {y0 - bleed_pt:.4f} "
+                        f"{x1 + bleed_pt:.4f} {y1 + bleed_pt:.4f}]")
+                job.progress = (index + 1) / total
+            out_doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            out_doc.close()
             doc.close()
         return Result.success(output)
 

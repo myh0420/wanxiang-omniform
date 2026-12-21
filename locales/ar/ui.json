@@ -557,5 +557,20 @@
   "label.colorFormat": "صيغة المخرج",
   "option.color.csv": "CSV",
   "option.color.json": "JSON",
-  "hint.colorReport": "يجمع ألوان التعبئة والحدود والنصوص والصور لكشف RGB أو الألوان الخاصة غير المقصودة"
+  "hint.colorReport": "يجمع ألوان التعبئة والحدود والنصوص والصور لكشف RGB أو الألوان الخاصة غير المقصودة",
+  "label.tilePaper": "ورق القطع",
+  "label.tileOverlap": "التداخل (مم)",
+  "label.tileMarks": "علامات المحاذاة",
+  "hint.tilePoster": "يقسّم الصفحة إلى قطع، قطعة لكل ورقة؛ اطبع 100% ثم ألصق",
+  "label.guidePaper": "ورق القطع",
+  "label.guideWidth": "عرض القطعة (بكسل)",
+  "hint.tileGuide": "مخطط التجميع: الصفوف والأعمدة وأرقام القطع والتداخل",
+  "label.mirrorSize": "هدر معكوس (مم)",
+  "hint.mirrorBleed": "ينسخ محتوى الحافة معكوسًا إلى منطقة الهدر",
+  "placeholder.tileOverlap": "الافتراضي 5",
+  "placeholder.guideWidth": "الافتراضي 220",
+  "placeholder.mirrorSize": "الافتراضي 3",
+  "option.tile.cross": "صلبان الزوايا",
+  "option.tile.number": "صلبان مع رقم الصف والعمود",
+  "option.tile.none": "بدون علامات"
 }

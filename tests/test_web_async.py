@@ -3435,6 +3435,90 @@ if pdf_blobs:
           and "0.1-30" in (view.get("error") or ""),
           str((view or {}).get("error")))
 
+print("\n=== 43. Web 分块打印 / 拼贴示意 / 镜像出血 ===")
+if pdf_blobs:
+    code, tdata = get_json("/api/targets?ext=pdf&count=1")
+    names43 = list(tdata.get("targets") or [])
+    check("Web 目标含三个大幅面工具",
+          code == 200 and all(ext in names43 for ext in (
+              "pdf-tile-poster", "pdf-tile-guide", "pdf-bleed-mirror")),
+          str(names43[-4:]))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_分块.pdf", pdf_blobs[0], "pdf-tile-poster",
+        extra_fields={"tile_paper": "a4", "tile_overlap": "5",
+                      "tile_marks": "number"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 分块打印完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    tile_name = (view or {}).get("output") or ""
+    check("Web 分块产物命名", tile_name.endswith("-分块打印.pdf"), tile_name)
+    if tile_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(tile_name)}")
+        tmp43 = TMP / f"{PREFIX}_dl_tile.pdf"
+        if dl_code == 200:
+            tmp43.write_bytes(dl_body)
+        import pymupdf as _fitz17
+
+        doc43 = _fitz17.open(tmp43) if tmp43.is_file() else None
+        tiles43 = doc43.page_count if doc43 else 0
+        marks43 = len(doc43[0].get_drawings()) if doc43 else 0
+        text43 = doc43[0].get_text() if doc43 else ""
+        if doc43:
+            doc43.close()
+        check("Web 分块 A4 只需 1 块", tiles43 == 1, str(tiles43))
+        check("Web 分块画了对位十字", marks43 >= 8, str(marks43))
+        check("Web 分块写入行列号", "R1C1" in text43, repr(text43[:30]))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_示意.pdf", pdf_blobs[0], "pdf-tile-guide",
+        extra_fields={"guide_paper": "a4", "guide_width": "220"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 拼贴示意完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    guide_name = (view or {}).get("output") or ""
+    check("Web 示意产物命名", guide_name.endswith("-拼贴示意.png"), guide_name)
+    if guide_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(guide_name)}")
+        check("Web 示意见图可下载且是 PNG",
+              dl_code == 200 and dl_body[:8] == b"\x89PNG\r\n\x1a\n",
+              f"{dl_code} {dl_body[:8]!r}")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_镜像.pdf", pdf_blobs[0], "pdf-bleed-mirror",
+        extra_fields={"mirror_size": "3"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 镜像出血完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    mirror_name = (view or {}).get("output") or ""
+    check("Web 镜像产物命名",
+          mirror_name.endswith("-镜像出血.pdf"), mirror_name)
+    if mirror_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(mirror_name)}")
+        tmp43b = TMP / f"{PREFIX}_dl_mirror.pdf"
+        if dl_code == 200:
+            tmp43b.write_bytes(dl_body)
+        import pymupdf as _fitz18
+
+        doc43b = _fitz18.open(tmp43b) if tmp43b.is_file() else None
+        grown43 = doc43b[0].rect.width if doc43b else 0
+        trim43 = (doc43b.xref_get_key(doc43b[0].xref, "TrimBox")
+                  if doc43b else None)
+        if doc43b:
+            doc43b.close()
+        check("Web 镜像把纸面撑开", grown43 > 605, f"{grown43:.1f}")
+        check("Web 镜像写入 TrimBox", trim43 is not None
+              and trim43[0] == "array", str(trim43))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_分块越界.pdf", pdf_blobs[0], "pdf-tile-poster",
+        extra_fields={"tile_overlap": "-5"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 重叠为负给出可读失败",
+          bool(view) and view.get("status") == "failed"
+          and "0-20" in (view.get("error") or ""),
+          str((view or {}).get("error")))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

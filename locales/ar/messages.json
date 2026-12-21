@@ -167,5 +167,8 @@
   "name.fold": "علامات-الطي",
   "name.registration": "علامات-التسجيل",
   "name.print_check": "فحص-الطباعة",
-  "name.color_report": "الألوان"
+  "name.color_report": "الألوان",
+  "name.tile": "قطع-الطباعة",
+  "name.tile_guide": "مخطط-التجميع",
+  "name.mirror_bleed": "هدر-معكوس"
 }

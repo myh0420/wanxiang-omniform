@@ -443,6 +443,23 @@ function selectTarget(target) {
   }
   $('colorRow').hidden = target !== 'pdf-color-report';
   if (target !== 'pdf-color-report') $('colorFormat').value = 'csv';
+  const wantPoster = target === 'pdf-tile-poster';
+  $('posterRow').hidden = !wantPoster;
+  $('posterMoreRow').hidden = !wantPoster;
+  if (!wantPoster) {
+    $('tilePaper').value = 'a4';
+    $('tileOverlap').value = '';
+    $('tileMarks').value = 'cross';
+  }
+  const wantGuide = target === 'pdf-tile-guide';
+  $('tileGuideRow').hidden = !wantGuide;
+  if (!wantGuide) {
+    $('guidePaper').value = 'a4';
+    $('guideWidth').value = '';
+  }
+  const wantMirror = target === 'pdf-bleed-mirror';
+  $('mirrorRow').hidden = !wantMirror;
+  if (!wantMirror) $('mirrorSize').value = '';
   $('foldRow').hidden = !wantFold;
   $('foldMoreRow').hidden = !wantFold;
   if (!wantFold) {
@@ -782,6 +799,12 @@ function capturePayload(entries, target) {
       pcDpi: $('pcDpi') && $('pcDpi').value.trim(),
       pcBleed: $('pcBleed') && $('pcBleed').value.trim(),
       colorFormat: $('colorFormat') && $('colorFormat').value,
+      tilePaper: $('tilePaper') && $('tilePaper').value,
+      tileOverlap: $('tileOverlap') && $('tileOverlap').value.trim(),
+      tileMarks: $('tileMarks') && $('tileMarks').value,
+      guidePaper: $('guidePaper') && $('guidePaper').value,
+      guideWidth: $('guideWidth') && $('guideWidth').value.trim(),
+      mirrorSize: $('mirrorSize') && $('mirrorSize').value.trim(),
       tileText: $('tileText') && $('tileText').value.trim(),
       tileAngle: $('tileAngle') && $('tileAngle').value.trim(),
       tileSize: $('tileSize') && $('tileSize').value.trim(),
@@ -965,6 +988,24 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.pcBleed) form.append('pc_bleed', payload.fields.pcBleed);
     if (payload.fields.colorFormat && payload.fields.colorFormat !== 'csv') {
       form.append('color_format', payload.fields.colorFormat);
+    }
+    if (payload.fields.tilePaper && payload.fields.tilePaper !== 'a4') {
+      form.append('tile_paper', payload.fields.tilePaper);
+    }
+    if (payload.fields.tileOverlap) {
+      form.append('tile_overlap', payload.fields.tileOverlap);
+    }
+    if (payload.fields.tileMarks && payload.fields.tileMarks !== 'cross') {
+      form.append('tile_marks', payload.fields.tileMarks);
+    }
+    if (payload.fields.guidePaper && payload.fields.guidePaper !== 'a4') {
+      form.append('guide_paper', payload.fields.guidePaper);
+    }
+    if (payload.fields.guideWidth) {
+      form.append('guide_width', payload.fields.guideWidth);
+    }
+    if (payload.fields.mirrorSize) {
+      form.append('mirror_size', payload.fields.mirrorSize);
     }
     if (payload.fields.findText) form.append('find_text', payload.fields.findText);
     if (payload.fields.findContext) form.append('find_context', payload.fields.findContext);

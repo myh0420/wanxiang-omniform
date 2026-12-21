@@ -90,6 +90,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-registration-marks", DOCUMENT), # 套准与色标
                     Format("pdf-print-check", DOCUMENT), # 印前体检
                     Format("pdf-color-report", DOCUMENT), # 颜色清单
+                    Format("pdf-tile-poster", DOCUMENT), # 大幅面分块打印
+                    Format("pdf-tile-guide", DOCUMENT),  # 拼贴示意
+                    Format("pdf-bleed-mirror", DOCUMENT), # 镜像出血
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -316,6 +319,15 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-print-check":
             output = self.storage.plan_output(
                 job.primary_source, "json", name=name("print_check", "印前体检"))
+        elif target_ext == "pdf-tile-poster":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("tile", "分块打印"))
+        elif target_ext == "pdf-tile-guide":
+            output = self.storage.plan_output(
+                job.primary_source, "png", name=name("tile_guide", "拼贴示意"))
+        elif target_ext == "pdf-bleed-mirror":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("mirror_bleed", "镜像出血"))
         elif target_ext == "pdf-color-report":
             colour_ext = str(job.preset.get("color_format") or "csv").strip().lower()
             if colour_ext not in ("csv", "json"):

@@ -118,6 +118,9 @@ _PSEUDO_CATEGORY = {
     "pdf-registration-marks": "document",
     "pdf-print-check": "document",
     "pdf-color-report": "document",
+    "pdf-tile-poster": "document",
+    "pdf-tile-guide": "document",
+    "pdf-bleed-mirror": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -666,7 +669,8 @@ def cmd_convert(args) -> None:
                 "bates_suffix", "bates_at", "outline_format",
                 "raster_color", "tiff_color", "tiff_compress",
                 "signature_pad", "fold_style", "reg_bars",
-                "color_format"):
+                "color_format", "tile_paper", "tile_marks",
+                "guide_paper"):
         value = getattr(args, key, None)
         if value:
             preset[key] = value
@@ -676,7 +680,8 @@ def cmd_convert(args) -> None:
                 "thumb_width", "thumb_gap", "marks_bleed", "marks_length",
                 "marks_offset", "signature_size", "bleed_size", "fold_cols",
                 "fold_rows", "fold_length", "reg_offset", "reg_length",
-                "pc_dpi", "pc_bleed"):
+                "pc_dpi", "pc_bleed", "tile_overlap", "guide_overlap",
+                "guide_width", "mirror_size", "mirror_dpi"):
         value = getattr(args, key, None)
         if value is not None:
             preset[key] = value
@@ -1418,6 +1423,38 @@ def main() -> None:
     p_conv.add_argument(
         "--pc-bleed", type=float, default=None,
         help="pdf-print-check 目标：最小出血要求毫米 0-20，默认 3",
+    )
+    p_conv.add_argument(
+        "--tile-paper", default=None,
+        help="pdf-tile-poster / pdf-tile-guide 目标：每块纸张 a3 / a4 / a5 / letter，默认 a4",
+    )
+    p_conv.add_argument(
+        "--tile-overlap", type=float, default=None,
+        help="pdf-tile-poster 目标：相邻块重叠毫米 0-20，默认 5",
+    )
+    p_conv.add_argument(
+        "--tile-marks", default=None,
+        help="pdf-tile-poster 目标：对位标记 cross（默认）/ number / none",
+    )
+    p_conv.add_argument(
+        "--guide-paper", default=None,
+        help="pdf-tile-guide 目标：每块纸张 a3 / a4 / a5 / letter，默认 a4",
+    )
+    p_conv.add_argument(
+        "--guide-overlap", type=float, default=None,
+        help="pdf-tile-guide 目标：相邻块重叠毫米 0-20，默认 5",
+    )
+    p_conv.add_argument(
+        "--guide-width", type=int, default=None,
+        help="pdf-tile-guide 目标：每块宽度像素 80-600，默认 220",
+    )
+    p_conv.add_argument(
+        "--mirror-size", type=float, default=None,
+        help="pdf-bleed-mirror 目标：镜像出血毫米 0.1-20，默认 3",
+    )
+    p_conv.add_argument(
+        "--mirror-dpi", type=int, default=None,
+        help="pdf-bleed-mirror 目标：边缘条带精度 150-600，默认 300",
     )
     p_conv.add_argument(
         "--color-format", default=None,

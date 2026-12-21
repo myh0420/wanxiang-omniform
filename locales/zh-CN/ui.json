@@ -557,5 +557,20 @@
   "label.colorFormat": "输出格式",
   "option.color.csv": "CSV",
   "option.color.json": "JSON",
-  "hint.colorReport": "汇总填充、描边、文字、图像用到的颜色，用来发现意外的 RGB 与专色"
+  "hint.colorReport": "汇总填充、描边、文字、图像用到的颜色，用来发现意外的 RGB 与专色",
+  "label.tilePaper": "每块纸张",
+  "label.tileOverlap": "重叠(mm)",
+  "label.tileMarks": "对位标记",
+  "hint.tilePoster": "按纸面切成多块、每块一页；打印选 100% 实际大小再拼贴",
+  "label.guidePaper": "每块纸张",
+  "label.guideWidth": "每块宽度(px)",
+  "hint.tileGuide": "生成拼贴示意图：几行几列、每块编号、重叠多少",
+  "label.mirrorSize": "镜像出血(mm)",
+  "hint.mirrorBleed": "把边缘内容镜像填进出血区，比留白更接近印厂工艺",
+  "placeholder.tileOverlap": "默认 5",
+  "placeholder.guideWidth": "默认 220",
+  "placeholder.mirrorSize": "默认 3",
+  "option.tile.cross": "四角十字",
+  "option.tile.number": "十字 + 行列号",
+  "option.tile.none": "不加标记"
 }

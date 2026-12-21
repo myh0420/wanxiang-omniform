@@ -536,6 +536,46 @@
               <span class="hint" data-i18n="hint.colorReport">汇总填充、描边、文字、图像用到的颜色，用来发现意外的 RGB 与专色</span>
             </div>
 
+            <div class="quality-row" id="posterRow" hidden>
+              <label data-i18n="label.tilePaper">每块纸张</label>
+              <select id="tilePaper" class="text-input">
+                <option value="a3">A3</option>
+                <option value="a4" selected>A4</option>
+                <option value="a5">A5</option>
+                <option value="letter">Letter</option>
+              </select>
+              <label data-i18n="label.tileOverlap">重叠(mm)</label>
+              <input type="number" id="tileOverlap" class="text-input" min="0" max="20" step="0.5" data-i18n-placeholder="placeholder.tileOverlap" placeholder="默认 5" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="posterMoreRow" hidden>
+              <label data-i18n="label.tileMarks">对位标记</label>
+              <select id="tileMarks" class="text-input">
+                <option value="cross" data-i18n="option.tile.cross">四角十字</option>
+                <option value="number" data-i18n="option.tile.number">十字 + 行列号</option>
+                <option value="none" data-i18n="option.tile.none">不加标记</option>
+              </select>
+              <span class="hint" data-i18n="hint.tilePoster">按纸面切成多块、每块一页；打印选 100% 实际大小再拼贴</span>
+            </div>
+
+            <div class="quality-row" id="tileGuideRow" hidden>
+              <label data-i18n="label.guidePaper">每块纸张</label>
+              <select id="guidePaper" class="text-input">
+                <option value="a3">A3</option>
+                <option value="a4" selected>A4</option>
+                <option value="a5">A5</option>
+                <option value="letter">Letter</option>
+              </select>
+              <label data-i18n="label.guideWidth">每块宽度(px)</label>
+              <input type="number" id="guideWidth" class="text-input" min="80" max="600" step="20" data-i18n-placeholder="placeholder.guideWidth" placeholder="默认 220" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="mirrorRow" hidden>
+              <label data-i18n="label.mirrorSize">镜像出血(mm)</label>
+              <input type="number" id="mirrorSize" class="text-input" min="0.1" max="20" step="0.5" data-i18n-placeholder="placeholder.mirrorSize" placeholder="默认 3" autocomplete="off">
+              <span class="hint" data-i18n="hint.mirrorBleed">把边缘内容镜像填进出血区，比留白更接近印厂工艺</span>
+            </div>
+
             <div class="quality-row" id="tileRow" hidden>
               <label data-i18n="label.tileText">平铺文字</label>
               <input type="text" id="tileText" class="text-input" data-i18n-placeholder="placeholder.tileText" placeholder="如 内部资料" autocomplete="off">

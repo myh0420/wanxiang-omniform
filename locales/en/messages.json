@@ -167,5 +167,8 @@
   "name.fold": "fold-marks",
   "name.registration": "registration-marks",
   "name.print_check": "preflight",
-  "name.color_report": "colors"
+  "name.color_report": "colors",
+  "name.tile": "tiles",
+  "name.tile_guide": "tile-guide",
+  "name.mirror_bleed": "mirror-bleed"
 }

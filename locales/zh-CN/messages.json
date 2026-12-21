@@ -167,5 +167,8 @@
   "name.fold": "折页标记",
   "name.registration": "套准标记",
   "name.print_check": "印前体检",
-  "name.color_report": "颜色清单"
+  "name.color_report": "颜色清单",
+  "name.tile": "分块打印",
+  "name.tile_guide": "拼贴示意",
+  "name.mirror_bleed": "镜像出血"
 }
