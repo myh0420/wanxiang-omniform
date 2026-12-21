@@ -20,6 +20,13 @@ _ANIMATED_TARGETS = ("gif", "webp")
 # 可以携带 EXIF 的目标格式
 _EXIF_TARGETS = ("jpg", "jpeg", "webp", "tiff", "jxl")
 # 需要专用读写器的高动态范围图片
+# 目标体积（target_kb）支持的目标：能调质量或能减色/缩边的位图格式
+_SIZE_TARGETS = {"jpg", "jpeg", "webp", "png", "avif", "heic", "jxl"}
+_SIZE_FORMATS = {
+    "jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP",
+    "avif": "AVIF", "heic": "HEIF", "jxl": "JXL",
+}
+
 _HDR_EXTS = ("exr", "hdr")
 # 需要 pillow-heif 注册读写器的格式
 _HEIF_EXTS = ("heic", "heif", "avif")
@@ -79,6 +86,15 @@ class PillowEngine:
         if edge_err:
             return Result.failure(edge_err)
 
+        target_kb, target_err = self._parse_target_kb(preset.get("target_kb"))
+        if target_err:
+            return Result.failure(target_err)
+        if target_kb and target_ext not in _SIZE_TARGETS:
+            return Result.failure(
+                "目标体积只对 jpg / jpeg / webp / png / avif / heic / jxl 有效，"
+                f"当前目标 {target_ext}。"
+            )
+
         if target_ext in _HDR_EXTS or src_ext in _HDR_EXTS:
             from .hdr import available as hdr_available
 
@@ -135,6 +151,11 @@ class PillowEngine:
                     #    transpose 返回的是当前帧的副本，会把 n_frames 丢掉）
                     frames = getattr(opened, "n_frames", 1) or 1
                     if frames > 1 and target_ext in _ANIMATED_TARGETS:
+                        if target_kb:
+                            return Result.failure(
+                                "动图（GIF / 动态 WebP）不支持目标体积："
+                                "压小会丢帧，请先转静态图或逐帧处理。"
+                            )
                         return self._save_animated(
                             opened, ImageSequence, output, target_ext, quality, max_edge
                         )
@@ -198,6 +219,10 @@ class PillowEngine:
                 if exif_bytes:
                     save_kwargs["exif"] = exif_bytes
 
+                if target_kb:
+                    return self._save_under_target(
+                        img, output, target_ext, quality, save_kwargs, target_kb
+                    )
                 img.save(output, **save_kwargs)
         except Exception as exc:
             return Result.failure(f"Pillow 转换出错：{exc}")
@@ -205,6 +230,90 @@ class PillowEngine:
         return Result.success(output)
 
     # ------------------------------------------------------------------ 内部
+    @staticmethod
+    def _parse_target_kb(raw) -> tuple[int | None, str | None]:
+        """目标体积：6 KB - 200 MB。小于 6 KB 连 JPEG 文件头都塞不下。"""
+        if raw in (None, ""):
+            return None, None
+        try:
+            value = int(str(raw).strip())
+        except ValueError:
+            return None, f"目标体积必须是整数（KB），当前：{raw}"
+        if value < 6 or value > 204800:
+            return None, "目标体积需在 6-204800 KB 之间。"
+        return value, None
+
+    def _save_under_target(self, img, output, target_ext: str, quality: int,
+                           save_kwargs: dict, target_kb: int) -> Result:
+        """把图片压进目标体积：先降质量，质量到底再缩边。
+
+        每次尝试都写进内存，只有达标的那一次才落盘，不留半成品。
+        """
+        import io
+
+        from PIL import Image
+
+        limit = target_kb * 1024
+        base = {k: v for k, v in save_kwargs.items() if k != "quality"}
+        fmt = _SIZE_FORMATS[target_ext]
+        lossy = target_ext not in ("png",)
+        scales = (1.0, 0.85, 0.72, 0.6, 0.5, 0.42, 0.35, 0.28, 0.22)
+        ladder = ([min(99, max(30, int(quality))), 80, 70, 60, 50, 40, 30]
+                  if lossy else [None])
+        palettes = [256, 192, 128, 96, 64, 48, 32, 16]
+        best: tuple[int, int, int | None, float, tuple[int, int]] | None = None
+
+        for scale in scales:
+            if scale == 1.0:
+                frame = img
+            else:
+                size = (max(1, round(img.width * scale)),
+                        max(1, round(img.height * scale)))
+                if size[0] < 32 or size[1] < 32:
+                    break
+                frame = img.resize(size, Image.LANCZOS)
+            try:
+                if lossy:
+                    for level in ladder:
+                        buf = io.BytesIO()
+                        frame.save(buf, format=fmt, quality=level, **base)
+                        data = buf.getvalue()
+                        if best is None or len(data) < best[0]:
+                            best = (len(data), level, scale, frame.size)
+                        if len(data) <= limit:
+                            Path(output).write_bytes(data)
+                            return Result.success(output)
+                else:
+                    for colors in palettes:
+                        if len(frame.getbands()) > 3 or "A" in frame.getbands():
+                            small = frame.quantize(colors=colors,
+                                                   method=Image.FASTOCTREE)
+                        else:
+                            small = frame.quantize(colors=colors,
+                                                   method=Image.MEDIANCUT)
+                        buf = io.BytesIO()
+                        small.save(buf, format=fmt, optimize=True)
+                        small.close()
+                        data = buf.getvalue()
+                        if best is None or len(data) < best[0]:
+                            best = (len(data), colors, scale, frame.size)
+                        if len(data) <= limit:
+                            Path(output).write_bytes(data)
+                            return Result.success(output)
+            finally:
+                if frame is not img:
+                    frame.close()
+
+        if best is None:
+            return Result.failure("没有可用的压缩方案，请换目标格式后重试。")
+        achieved = best[0] / 1024
+        detail = (f"质量 {best[1]}" if lossy else f"{best[1]} 色")
+        return Result.failure(
+            f"压到 {target_kb} KB 做不到：最小只能到 {achieved:.0f} KB"
+            f"（长边 {best[3][0]}×{best[3][1]}，{detail}）。"
+            "可改目标 WebP，或先用「长边」缩小再压。"
+        )
+
     @staticmethod
     def _save_psd_layers(job: Job, src: Path, output: Path) -> Result:
         """PSD 分层导出：每层一张透明 PNG，并写 layers.json 清单。

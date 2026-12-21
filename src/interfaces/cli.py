@@ -690,7 +690,7 @@ def cmd_convert(args) -> None:
                 "marks_offset", "signature_size", "bleed_size", "fold_cols",
                 "fold_rows", "fold_length", "reg_offset", "reg_length",
                 "pc_dpi", "pc_bleed", "tile_overlap", "guide_overlap",
-                "guide_width", "mirror_size", "mirror_dpi"):
+                "guide_width", "mirror_size", "mirror_dpi", "target_kb"):
         value = getattr(args, key, None)
         if value is not None:
             preset[key] = value
@@ -1468,6 +1468,10 @@ def main() -> None:
     p_conv.add_argument(
         "--mirror-dpi", type=int, default=None,
         help="pdf-bleed-mirror 目标：边缘条带精度 150-600，默认 300",
+    )
+    p_conv.add_argument(
+        "--target-kb", type=int, default=None,
+        help="图片目标体积（KB）：6-204800，支持 jpg / webp / png / avif / heic / jxl",
     )
     p_conv.add_argument(
         "--bind-side", default=None,

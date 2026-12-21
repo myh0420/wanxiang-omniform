@@ -606,5 +606,7 @@
   "opt.gutterSide.left": "Left",
   "opt.gutterSide.right": "Right",
   "opt.gutterSide.top": "Top",
-  "opt.gutterSide.bottom": "Bottom"
+  "opt.gutterSide.bottom": "Bottom",
+  "label.targetKb": "Target size (KB)",
+  "placeholder.targetKb": "e.g. 200, keep under that size"
 }

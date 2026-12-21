@@ -53,6 +53,16 @@ class BaseConverter:
                 params={"src": real_src.ext, "dst": job.target_format.ext},
             )
 
+        # 3.5 目标体积只对图片域有意义：其它域收到这个参数必须明说，
+        #     否则用户会以为「压到 200KB」生效了，实际是静默忽略
+        target_kb = (job.preset or {}).get("target_kb")
+        if target_kb not in (None, "") and job.target_format.category != "image":
+            return Result.failure(
+                "目标体积只对图片目标有效（jpg / webp / png / avif / heic / jxl）；"
+                "PDF 请用「PDF 瘦身」按 DPI 压缩。",
+                code="job.target_size_unsupported",
+            )
+
         # 4. 执行转换（子类只关心这一步）
         try:
             result = self.do_convert(job, eng, real_src)

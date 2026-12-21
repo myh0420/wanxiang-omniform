@@ -606,5 +606,7 @@
   "opt.gutterSide.left": "يسار",
   "opt.gutterSide.right": "يمين",
   "opt.gutterSide.top": "أعلى",
-  "opt.gutterSide.bottom": "أسفل"
+  "opt.gutterSide.bottom": "أسفل",
+  "label.targetKb": "الحجم المستهدف (ك.ب)",
+  "placeholder.targetKb": "مثال 200، ابقَ تحت هذا الحجم"
 }

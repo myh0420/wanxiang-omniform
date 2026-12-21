@@ -3675,6 +3675,73 @@ check("Web 书脊页数过小被拒绝",
       and "2-4000" in (view.get("error") or ""),
       (view or {}).get("error", "")[:160])
 
+# ------------------------------------------------------------ 46. 图片目标体积
+print("\n=== 46. Web 图片目标体积（target_kb） ===")
+try:
+    from PIL import Image as _PILImage46
+except ImportError:  # pragma: no cover
+    _PILImage46 = None
+
+if _PILImage46 is not None:
+    _photo = _PILImage46.new("RGB", (1600, 1200))
+    _px = _photo.load()
+    for _y in range(0, 1200, 2):
+        for _x in range(0, 1600, 2):
+            _px[_x, _y] = ((_x * 255) // 1600, (_y * 255) // 1200,
+                           120 + (40 if (_x // 7 + _y // 11) % 2 else -40))
+    _buf46 = io.BytesIO()
+    _photo.save(_buf46, format="JPEG", quality=96)
+    _photo.close()
+    photo_bytes = _buf46.getvalue()
+    check("生成目标体积测试照片", len(photo_bytes) > 100 * 1024,
+          f"{len(photo_bytes) / 1024:.0f} KB")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_压体积.jpg", photo_bytes, "jpg",
+        extra_fields={"target_kb": "60"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 压到 60 KB 完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:200])
+    if view and view.get("status") == "done":
+        _size = (OUT / view["output"]).stat().st_size
+        check("Web 产物不超过 60 KB", _size <= 60 * 1024,
+              f"{_size / 1024:.1f} KB")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_压体积PNG.png", photo_bytes, "png",
+        extra_fields={"target_kb": "80"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PNG 目标体积完成",
+          code == 200 and bool(view) and view.get("status") == "done",
+          str(view or data)[:200])
+    if view and view.get("status") == "done":
+        _size = (OUT / view["output"]).stat().st_size
+        check("Web PNG 产物不超过 80 KB", _size <= 80 * 1024,
+              f"{_size / 1024:.1f} KB")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_压体积越界.jpg", photo_bytes, "jpg",
+        extra_fields={"target_kb": "3"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 目标体积越界被拒绝",
+          bool(view) and view.get("status") == "failed"
+          and "6-204800" in (view.get("error") or ""),
+          (view or {}).get("error", "")[:160])
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_压体积PDF.pdf", book_bytes, "pdf-compress",
+        extra_fields={"target_kb": "50"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web PDF 目标体积被明确拒绝",
+          bool(view) and view.get("status") == "failed"
+          and "只对" in (view.get("error") or ""),
+          (view or {}).get("error", "")[:160])
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

@@ -241,6 +241,10 @@ function selectTarget(target) {
     $('mediaVolume').value = '';
     $('mediaNoAudio').checked = false;
   }
+  // 目标体积只对可调质量/减色的位图目标有效
+  const sizeTargets = ['jpg', 'jpeg', 'webp', 'png', 'avif', 'heic', 'jxl'];
+  $('targetRow').hidden = !sizeTargets.includes(target);
+  if (!sizeTargets.includes(target)) $('targetKb').value = '';
   const bindTarget = target === 'pdf-binding-marks';
   const gutterTarget = target === 'pdf-gutter-add';
   const spineTarget = target === 'pdf-spine';
@@ -595,6 +599,7 @@ function renderTargets() {
   $('mediaRow').hidden = true;
   $('mediaAudioRow').hidden = true;
   $('mediaExtraRow').hidden = true;
+  $('targetRow').hidden = true;
   $('bindRow').hidden = true;
   $('bindMoreRow').hidden = true;
   $('gutterRow').hidden = true;
@@ -873,6 +878,7 @@ function capturePayload(entries, target) {
       guidePaper: $('guidePaper') && $('guidePaper').value,
       guideWidth: $('guideWidth') && $('guideWidth').value.trim(),
       mirrorSize: $('mirrorSize') && $('mirrorSize').value.trim(),
+      targetKb: $('targetKb') && $('targetKb').value.trim(),
       bindSide: $('bindSide') ? $('bindSide').value : '',
       bindMargin: $('bindMargin') && $('bindMargin').value.trim(),
       bindHoles: $('bindHoles') && $('bindHoles').value.trim(),
@@ -1097,6 +1103,7 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.mirrorSize) {
       form.append('mirror_size', payload.fields.mirrorSize);
     }
+    if (payload.fields.targetKb) form.append('target_kb', payload.fields.targetKb);
     if (payload.fields.bindSide) form.append('bind_side', payload.fields.bindSide);
     if (payload.fields.bindMargin) form.append('bind_margin', payload.fields.bindMargin);
     if (payload.fields.bindHoles) form.append('bind_holes', payload.fields.bindHoles);

@@ -606,5 +606,7 @@
   "opt.gutterSide.left": "左边",
   "opt.gutterSide.right": "右边",
   "opt.gutterSide.top": "上边",
-  "opt.gutterSide.bottom": "下边"
+  "opt.gutterSide.bottom": "下边",
+  "label.targetKb": "目标体积(KB)",
+  "placeholder.targetKb": "如 200，压到该大小以内"
 }

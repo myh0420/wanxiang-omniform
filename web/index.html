@@ -723,6 +723,10 @@
                 <span data-i18n="label.mediaNoAudio">去掉音轨</span>
               </label>
             </div>
+            <div class="quality-row" id="targetRow" hidden>
+              <label data-i18n="label.targetKb">目标体积(KB)</label>
+              <input type="number" id="targetKb" class="text-input" min="6" max="204800" step="1" data-i18n-placeholder="placeholder.targetKb" placeholder="如 200，压到该大小以内" autocomplete="off">
+            </div>
             <div class="quality-row" id="bindRow" hidden>
               <label data-i18n="label.bindSide">装订边</label>
               <select id="bindSide" class="select-input">

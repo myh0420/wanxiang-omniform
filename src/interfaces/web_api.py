@@ -1570,6 +1570,9 @@ class APIHandler(BaseHTTPRequestHandler):
         max_edge = (fields.get("max_edge") or "").strip()
         if max_edge:
             preset["max_edge"] = max_edge            # 图片目标：长边像素
+        target_kb = (fields.get("target_kb") or "").strip()
+        if target_kb:
+            preset["target_kb"] = target_kb          # 图片目标体积
         for key in ("bind_side", "bind_line", "gutter_side", "spine_text",
                     "spine_marks"):
             raw = (fields.get(key) or "").strip()
