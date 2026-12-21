@@ -448,6 +448,17 @@ class DocumentEngine:
                     job, Path(src), Path(output), preset.get("fold_cols"),
                     preset.get("fold_rows"), preset.get("fold_length"),
                     preset.get("fold_style"))
+            if target_ext == "pdf-registration-marks":
+                return self._registration_marks(
+                    job, Path(src), Path(output), preset.get("reg_offset"),
+                    preset.get("reg_length"), preset.get("reg_bars"))
+            if target_ext == "pdf-print-check":
+                return self._print_check(
+                    job, Path(src), Path(output), preset.get("pc_dpi"),
+                    preset.get("pc_bleed"))
+            if target_ext == "pdf-color-report":
+                return self._color_report(
+                    job, Path(src), Path(output), preset.get("color_format"))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -4695,6 +4706,435 @@ class DocumentEngine:
                     doc.xref_set_key(xref, "CropBox", expand(crop))
                 job.progress = (index + 1) / total
             doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    @staticmethod
+    def _image_color_space(doc, xref) -> str:
+        """按 ColorSpace 字典判断灰度 / RGB / CMYK，不读取像素数据。"""
+        kind, value = doc.xref_get_key(xref, "ColorSpace")
+        chunks = [value or ""]
+        if kind == "xref":
+            for number in re.findall(r"(\d+)\s+0\s+R", value or ""):
+                chunks.append(doc.xref_object(int(number)))
+                for nested in re.findall(r"(\d+)\s+0\s+R", chunks[-1]):
+                    if nested != number:
+                        chunks.append(doc.xref_object(int(nested)))
+        text_value = " ".join(chunks).upper().replace("\n", " ")
+        for name, label in (("DEVICECMYK", "cmyk"), ("DEVICEGRAY", "gray"),
+                            ("DEVICERGB", "rgb"), ("CALCMYK", "cmyk"),
+                            ("CALGRAY", "gray"), ("CALRGB", "rgb"),
+                            ("SEPARATION", "cmyk"), ("DEVICEN", "cmyk")):
+            if name in text_value:
+                return label
+        if "ICCBASED" in text_value:
+            for number, label in ((4, "cmyk"), (1, "gray"), (3, "rgb")):
+                if re.search(rf"/N\s+{number}\b", text_value):
+                    return label
+        return ""
+
+    def _registration_marks(self, job: Job, src: Path, output: Path,
+                           offset, length, bars) -> Result:
+        """加套准标记与色标条：印厂上机前对位、看墨色的基准件。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "套准标记需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        def millimetres(value, label: str, default: str) -> tuple[float, str]:
+            raw = str(value if value not in (None, "") else default)
+            try:
+                number = float(raw)
+            except ValueError:
+                return -1.0, f"{label}必须是数字（毫米），当前：{value}"
+            if number <= 0 or number > 30:
+                return -1.0, f"{label}需在 0.1-30 毫米之间。"
+            return number, ""
+
+        offset_mm, error = millimetres(offset, "成品线到标记的距离", "5")
+        if error:
+            return Result.failure(error)
+        length_mm, error = millimetres(length, "标记长度", "6")
+        if error:
+            return Result.failure(error)
+        mode = str(bars if bars not in (None, "") else "cmyk").strip().lower()
+        if mode not in ("cmyk", "none"):
+            return Result.failure(
+                f"色标选项只能是 cmyk / none，当前：{bars}")
+
+        unit = 25.4 / 72.0
+        offset_pt = offset_mm / unit
+        length_pt = length_mm / unit
+        bar_height = 5.0 / unit
+        bar_width = 8.0 / unit
+        # 标记中心离成品线 offset，十字各伸出半个长度，色标还要再占 5 毫米
+        outer = offset_pt + max(length_pt / 2, bar_height + offset_pt)
+
+        patches = []
+        if mode == "cmyk":
+            for ink in ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0),
+                        (0, 0, 0, 1)):
+                patches.append(ink)
+                patches.append(tuple(v * 0.5 for v in ink))
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再加套准标记。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+
+            def expand(raw: str) -> str:
+                try:
+                    x0, y0, x1, y1 = [float(v) for v in raw.strip("[] ").split()]
+                except ValueError:
+                    return raw
+                return (f"[{x0 - outer:.4f} {y0 - outer:.4f} "
+                        f"{x1 + outer:.4f} {y1 + outer:.4f}]")
+
+            for index in range(total):
+                page = doc.load_page(index)
+                if page.rect.width <= 1 or page.rect.height <= 1:
+                    continue
+                xref = page.xref
+                kind, media = doc.xref_get_key(xref, "MediaBox")
+                if kind != "array" or not media:
+                    continue
+                doc.xref_set_key(xref, "MediaBox", expand(media))
+                kind, crop = doc.xref_get_key(xref, "CropBox")
+                if kind == "array" and crop:
+                    doc.xref_set_key(xref, "CropBox", expand(crop))
+
+                rect = page.rect
+                trim_x0 = rect.x0 + outer
+                trim_y0 = rect.y0 + outer
+                trim_x1 = rect.x1 - outer
+                trim_y1 = rect.y1 - outer
+                if trim_x1 - trim_x0 < 20 or trim_y1 - trim_y0 < 20:
+                    continue
+                ink = {"color": (0, 0, 0), "width": 0.5}
+                half = length_pt / 2
+                for cx, cy in ((trim_x0 - offset_pt, trim_y0 - offset_pt),
+                               (trim_x1 + offset_pt, trim_y0 - offset_pt),
+                               (trim_x0 - offset_pt, trim_y1 + offset_pt),
+                               (trim_x1 + offset_pt, trim_y1 + offset_pt)):
+                    page.draw_line((cx - half, cy), (cx + half, cy), **ink)
+                    page.draw_line((cx, cy - half), (cx, cy + half), **ink)
+                    page.draw_circle((cx, cy), half * 0.55,
+                                     color=(0, 0, 0), width=0.4)
+                if patches and rect.width > trim_x1 - trim_x0 + 8:
+                    left = trim_x0
+                    top = trim_y1 + offset_pt
+                    if top + bar_height <= rect.y1 - 0.5:
+                        for order, fill in enumerate(patches):
+                            x0 = left + order * bar_width
+                            x1 = x0 + bar_width
+                            if x1 > trim_x1:
+                                break
+                            page.draw_rect(
+                                fitz.Rect(x0, top, x1, top + bar_height),
+                                color=None, fill=fill)
+                job.progress = (index + 1) / total
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _print_check(self, job: Job, src: Path, output: Path,
+                     min_dpi, min_bleed) -> Result:
+        """印前体检：成品尺寸、出血、图像精度、字体嵌入、颜色空间。"""
+        import json
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "印前体检需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            dpi_floor = int(str(min_dpi if min_dpi not in (None, "")
+                                else "300"))
+        except ValueError:
+            return Result.failure(f"图像精度下限必须是整数，当前：{min_dpi}")
+        if dpi_floor < 72 or dpi_floor > 1200:
+            return Result.failure("图像精度下限需在 72-1200 之间。")
+        try:
+            bleed_floor = float(str(min_bleed if min_bleed not in (None, "")
+                                    else "3"))
+        except ValueError:
+            return Result.failure(f"最小出血必须是数字（毫米），当前：{min_bleed}")
+        if bleed_floor < 0 or bleed_floor > 20:
+            return Result.failure("最小出血需在 0-20 毫米之间。")
+
+        unit = 25.4 / 72.0
+        colour_names = {"gray": "gray", "rgb": "rgb", "cmyk": "cmyk"}
+        doc = fitz.open(str(src))
+        issues: list[dict] = []
+        pages: list[dict] = []
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再做印前体检。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可检查的页面。")
+
+            sizes: dict[str, list[int]] = {}
+            lowest_dpi = None
+            smallest_bleed = None
+            for index in range(total):
+                page = doc.load_page(index)
+                rect = page.rect
+                width_mm = rect.width * unit
+                height_mm = rect.height * unit
+                label = f"{round(width_mm)}x{round(height_mm)}"
+                sizes.setdefault(label, []).append(index + 1)
+
+                kind, trim = doc.xref_get_key(page.xref, "TrimBox")
+                bleed_mm = None
+                if kind == "array" and trim:
+                    try:
+                        tx1 = float(trim.strip("[] ").split()[2])
+                        bleed_mm = (rect.width - tx1) / 2 * unit
+                    except (ValueError, IndexError):
+                        bleed_mm = None
+                if bleed_mm is not None:
+                    if smallest_bleed is None or bleed_mm < smallest_bleed:
+                        smallest_bleed = bleed_mm
+                    if bleed_mm < bleed_floor:
+                        issues.append({
+                            "code": "small_bleed", "page": index + 1,
+                            "message": (f"第 {index + 1} 页出血只有 "
+                                        f"{bleed_mm:.1f} 毫米，"
+                                        f"低于 {bleed_floor:g} 毫米")})
+                elif bleed_floor > 0:
+                    issues.append({
+                        "code": "no_bleed", "page": index + 1,
+                        "message": (f"第 {index + 1} 页没有 TrimBox / 出血，"
+                                    "上机裁切会有白边风险")})
+
+                spaces: set[str] = set()
+                page_dpi = None
+                images = page.get_images(full=True)
+                for item in images:
+                    xref = item[0]
+                    width_px = item[2]
+                    space = self._image_color_space(doc, xref)
+                    if space:
+                        spaces.add(colour_names[space])
+                    try:
+                        boxes = page.get_image_rects(xref)
+                    except Exception:      # noqa: BLE001 - 个别掩码取不到框
+                        boxes = []
+                    if not boxes or not width_px:
+                        continue
+                    for box in boxes:
+                        if box.width < 1:
+                            continue
+                        dpi = width_px / (box.width / 72)
+                        if page_dpi is None or dpi < page_dpi:
+                            page_dpi = dpi
+                if page_dpi is not None:
+                    if lowest_dpi is None or page_dpi < lowest_dpi:
+                        lowest_dpi = page_dpi
+                    if page_dpi < dpi_floor:
+                        issues.append({
+                            "code": "low_dpi", "page": index + 1,
+                            "message": (f"第 {index + 1} 页有图像有效精度 "
+                                        f"{page_dpi:.0f} DPI，"
+                                        f"低于 {dpi_floor}")})
+                if "rgb" in spaces:
+                    issues.append({
+                        "code": "image_rgb", "page": index + 1,
+                        "message": (f"第 {index + 1} 页含 RGB 图像，"
+                                    "印厂通常要求 CMYK 或灰度")})
+
+                missing: list[str] = []
+                for font in page.get_fonts(full=True):
+                    basefont = font[3] or font[4] or "?"
+                    ext = (font[1] or "").lower()
+                    if ext in ("", "n/a"):
+                        try:
+                            if not doc.extract_font(font[0])[3]:
+                                missing.append(str(basefont))
+                        except Exception:   # noqa: BLE001 - 取不到就按缺失
+                            missing.append(str(basefont))
+                for basefont in sorted(set(missing)):
+                    issues.append({
+                        "code": "font_not_embedded", "page": index + 1,
+                        "message": (f"第 {index + 1} 页字体 {basefont} "
+                                    "没有嵌入")})
+
+                pages.append({
+                    "page": index + 1,
+                    "width_mm": round(width_mm, 1),
+                    "height_mm": round(height_mm, 1),
+                    "size": label,
+                    "bleed_mm": (round(bleed_mm, 1)
+                                 if bleed_mm is not None else None),
+                    "min_image_dpi": (round(page_dpi) if page_dpi else None),
+                    "images": len(images),
+                    "color_spaces": sorted(spaces),
+                    "fonts_missing": sorted(set(missing)),
+                })
+                job.progress = (index + 1) / total * 0.9
+
+            if len(sizes) > 1:
+                detail = "、".join(f"{key}（{len(value)} 页）"
+                                  for key, value in sizes.items())
+                issues.append({
+                    "code": "mixed_size", "page": 0,
+                    "message": f"成品尺寸不统一：{detail}"})
+            if total % 2 == 1:
+                issues.append({
+                    "code": "odd_pages", "page": 0,
+                    "message": f"总页数 {total} 是奇数，骑马钉或配页需要偶数页"})
+
+            report = {
+                "file": src.name,
+                "page_count": total,
+                "ok": not issues,
+                "min_image_dpi": (round(lowest_dpi) if lowest_dpi else None),
+                "min_bleed_mm": (round(smallest_bleed, 1)
+                                 if smallest_bleed is not None else None),
+                "issue_count": len(issues),
+                "issues": issues,
+                "pages": pages,
+            }
+            output.write_text(
+                json.dumps(report, ensure_ascii=False, indent=2),
+                encoding="utf-8")
+            job.progress = 1.0
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _color_report(self, job: Job, src: Path, output: Path,
+                      fmt) -> Result:
+        """颜色清单：把用到的填充、描边、文字、图像颜色汇总成可核对的一页表。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "颜色清单需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+        import csv
+        import json
+
+        how = str(fmt if fmt not in (None, "") else "csv").strip().lower()
+        if how not in ("csv", "json"):
+            return Result.failure(f"输出格式只能是 csv / json，当前：{fmt}")
+
+        def describe(value) -> str:
+            if value is None:
+                return ""
+            if isinstance(value, (int, float)):
+                level = max(0, min(255, int(value)))
+                return f"灰度 {level}"
+            try:
+                items = list(value)
+            except TypeError:
+                return str(value)
+            if len(items) == 1:
+                return f"灰度 {round(float(items[0]) * 100)}%"
+            if len(items) == 3:
+                rgb = [max(0, min(255, round(float(v) * 255)))
+                       for v in items]
+                return "#{:02X}{:02X}{:02X}".format(*rgb)
+            if len(items) == 4:
+                cmyk = [round(float(v) * 100) for v in items]
+                return "CMYK({},{},{},{})".format(*cmyk)
+            return str(value)
+
+        doc = fitz.open(str(src))
+        tally: dict[tuple[str, str], dict] = {}
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再做颜色清单。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可检查的页面。")
+
+            def add(kind: str, colour: str, page_no: int) -> None:
+                if not colour:
+                    return
+                slot = tally.setdefault(
+                    (kind, colour), {"count": 0, "pages": []})
+                slot["count"] += 1
+                if page_no not in slot["pages"]:
+                    slot["pages"].append(page_no)
+
+            for index in range(total):
+                page = doc.load_page(index)
+                for item in page.get_drawings():
+                    add("填充", describe(item.get("fill")), index + 1)
+                    add("描边", describe(item.get("color")), index + 1)
+                for block in page.get_text("dict").get("blocks", []):
+                    if block.get("type") != 0:
+                        continue
+                    for line in block.get("lines", []):
+                        for span in line.get("spans", []):
+                            raw = span.get("color", 0)
+                            if isinstance(raw, int):
+                                rgb = ((raw >> 16) & 255, (raw >> 8) & 255,
+                                       raw & 255)
+                                add("文字",
+                                    "#{:02X}{:02X}{:02X}".format(*rgb),
+                                    index + 1)
+                for item in page.get_images(full=True):
+                    space = self._image_color_space(doc, item[0])
+                    if space:
+                        add("图像",
+                            {"gray": "灰度", "rgb": "RGB",
+                             "cmyk": "CMYK"}[space], index + 1)
+                job.progress = (index + 1) / total * 0.9
+
+            rows = []
+            for (kind, colour), slot in tally.items():
+                pages_listed = slot["pages"][:30]
+                rows.append({
+                    "kind": kind,
+                    "color": colour,
+                    "count": slot["count"],
+                    "page_count": len(slot["pages"]),
+                    "pages": pages_listed,
+                    "pages_total": len(slot["pages"]),
+                })
+            rows.sort(key=lambda row: (-row["count"], row["kind"],
+                                       row["color"]))
+            if not rows:
+                return Result.failure(
+                    "没有扫描到任何颜色：页面可能是空的，或全是黑白线条。")
+            if how == "json":
+                payload = {"file": src.name, "page_count": total,
+                           "color_count": len(rows), "colors": rows}
+                output.write_text(
+                    json.dumps(payload, ensure_ascii=False, indent=2),
+                    encoding="utf-8")
+            else:
+                with output.open("w", encoding="utf-8-sig", newline="") as fh:
+                    writer = csv.writer(fh)
+                    writer.writerow(["类型", "颜色", "出现次数", "页数", "页码"])
+                    for row in rows:
+                        shown = ",".join(str(v) for v in row["pages"])
+                        if row["pages_total"] > len(row["pages"]):
+                            shown += f" 等 {row['pages_total']} 页"
+                        writer.writerow([row["kind"], row["color"],
+                                         row["count"], row["page_count"],
+                                         shown])
+            job.progress = 1.0
         finally:
             doc.close()
         return Result.success(output)

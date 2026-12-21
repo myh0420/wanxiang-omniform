@@ -164,5 +164,8 @@
   "name.crop_marks": "علامات-القص",
   "name.signature": "ملازم",
   "name.bleed": "هامش-قص",
-  "name.fold": "علامات-الطي"
+  "name.fold": "علامات-الطي",
+  "name.registration": "علامات-التسجيل",
+  "name.print_check": "فحص-الطباعة",
+  "name.color_report": "الألوان"
 }

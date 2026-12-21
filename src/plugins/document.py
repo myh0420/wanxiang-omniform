@@ -87,6 +87,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-signature", DOCUMENT), # 按印张拆分
                     Format("pdf-bleed-add", DOCUMENT), # 加出血并写 TrimBox
                     Format("pdf-fold-marks", DOCUMENT), # 折页标记
+                    Format("pdf-registration-marks", DOCUMENT), # 套准与色标
+                    Format("pdf-print-check", DOCUMENT), # 印前体检
+                    Format("pdf-color-report", DOCUMENT), # 颜色清单
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -307,6 +310,18 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-fold-marks":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("fold", "折页标记"))
+        elif target_ext == "pdf-registration-marks":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("registration", "套准标记"))
+        elif target_ext == "pdf-print-check":
+            output = self.storage.plan_output(
+                job.primary_source, "json", name=name("print_check", "印前体检"))
+        elif target_ext == "pdf-color-report":
+            colour_ext = str(job.preset.get("color_format") or "csv").strip().lower()
+            if colour_ext not in ("csv", "json"):
+                colour_ext = "csv"
+            output = self.storage.plan_output(
+                job.primary_source, colour_ext, name=name("color_report", "颜色清单"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

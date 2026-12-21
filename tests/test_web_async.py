@@ -3344,6 +3344,97 @@ if pdf_blobs:
           and "折页线" in (view.get("error") or ""),
           str((view or {}).get("error")))
 
+print("\n=== 42. Web 套准色标 / 印前体检 / 颜色清单 ===")
+if pdf_blobs:
+    code, tdata = get_json("/api/targets?ext=pdf&count=1")
+    names42 = list(tdata.get("targets") or [])
+    check("Web 目标含三个印前验收工具",
+          code == 200 and all(ext in names42 for ext in (
+              "pdf-registration-marks", "pdf-print-check",
+              "pdf-color-report")),
+          str(names42[-4:]))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_套准.pdf", pdf_blobs[0], "pdf-registration-marks",
+        extra_fields={"reg_offset": "5", "reg_length": "6",
+                      "reg_bars": "cmyk"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 套准标记完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    reg_name = (view or {}).get("output") or ""
+    check("Web 套准产物命名",
+          reg_name.endswith("-套准标记.pdf"), reg_name)
+    if reg_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(reg_name)}")
+        tmp42 = TMP / f"{PREFIX}_dl_reg.pdf"
+        if dl_code == 200:
+            tmp42.write_bytes(dl_body)
+        import pymupdf as _fitz16
+
+        doc42 = _fitz16.open(tmp42) if tmp42.is_file() else None
+        grown42 = doc42[0].rect.width if doc42 else 0
+        drawn42 = len(doc42[0].get_drawings()) if doc42 else 0
+        if doc42:
+            doc42.close()
+        check("Web 套准把纸面撑开", grown42 > 640, f"{grown42:.1f}")
+        check("Web 套准画出标记与色标", drawn42 >= 12, str(drawn42))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_体检.pdf", pdf_blobs[0], "pdf-print-check",
+        extra_fields={"pc_dpi": "300", "pc_bleed": "3"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 印前体检完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    check_name = (view or {}).get("output") or ""
+    check("Web 体检产物命名",
+          check_name.endswith("-印前体检.json"), check_name)
+    if check_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(check_name)}")
+        payload42 = None
+        if dl_code == 200:
+            try:
+                payload42 = json.loads(dl_body.decode("utf-8"))
+            except ValueError:
+                payload42 = None
+        check("Web 体检报告可下载并解析",
+              dl_code == 200 and isinstance(payload42, dict),
+              f"{dl_code} {dl_body[:40]!r}")
+        check("Web 体检报告带页数与结论",
+              bool(payload42) and payload42.get("page_count") == 1
+              and "ok" in payload42,
+              str((payload42 or {}).get("page_count")))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_颜色.pdf", pdf_blobs[0], "pdf-color-report",
+        extra_fields={"color_format": "json"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 颜色清单完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    color_name = (view or {}).get("output") or ""
+    check("Web 颜色产物命名（json 后缀随格式切换）",
+          color_name.endswith("-颜色清单.json"), color_name)
+    if color_name:
+        dl_code, dl_body = get_raw(f"/api/download?name={quote(color_name)}")
+        colors42 = None
+        if dl_code == 200:
+            try:
+                colors42 = json.loads(dl_body.decode("utf-8"))
+            except ValueError:
+                colors42 = None
+        check("Web 颜色清单带统计字段",
+              isinstance(colors42, dict)
+              and isinstance(colors42.get("color_count"), int),
+              str((colors42 or {}).get("color_count")))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_套准越界.pdf", pdf_blobs[0], "pdf-registration-marks",
+        extra_fields={"reg_offset": "0"})
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 套准距离越界给出可读失败",
+          bool(view) and view.get("status") == "failed"
+          and "0.1-30" in (view.get("error") or ""),
+          str((view or {}).get("error")))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

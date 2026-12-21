@@ -1644,7 +1644,9 @@ class APIHandler(BaseHTTPRequestHandler):
                     "thumb_cols", "thumb_width", "thumb_gap",
                     "marks_bleed", "marks_length", "marks_offset",
                     "signature_size", "signature_pad", "bleed_size",
-                    "fold_cols", "fold_rows", "fold_length", "fold_style"):
+                    "fold_cols", "fold_rows", "fold_length", "fold_style",
+                    "reg_offset", "reg_length", "reg_bars", "pc_dpi",
+                    "pc_bleed", "color_format"):
             raw = (fields.get(key) or "").strip()
             if raw:
                 preset[key] = raw                    # 页码/书签/加密/拼版/小册子参数

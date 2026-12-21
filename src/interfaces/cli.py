@@ -115,6 +115,9 @@ _PSEUDO_CATEGORY = {
     "pdf-signature": "document",
     "pdf-bleed-add": "document",
     "pdf-fold-marks": "document",
+    "pdf-registration-marks": "document",
+    "pdf-print-check": "document",
+    "pdf-color-report": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -662,7 +665,8 @@ def cmd_convert(args) -> None:
     for key in ("font_format", "attach_files", "attach_desc", "bates_prefix",
                 "bates_suffix", "bates_at", "outline_format",
                 "raster_color", "tiff_color", "tiff_compress",
-                "signature_pad", "fold_style"):
+                "signature_pad", "fold_style", "reg_bars",
+                "color_format"):
         value = getattr(args, key, None)
         if value:
             preset[key] = value
@@ -671,7 +675,8 @@ def cmd_convert(args) -> None:
                 "margin_size", "margin_gutter", "tiff_dpi", "thumb_cols",
                 "thumb_width", "thumb_gap", "marks_bleed", "marks_length",
                 "marks_offset", "signature_size", "bleed_size", "fold_cols",
-                "fold_rows", "fold_length"):
+                "fold_rows", "fold_length", "reg_offset", "reg_length",
+                "pc_dpi", "pc_bleed"):
         value = getattr(args, key, None)
         if value is not None:
             preset[key] = value
@@ -1393,6 +1398,30 @@ def main() -> None:
     p_conv.add_argument(
         "--fold-style", default=None,
         help="pdf-fold-marks 目标：标记样式 ticks / lines，默认 ticks",
+    )
+    p_conv.add_argument(
+        "--reg-offset", type=float, default=None,
+        help="pdf-registration-marks 目标：成品线到标记的距离毫米 0.1-30，默认 5",
+    )
+    p_conv.add_argument(
+        "--reg-length", type=float, default=None,
+        help="pdf-registration-marks 目标：十字与圆标长度毫米 0.1-30，默认 6",
+    )
+    p_conv.add_argument(
+        "--reg-bars", default=None,
+        help="pdf-registration-marks 目标：色标条 cmyk / none，默认 cmyk",
+    )
+    p_conv.add_argument(
+        "--pc-dpi", type=int, default=None,
+        help="pdf-print-check 目标：图像有效精度下限 72-1200，默认 300",
+    )
+    p_conv.add_argument(
+        "--pc-bleed", type=float, default=None,
+        help="pdf-print-check 目标：最小出血要求毫米 0-20，默认 3",
+    )
+    p_conv.add_argument(
+        "--color-format", default=None,
+        help="pdf-color-report 目标：csv / json，默认 csv",
     )
     p_conv.add_argument(
         "--font-format", default=None,

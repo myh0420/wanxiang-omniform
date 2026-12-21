@@ -399,6 +399,9 @@
 - `pdf-signature` 生成目录 `<文件名>-折手/`：按印张（折手）把整本书拆成若干份，每份正好一个印张。`--signature-size` 每帖页数 4–64 且必须是 4 的倍数（默认 16，一张全张纸最多折出 4 的倍数页），`--signature-pad` 取 `none`（默认，末帖页数不足就照实输出）或 `blank`（用空白页补满整帖，方便直接上机）。产物命名 `01-p0001-0016.pdf`，帖序与页码范围一眼可见。
 - `pdf-bleed-add` 生成 `<文件名>-出血.pdf`：给印前加出血，并把原纸面登记为成品线。`--bleed-size` 四边出血 0.1–20 毫米（默认 3）。实现上把原 `MediaBox` 写成 `TrimBox`（成品线），`BleedBox` 与 `MediaBox` 一起四边外扩——印厂与 PDF/X 流程靠这两个盒子判断下刀位置；文字层、链接、书签全保留。与 `pdf-margin` 的区别：那个是“给我留白”，这个是“告诉印厂出血区在哪”。
 - `pdf-fold-marks` 生成 `<文件名>-折页标记.pdf`：画折页压痕线。`--fold-cols` 纵向折数 0–8（默认 2）、`--fold-rows` 横向折数 0–8（默认 1）、`--fold-length` 标记长度 2–20 毫米（默认 5）、`--fold-style` 取 `ticks`（默认，只在页边画短线，不压正文）或 `lines`（整页灰色虚线）。折数按等分计算，两个折数都为 0 时报错。
+- `pdf-registration-marks` 生成 `<文件名>-套准标记.pdf`：给印厂加套准与色标。`--reg-offset` 成品线到标记的距离 0.1–30 毫米（默认 5）、`--reg-length` 十字与圆标尺寸 0.1–30 毫米（默认 6）、`--reg-bars` 取 `cmyk`（默认，下边画 8 段 100%/50% 色标条）或 `none`。四角各画十字加圆标，纸面按「距离 + 标记」四边外扩，色标条放不下时自动省略。
+- `pdf-print-check` 生成 `<文件名>-印前体检.json`：上机前自检。`--pc-dpi` 图像最低精度 72–1200（默认 300）、`--pc-bleed` 要求的最小出血 0–20 毫米（默认 3，填 0 表示不要求出血）。逐页给出尺寸、成品毫米、出血、最低图像精度、色彩空间、缺失字体，并汇总 `no_bleed` / `small_bleed` / `low_dpi` / `image_rgb` / `font_not_embedded` / `mixed_size` / `odd_pages` 等问题码——是“体检报告”，不改文件。
+- `pdf-color-report` 生成 `<文件名>-颜色清单.csv`（或 `.json`）：统计填充、描边、文字、图像用到的颜色与出现次数。`--color-format` 取 `csv`（默认，UTF-8 BOM，Excel 直接打开）或 `json`。CSV 表头为「类型 / 颜色 / 出现次数 / 页数 / 页码」，页码超过 30 页时折叠为“…等 N 页”。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。

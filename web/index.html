@@ -500,6 +500,42 @@
               </select>
             </div>
 
+            <div class="quality-row" id="regRow" hidden>
+              <label data-i18n="label.regOffset">离成品线(mm)</label>
+              <input type="number" id="regOffset" class="text-input" min="0.1" max="30" step="0.5" data-i18n-placeholder="placeholder.regOffset" placeholder="默认 5" autocomplete="off">
+              <label data-i18n="label.regLength">标记长度(mm)</label>
+              <input type="number" id="regLength" class="text-input" min="0.1" max="30" step="0.5" data-i18n-placeholder="placeholder.regLength" placeholder="默认 6" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="regMoreRow" hidden>
+              <label data-i18n="label.regBars">色标条</label>
+              <select id="regBars" class="text-input">
+                <option value="cmyk" data-i18n="option.reg.cmyk">CMYK 色标</option>
+                <option value="none" data-i18n="option.reg.none">不加色标</option>
+              </select>
+              <span class="hint" data-i18n="hint.reg">四角画十字圆标，下边加 8 段 CMYK 色标，纸面同步外扩</span>
+            </div>
+
+            <div class="quality-row" id="printCheckRow" hidden>
+              <label data-i18n="label.pcDpi">图像精度下限(DPI)</label>
+              <input type="number" id="pcDpi" class="text-input" min="72" max="1200" step="10" data-i18n-placeholder="placeholder.pcDpi" placeholder="默认 300" autocomplete="off">
+              <label data-i18n="label.pcBleed">最小出血(mm)</label>
+              <input type="number" id="pcBleed" class="text-input" min="0" max="20" step="0.5" data-i18n-placeholder="placeholder.pcBleed" placeholder="默认 3" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="printCheckHintRow" hidden>
+              <span class="hint" data-i18n="hint.printCheck">输出 JSON：成品尺寸、出血、有效精度、字体嵌入、颜色空间与风险清单</span>
+            </div>
+
+            <div class="quality-row" id="colorRow" hidden>
+              <label data-i18n="label.colorFormat">输出格式</label>
+              <select id="colorFormat" class="text-input">
+                <option value="csv" data-i18n="option.color.csv">CSV</option>
+                <option value="json" data-i18n="option.color.json">JSON</option>
+              </select>
+              <span class="hint" data-i18n="hint.colorReport">汇总填充、描边、文字、图像用到的颜色，用来发现意外的 RGB 与专色</span>
+            </div>
+
             <div class="quality-row" id="tileRow" hidden>
               <label data-i18n="label.tileText">平铺文字</label>
               <input type="text" id="tileText" class="text-input" data-i18n-placeholder="placeholder.tileText" placeholder="如 内部资料" autocomplete="off">

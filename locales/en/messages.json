@@ -164,5 +164,8 @@
   "name.crop_marks": "crop-marks",
   "name.signature": "signatures",
   "name.bleed": "bleed",
-  "name.fold": "fold-marks"
+  "name.fold": "fold-marks",
+  "name.registration": "registration-marks",
+  "name.print_check": "preflight",
+  "name.color_report": "colors"
 }

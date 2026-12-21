@@ -175,6 +175,12 @@ class HeaderDetector:
     "pdf-signature": Format("pdf-signature", "document"), # 伪目标：按印张拆分
     "pdf-bleed-add": Format("pdf-bleed-add", "document"), # 伪目标：加出血
     "pdf-fold-marks": Format("pdf-fold-marks", "document"), # 伪目标：折页标记
+    "pdf-registration-marks": Format(
+        "pdf-registration-marks", "document"), # 伪目标：套准与色标
+    "pdf-print-check": Format(
+        "pdf-print-check", "document"), # 伪目标：印前体检
+    "pdf-color-report": Format(
+        "pdf-color-report", "document"), # 伪目标：颜色清单
         "pdf-bookmark-copy": Format("pdf-bookmark-copy", "document"), # 伪目标：书签移植
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),

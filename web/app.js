@@ -426,6 +426,23 @@ function selectTarget(target) {
   $('bleedRow').hidden = target !== 'pdf-bleed-add';
   if (target !== 'pdf-bleed-add') $('bleedSize').value = '';
   const wantFold = target === 'pdf-fold-marks';
+  const wantReg = target === 'pdf-registration-marks';
+  $('regRow').hidden = !wantReg;
+  $('regMoreRow').hidden = !wantReg;
+  if (!wantReg) {
+    $('regOffset').value = '';
+    $('regLength').value = '';
+    $('regBars').value = 'cmyk';
+  }
+  const wantPc = target === 'pdf-print-check';
+  $('printCheckRow').hidden = !wantPc;
+  $('printCheckHintRow').hidden = !wantPc;
+  if (!wantPc) {
+    $('pcDpi').value = '';
+    $('pcBleed').value = '';
+  }
+  $('colorRow').hidden = target !== 'pdf-color-report';
+  if (target !== 'pdf-color-report') $('colorFormat').value = 'csv';
   $('foldRow').hidden = !wantFold;
   $('foldMoreRow').hidden = !wantFold;
   if (!wantFold) {
@@ -570,6 +587,11 @@ function renderTargets() {
   $('bleedRow').hidden = true;
   $('foldRow').hidden = true;
   $('foldMoreRow').hidden = true;
+  $('regRow').hidden = true;
+  $('regMoreRow').hidden = true;
+  $('printCheckRow').hidden = true;
+  $('printCheckHintRow').hidden = true;
+  $('colorRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -754,6 +776,12 @@ function capturePayload(entries, target) {
       foldRows: $('foldRows') && $('foldRows').value.trim(),
       foldLength: $('foldLength') && $('foldLength').value.trim(),
       foldStyle: $('foldStyle') && $('foldStyle').value,
+      regOffset: $('regOffset') && $('regOffset').value.trim(),
+      regLength: $('regLength') && $('regLength').value.trim(),
+      regBars: $('regBars') && $('regBars').value,
+      pcDpi: $('pcDpi') && $('pcDpi').value.trim(),
+      pcBleed: $('pcBleed') && $('pcBleed').value.trim(),
+      colorFormat: $('colorFormat') && $('colorFormat').value,
       tileText: $('tileText') && $('tileText').value.trim(),
       tileAngle: $('tileAngle') && $('tileAngle').value.trim(),
       tileSize: $('tileSize') && $('tileSize').value.trim(),
@@ -923,6 +951,20 @@ async function submitJob(tid, entries, target, savedPayload) {
     }
     if (payload.fields.foldStyle && payload.fields.foldStyle !== 'ticks') {
       form.append('fold_style', payload.fields.foldStyle);
+    }
+    if (payload.fields.regOffset) {
+      form.append('reg_offset', payload.fields.regOffset);
+    }
+    if (payload.fields.regLength) {
+      form.append('reg_length', payload.fields.regLength);
+    }
+    if (payload.fields.regBars && payload.fields.regBars !== 'cmyk') {
+      form.append('reg_bars', payload.fields.regBars);
+    }
+    if (payload.fields.pcDpi) form.append('pc_dpi', payload.fields.pcDpi);
+    if (payload.fields.pcBleed) form.append('pc_bleed', payload.fields.pcBleed);
+    if (payload.fields.colorFormat && payload.fields.colorFormat !== 'csv') {
+      form.append('color_format', payload.fields.colorFormat);
     }
     if (payload.fields.findText) form.append('find_text', payload.fields.findText);
     if (payload.fields.findContext) form.append('find_context', payload.fields.findContext);
