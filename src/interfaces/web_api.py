@@ -1570,6 +1570,27 @@ class APIHandler(BaseHTTPRequestHandler):
         max_edge = (fields.get("max_edge") or "").strip()
         if max_edge:
             preset["max_edge"] = max_edge            # 图片目标：长边像素
+        for key in ("bind_side", "bind_line", "gutter_side", "spine_text",
+                    "spine_marks"):
+            raw = (fields.get(key) or "").strip()
+            if raw:
+                preset[key] = raw                    # 装订类：引擎负责取值校验
+        for key in ("bind_margin", "bind_holes", "bind_hole_gap",
+                    "bind_hole_size", "gutter_size", "spine_pages",
+                    "spine_paper", "spine_thickness", "spine_bleed"):
+            raw = (fields.get(key) or "").strip()
+            if raw:
+                preset[key] = raw                    # 装订类数值参数
+        media_size = (fields.get("media_size") or "").strip()
+        if media_size:
+            preset["media_size"] = media_size        # 视频目标：分辨率，如 1280x720
+        for key in ("media_fps", "media_bitrate", "media_abrate",
+                    "media_arate", "media_channels", "media_volume"):
+            raw = (fields.get(key) or "").strip()
+            if raw:
+                preset[key] = raw                    # 媒体参数：引擎负责校验
+        if (fields.get("media_no_audio") or "").strip() in ("1", "true", "on"):
+            preset["media_no_audio"] = True
         pages = (fields.get("pages") or "").strip()
         if pages:
             preset["pages"] = pages                  # PDF 目标：页码，如 1-3,5

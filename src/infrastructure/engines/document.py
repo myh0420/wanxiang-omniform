@@ -471,6 +471,22 @@ class DocumentEngine:
                 return self._bleed_mirror(
                     job, Path(src), Path(output), preset.get("mirror_size"),
                     preset.get("mirror_dpi"))
+            if target_ext == "pdf-binding-marks":
+                return self._binding_marks(
+                    job, Path(src), Path(output), preset.get("bind_side"),
+                    preset.get("bind_margin"), preset.get("bind_holes"),
+                    preset.get("bind_hole_gap"), preset.get("bind_hole_size"),
+                    preset.get("bind_line"))
+            if target_ext == "pdf-gutter-add":
+                return self._gutter_add(
+                    job, Path(src), Path(output), preset.get("gutter_side"),
+                    preset.get("gutter_size"))
+            if target_ext == "pdf-spine":
+                return self._spine_strip(
+                    job, Path(src), Path(output), preset.get("spine_pages"),
+                    preset.get("spine_paper"), preset.get("spine_thickness"),
+                    preset.get("spine_text"), preset.get("spine_bleed"),
+                    preset.get("spine_marks"))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -4857,6 +4873,332 @@ class DocumentEngine:
             doc.save(str(output), garbage=3, deflate=True)
         finally:
             doc.close()
+        return Result.success(output)
+
+    def _binding_marks(self, job: Job, src: Path, output: Path,
+                       side, margin, holes, gap, size, line) -> Result:
+        """画装订标记：订口线 + 钻孔位，交给印后工序照着压线/打孔。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "装订标记需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        unit = 25.4 / 72.0
+        where = str(side if side not in (None, "") else "left").strip().lower()
+        if where not in ("left", "right", "top"):
+            return Result.failure(
+                f"装订边只能是 left / right / top，当前：{side}")
+        try:
+            margin_mm = float(str(margin if margin not in (None, "") else "10"))
+        except ValueError:
+            return Result.failure(f"订口距离必须是数字（毫米），当前：{margin}")
+        if margin_mm < 2 or margin_mm > 50:
+            return Result.failure("订口距离需在 2-50 毫米之间。")
+        try:
+            hole_count = int(str(holes if holes not in (None, "") else "0"))
+        except ValueError:
+            return Result.failure(f"钻孔数量必须是整数，当前：{holes}")
+        if hole_count < 0 or hole_count > 10:
+            return Result.failure("钻孔数量需在 0-10 之间（0 表示只画订口线）。")
+        try:
+            gap_mm = float(str(gap if gap not in (None, "") else "60"))
+        except ValueError:
+            return Result.failure(f"孔距必须是数字（毫米），当前：{gap}")
+        if gap_mm < 10 or gap_mm > 200:
+            return Result.failure("孔距需在 10-200 毫米之间。")
+        try:
+            hole_mm = float(str(size if size not in (None, "") else "6"))
+        except ValueError:
+            return Result.failure(f"孔径必须是数字（毫米），当前：{size}")
+        if hole_mm < 2 or hole_mm > 12:
+            return Result.failure("孔径需在 2-12 毫米之间。")
+        draw_line = str(line if line not in (None, "") else "on").strip().lower()
+        if draw_line not in ("on", "off"):
+            return Result.failure(f"订口线只能是 on / off，当前：{line}")
+
+        margin_pt = margin_mm / unit
+        gap_pt = gap_mm / unit
+        radius = hole_mm / unit / 2
+        # 孔心放在订口线外侧，离纸边至少半个孔径 + 2 毫米，避免孔压到订口线
+        hole_pt = max(margin_pt / 2, radius + 2.0 / unit)
+        ink = {"color": (0.45, 0.45, 0.45), "width": 0.4, "dashes": "[2 2] 0"}
+        solid = {"color": (0.45, 0.45, 0.45), "width": 0.4}
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再画装订标记。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+
+            for index in range(total):
+                page = doc.load_page(index)
+                rect = page.rect
+                if rect.width <= 24 or rect.height <= 24:
+                    continue
+                if where == "left":
+                    line_x = rect.x0 + margin_pt
+                    if draw_line == "on":
+                        page.draw_line((line_x, rect.y0 + 8 / unit),
+                                       (line_x, rect.y1 - 8 / unit), **ink)
+                    if hole_count:
+                        center = (rect.y0 + rect.y1) / 2
+                        for order in range(hole_count):
+                            y = center + (order - (hole_count - 1) / 2) * gap_pt
+                            if y - radius < rect.y0 or y + radius > rect.y1:
+                                continue
+                            cx = rect.x0 + hole_pt
+                            page.draw_circle((cx, y), radius, **solid)
+                            page.draw_line((cx - radius, y), (cx + radius, y),
+                                           **solid)
+                            page.draw_line((cx, y - radius), (cx, y + radius),
+                                           **solid)
+                elif where == "right":
+                    line_x = rect.x1 - margin_pt
+                    if draw_line == "on":
+                        page.draw_line((line_x, rect.y0 + 8 / unit),
+                                       (line_x, rect.y1 - 8 / unit), **ink)
+                    if hole_count:
+                        center = (rect.y0 + rect.y1) / 2
+                        for order in range(hole_count):
+                            y = center + (order - (hole_count - 1) / 2) * gap_pt
+                            if y - radius < rect.y0 or y + radius > rect.y1:
+                                continue
+                            cx = rect.x1 - hole_pt
+                            page.draw_circle((cx, y), radius, **solid)
+                            page.draw_line((cx - radius, y), (cx + radius, y),
+                                           **solid)
+                            page.draw_line((cx, y - radius), (cx, y + radius),
+                                           **solid)
+                else:
+                    line_y = rect.y0 + margin_pt
+                    if draw_line == "on":
+                        page.draw_line((rect.x0 + 8 / unit, line_y),
+                                       (rect.x1 - 8 / unit, line_y), **ink)
+                    if hole_count:
+                        center = (rect.x0 + rect.x1) / 2
+                        for order in range(hole_count):
+                            x = center + (order - (hole_count - 1) / 2) * gap_pt
+                            if x - radius < rect.x0 or x + radius > rect.x1:
+                                continue
+                            cy = rect.y0 + hole_pt
+                            page.draw_circle((x, cy), radius, **solid)
+                            page.draw_line((x - radius, cy), (x + radius, cy),
+                                           **solid)
+                            page.draw_line((x, cy - radius), (x, cy + radius),
+                                           **solid)
+                job.progress = (index + 1) / total
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _gutter_add(self, job: Job, src: Path, output: Path,
+                    side, gutter) -> Result:
+        """在装订侧加订口白边：纸面单向外扩，内容不缩放、只相对成品移动。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "加订口需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        unit = 25.4 / 72.0
+        where = str(side if side not in (None, "") else "left").strip().lower()
+        if where not in ("left", "right", "top", "bottom"):
+            return Result.failure(
+                f"订口方向只能是 left / right / top / bottom，当前：{side}")
+        try:
+            gutter_mm = float(str(gutter if gutter not in (None, "") else "3"))
+        except ValueError:
+            return Result.failure(f"订口宽度必须是数字（毫米），当前：{gutter}")
+        if gutter_mm < 0.1 or gutter_mm > 50:
+            return Result.failure("订口宽度需在 0.1-50 毫米之间。")
+        offset = gutter_mm / unit
+
+        def grow(raw: str) -> str:
+            try:
+                x0, y0, x1, y1 = [float(v) for v in raw.strip("[] ").split()]
+            except ValueError:
+                return raw
+            # PDF 原生坐标里 y 轴朝上：y1 是纸面上沿，加在上边要抬 y1，
+            # 这样成品内容整体相对纸面向下移，才真的留出天头订口
+            if where == "left":
+                x0 -= offset
+            elif where == "right":
+                x1 += offset
+            elif where == "top":
+                y1 += offset
+            else:
+                y0 -= offset
+            return f"[{x0:.4f} {y0:.4f} {x1:.4f} {y1:.4f}]"
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再加订口。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+            for index in range(total):
+                page = doc.load_page(index)
+                xref = page.xref
+                kind, media = doc.xref_get_key(xref, "MediaBox")
+                if kind != "array" or not media:
+                    continue
+                # 加过的那一侧是纸面，原来的纸面才是成品：记录成 TrimBox
+                doc.xref_set_key(xref, "TrimBox", media)
+                doc.xref_set_key(xref, "MediaBox", grow(media))
+                kind, crop = doc.xref_get_key(xref, "CropBox")
+                if kind == "array" and crop:
+                    doc.xref_set_key(xref, "CropBox", grow(crop))
+                job.progress = (index + 1) / total
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _spine_strip(self, job: Job, src: Path, output: Path,
+                     pages, paper, thickness, text, bleed, marks) -> Result:
+        """生成书脊条：厚度由页数与纸张克重估算，文字旋转 90° 竖排。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "书脊条需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        unit = 25.4 / 72.0
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再做书脊。")
+            if doc.page_count == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+            first = doc.load_page(0)
+            # 成品高度决定书脊条长度；宽度只用于提示，不进产物
+            trim_h = first.rect.height * unit
+        finally:
+            doc.close()
+        if trim_h < 20:
+            return Result.failure("首页高度过小，无法作为书脊高度。")
+
+        try:
+            total_pages = int(str(pages if pages not in (None, "") else "0"))
+        except ValueError:
+            return Result.failure(f"总页数必须是整数，当前：{pages}")
+        if total_pages == 0:
+            # 未指定时按源文件页数推断；一页 PDF 往往只是封面，给个可读提示
+            ctx = fitz.open(str(src))
+            try:
+                total_pages = ctx.page_count
+            finally:
+                ctx.close()
+        if total_pages < 2 or total_pages > 4000:
+            return Result.failure("总页数需在 2-4000 之间。")
+
+        try:
+            gsm = float(str(paper if paper not in (None, "") else "80"))
+        except ValueError:
+            return Result.failure(f"纸张克重必须是数字，当前：{paper}")
+        if gsm < 50 or gsm > 250:
+            return Result.failure("纸张克重需在 50-250 g/m² 之间。")
+
+        if thickness not in (None, ""):
+            try:
+                spine_mm = float(str(thickness))
+            except ValueError:
+                return Result.failure(f"书脊厚度必须是数字（毫米），当前：{thickness}")
+        else:
+            # 单张纸厚 ≈ 克重 × 0.00125 毫米（80g 胶版纸约 0.1mm），
+            # 书脊 = 张数 × 单张厚度，张数 = 页数 ÷ 2
+            spine_mm = total_pages / 2 * gsm * 0.00125
+        if spine_mm < 1 or spine_mm > 60:
+            return Result.failure(
+                f"推算书脊厚度 {spine_mm:.1f} 毫米超出 1-60 范围，"
+                "请直接用「书脊厚度」指定。")
+
+        try:
+            bleed_mm = float(str(bleed if bleed not in (None, "") else "3"))
+        except ValueError:
+            return Result.failure(f"出血必须是数字（毫米），当前：{bleed}")
+        if bleed_mm < 0 or bleed_mm > 10:
+            return Result.failure("书脊出血需在 0-10 毫米之间。")
+        with_marks = str(marks if marks not in (None, "") else "on").strip().lower()
+        if with_marks not in ("on", "off"):
+            return Result.failure(f"裁切标记只能是 on / off，当前：{marks}")
+
+        label = str(text or "").strip()
+        if len(label) > 80:
+            return Result.failure("书脊文字最多 80 个字符。")
+
+        width = (spine_mm + bleed_mm * 2) / unit
+        height = (trim_h + bleed_mm * 2) / unit
+        strip = fitz.open()
+        page = strip.new_page(width=width, height=height)
+        page.draw_rect(page.rect, color=None, fill=(1, 1, 1))
+
+        left = bleed_mm / unit
+        top = bleed_mm / unit
+        right = width - left
+        bottom = height - top
+
+        if with_marks == "on":
+            tick = 4.0 / unit
+            ink = {"color": (0.45, 0.45, 0.45), "width": 0.4}
+            for cx in (left, right):
+                for cy in (top, bottom):
+                    page.draw_line((cx - tick, cy), (cx + tick, cy), **ink)
+                    page.draw_line((cx, cy - tick), (cx, cy + tick), **ink)
+            # 成品边界淡线，方便核对书脊宽度
+            guide = {"color": (0.8, 0.8, 0.8), "width": 0.3}
+            page.draw_line((left, top), (left, bottom), **guide)
+            page.draw_line((right, top), (right, bottom), **guide)
+
+        if label:
+            center_x = width / 2
+            # 竖排可用长度就是成品高度；中文字脊是“字正立、从上往下”，
+            # 每个字单独落位，行距按 1.2 倍字高，字号不超过 16pt
+            usable = max(10.0, trim_h / unit - 12.0)
+            size_pt = min(16.0, max(6.0, usable / max(1, len(label)) / 1.2))
+            top_pt = top + 8.0 / unit          # 天头留 8 毫米，书名不贴裁切线
+            if self._has_cjk(label):
+                font_name = "china-s"
+                for order, char in enumerate(label):
+                    if char.strip() == "":
+                        continue
+                    glyph = fitz.get_text_length(char, fontname=font_name,
+                                                 fontsize=size_pt)
+                    page.insert_text(
+                        (center_x - glyph / 2,
+                         top_pt + size_pt * (1.0 + order * 1.2)),
+                        char, fontsize=size_pt, fontname=font_name,
+                        color=(0, 0, 0),
+                    )
+            else:
+                # 西文书脊是顺时针转 90°：自上而下读，读者把头向右偏
+                # rotate=90（逆时针）在 PyMuPDF 里会把字送到纸面外，实测只剩首字
+                baseline_x = center_x + size_pt * 0.36
+                page.insert_text(
+                    (baseline_x, top_pt), label, fontsize=size_pt,
+                    fontname="helv", rotate=270, color=(0, 0, 0),
+                )
+
+        strip.save(str(output), garbage=3, deflate=True)
+        strip.close()
+        job.progress = 1.0
         return Result.success(output)
 
     def _print_check(self, job: Job, src: Path, output: Path,

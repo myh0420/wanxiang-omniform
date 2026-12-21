@@ -3519,6 +3519,162 @@ if pdf_blobs:
           and "0-20" in (view.get("error") or ""),
           str((view or {}).get("error")))
 
+# ------------------------------------------------------------ 44. 媒体重编码参数
+print("\n=== 44. Web 媒体重编码参数 ===")
+if gif_src.is_file():
+    def _media_probe(path: Path) -> dict:
+        out = subprocess.run([
+            str(FFPROBE), "-v", "error", "-show_entries",
+            "stream=codec_type,width,height,sample_rate,channels",
+            "-of", "json", str(path),
+        ], capture_output=True, text=True, timeout=60,
+           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        result = {}
+        for s in json.loads(out.stdout or "{}").get("streams", []):
+            result.setdefault(s.get("codec_type", "?"), s)
+        return result
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_参数.mp4", gif_src.read_bytes(), "mp4",
+        extra_fields={"media_size": "320x240", "media_fps": "24"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 分辨率与帧率完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    if view and view.get("status") == "done":
+        info = _media_probe(OUT / view["output"])
+        v = info.get("video") or {}
+        check("Web 输出 320x240",
+              (v.get("width"), v.get("height")) == (320, 240),
+              f"{v.get('width')}x{v.get('height')}")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_音频参数.mp4", gif_src.read_bytes(), "mp3",
+        extra_fields={"media_arate": "22050", "media_channels": "1"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 采样率与声道完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    if view and view.get("status") == "done":
+        a = (_media_probe(OUT / view["output"]).get("audio") or {})
+        check("Web 输出 22050Hz 单声道",
+              int(a.get("sample_rate") or 0) == 22050
+              and int(a.get("channels") or 0) == 1,
+              f"{a.get('sample_rate')}/{a.get('channels')}")
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_去音轨.mp4", gif_src.read_bytes(), "mp4",
+        extra_fields={"media_no_audio": "1"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 去音轨完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    if view and view.get("status") == "done":
+        info = _media_probe(OUT / view["output"])
+        check("Web 产物无音频流",
+              "audio" not in info and "video" in info, str(list(info)))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_快转.mp4", gif_src.read_bytes(), "mkv", "fastcopy",
+        extra_fields={"media_size": "640x480"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    err = (view or {}).get("error") or ""
+    check("Web 极速换容器拒绝改尺寸",
+          bool(view) and view.get("status") == "failed" and "极速换容器" in err,
+          err[:160])
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_音量.mp4", gif_src.read_bytes(), "mp4",
+        extra_fields={"media_volume": "99"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    err = (view or {}).get("error") or ""
+    check("Web 音量超范围被拒绝",
+          bool(view) and view.get("status") == "failed" and "30" in err,
+          err[:160])
+
+# ------------------------------------------------------------ 45. 装订后道参数
+print("\n=== 45. Web 装订后道（装订标记 / 加订口 / 书脊） ===")
+try:
+    import pymupdf as _fitz45
+except ImportError:  # pragma: no cover
+    import fitz as _fitz45
+
+_book = _fitz45.open()
+for _i in range(2):
+    _pg = _book.new_page(width=420, height=595)
+    _pg.insert_text((60, 80), f"WEB BOOK {_i + 1}", fontsize=18)
+book_bytes = _book.tobytes()
+_book.close()
+check("生成装订测试 PDF", len(book_bytes) > 500, str(len(book_bytes)))
+
+code, data, _ = post_convert(
+    f"{PREFIX}_装订.pdf", book_bytes, "pdf-binding-marks",
+    extra_fields={"bind_holes": "3", "bind_margin": "12"},
+)
+view = wait_job(data.get("job_id")) if data.get("job_id") else None
+check("Web 装订标记完成",
+      code == 200 and bool(view) and view.get("status") == "done",
+      str(view or data)[:200])
+if view and view.get("status") == "done":
+    _doc = _fitz45.open(str(OUT / view["output"]))
+    _circles = [d for d in _doc[0].get_drawings()
+                if len(d["items"]) == 4 and d["items"][0][0] == "c"]
+    check("Web 装订标记产物三个钻孔", len(_circles) == 3, str(len(_circles)))
+    check("Web 装订标记文件名带 -装订标记",
+          "装订标记" in view["output"], view["output"])
+    _doc.close()
+
+code, data, _ = post_convert(
+    f"{PREFIX}_订口.pdf", book_bytes, "pdf-gutter-add",
+    extra_fields={"gutter_side": "left", "gutter_size": "4"},
+)
+view = wait_job(data.get("job_id")) if data.get("job_id") else None
+check("Web 加订口完成",
+      code == 200 and bool(view) and view.get("status") == "done",
+      str(view or data)[:200])
+if view and view.get("status") == "done":
+    _doc = _fitz45.open(str(OUT / view["output"]))
+    check("Web 加订口后纸面变宽",
+          _doc[0].rect.width > 420 + 8, f"{_doc[0].rect.width:.1f}")
+    _doc.close()
+
+code, data, _ = post_convert(
+    f"{PREFIX}_书脊.pdf", book_bytes, "pdf-spine",
+    extra_fields={"spine_pages": "200", "spine_text": "万象"},
+)
+view = wait_job(data.get("job_id")) if data.get("job_id") else None
+check("Web 书脊条完成",
+      code == 200 and bool(view) and view.get("status") == "done",
+      str(view or data)[:200])
+if view and view.get("status") == "done":
+    _doc = _fitz45.open(str(OUT / view["output"]))
+    check("Web 书脊只有一页", _doc.page_count == 1, str(_doc.page_count))
+    check("Web 书脊文字落位", "万" in _doc[0].get_text(),
+          repr(_doc[0].get_text()[:20]))
+    _doc.close()
+
+code, data, _ = post_convert(
+    f"{PREFIX}_装订越界.pdf", book_bytes, "pdf-binding-marks",
+    extra_fields={"bind_margin": "60"},
+)
+view = wait_job(data.get("job_id")) if data.get("job_id") else None
+check("Web 装订距边越界被拒绝",
+      bool(view) and view.get("status") == "failed"
+      and "2-50" in (view.get("error") or ""),
+      (view or {}).get("error", "")[:160])
+
+code, data, _ = post_convert(
+    f"{PREFIX}_书脊越界.pdf", book_bytes, "pdf-spine",
+    extra_fields={"spine_pages": "1"},
+)
+view = wait_job(data.get("job_id")) if data.get("job_id") else None
+check("Web 书脊页数过小被拒绝",
+      bool(view) and view.get("status") == "failed"
+      and "2-4000" in (view.get("error") or ""),
+      (view or {}).get("error", "")[:160])
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

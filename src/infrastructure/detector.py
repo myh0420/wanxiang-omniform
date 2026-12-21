@@ -187,6 +187,12 @@ class HeaderDetector:
         "pdf-tile-guide", "document"),  # 伪目标：拼贴示意
     "pdf-bleed-mirror": Format(
         "pdf-bleed-mirror", "document"), # 伪目标：镜像出血
+    "pdf-binding-marks": Format(
+        "pdf-binding-marks", "document"), # 伪目标：装订标记
+    "pdf-gutter-add": Format(
+        "pdf-gutter-add", "document"),    # 伪目标：加订口
+    "pdf-spine": Format(
+        "pdf-spine", "document"),         # 伪目标：书脊条
         "pdf-bookmark-copy": Format("pdf-bookmark-copy", "document"), # 伪目标：书签移植
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),

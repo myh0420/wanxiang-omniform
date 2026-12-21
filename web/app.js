@@ -217,6 +217,58 @@ function selectTarget(target) {
     && VIDEO_TARGETS.includes(state.sourceExt);
   $('subtitleRow').hidden = !canBurn;
   if (!canBurn) $('subtitleFile').value = '';
+  const isMediaTarget = MEDIA_TARGETS.includes(target);
+  const isVideoTarget = VIDEO_TARGETS.includes(target);
+  const isAudioTarget = AUDIO_TARGETS.includes(target);
+  const mediaRows = ['mediaRow', 'mediaAudioRow', 'mediaExtraRow'];
+  // 抽帧产物是图片，没有编码参数可言
+  const frameTarget = ['frame', 'frames', 'storyboard'].includes(target);
+  const mediaEditable = isMediaTarget && !frameTarget;
+  $('mediaRow').hidden = !(mediaEditable && isVideoTarget);
+  $('mediaAudioRow').hidden = !(mediaEditable && (isVideoTarget || isAudioTarget));
+  $('mediaExtraRow').hidden = !(mediaEditable && (isVideoTarget || isAudioTarget));
+  if (!(mediaEditable && isVideoTarget)) {
+    $('mediaSize').value = '';
+    $('mediaFps').value = '';
+    $('mediaBitrate').value = '';
+  }
+  if (!mediaEditable) {
+    $('mediaArate').value = '';
+    $('mediaChannels').value = '';
+    $('mediaAbitrate').value = '';
+  }
+  if (!mediaEditable) {
+    $('mediaVolume').value = '';
+    $('mediaNoAudio').checked = false;
+  }
+  const bindTarget = target === 'pdf-binding-marks';
+  const gutterTarget = target === 'pdf-gutter-add';
+  const spineTarget = target === 'pdf-spine';
+  $('bindRow').hidden = !bindTarget;
+  $('bindMoreRow').hidden = !bindTarget;
+  $('gutterRow').hidden = !gutterTarget;
+  $('spineRow').hidden = !spineTarget;
+  $('spineMoreRow').hidden = !spineTarget;
+  if (!bindTarget) {
+    $('bindMargin').value = '';
+    $('bindHoles').value = '';
+    $('bindHoleGap').value = '';
+    $('bindHoleSize').value = '';
+    $('bindSide').value = 'left';
+    $('bindLine').checked = true;
+  }
+  if (!gutterTarget) {
+    $('gutterSize').value = '';
+    $('gutterSide').value = 'left';
+  }
+  if (!spineTarget) {
+    $('spinePages').value = '';
+    $('spinePaper').value = '';
+    $('spineThickness').value = '';
+    $('spineText').value = '';
+    $('spineBleed').value = '';
+    $('spineMarks').checked = true;
+  }
   const pageTargets = ['pdf-range', 'pdf-delete', 'pdf-reorder', 'pdf-stamp',
     'pdf-pagenum', 'pdf-to-tiff'];
   $('pageRangeRow').hidden = !pageTargets.includes(target);
@@ -540,6 +592,14 @@ function renderTargets() {
   $('loudnormRow').hidden = true;
   $('fadeRow').hidden = true;
   $('gainRow').hidden = true;
+  $('mediaRow').hidden = true;
+  $('mediaAudioRow').hidden = true;
+  $('mediaExtraRow').hidden = true;
+  $('bindRow').hidden = true;
+  $('bindMoreRow').hidden = true;
+  $('gutterRow').hidden = true;
+  $('spineRow').hidden = true;
+  $('spineMoreRow').hidden = true;
   $('limitRow').hidden = true;
   $('trimRow').hidden = true;
   $('frameAtRow').hidden = true;
@@ -704,6 +764,14 @@ function capturePayload(entries, target) {
       loudnorm: $('loudnorm') && $('loudnorm').checked ? '1' : '0',
       fade: $('fade') && $('fade').value.trim(),
       gain: $('gain') && $('gain').value.trim(),
+    mediaSize: $('mediaSize') && $('mediaSize').value.trim(),
+    mediaFps: $('mediaFps') && $('mediaFps').value.trim(),
+    mediaBitrate: $('mediaBitrate') && $('mediaBitrate').value.trim(),
+    mediaArate: $('mediaArate') && $('mediaArate').value.trim(),
+    mediaChannels: $('mediaChannels') ? $('mediaChannels').value : '',
+    mediaAbitrate: $('mediaAbitrate') && $('mediaAbitrate').value.trim(),
+    mediaVolume: $('mediaVolume') && $('mediaVolume').value.trim(),
+    mediaNoAudio: $('mediaNoAudio') && $('mediaNoAudio').checked,
       limit: $('limit') && $('limit').value.trim(),
       trimStart: $('trimStart') && $('trimStart').value.trim(),
       trimEnd: $('trimEnd') && $('trimEnd').value.trim(),
@@ -805,6 +873,20 @@ function capturePayload(entries, target) {
       guidePaper: $('guidePaper') && $('guidePaper').value,
       guideWidth: $('guideWidth') && $('guideWidth').value.trim(),
       mirrorSize: $('mirrorSize') && $('mirrorSize').value.trim(),
+      bindSide: $('bindSide') ? $('bindSide').value : '',
+      bindMargin: $('bindMargin') && $('bindMargin').value.trim(),
+      bindHoles: $('bindHoles') && $('bindHoles').value.trim(),
+      bindHoleGap: $('bindHoleGap') && $('bindHoleGap').value.trim(),
+      bindHoleSize: $('bindHoleSize') && $('bindHoleSize').value.trim(),
+      bindLine: $('bindLine') && $('bindLine').checked ? 'on' : 'off',
+      gutterSide: $('gutterSide') ? $('gutterSide').value : '',
+      gutterSize: $('gutterSize') && $('gutterSize').value.trim(),
+      spinePages: $('spinePages') && $('spinePages').value.trim(),
+      spinePaper: $('spinePaper') && $('spinePaper').value.trim(),
+      spineThickness: $('spineThickness') && $('spineThickness').value.trim(),
+      spineText: $('spineText') && $('spineText').value.trim(),
+      spineBleed: $('spineBleed') && $('spineBleed').value.trim(),
+      spineMarks: $('spineMarks') && $('spineMarks').checked ? 'on' : 'off',
       tileText: $('tileText') && $('tileText').value.trim(),
       tileAngle: $('tileAngle') && $('tileAngle').value.trim(),
       tileSize: $('tileSize') && $('tileSize').value.trim(),
@@ -853,6 +935,14 @@ async function submitJob(tid, entries, target, savedPayload) {
     form.append('loudnorm', payload.fields.loudnorm);
     if (payload.fields.fade) form.append('fade', payload.fields.fade);
     if (payload.fields.gain) form.append('gain', payload.fields.gain);
+    if (payload.fields.mediaSize) form.append('media_size', payload.fields.mediaSize);
+    if (payload.fields.mediaFps) form.append('media_fps', payload.fields.mediaFps);
+    if (payload.fields.mediaBitrate) form.append('media_bitrate', payload.fields.mediaBitrate);
+    if (payload.fields.mediaArate) form.append('media_arate', payload.fields.mediaArate);
+    if (payload.fields.mediaChannels) form.append('media_channels', payload.fields.mediaChannels);
+    if (payload.fields.mediaAbitrate) form.append('media_abrate', payload.fields.mediaAbitrate);
+    if (payload.fields.mediaVolume) form.append('media_volume', payload.fields.mediaVolume);
+    if (payload.fields.mediaNoAudio) form.append('media_no_audio', '1');
     if (payload.fields.limit) form.append('limit', payload.fields.limit);
     if (payload.fields.trimStart) form.append('trim_start', payload.fields.trimStart);
     if (payload.fields.trimEnd) form.append('trim_end', payload.fields.trimEnd);
@@ -1007,6 +1097,20 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.mirrorSize) {
       form.append('mirror_size', payload.fields.mirrorSize);
     }
+    if (payload.fields.bindSide) form.append('bind_side', payload.fields.bindSide);
+    if (payload.fields.bindMargin) form.append('bind_margin', payload.fields.bindMargin);
+    if (payload.fields.bindHoles) form.append('bind_holes', payload.fields.bindHoles);
+    if (payload.fields.bindHoleGap) form.append('bind_hole_gap', payload.fields.bindHoleGap);
+    if (payload.fields.bindHoleSize) form.append('bind_hole_size', payload.fields.bindHoleSize);
+    if (payload.fields.bindLine) form.append('bind_line', payload.fields.bindLine);
+    if (payload.fields.gutterSide) form.append('gutter_side', payload.fields.gutterSide);
+    if (payload.fields.gutterSize) form.append('gutter_size', payload.fields.gutterSize);
+    if (payload.fields.spinePages) form.append('spine_pages', payload.fields.spinePages);
+    if (payload.fields.spinePaper) form.append('spine_paper', payload.fields.spinePaper);
+    if (payload.fields.spineThickness) form.append('spine_thickness', payload.fields.spineThickness);
+    if (payload.fields.spineText) form.append('spine_text', payload.fields.spineText);
+    if (payload.fields.spineBleed) form.append('spine_bleed', payload.fields.spineBleed);
+    if (payload.fields.spineMarks) form.append('spine_marks', payload.fields.spineMarks);
     if (payload.fields.findText) form.append('find_text', payload.fields.findText);
     if (payload.fields.findContext) form.append('find_context', payload.fields.findContext);
     if (payload.fields.findFormat) form.append('find_format', payload.fields.findFormat);

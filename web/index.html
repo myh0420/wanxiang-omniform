@@ -695,6 +695,85 @@
               <label data-i18n="label.limit">峰值限制（dB）</label>
               <input type="number" id="limit" class="text-input" min="-20" max="0" step="0.1" data-i18n-placeholder="placeholder.limit" placeholder="上限，如 -1，防止削波">
             </div>
+            <div class="quality-row" id="mediaRow" hidden>
+              <label data-i18n="label.mediaSize">分辨率</label>
+              <input type="text" id="mediaSize" class="text-input" data-i18n-placeholder="placeholder.mediaSize" placeholder="如 1280x720 或 720p" autocomplete="off">
+              <label data-i18n="label.mediaFps">帧率</label>
+              <input type="number" id="mediaFps" class="text-input" min="1" max="120" step="1" data-i18n-placeholder="placeholder.mediaFps" placeholder="留空保持原帧率" autocomplete="off">
+              <label data-i18n="label.mediaBitrate">视频码率(kbps)</label>
+              <input type="number" id="mediaBitrate" class="text-input" min="100" max="100000" step="100" placeholder="留空按预设" autocomplete="off">
+            </div>
+            <div class="quality-row" id="mediaAudioRow" hidden>
+              <label data-i18n="label.mediaArate">采样率(Hz)</label>
+              <input type="number" id="mediaArate" class="text-input" min="8000" max="192000" step="100" placeholder="如 44100" autocomplete="off">
+              <label data-i18n="label.mediaChannels">声道</label>
+              <select id="mediaChannels" class="select-input">
+                <option value="" data-i18n="opt.mediaChannelsKeep">保持原样</option>
+                <option value="1" data-i18n="opt.mediaChannelsMono">单声道</option>
+                <option value="2" data-i18n="opt.mediaChannelsStereo">立体声</option>
+              </select>
+              <label data-i18n="label.mediaAbitrate">音频码率(kbps)</label>
+              <input type="number" id="mediaAbitrate" class="text-input" min="16" max="512" step="8" placeholder="如 128" autocomplete="off">
+            </div>
+            <div class="quality-row" id="mediaExtraRow" hidden>
+              <label data-i18n="label.mediaVolume">音量(dB)</label>
+              <input type="number" id="mediaVolume" class="text-input" min="-30" max="30" step="0.5" placeholder="如 -3" autocomplete="off">
+              <label class="check-label">
+                <input type="checkbox" id="mediaNoAudio">
+                <span data-i18n="label.mediaNoAudio">去掉音轨</span>
+              </label>
+            </div>
+            <div class="quality-row" id="bindRow" hidden>
+              <label data-i18n="label.bindSide">装订边</label>
+              <select id="bindSide" class="select-input">
+                <option value="left" data-i18n="opt.bindSide.left">左边</option>
+                <option value="right" data-i18n="opt.bindSide.right">右边</option>
+                <option value="top" data-i18n="opt.bindSide.top">上边</option>
+              </select>
+              <label data-i18n="label.bindMargin">订口距离(mm)</label>
+              <input type="number" id="bindMargin" class="text-input" min="2" max="50" step="1" placeholder="默认 10" autocomplete="off">
+              <label data-i18n="label.bindHoles">钻孔数</label>
+              <input type="number" id="bindHoles" class="text-input" min="0" max="10" step="1" placeholder="0 只画线" autocomplete="off">
+            </div>
+            <div class="quality-row" id="bindMoreRow" hidden>
+              <label data-i18n="label.bindHoleGap">孔距(mm)</label>
+              <input type="number" id="bindHoleGap" class="text-input" min="10" max="200" step="1" placeholder="默认 60" autocomplete="off">
+              <label data-i18n="label.bindHoleSize">孔径(mm)</label>
+              <input type="number" id="bindHoleSize" class="text-input" min="2" max="12" step="0.5" placeholder="默认 6" autocomplete="off">
+              <label class="check-label">
+                <input type="checkbox" id="bindLine" checked>
+                <span data-i18n="label.bindLine">画订口线</span>
+              </label>
+            </div>
+            <div class="quality-row" id="gutterRow" hidden>
+              <label data-i18n="label.gutterSide">订口方向</label>
+              <select id="gutterSide" class="select-input">
+                <option value="left" data-i18n="opt.gutterSide.left">左边</option>
+                <option value="right" data-i18n="opt.gutterSide.right">右边</option>
+                <option value="top" data-i18n="opt.gutterSide.top">上边</option>
+                <option value="bottom" data-i18n="opt.gutterSide.bottom">下边</option>
+              </select>
+              <label data-i18n="label.gutterSize">订口宽度(mm)</label>
+              <input type="number" id="gutterSize" class="text-input" min="0.1" max="50" step="0.5" placeholder="默认 3" autocomplete="off">
+            </div>
+            <div class="quality-row" id="spineRow" hidden>
+              <label data-i18n="label.spinePages">总页数</label>
+              <input type="number" id="spinePages" class="text-input" min="2" max="4000" step="1" placeholder="留空按本文件页数" autocomplete="off">
+              <label data-i18n="label.spinePaper">纸张克重</label>
+              <input type="number" id="spinePaper" class="text-input" min="50" max="250" step="5" placeholder="默认 80" autocomplete="off">
+              <label data-i18n="label.spineText">书脊文字</label>
+              <input type="text" id="spineText" class="text-input" maxlength="80" placeholder="书名或作者，可留空" autocomplete="off">
+            </div>
+            <div class="quality-row" id="spineMoreRow" hidden>
+              <label data-i18n="label.spineThickness">书脊厚度(mm)</label>
+              <input type="number" id="spineThickness" class="text-input" min="1" max="60" step="0.5" placeholder="填了就忽略克重推算" autocomplete="off">
+              <label data-i18n="label.spineBleed">出血(mm)</label>
+              <input type="number" id="spineBleed" class="text-input" min="0" max="10" step="0.5" placeholder="默认 3" autocomplete="off">
+              <label class="check-label">
+                <input type="checkbox" id="spineMarks" checked>
+                <span data-i18n="label.spineMarks">裁切标记</span>
+              </label>
+            </div>
             <div class="quality-row" id="passwordRow" hidden>
               <label for="password" data-i18n="label.password">解压密码</label>
               <input type="password" id="password" class="text-input" data-i18n-placeholder="placeholder.password" placeholder="加密压缩包才需要，可留空" autocomplete="off">

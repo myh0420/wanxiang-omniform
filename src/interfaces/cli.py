@@ -121,6 +121,9 @@ _PSEUDO_CATEGORY = {
     "pdf-tile-poster": "document",
     "pdf-tile-guide": "document",
     "pdf-bleed-mirror": "document",
+    "pdf-binding-marks": "document",
+    "pdf-gutter-add": "document",
+    "pdf-spine": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -665,7 +668,9 @@ def cmd_convert(args) -> None:
         preset["find_format"] = args.find_format
     if getattr(args, "compare_threshold", None) is not None:
         preset["compare_threshold"] = args.compare_threshold
-    for key in ("font_format", "attach_files", "attach_desc", "bates_prefix",
+    for key in ("media_size", "bind_side", "bind_line", "gutter_side",
+                "spine_text", "spine_marks", "font_format", "attach_files",
+                "attach_desc", "bates_prefix",
                 "bates_suffix", "bates_at", "outline_format",
                 "raster_color", "tiff_color", "tiff_compress",
                 "signature_pad", "fold_style", "reg_bars",
@@ -674,7 +679,11 @@ def cmd_convert(args) -> None:
         value = getattr(args, key, None)
         if value:
             preset[key] = value
-    for key in ("bates_start", "bates_digits", "bates_size",
+    for key in ("media_fps", "media_bitrate", "media_abrate", "media_arate",
+                "media_channels", "bind_margin", "bind_holes", "bind_hole_gap",
+                "bind_hole_size", "gutter_size", "spine_pages", "spine_paper",
+                "spine_thickness", "spine_bleed",
+                "bates_start", "bates_digits", "bates_size",
                 "raster_dpi", "long_dpi", "long_gap", "long_max_height",
                 "margin_size", "margin_gutter", "tiff_dpi", "thumb_cols",
                 "thumb_width", "thumb_gap", "marks_bleed", "marks_length",
@@ -685,6 +694,10 @@ def cmd_convert(args) -> None:
         value = getattr(args, key, None)
         if value is not None:
             preset[key] = value
+    if getattr(args, "media_volume", None) is not None:
+        preset["media_volume"] = args.media_volume
+    if getattr(args, "media_no_audio", False):
+        preset["media_no_audio"] = True
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -1457,6 +1470,62 @@ def main() -> None:
         help="pdf-bleed-mirror 目标：边缘条带精度 150-600，默认 300",
     )
     p_conv.add_argument(
+        "--bind-side", default=None,
+        help="pdf-binding-marks 目标：装订边 left / right / top，默认 left",
+    )
+    p_conv.add_argument(
+        "--bind-margin", type=float, default=None,
+        help="pdf-binding-marks 目标：订口线距纸边毫米 2-50，默认 10",
+    )
+    p_conv.add_argument(
+        "--bind-holes", type=int, default=None,
+        help="pdf-binding-marks 目标：钻孔数量 0-10，0 表示只画订口线",
+    )
+    p_conv.add_argument(
+        "--bind-hole-gap", type=float, default=None,
+        help="pdf-binding-marks 目标：孔距毫米 10-200，默认 60",
+    )
+    p_conv.add_argument(
+        "--bind-hole-size", type=float, default=None,
+        help="pdf-binding-marks 目标：孔径毫米 2-12，默认 6",
+    )
+    p_conv.add_argument(
+        "--bind-line", default=None,
+        help="pdf-binding-marks 目标：是否画订口线 on / off，默认 on",
+    )
+    p_conv.add_argument(
+        "--gutter-side", default=None,
+        help="pdf-gutter-add 目标：加订口的方向 left / right / top / bottom",
+    )
+    p_conv.add_argument(
+        "--gutter-size", type=float, default=None,
+        help="pdf-gutter-add 目标：订口宽度毫米 0.1-50，默认 3",
+    )
+    p_conv.add_argument(
+        "--spine-pages", type=int, default=None,
+        help="pdf-spine 目标：总页数（留空取源文件页数）",
+    )
+    p_conv.add_argument(
+        "--spine-paper", type=float, default=None,
+        help="pdf-spine 目标：纸张克重 g/m²，50-250，默认 80",
+    )
+    p_conv.add_argument(
+        "--spine-thickness", type=float, default=None,
+        help="pdf-spine 目标：直接指定书脊厚度毫米 1-60，给了就不按克重推算",
+    )
+    p_conv.add_argument(
+        "--spine-text", default=None,
+        help="pdf-spine 目标：书脊文字（书名 / 作者），最多 80 字",
+    )
+    p_conv.add_argument(
+        "--spine-bleed", type=float, default=None,
+        help="pdf-spine 目标：书脊出血毫米 0-10，默认 3",
+    )
+    p_conv.add_argument(
+        "--spine-marks", default=None,
+        help="pdf-spine 目标：裁切标记 on / off，默认 on",
+    )
+    p_conv.add_argument(
         "--color-format", default=None,
         help="pdf-color-report 目标：csv / json，默认 csv",
     )
@@ -1514,6 +1583,38 @@ def main() -> None:
     p_conv.add_argument(
         "--gain", type=float, default=None,
         help="音频目标：整体音量增益，单位 dB，如 3 或 -6",
+    )
+    p_conv.add_argument(
+        "--media-size", default=None,
+        help="视频目标：分辨率，如 1280x720 或 720p（留空保持原尺寸）",
+    )
+    p_conv.add_argument(
+        "--media-fps", type=int, default=None,
+        help="视频目标：帧率 1-120，如 25 / 30 / 60",
+    )
+    p_conv.add_argument(
+        "--media-bitrate", type=int, default=None,
+        help="视频目标：视频码率 kbps，100-100000，如 2500",
+    )
+    p_conv.add_argument(
+        "--media-abitrate", type=int, default=None,
+        help="音视频目标：音频码率 kbps，16-512，如 128",
+    )
+    p_conv.add_argument(
+        "--media-arate", type=int, default=None,
+        help="音视频目标：采样率 Hz，8000-192000，如 44100",
+    )
+    p_conv.add_argument(
+        "--media-channels", type=int, choices=(1, 2), default=None,
+        help="音视频目标：声道，1 单声道 / 2 立体声",
+    )
+    p_conv.add_argument(
+        "--media-volume", type=float, default=None,
+        help="音视频目标：音量，dB，-30-30；与 --gain 的区别是不做峰值限制",
+    )
+    p_conv.add_argument(
+        "--media-no-audio", action="store_true",
+        help="视频目标：去掉音轨（与 --media-volume / --media-abitrate 互斥）",
     )
     p_conv.add_argument(
         "--limit", type=float, default=None,

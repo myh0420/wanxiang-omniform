@@ -203,6 +203,8 @@
 
 选音频目标（MP3 / WAV / FLAC / M4A / OGG）时会出现「音量标准化（-16 LUFS）」勾选框：先测量整段响度，再用实测值做第二遍线性标准化，适合播客、短视频口播统一音量。同一区域还有「淡入淡出（秒）」「音量增益（dB）」「峰值限制（dB）」：填 0.5 就是开头 0.5 秒渐入、结尾 0.5 秒渐出；增益填 3 表示整体 +3 dB、填 -6 表示整体 -6 dB；峰值限制填 -1 会把波峰压到 -1 dB，配合增益防止削波。三项留空即关闭。音视频与 GIF 目标还会出现「截取片段」起止秒输入，留空即整段。选「抽取视频帧」时改为显示「抽帧时间」，填秒数或 `HH:MM:SS`，留空取第 0 秒。选「均匀抽帧（PNG 序列）」或「缩略图拼版」时会出现「帧数量」（默认 12，可填 1–120）和「每行帧数」（默认 4，可填 1–10；序列目标忽略此项）。选视频目标时还会出现「字幕烧录」文件选择：挑一个 SRT / VTT / ASS / SSA，字幕会永久画进画面（无字幕轨、播放器关不掉），代价是必须重新编码，所以「极速换容器」预设不可用。
 
+音视频目标还有一组「画面与音轨」输入：**分辨率**（`1280x720` 或 `720p`）、**帧率**（1–120）、**视频码率**（kbps）、**采样率**（Hz）、**声道**（单声道 / 立体声）、**音频码率**（kbps）、**音量**（dB，-30–30）和**去掉音轨**勾选框。留空即保持源参数。这些参数都需要重新编码，所以「极速换容器」预设会被拒绝；互相矛盾的组合（去音轨 + 音量、音频目标填分辨率、AMR 改采样率、MXF 改帧率、无损目标设音频码率）在动手前就给出中文原因，不会产出一个坏文件。GIF / 动图 WebP 复用同一组参数，原本写死的 480px / 12fps 变成默认值而不是硬编码。
+
 命令行：
 
 ```
@@ -226,6 +228,15 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 录音.wav flac --fade 0.5
 # 整体 +3 dB，并把峰值压到 -1 dB 防削波
 .venv\Scripts\python.exe src\interfaces\cli.py convert 录音.wav mp3 --gain 3 --limit -1
+# 压到 720p、24fps（只给高度时宽度按比例自动取偶数）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 视频.mp4 mp4 --media-size 720p --media-fps 24
+# 固定 2.5 Mbps、音频 128k（会摘掉编码器默认的 CRF）
+.venv\Scripts\python.exe src\interfaces\cli.py convert 视频.mp4 mp4 --media-bitrate 2500 --media-abitrate 128
+# 统一成 44100Hz 立体声
+.venv\Scripts\python.exe src\interfaces\cli.py convert 录音.wav m4a --media-arate 44100 --media-channels 2
+# 去掉音轨做纯画面素材，并整体降 6 dB
+.venv\Scripts\python.exe src\interfaces\cli.py convert 视频.mp4 mp4 --media-no-audio
+.venv\Scripts\python.exe src\interfaces\cli.py convert 录音.wav flac --media-volume -6
 ```
 
 - 视频容器输出：`mp4` / `mkv` / `webm` / `mov`；音频输出：`mp3` / `wav` / `flac` / `m4a` / `ogg`，另有 `alac`（ALAC 无损，封装为 `.m4a`）；视频还可导出 `gif`、动图 `webp`、单帧 `frame`（PNG；宽 480、12 fps、无声是 GIF/WebP 的参数）、均匀抽帧 `frames`（PNG 序列）或缩略图拼版 `storyboard`（单张 PNG）。
@@ -240,6 +251,8 @@
 - 截取片段（`--start` / `--end`，单位秒）对视频、音频与 GIF 都生效；用输出侧 `-ss` 逐帧定位，切点准到帧，进度按片段时长计算。终点省略即到片尾，超出源时长会钳到片尾，起点越界或终点不大于起点会直接给出中文原因。
 - 淡入淡出（`--fade`，单位秒）只作用于音频目标：0.5 表示首尾各 0.5 秒；要求大于 0、不超过 30 秒，且首尾合计不超过音频总时长的一半，否则给出中文原因。与响度标准化共用一条 `-af` 滤镜链，和截取片段组合时按片段首尾计算。
 - 音量增益（`--gain`，单位 dB，-30 到 +30）与峰值限制（`--limit`，单位 dB，-20 到 0）也只作用于音频目标；限制用 `alimiter` 只削峰、不自动拉回整体音量，适合先增益再防削波。它们与响度、淡入淡出一起合成单条滤镜链，顺序是响度 → 增益 → 限幅 → 淡入淡出。
+- 媒体重编码参数：`--media-size`（`1280x720` 或 `720p/480p/1080p` 别名，只给高度时宽度自动补偶数）、`--media-fps`（1–120）、`--media-bitrate`（视频 kbps，100–100000）、`--media-abitrate`（音频 kbps，16–512）、`--media-arate`（采样率 8000–192000）、`--media-channels`（1/2）、`--media-volume`（-30–30 dB）、`--media-no-audio`。它们与 `--gain` 的区别是：`--gain` 只对音频目标生效，`--media-volume` 对音视频都生效且不做峰值限制。视频画面滤镜顺序是缩放 → 改帧率 → 烧字幕，保证字幕按最终画幅渲染，不会先压字再缩放糊掉。
+- 容器硬约束会提前拦截：AMR 固定 8kHz 单声道、MXF 要求 25fps + 48kHz、无损目标（WAV/FLAC/AIFF/ALAC/MKA/WV/DTS）不设音频码率、GIF 与动图 WebP 不用视频码率。
 - 多音轨与字幕：转换视频容器时**保留全部音轨**（双语音轨不再只剩一条）；MKV 目标保留字幕（mov_text 自动转 SRT），MP4 / MOV 把文本字幕转成 mov_text，WebM 不携带字幕。位图字幕（PGS / DVD）只能进 MKV，转 MP4 时会被丢弃。
 - macOS / Linux：FFmpeg 二进制需自备——系统安装（`brew install ffmpeg` / `apt install ffmpeg`），或把对应平台的 `ffmpeg`、`ffprobe` 放进 `tools/ffmpeg/`，也可用环境变量 `FFMPEG_PATH` / `FFPROBE_PATH` 指定。
 
@@ -405,6 +418,9 @@
 - `pdf-tile-poster` 生成 `<文件名>-分块打印.pdf`：把大幅面海报按家用/办公纸面切成多块，每块一页，打印后拼贴回原大。`--tile-paper` 每块纸张 `a3 / a4 / a5 / letter`（默认 a4，按“块数最少”自动选纸向）、`--tile-overlap` 相邻块重叠 0–20 毫米（默认 5，拼贴对位用）、`--tile-marks` 对位标记 `cross`（默认四角十字）/ `number`（另写 `R2C1 3x3` 行列号）/ `none`。页面比纸面小时按短边等比放大到纸面，绝不缩小（要缩小用 `pdf-resize`）。块数超过 400 直接拒绝，提示换更大的纸张。
 - `pdf-tile-guide` 生成 `<文件名>-拼贴示意.png`：拼贴用的示意网格图。`--guide-paper` 每块纸张（默认 a4）、`--guide-overlap` 重叠（默认 5）、`--guide-width` 每块宽度 80–600 像素（默认 220）。图上标出几行几列、每块 `R1C1` 编号与顺序号、重叠位置，底部写着「打印选 100% 实际大小，不要选适应页面」——这条提醒比参数更容易出错。
 - `pdf-bleed-mirror` 生成 `<文件名>-镜像出血.pdf`：把边缘内容镜像填进出血区，比留白更接近印厂实际工艺（底色/图片铺到边的稿子不会出现白边）。`--mirror-size` 出血 0.1–20 毫米（默认 3）、`--mirror-dpi` 边缘条带精度 150–600（默认 300）。原纸面写进 `TrimBox`，`BleedBox` 与 `MediaBox` 外扩；正文保持矢量可搜，只有出血区是镜像位图。
+- `pdf-binding-marks` 生成 `<文件名>-装订标记.pdf`：给印后工序照着压线、打孔。`--bind-side` 装订边 `left / right / top`（默认 left）、`--bind-margin` 订口线距纸边 2–50 毫米（默认 10）、`--bind-holes` 钻孔数 0–10（默认 0，只画线）、`--bind-hole-gap` 孔距 10–200 毫米（默认 60）、`--bind-hole-size` 孔径 2–12 毫米（默认 6）、`--bind-line` 是否画虚线订口线 `on / off`。孔心取 `max(订口距离 ÷ 2, 半径 + 2 毫米)`，放不下的孔位自动跳过，绝不画到纸外。
+- `pdf-gutter-add` 生成 `<文件名>-加订口.pdf`：给装订侧补白边，纸面单向外扩、内容不缩放。`--gutter-side` 取 `left / right / top / bottom`（默认 left）、`--gutter-size` 订口宽度 0.1–50 毫米（默认 3）。原纸面写进 `TrimBox`，`CropBox` 一起外扩；加在上边/下边时按 PDF 原生 y 轴抬 `y1` / 降 `y0`，内容才真的相对纸面平移。
+- `pdf-spine` 生成 `<文件名>-书脊.pdf`：一条可直接交给印厂的书脊条。`--spine-pages` 总页数（留空取本文件页数）、`--spine-paper` 纸张克重 50–250（默认 80）、`--spine-thickness` 直接指定厚度 1–60 毫米（给了就跳过克重推算）、`--spine-text` 书脊文字（最多 80 字）、`--spine-bleed` 出血 0–10 毫米（默认 3）、`--spine-marks` 四角裁切十字 `on / off`。厚度按「页数 ÷ 2 × 克重 × 0.00125」估算（80g 胶版纸约 0.1 毫米/张），推算超出 1–60 毫米会提示直接指定厚度。中文字脊逐字正立、自上而下并水平居中，纯西文按顺时针 90° 竖排。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。

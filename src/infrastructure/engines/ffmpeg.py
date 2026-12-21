@@ -91,6 +91,10 @@ class MediaEngine:
         profile = (preset.get("profile") or "compat").lower()
         quality = int(preset.get("quality", 85) or 85)
 
+        media, media_err = self._media_plan(preset, target, profile)
+        if media_err:
+            return Result.failure(media_err)
+
         if target == "frame":
             return self._extract_frame(job, preset, output)
 
@@ -100,7 +104,7 @@ class MediaEngine:
         if target == "storyboard":
             return self._make_storyboard(job, preset, output)
 
-        codec_args, err = self._build_codec_args(target, profile, quality)
+        codec_args, err = self._build_codec_args(target, profile, quality, media)
         if err:
             return Result.failure(err)
 
@@ -112,6 +116,25 @@ class MediaEngine:
             elif target != "amr":
                 codec_args.extend(["-ar", "48000"])
 
+        # 用户显式给的采样率/声道/码率要压过容器默认值，所以放在 DSF 默认之后
+        if media["audio_args"]:
+            codec_args = self._strip_pairs(codec_args, ("-ar", "-ac"))
+            codec_args = [*codec_args, *media["audio_args"]]
+        if media["abitrate"]:
+            codec_args = self._strip_pairs(codec_args, ("-b:a",))
+            codec_args = [*codec_args, "-b:a", f"{media['abitrate']}k"]
+        if media["bitrate"]:
+            # CRF 与固定码率互斥：先摘掉编码器自带的码率/质量参数，再写 -b:v
+            codec_args = self._strip_pairs(
+                codec_args, ("-crf", "-q:v", "-qscale:v", "-qp", "-b:v")
+            )
+            codec_args = [*codec_args, "-b:v", f"{media['bitrate']}k"]
+        if media["no_audio"]:
+            codec_args = self._strip_pairs(
+                codec_args, ("-c:a", "-b:a", "-ar", "-ac", "-af")
+            )
+            codec_args = [*codec_args, "-an"]
+
         duration = self._probe_duration(src)
         trim_args, clip_duration, trim_err = self._trim_span(preset, duration)
         if trim_err:
@@ -121,7 +144,7 @@ class MediaEngine:
             duration = clip_duration or duration
 
         filters: list[str] = []
-        video_filters: list[str] = []
+        video_filters: list[str] = list(media["video_filters"])
         subtitle_path = preset.get("subtitle")
         if subtitle_path not in (None, ""):
             if target not in VIDEO_CONTAINERS:
@@ -151,8 +174,10 @@ class MediaEngine:
                 return Result.failure(fade_err)
             if fade:
                 filters.append(fade)
+        if media["volume"] is not None and not media["no_audio"]:
+            filters.append(f"volume={media['volume']}dB")
         if filters:
-            # 响度与淡入淡出共用一条 -af，避免后一个 -af 覆盖前一个
+            # 响度、淡入淡出与音量共用一条 -af，避免后一个 -af 覆盖前一个
             codec_args = ["-af", ",".join(filters), *codec_args]
 
         if video_filters:
@@ -229,6 +254,197 @@ class MediaEngine:
         return Result.success(output)
 
     # ---------------------------------------------------------------- 参数
+    # ------------------------------------------------------------ 重编码参数
+    # 分辨率 / 帧率 / 码率 / 采样率 / 声道 / 音量 / 去音轨。
+    # 只有重新编码才谈得上这些：-c copy 一个都改不了，所以 fastcopy 直接拒绝。
+    _SIZE_ALIASES = {
+        "360p": 360, "480p": 480, "540p": 540, "720p": 720,
+        "1080p": 1080, "1440p": 1440, "2160p": 2160,
+    }
+    _MEDIA_KEYS = (
+        "media_size", "media_fps", "media_bitrate", "media_abrate",
+        "media_arate", "media_channels", "media_volume", "media_no_audio",
+    )
+    # 无损/未压缩目标谈码率没有意义：FFmpeg 会忽略或直接报错
+    _LOSSLESS_AUDIO = ("wav", "flac", "aiff", "alac", "mka", "wv", "dts")
+
+    @staticmethod
+    def _strip_pairs(args: list[str], flags: tuple[str, ...]) -> list[str]:
+        """从 ffmpeg 参数里摘掉指定开关及其取值（只对带一个值的开关有效）。"""
+        out: list[str] = []
+        i = 0
+        while i < len(args):
+            if args[i] in flags and i + 1 < len(args):
+                i += 2
+                continue
+            out.append(args[i])
+            i += 1
+        return out
+
+    @staticmethod
+    def _scale_expr(media: dict) -> str | None:
+        """把宽高翻成 scale 表达式；只给高时宽度按 -2 自动补偶数。"""
+        w, h = media.get("width"), media.get("height")
+        if w and h:
+            return f"scale={w}:{h}:flags=lanczos"
+        if h:
+            return f"scale=-2:{h}:flags=lanczos"
+        if w:
+            return f"scale={w}:-2:flags=lanczos"
+        return None
+
+    def _media_plan(self, preset: dict, target: str, profile: str
+                    ) -> tuple[dict, str | None]:
+        """校验并翻译媒体参数；任何一项不合法都在动手前返回中文原因。"""
+        plan: dict = {
+            "video_filters": [], "audio_args": [], "bitrate": None,
+            "abitrate": None, "no_audio": False, "volume": None,
+            "width": None, "height": None, "fps": None,
+        }
+        requested = [
+            k for k in self._MEDIA_KEYS
+            if preset.get(k) not in (None, "", False)
+        ]
+        if not requested:
+            return plan, None
+        if target in ("frame", "frames", "storyboard"):
+            return plan, "抽帧目标不重编码整段视频，不能用画面或音轨参数。"
+        if profile == "fastcopy":
+            return plan, (
+                "「极速换容器」不重新编码，改不了分辨率、帧率、码率、采样率、"
+                "声道或音量；请改用「通用兼容」或「轻量压缩」预设。"
+            )
+        if target not in AUDIO_TARGETS and target not in VIDEO_CONTAINERS \
+                and target not in ("gif", "webp"):
+            return plan, f"{target.upper()} 不是音视频目标，这些参数用不上。"
+
+        # 分辨率
+        raw = str(preset.get("media_size") or "").strip().lower()
+        if raw:
+            if target in AUDIO_TARGETS:
+                return plan, "音频目标没有画面，不能用「分辨率」。"
+            if raw in self._SIZE_ALIASES:
+                plan["height"] = self._SIZE_ALIASES[raw]
+            else:
+                m = re.fullmatch(r"(\d{2,5})\s*[x×*]\s*(\d{2,5})", raw)
+                if not m:
+                    return plan, ("分辨率要写成 1280x720，"
+                                  "或 1080p / 720p / 480p / 360p。")
+                w, h = int(m.group(1)), int(m.group(2))
+                if not (16 <= w <= 16384 and 16 <= h <= 16384):
+                    return plan, "分辨率范围 16–16384 像素。"
+                if w % 2 or h % 2:
+                    return plan, "H.264 要求宽高都是偶数，请改成偶数分辨率。"
+                plan["width"], plan["height"] = w, h
+
+        # 帧率
+        raw = preset.get("media_fps")
+        if raw not in (None, ""):
+            if target in AUDIO_TARGETS:
+                return plan, "音频目标没有画面，不能用「帧率」。"
+            try:
+                fps = int(float(raw))
+            except (TypeError, ValueError):
+                return plan, "帧率要填数字，如 24 / 25 / 30 / 60。"
+            if not 1 <= fps <= 120:
+                return plan, "帧率要在 1–120 之间。"
+            if target == "mxf" and fps != 25:
+                return plan, "MXF 标准要求 25fps，不能改成其他帧率。"
+            plan["fps"] = fps
+
+        # 视频码率
+        raw = preset.get("media_bitrate")
+        if raw not in (None, ""):
+            if target in AUDIO_TARGETS:
+                return plan, "音频目标没有画面，不能用「视频码率」。"
+            if target in ("gif", "webp"):
+                return plan, ("GIF / 动图 WebP 不使用视频码率，"
+                              "请调分辨率、帧率或质量。")
+            try:
+                vbr = int(float(raw))
+            except (TypeError, ValueError):
+                return plan, "视频码率要填数字（kbps），如 2500。"
+            if not 100 <= vbr <= 100000:
+                return plan, "视频码率要在 100–100000 kbps 之间。"
+            plan["bitrate"] = vbr
+
+        # 音频码率
+        raw = preset.get("media_abrate")
+        if raw not in (None, ""):
+            if target in self._LOSSLESS_AUDIO:
+                return plan, "无损目标不设音频码率，请改用采样率或声道。"
+            if target in ("gif", "webp"):
+                return plan, "GIF / 动图 WebP 不保留音轨，不能用「音频码率」。"
+            try:
+                abr = int(float(raw))
+            except (TypeError, ValueError):
+                return plan, "音频码率要填数字（kbps），如 128。"
+            if not 16 <= abr <= 512:
+                return plan, "音频码率要在 16–512 kbps 之间。"
+            plan["abitrate"] = abr
+
+        # 采样率
+        raw = preset.get("media_arate")
+        if raw not in (None, ""):
+            try:
+                arate = int(float(raw))
+            except (TypeError, ValueError):
+                return plan, "采样率要填数字（Hz），如 44100 或 48000。"
+            if not 8000 <= arate <= 192000:
+                return plan, "采样率要在 8000–192000 Hz 之间。"
+            if target == "amr" and arate != 8000:
+                return plan, "AMR-NB 固定 8kHz，不能改采样率。"
+            if target == "mxf" and arate != 48000:
+                return plan, "MXF 要求 48kHz 音频，不能改采样率。"
+            plan["audio_args"].extend(["-ar", str(arate)])
+
+        # 声道
+        raw = preset.get("media_channels")
+        if raw not in (None, ""):
+            try:
+                ch = int(float(raw))
+            except (TypeError, ValueError):
+                return plan, "声道只能填 1（单声道）或 2（立体声）。"
+            if ch not in (1, 2):
+                return plan, "声道只能填 1（单声道）或 2（立体声）。"
+            if target == "amr" and ch != 1:
+                return plan, "AMR-NB 固定单声道，不能改声道。"
+            plan["audio_args"].extend(["-ac", str(ch)])
+
+        # 音量
+        raw = preset.get("media_volume")
+        if raw not in (None, ""):
+            try:
+                vol = round(float(raw), 2)
+            except (TypeError, ValueError):
+                return plan, "音量要填 dB 数值，如 3 或 -6。"
+            if not -30 <= vol <= 30:
+                return plan, "音量增益要在 -30–30 dB 之间。"
+            plan["volume"] = vol
+
+        # 去音轨
+        if preset.get("media_no_audio"):
+            if target in AUDIO_TARGETS:
+                return plan, "音频目标本身就是纯音频，不能用「去掉音轨」。"
+            if plan["volume"] is not None:
+                return plan, "「去掉音轨」和「音量」互相矛盾，只能留一个。"
+            if plan["abitrate"]:
+                return plan, "「去掉音轨」和「音频码率」互相矛盾，只能留一个。"
+            plan["no_audio"] = True
+            plan["audio_args"] = []
+
+        # GIF / 动图 WebP 的画面参数在 _build_codec_args 里合进 filter_complex，
+        # 这里再挂一条 -vf 会与复杂滤镜冲突（simple 与 complex 不能同时用）
+        if target in ("gif", "webp"):
+            return plan, None
+        # 画面滤镜顺序：先缩放、再改帧率，最后才压字幕
+        scale = self._scale_expr(plan)
+        if scale:
+            plan["video_filters"].append(scale)
+        if plan["fps"]:
+            plan["video_filters"].append(f"fps={plan['fps']}")
+        return plan, None
+
     # ---------------------------------------------------------------- 抽帧
     def _extract_frame(self, job: Job, preset: dict, output: Path) -> Result:
         """按时间点抽取一帧为 PNG。
@@ -676,10 +892,12 @@ class MediaEngine:
         return None
 
     @staticmethod
-    def _build_codec_args(target: str, profile: str,
-                          quality: int) -> tuple[list[str], str | None]:
+    def _build_codec_args(target: str, profile: str, quality: int,
+                          media: dict | None = None
+                          ) -> tuple[list[str], str | None]:
         """把「目标容器 + 预设」翻译成 FFmpeg 参数；不可行组合提前返回原因。"""
         q = max(1, min(100, quality))
+        media = media or {}
 
         # 音频目标：从任意音视频源提取/转码
         if target in AUDIO_TARGETS:
@@ -725,7 +943,9 @@ class MediaEngine:
         if target == "gif":
             if profile == "fastcopy":
                 return [], "导出 GIF 需要重新编码，不能使用「极速换容器」预设。"
-            vf = ("fps=12,scale=480:-1:flags=lanczos,split[s0][s1];"
+            scale = MediaEngine._scale_expr(media) or "scale=480:-1:flags=lanczos"
+            fps_value = media.get("fps") or 12
+            vf = (f"fps={fps_value},{scale},split[s0][s1];"
                   "[s0]palettegen=max_colors=256[p];"
                   "[s1][p]paletteuse=dither=bayer:bayer_scale=3[out]")
             return ["-an", "-filter_complex", vf, "-map", "[out]",
@@ -735,7 +955,9 @@ class MediaEngine:
         if target == "webp":
             if profile == "fastcopy":
                 return [], "导出动图 WebP 需要重新编码，不能使用「极速换容器」预设。"
-            return ["-an", "-vf", "fps=12,scale=480:-1:flags=lanczos",
+            scale = MediaEngine._scale_expr(media) or "scale=480:-1:flags=lanczos"
+            fps_value = media.get("fps") or 12
+            return ["-an", "-vf", f"fps={fps_value},{scale}",
                     "-c:v", "libwebp_anim", "-lossless", "0",
                     "-q:v", str(q), "-loop", "0"], None
 
