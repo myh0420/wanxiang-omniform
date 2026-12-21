@@ -374,5 +374,19 @@
   "label.checkDpi": "Image DPI threshold",
   "placeholder.imageMinSize": "default 16",
   "placeholder.tocShift": "e.g. -2 or 3",
-  "placeholder.checkDpi": "default 96"
+  "placeholder.checkDpi": "default 96",
+  "ui.target.pdf-redact": "Redact keywords",
+  "ui.target.pdf-forms-export": "Export form values",
+  "ui.target.pdf-clean-blank": "Remove blank pages",
+  "ui.target.pdf-metadata-strip": "Strip metadata",
+  "label.redactText": "Keywords",
+  "label.redactPages": "Pages",
+  "label.redactFill": "Fill",
+  "label.blankThreshold": "White threshold",
+  "option.redact.black": "Black",
+  "option.redact.white": "White",
+  "option.redact.gray": "Gray",
+  "placeholder.redactText": "comma separated",
+  "placeholder.redactPages": "empty = all, e.g. 1-3,5",
+  "placeholder.blankThreshold": "default 250"
 }

@@ -374,5 +374,19 @@
   "label.checkDpi": "عتبة دقة الصور",
   "placeholder.imageMinSize": "الافتراضي 16",
   "placeholder.tocShift": "مثل -2 أو 3",
-  "placeholder.checkDpi": "الافتراضي 96"
+  "placeholder.checkDpi": "الافتراضي 96",
+  "ui.target.pdf-redact": "حجب الكلمات",
+  "ui.target.pdf-forms-export": "تصدير قيم النماذج",
+  "ui.target.pdf-clean-blank": "حذف الصفحات الفارغة",
+  "ui.target.pdf-metadata-strip": "إزالة البيانات الوصفية",
+  "label.redactText": "كلمات الحجب",
+  "label.redactPages": "الصفحات",
+  "label.redactFill": "لون التغطية",
+  "label.blankThreshold": "عتبة البياض",
+  "option.redact.black": "أسود",
+  "option.redact.white": "أبيض",
+  "option.redact.gray": "رمادي",
+  "placeholder.redactText": "افصل بفواصل",
+  "placeholder.redactPages": "فارغ = الكل، مثل 1-3,5",
+  "placeholder.blankThreshold": "الافتراضي 250"
 }

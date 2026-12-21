@@ -322,6 +322,14 @@ function selectTarget(target) {
   }
   $('checkDpiRow').hidden = target !== 'pdf-check';
   if (target !== 'pdf-check') $('checkDpi').value = '';
+  $('redactRow').hidden = target !== 'pdf-redact';
+  if (target !== 'pdf-redact') {
+    $('redactText').value = '';
+    $('redactPages').value = '';
+    $('redactFill').value = 'black';
+  }
+  $('blankRow').hidden = target !== 'pdf-clean-blank';
+  if (target !== 'pdf-clean-blank') $('blankThreshold').value = '';
   $('pageLabelsRow').hidden = target !== 'pdf-page-labels';
   if (target !== 'pdf-page-labels') {
     $('labelStartsAt').value = '';
@@ -388,6 +396,8 @@ function renderTargets() {
   $('imagesRow').hidden = true;
   $('outlineShiftRow').hidden = true;
   $('checkDpiRow').hidden = true;
+  $('redactRow').hidden = true;
+  $('blankRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -536,6 +546,11 @@ function capturePayload(entries, target) {
       tocShift: $('tocShift') && $('tocShift').value.trim(),
       tocShiftDrop: $('tocShiftDrop') && $('tocShiftDrop').checked ? '1' : '0',
       checkDpi: $('checkDpi') && $('checkDpi').value.trim(),
+      redactText: $('redactText') ? $('redactText').value.trim() : '',
+      redactPages: $('redactPages') ? $('redactPages').value.trim() : '',
+      redactFill: $('redactFill') ? $('redactFill').value : '',
+      blankThreshold: $('blankThreshold')
+        && $('blankThreshold').value.trim(),
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
@@ -617,6 +632,10 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.tocShift) form.append('toc_shift', payload.fields.tocShift);
     form.append('toc_shift_drop', payload.fields.tocShiftDrop);
     if (payload.fields.checkDpi) form.append('check_dpi', payload.fields.checkDpi);
+    if (payload.fields.redactText) form.append('redact_text', payload.fields.redactText);
+    if (payload.fields.redactPages) form.append('redact_pages', payload.fields.redactPages);
+    if (payload.fields.redactFill) form.append('redact_fill', payload.fields.redactFill);
+    if (payload.fields.blankThreshold) form.append('blank_threshold', payload.fields.blankThreshold);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);

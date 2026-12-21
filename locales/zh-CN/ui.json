@@ -374,5 +374,19 @@
   "label.checkDpi": "图片 DPI 阈值",
   "placeholder.imageMinSize": "默认 16",
   "placeholder.tocShift": "如 -2 或 3",
-  "placeholder.checkDpi": "默认 96"
+  "placeholder.checkDpi": "默认 96",
+  "ui.target.pdf-redact": "关键词涂黑",
+  "ui.target.pdf-forms-export": "表单值导出",
+  "ui.target.pdf-clean-blank": "删除空白页",
+  "ui.target.pdf-metadata-strip": "清除元数据",
+  "label.redactText": "涂黑关键词",
+  "label.redactPages": "处理页码",
+  "label.redactFill": "底色",
+  "label.blankThreshold": "白度阈值",
+  "option.redact.black": "黑色",
+  "option.redact.white": "白色",
+  "option.redact.gray": "灰色",
+  "placeholder.redactText": "多个关键词用逗号分隔",
+  "placeholder.redactPages": "留空为全部，如 1-3,5",
+  "placeholder.blankThreshold": "默认 250"
 }

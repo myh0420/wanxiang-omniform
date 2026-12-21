@@ -340,6 +340,19 @@ class DocumentEngine:
                 return self._pdf_check(
                     Path(src), Path(output), preset.get("check_dpi")
                 )
+            if target_ext == "pdf-redact":
+                return self._redact_pdf(
+                    job, Path(src), Path(output), preset.get("redact_text"),
+                    preset.get("redact_pages"), preset.get("redact_fill"),
+                )
+            if target_ext == "pdf-forms-export":
+                return self._export_form_values(Path(src), Path(output))
+            if target_ext == "pdf-clean-blank":
+                return self._remove_blank_pages(
+                    job, Path(src), Path(output), preset.get("blank_threshold")
+                )
+            if target_ext == "pdf-metadata-strip":
+                return self._strip_metadata(Path(src), Path(output))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -2802,6 +2815,228 @@ class DocumentEngine:
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
                           encoding="utf-8")
+        return Result.success(output)
+
+    _REDACT_FILLS = {"black": (0, 0, 0), "white": (1, 1, 1),
+                     "gray": (0.5, 0.5, 0.5)}
+
+    def _redact_pdf(self, job: Job, src: Path, output: Path,
+                    text, pages, fill) -> Result:
+        """按关键词涂黑：真正删除命中区域的文字，而不是盖一层色块。"""
+        try:
+            import re
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 涂黑需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        keywords: list[str] = []
+        for token in re.split(r"[,，、;；\n]+", str(text or "")):
+            token = token.strip()
+            if token and token not in keywords:
+                keywords.append(token)
+        if not keywords:
+            return Result.failure("请填写要涂黑的关键词，多个用逗号分隔。")
+        if len(keywords) > 50:
+            return Result.failure("一次最多处理 50 个关键词。")
+        if any(len(word) > 200 for word in keywords):
+            return Result.failure("单个关键词最长 200 个字符。")
+
+        fill_name = str(fill or "black").strip().lower()
+        if fill_name not in self._REDACT_FILLS:
+            return Result.failure("涂黑底色只支持 black / white / gray。")
+        color = self._REDACT_FILLS[fill_name]
+
+        doc = fitz.open(str(src))
+        hits = 0
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再涂黑。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+
+            if str(pages or "").strip():
+                target_pages, error = self._parse_pages(pages, total)
+                if error:
+                    return Result.failure(error)
+            else:
+                target_pages = list(range(1, total + 1))
+
+            for order, page_no in enumerate(target_pages, start=1):
+                page = doc.load_page(page_no - 1)
+                page_hits = 0
+                for word in keywords:
+                    for rect in page.search_for(word) or []:
+                        page.add_redact_annot(rect, fill=color)
+                        page_hits += 1
+                if page_hits:
+                    page.apply_redactions(images=0, graphics=0, text=0)
+                    hits += page_hits
+                job.progress = order / len(target_pages)
+
+            if hits == 0:
+                return Result.failure(
+                    "在这些页面里没有找到任何关键词，未生成文件。"
+                )
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _export_form_values(self, src: Path, output: Path) -> Result:
+        """把 AcroForm 字段的当前值导出成 CSV，方便批量核对或回填。"""
+        try:
+            import csv
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "导出表单值需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        rows: list[list[str]] = []
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再导出表单值。")
+            if not doc.is_form_pdf:
+                return Result.failure("这个 PDF 没有 AcroForm 表单字段。")
+
+            for page in doc:
+                for widget in page.widgets() or []:
+                    try:
+                        choices = " | ".join(
+                            str(item) for item in (widget.choice_values or []))
+                    except Exception:
+                        choices = ""
+                    flags = int(getattr(widget, "field_flags", 0) or 0)
+                    rows.append([
+                        str(page.number + 1),
+                        str(widget.field_name or ""),
+                        str(widget.field_type_string or ""),
+                        "" if widget.field_value is None
+                        else str(widget.field_value),
+                        choices,
+                        "是" if flags & 2 else "",
+                        "是" if flags & 1 else "",
+                    ])
+            if not rows:
+                return Result.failure("这个 PDF 没有可填写的表单字段。")
+        finally:
+            doc.close()
+
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("w", newline="", encoding="utf-8-sig") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["页", "字段名", "类型", "当前值", "备选值",
+                             "必填", "只读"])
+            writer.writerows(rows)
+        return Result.success(output)
+
+    def _remove_blank_pages(self, job: Job, src: Path, output: Path,
+                            threshold) -> Result:
+        """删掉近似纯白的页面：按 72 DPI 灰度渲染取最暗像素判断。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 去空白页需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            white_level = int(str(threshold if threshold not in (None, "")
+                                 else "250"))
+        except ValueError:
+            return Result.failure(f"白度阈值必须是整数，当前：{threshold}")
+        if white_level < 1 or white_level > 255:
+            return Result.failure("白度阈值需在 1-255 之间。")
+
+        doc = fitz.open(str(src))
+        blank: list[int] = []
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再删空白页。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+            if total > 5000:
+                return Result.failure("页数过多（上限 5000 页）。")
+
+            for index in range(total):
+                page = doc.load_page(index)
+                rect = page.rect
+                if rect.width <= 1 or rect.height <= 1:
+                    continue
+                pix = page.get_pixmap(dpi=72, colorspace=fitz.csGRAY)
+                if not pix.samples:
+                    continue
+                # 最暗像素仍不低于阈值，说明整页接近纯白
+                if min(pix.samples) >= white_level:
+                    blank.append(index)
+                job.progress = (index + 1) / total * 0.8
+
+            if not blank:
+                return Result.failure(
+                    f"没有发现接近纯白的页面（阈值 {white_level}），未生成文件。"
+                )
+            keep = [index for index in range(total) if index not in set(blank)]
+            if not keep:
+                return Result.failure("所有页面都是空白页，已放弃。")
+            doc.select(keep)
+            doc.save(str(output), garbage=3, deflate=True)
+            job.progress = 1.0
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _strip_metadata(self, src: Path, output: Path) -> Result:
+        """清掉文档信息字典与 XMP 元数据，交付时不留作者/软件痕迹。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "清除元数据需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再清除元数据。")
+            if doc.page_count == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+
+            before = {key: value for key, value in (doc.metadata or {}).items()
+                      if value and key not in ("format", "encryption")}
+            try:
+                xmp_before = bool(doc.get_xml_metadata())
+            except Exception:
+                xmp_before = False
+            if not before and not xmp_before:
+                return Result.failure("这个 PDF 没有可清除的元数据。")
+
+            doc.set_metadata({})
+            try:
+                doc.del_xml_metadata()
+            except Exception:
+                pass
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
         return Result.success(output)
 
     @staticmethod

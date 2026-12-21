@@ -321,6 +321,11 @@
 .venv\Scripts\python.exe src\interfaces\cli.py convert 图册.pdf pdf-images --image-per-page --image-min-size 32
 .venv\Scripts\python.exe src\interfaces\cli.py convert 删过页.pdf pdf-outline-shift --toc-shift -2
 .venv\Scripts\python.exe src\interfaces\cli.py convert 待交付.pdf pdf-check --check-dpi 150
+# 关键词真删涂黑 / 表单值导出 / 删空白页 / 清元数据
+.venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf pdf-redact --redact-text "身份证号,13800000000"
+.venv\Scripts\python.exe src\interfaces\cli.py convert 申请表.pdf pdf-forms-export
+.venv\Scripts\python.exe src\interfaces\cli.py convert 打印稿.pdf pdf-clean-blank --blank-threshold 248
+.venv\Scripts\python.exe src\interfaces\cli.py convert 外发版.pdf pdf-metadata-strip
 # 提取纯文本
 .venv\Scripts\python.exe src\interfaces\cli.py convert 文档.pdf txt
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报告.docx txt
@@ -349,6 +354,10 @@
 - `pdf-images` 生成 `<文件名>-图片/` 目录：按 xref 去重导出页面内嵌图片，文件名 `p03-img01.png`；`--image-min-size` 调最小边长像素（1–2000，默认 16，用于滤掉图标碎片），`--image-per-page` 改为每页一个子目录 `p03/`。
 - `pdf-outline-shift` 生成 `<文件名>-书签校准.pdf`：把全部书签页码整体平移 `--toc-shift`（如 `-2`、`3`），配合已有删页/重排使用；平移后越界默认钳到首末页，加 `--toc-shift-drop` 则连同其子书签一起丢弃。
 - `pdf-check` 生成 `<文件名>-体检报告.json`：列出页面尺寸是否混排、未嵌入字体、图片有效 DPI 低于 `--check-dpi`（30–600，默认 96）、无文字层（扫描页）、疑似空白页、旋转页；`ok` 为 `false` 表示存在需要处理的告警。标准 14 字体（Helvetica/Times/Courier 等）不嵌入属正常，不会误报。
+- `pdf-redact` 生成 `<文件名>-涂黑.pdf`：`--redact-text` 填关键词（逗号或换行分隔，最多 50 个），命中区域连同文字一起从内容流删除（不是盖色块，复制粘贴也拿不到），`--redact-pages` 限定页码、`--redact-fill` 选 `black`/`white`/`gray` 覆盖底色；一页都没命中时明确报错、不产出文件。
+- `pdf-forms-export` 生成 `<文件名>-表单值.csv`：导出每个 AcroForm 字段的页号、字段名、类型、当前值、备选值、是否必填/只读；不是表单 PDF 时明确报错。
+- `pdf-clean-blank` 生成 `<文件名>-去空白页.pdf`：按 72 DPI 灰度渲染取最暗像素，整页都不低于 `--blank-threshold`（1–255，默认 250）就判定为空白并删除；没有空白页或全部空白时分别报错。
+- `pdf-metadata-strip` 生成 `<文件名>-清元数据.pdf`：清空文档信息字典（标题/作者/主题/关键词/创建者/产出者）与 XMP，页面内容不动；本来没有元数据时明确报错。
 - 多跳路由优先直连，默认最多 3 跳（CLI `--max-hops`、配置 `max_hops` 可调 1–8）；目标不可达时会区分「同格式无需转换」「伪目标缺参数」「路径超过跳数上限（给出实际路径与中转格式）」和「完全没有可用路径」，不再只报一句“不支持”。
 - docx → PDF 会先确认是有效 Word 文档（OOXML 包内存在 `word/document.xml`），损坏文件给出可读中文原因且不产出空文件；转换在工程 `.runtime/temp` 下进行，完成后清理临时目录；LibreOffice 用户配置固定写入 `.runtime/lo_profile`（不污染系统用户目录），并发调用自动排队互斥。
 - 引擎定位顺序：环境变量 `SOFFICE_PATH` → 工程 `tools/libreoffice/` → 系统 PATH（macOS 另查 `/Applications/LibreOffice.app`）。Windows 优先用 `soffice.com` 而不是 `soffice.exe`：前者会等转换真正结束，后者只拉起后台进程就返回，容易让程序误判“已完成”却找不到 PDF。未找到时错误提示会给出配置方法。

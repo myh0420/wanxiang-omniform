@@ -139,5 +139,9 @@
   "name.page_labels": "labelled",
   "name.link_report": "links",
   "name.outline_shift": "outline-shifted",
-  "name.check_report": "check"
+  "name.check_report": "check",
+  "name.redact": "redacted",
+  "name.form_values": "form-values",
+  "name.clean_blank": "blank-removed",
+  "name.strip_meta": "metadata-stripped"
 }

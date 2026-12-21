@@ -149,6 +149,10 @@ class HeaderDetector:
         "pdf-link-report": Format("pdf-link-report", "document"), # 伪目标：链接清单
         "pdf-outline-shift": Format("pdf-outline-shift", "document"), # 伪目标：书签校准
         "pdf-check": Format("pdf-check", "document"), # 伪目标：交付前体检
+        "pdf-redact": Format("pdf-redact", "document"), # 伪目标：关键词涂黑
+        "pdf-forms-export": Format("pdf-forms-export", "document"), # 伪目标：表单值导出
+        "pdf-clean-blank": Format("pdf-clean-blank", "document"), # 伪目标：删空白页
+        "pdf-metadata-strip": Format("pdf-metadata-strip", "document"), # 伪目标：清元数据
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),
         "slides-jpg": Format("slides-jpg", "document"),

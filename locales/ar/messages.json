@@ -139,5 +139,9 @@
   "name.page_labels": "بتسميات صفحات",
   "name.link_report": "روابط",
   "name.outline_shift": "علامات معادة",
-  "name.check_report": "فحص"
+  "name.check_report": "فحص",
+  "name.redact": "محجوب",
+  "name.form_values": "قيم النماذج",
+  "name.clean_blank": "بلا صفحات فارغة",
+  "name.strip_meta": "بلا بيانات وصفية"
 }

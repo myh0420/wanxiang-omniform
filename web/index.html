@@ -338,6 +338,24 @@
               <input type="number" id="checkDpi" class="text-input" min="30" max="600" step="1" data-i18n-placeholder="placeholder.checkDpi" placeholder="默认 96" autocomplete="off">
             </div>
 
+            <div class="quality-row" id="redactRow" hidden>
+              <label data-i18n="label.redactText">涂黑关键词</label>
+              <input type="text" id="redactText" class="text-input" data-i18n-placeholder="placeholder.redactText" placeholder="多个关键词用逗号分隔" autocomplete="off">
+              <label data-i18n="label.redactPages">处理页码</label>
+              <input type="text" id="redactPages" class="text-input" data-i18n-placeholder="placeholder.redactPages" placeholder="留空为全部，如 1-3,5" autocomplete="off">
+              <label data-i18n="label.redactFill">底色</label>
+              <select id="redactFill" class="text-input">
+                <option value="black" data-i18n="option.redact.black">黑色</option>
+                <option value="white" data-i18n="option.redact.white">白色</option>
+                <option value="gray" data-i18n="option.redact.gray">灰色</option>
+              </select>
+            </div>
+
+            <div class="quality-row" id="blankRow" hidden>
+              <label data-i18n="label.blankThreshold">白度阈值</label>
+              <input type="number" id="blankThreshold" class="text-input" min="1" max="255" step="1" data-i18n-placeholder="placeholder.blankThreshold" placeholder="默认 250" autocomplete="off">
+            </div>
+
             <div class="quality-row" id="dbTableRow" hidden>
               <label data-i18n="label.dbTable">数据表</label>
               <input type="text" id="dbTable" class="text-input" data-i18n-placeholder="placeholder.dbTable" placeholder="留空使用第一张表，可填表名" autocomplete="off">

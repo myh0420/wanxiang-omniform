@@ -60,6 +60,10 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-link-report", DOCUMENT), # 链接与书签清单
                     Format("pdf-outline-shift", DOCUMENT), # 平移书签页码
                     Format("pdf-check", DOCUMENT), # 交付前体检报告
+                    Format("pdf-redact", DOCUMENT), # 关键词涂黑（真删文字）
+                    Format("pdf-forms-export", DOCUMENT), # 表单值导出 CSV
+                    Format("pdf-clean-blank", DOCUMENT), # 删除空白页
+                    Format("pdf-metadata-strip", DOCUMENT), # 清除元数据
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -187,6 +191,18 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-check":
             output = self.storage.plan_output(
                 job.primary_source, "json", name=name("check_report", "体检报告"))
+        elif target_ext == "pdf-redact":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("redact", "涂黑"))
+        elif target_ext == "pdf-forms-export":
+            output = self.storage.plan_output(
+                job.primary_source, "csv", name=name("form_values", "表单值"))
+        elif target_ext == "pdf-clean-blank":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("clean_blank", "去空白页"))
+        elif target_ext == "pdf-metadata-strip":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("strip_meta", "清元数据"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

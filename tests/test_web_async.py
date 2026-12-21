@@ -2437,6 +2437,129 @@ if pdf_blobs:
         check("Web 报告结论为不通过", report.get("ok") is False,
               str(report.get("ok")))
 
+print("\n=== 33. Web 涂黑 / 表单值导出 / 删空白页 / 清元数据 ===")
+if pdf_blobs:
+    from urllib.parse import quote as _quote6
+
+    import pymupdf as _fitz6
+
+    def fetch_bytes3(name: str):
+        code, body = get_raw(f"/api/download?name={_quote6(name)}")
+        return body if code == 200 else None
+
+    sec_doc = _fitz6.open()
+    sp = sec_doc.new_page(width=400, height=560)
+    sp.insert_text((30, 60), "PUBLIC LINE", fontsize=12)
+    sp.insert_text((30, 90), "SECRET-TOKEN", fontsize=12)
+    sec_blob = sec_doc.tobytes()
+    sec_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_涂黑.pdf", sec_blob, "pdf-redact",
+        extra_fields={"redact_text": "SECRET-TOKEN", "redact_fill": "black"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-redact 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    redact_name = (view or {}).get("output") or ""
+    check("Web 涂黑产物命名", redact_name.endswith("-涂黑.pdf"), redact_name)
+    if redact_name:
+        blob = fetch_bytes3(redact_name)
+        tmp = TMP / f"{PREFIX}_dl_redact.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz6.open(tmp) if tmp.is_file() else None
+        text = doc[0].get_text() if doc else ""
+        drawings = len(doc[0].get_drawings()) if doc else 0
+        if doc:
+            doc.close()
+        check("Web 关键词被真删除", "SECRET" not in text, text)
+        check("Web 其他内容保留", "PUBLIC" in text, text)
+        check("Web 涂黑块已绘制", drawings >= 1, str(drawings))
+
+    form_doc = _fitz6.open()
+    fp = form_doc.new_page(width=400, height=560)
+    widget = _fitz6.Widget()
+    widget.field_name = "公司"
+    widget.field_type = _fitz6.PDF_WIDGET_TYPE_TEXT
+    widget.field_value = "万象"
+    widget.rect = _fitz6.Rect(30, 60, 250, 85)
+    fp.add_widget(widget)
+    form_blob = form_doc.tobytes()
+    form_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_表单.pdf", form_blob, "pdf-forms-export")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-forms-export 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    values_name = (view or {}).get("output") or ""
+    check("Web 表单值产物命名",
+          values_name.endswith("-表单值.csv"), values_name)
+    if values_name:
+        text = (fetch_bytes3(values_name) or b"").decode("utf-8-sig")
+        check("Web 表单值含字段与内容",
+              "公司" in text and "万象" in text, text[:120])
+
+    blank_doc = _fitz6.open()
+    bp1 = blank_doc.new_page(width=400, height=560)
+    bp1.insert_text((30, 60), "FIRST", fontsize=12)
+    blank_doc.new_page(width=400, height=560)
+    bp3 = blank_doc.new_page(width=400, height=560)
+    bp3.insert_text((30, 60), "THIRD", fontsize=12)
+    blank_blob = blank_doc.tobytes()
+    blank_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_空白.pdf", blank_blob, "pdf-clean-blank")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-clean-blank 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    clean_name = (view or {}).get("output") or ""
+    check("Web 去空白页产物命名",
+          clean_name.endswith("-去空白页.pdf"), clean_name)
+    if clean_name:
+        blob = fetch_bytes3(clean_name)
+        tmp = TMP / f"{PREFIX}_dl_clean.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz6.open(tmp) if tmp.is_file() else None
+        count = doc.page_count if doc else 0
+        texts = [p.get_text() for p in doc] if doc else []
+        if doc:
+            doc.close()
+        check("Web 空白页被删掉", count == 2, str(count))
+        check("Web 保留首末页正文",
+              any("FIRST" in t for t in texts) and any("THIRD" in t for t in texts),
+              str(texts)[:120])
+
+    meta_doc = _fitz6.open()
+    meta_doc.new_page(width=400, height=560).insert_text((30, 60), "META",
+                                                        fontsize=12)
+    meta_doc.set_metadata({"title": "内部", "author": "某人"})
+    meta_blob = meta_doc.tobytes()
+    meta_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_元数据.pdf", meta_blob, "pdf-metadata-strip")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-metadata-strip 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    strip_name = (view or {}).get("output") or ""
+    check("Web 清元数据产物命名",
+          strip_name.endswith("-清元数据.pdf"), strip_name)
+    if strip_name:
+        blob = fetch_bytes3(strip_name)
+        tmp = TMP / f"{PREFIX}_dl_meta.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz6.open(tmp) if tmp.is_file() else None
+        meta = {k: v for k, v in (doc.metadata or {}).items()
+                if v and k not in ("format", "encryption")} if doc else {}
+        if doc:
+            doc.close()
+        check("Web 元数据已清空", meta == {}, str(meta))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

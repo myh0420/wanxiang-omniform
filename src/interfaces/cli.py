@@ -88,6 +88,10 @@ _PSEUDO_CATEGORY = {
     "pdf-link-report": "document",
     "pdf-outline-shift": "document",
     "pdf-check": "document",
+    "pdf-redact": "document",
+    "pdf-forms-export": "document",
+    "pdf-clean-blank": "document",
+    "pdf-metadata-strip": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -592,6 +596,14 @@ def cmd_convert(args) -> None:
         preset["toc_shift_drop"] = True
     if getattr(args, "check_dpi", None) is not None:
         preset["check_dpi"] = args.check_dpi
+    if getattr(args, "redact_text", None):
+        preset["redact_text"] = args.redact_text
+    if getattr(args, "redact_pages", None):
+        preset["redact_pages"] = args.redact_pages
+    if getattr(args, "redact_fill", None):
+        preset["redact_fill"] = args.redact_fill
+    if getattr(args, "blank_threshold", None) is not None:
+        preset["blank_threshold"] = args.blank_threshold
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -1133,6 +1145,22 @@ def main() -> None:
     p_conv.add_argument(
         "--check-dpi", type=int, default=None,
         help="pdf-check 目标：图片有效 DPI 告警阈值 30-600，默认 96",
+    )
+    p_conv.add_argument(
+        "--redact-text", default=None,
+        help="pdf-redact 目标：要涂黑的关键词，多个用逗号或换行分隔",
+    )
+    p_conv.add_argument(
+        "--redact-pages", default=None,
+        help="pdf-redact 目标：只处理这些页，如 1-3,5；留空为全部页面",
+    )
+    p_conv.add_argument(
+        "--redact-fill", default=None,
+        help="pdf-redact 目标：涂黑底色 black / white / gray，默认 black",
+    )
+    p_conv.add_argument(
+        "--blank-threshold", type=int, default=None,
+        help="pdf-clean-blank 目标：白度阈值 1-255，默认 250（越高删得越多）",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",
