@@ -42,6 +42,13 @@ def _tidy(text: str) -> str:
 
 # ---------------------------------------------------------------- RapidOCR
 def _rapidocr_module():
+    # 打包版把附加包解到 tools/ocr，导入前必须先挂 path
+    try:
+        from .ocrpack import ensure_tool_path
+
+        ensure_tool_path()
+    except ImportError:  # pragma: no cover - 极端导入顺序
+        pass
     try:
         from rapidocr_onnxruntime import RapidOCR  # noqa: F401
     except Exception:
@@ -214,7 +221,8 @@ def hint() -> str:
     """没有可用后端时的中文安装指引。"""
     return (
         "没有可用的 OCR 引擎。任选其一：\n"
-        "1) pip install rapidocr_onnxruntime（推荐，离线中英文，约 200 MB）\n"
+        "1) 设置页「可选引擎」里点 RapidOCR 那一行的安装（推荐，离线中英文），"
+        "或 pip install rapidocr_onnxruntime\n"
         "2) Windows 10/11 安装「中文（简体）」OCR 语言包（设置 → 语言），"
         "然后 pip install winrt-runtime winrt-Windows.Media.Ocr "
         "winrt-Windows.Graphics.Imaging winrt-Windows.Storage "

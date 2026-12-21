@@ -34,6 +34,28 @@ def _xdg_data_home() -> Path:
     return Path(base).expanduser() / "OmniForm"
 
 
+def _local_appdata_root() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    return Path(base).expanduser() / "OmniForm"
+
+
+def _windows_dir_unwritable(directory: Path) -> bool:
+    """安装到 `Program Files` 时程序目录只读，数据必须放 `%LOCALAPPDATA%`。
+
+    安装包默认装到 `%LOCALAPPDATA%\\Programs`，但向导允许改成全机器安装；
+    Windows 的 `os.access` 受只读位影响、不反映 ACL，所以直接写一个探针文件。
+    """
+    if not sys.platform.startswith("win"):
+        return False
+    probe = directory / ".omniform-write-probe"
+    try:
+        probe.write_text("probe", encoding="utf-8")
+        probe.unlink()
+    except OSError:
+        return True
+    return False
+
+
 def _writable_root(exe: Path) -> Path:
     override = os.environ.get("OMNIFORM_HOME")
     if override:
@@ -44,6 +66,10 @@ def _writable_root(exe: Path) -> Path:
     if sys.platform.startswith("linux") and (
             os.environ.get("APPIMAGE") or _linux_system_install(exe)):
         return _xdg_data_home()
+    # Windows 全机器安装（Program Files）时 exe 同目录不可写，数据改放本地应用数据目录，
+    # 否则引擎附加包、外部语言包、日志都会写失败。
+    if _windows_dir_unwritable(exe.resolve().parent):
+        return _local_appdata_root()
     return exe.resolve().parent
 
 

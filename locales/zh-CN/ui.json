@@ -34,6 +34,7 @@
   "engine.name.libreoffice": "LibreOffice",
   "engine.name.pyarrow": "PyArrow（Parquet / ORC）",
   "engine.name.jxl": "JPEG XL（pillow-jxl-plugin）",
+  "engine.name.ocr": "RapidOCR（扫描件高精度识别）",
   "drop.title": "把文件或文件夹拖到这里",
   "drop.sub": "或",
   "btn.browse": "点击选择文件",

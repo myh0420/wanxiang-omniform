@@ -525,3 +525,231 @@ class JxlManager(PyArrowManager):
     extra = "jxl"
     need_mb = 50
     status_module = "infrastructure.engines.jxl"
+
+
+# ---------------------------------------------------------------- OCR 附加包
+# RapidOCR 链需要的包；主包已经带了 numpy / cv2 / PyYAML / Pillow，
+# 这里只补缺的七个，下载量合计约 31MB，解包后约 200MB。
+# 全部是 cp314 / win_amd64 官方 wheel，版本与仓库里的 venv 一致。
+OCR_PACKS = (
+    EngineSpec(
+        key="ocr",
+        name="RapidOCR（扫描件高精度识别）",
+        version="1.2.3",
+        url=("https://files.pythonhosted.org/packages/b7/ef/"
+             "0df9a58310895ab357f85df67935af6a8fb98f0965c7476cee6fcb966a7e/"
+             "rapidocr_onnxruntime-1.2.3-py3-none-any.whl"),
+        sha256="c707d3a6eb72d13119afe9602d3cc36d8b2a4a4d74e9575cf1b0e67ed6a27819",
+        filename="rapidocr_onnxruntime-1.2.3-py3-none-any.whl",
+        download_mb=12,
+    ),
+    EngineSpec(
+        key="ocr",
+        name="onnxruntime",
+        version="1.32.0",
+        url=("https://files.pythonhosted.org/packages/da/50/"
+             "bcc038601b4c044f07925ac11dc04e8ad4bbea87db9b4b3a2ac0823c6ddb/"
+             "onnxruntime-1.32.0-cp314-cp314-win_amd64.whl"),
+        sha256="2b08ee990d00ab2ee129c5e039f7339963335a4d76f5bd22bfb4f896ae1cec0a",
+        filename="onnxruntime-1.32.0-cp314-cp314-win_amd64.whl",
+        download_mb=16,
+    ),
+    EngineSpec(
+        key="ocr",
+        name="protobuf",
+        version="6.33.1",
+        url=("https://files.pythonhosted.org/packages/a6/79/"
+             "8780a378c650e3df849b73de8b13cf5412f521ca2ff9b78a45c247029440/"
+             "protobuf-6.33.1-cp310-abi3-win_amd64.whl"),
+        sha256="923aa6d27a92bf44394f6abf7ea0500f38769d4b07f4be41cb52bd8b1123b9ed",
+        filename="protobuf-6.33.1-cp310-abi3-win_amd64.whl",
+        download_mb=0,
+    ),
+    EngineSpec(
+        key="ocr",
+        name="shapely",
+        version="2.2.0",
+        url=("https://files.pythonhosted.org/packages/0a/c1/"
+             "b3acc1c764dff7e47485dd47fc7ff5fdc230257f02006fec049bf2b9449c/"
+             "shapely-2.2.0-cp314-cp314-win_amd64.whl"),
+        sha256="48dd1d961391f314ab7fa8812c86ca2a727bee2bdca1478730eacaea007da18e",
+        filename="shapely-2.2.0-cp314-cp314-win_amd64.whl",
+        download_mb=2,
+    ),
+    EngineSpec(
+        key="ocr",
+        name="pyclipper",
+        version="1.4.0",
+        url=("https://files.pythonhosted.org/packages/e3/d7/"
+             "7f4354e69f10a917e5c7d5d72a499ef2e10945312f5e72c414a0a08d2ae4/"
+             "pyclipper-1.4.0-cp314-cp314-win_amd64.whl"),
+        sha256="6c317e182590c88ec0194149995e3d71a979cfef3b246383f4e035f9d4a11826",
+        filename="pyclipper-1.4.0-cp314-cp314-win_amd64.whl",
+        download_mb=0,
+    ),
+    EngineSpec(
+        key="ocr",
+        name="flatbuffers",
+        version="25.9.23",
+        url=("https://files.pythonhosted.org/packages/ee/1b/"
+             "00a78aa2e8fbd63f9af08c9c19e6deb3d5d66b4dda677a0f61654680ee89/"
+             "flatbuffers-25.9.23-py2.py3-none-any.whl"),
+        sha256="255538574d6cb6d0a79a17ec8bc0d30985913b87513a01cce8bcdb6b4c44d0e2",
+        filename="flatbuffers-25.9.23-py2.py3-none-any.whl",
+        download_mb=0,
+    ),
+    EngineSpec(
+        key="ocr",
+        name="six",
+        version="1.17.0",
+        url=("https://files.pythonhosted.org/packages/b7/ce/"
+             "149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/"
+             "six-1.17.0-py2.py3-none-any.whl"),
+        sha256="4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        filename="six-1.17.0-py2.py3-none-any.whl",
+        download_mb=0,
+    ),
+)
+
+# 主包已经带了这些包，附加包不再重复下载（否则会遮蔽包内版本）
+OCR_PACK_SKIP = ("numpy", "cv2", "yaml", "PIL")
+
+
+class OcrPackManager(PyArrowManager):
+    """OCR 附加包：多个官方 wheel 解到同一个 tools/ocr 目录。
+
+    与单 wheel 的区别只有三点：下载按总字节算进度、每个 wheel 单独校验、
+    全部解开后再整体替换目录，避免出现「一半新一半旧」的半成品。
+    """
+
+    spec_default = OCR_PACKS[0]
+    specs = OCR_PACKS
+    package = "rapidocr_onnxruntime"
+    target_name = "ocr"
+    label = "RapidOCR 附加包"
+    extra = "ocr"
+    need_mb = 600
+    status_module = "infrastructure.engines.ocrpack"
+    artifact_label = "附加包"
+
+    def __init__(self, root: Path | None = None,
+                 spec: EngineSpec | None = None) -> None:
+        super().__init__(root, spec)
+        self.specs = type(self).specs
+
+    def status(self) -> dict:  # noqa: D401 - 与父类同名同语义
+        data = super().status()
+        data["download_mb"] = sum(s.download_mb for s in self.specs) or 31
+        data["version"] = self.specs[0].version
+        data["name"] = "RapidOCR（扫描件高精度识别）"
+        return data
+
+    def _worker(self) -> None:
+        downloads = self.root / "data" / "downloads" / self.target_name
+        staging = self.root / "tools" / f".{self.target_name}-staging-{uuid.uuid4().hex[:8]}"
+        total_bytes = max(1, sum(s.download_mb for s in self.specs)) << 20
+        verified: list[Path] = []
+        try:
+            downloads.mkdir(parents=True, exist_ok=True)
+            if shutil.disk_usage(self.root).free < self.need_mb * 1_000_000:
+                raise RuntimeError(
+                    f"磁盘剩余空间不足 {self.need_mb}MB，无法解压 {self.label}"
+                )
+            done_bytes = 0
+            for spec in self.specs:
+                wheel = downloads / spec.filename
+                part = downloads / f"{spec.filename}.part"
+                if wheel.is_file() and sha256_file(wheel) == spec.sha256:
+                    self._set("verifying", 5 + int(60 * done_bytes / total_bytes),
+                              f"{spec.name} 已下载，校验通过")
+                else:
+                    self._download(wheel, part, spec,
+                                   base_pct=5 + int(60 * done_bytes / total_bytes),
+                                   span_pct=max(1, int(60 * (spec.download_mb << 20)
+                                                    / total_bytes)))
+                    self._set("verifying", 5 + int(60 * done_bytes / total_bytes),
+                              f"正在校验 {spec.name}")
+                    if sha256_file(wheel) != spec.sha256:
+                        wheel.unlink(missing_ok=True)
+                        raise RuntimeError(f"{spec.filename} 校验失败，已删除，请重试")
+                verified.append(wheel)
+                done_bytes += spec.download_mb << 20
+            self._set("extracting", 72, f"正在解包 {self.label}")
+            staging.mkdir(parents=True, exist_ok=True)
+            base = staging.resolve()
+            for wheel in verified:
+                with zipfile.ZipFile(wheel) as zf:
+                    for info in zf.infolist():
+                        dest = (staging / info.filename).resolve()
+                        if base != dest and base not in dest.parents:
+                            raise RuntimeError("wheel 内含越界路径，已中止")
+                    zf.extractall(staging)
+            if not (staging / self.package / "__init__.py").is_file():
+                raise RuntimeError(f"附加包解包后没有找到 {self.package}")
+            target = self._target()
+            backup = None
+            if target.exists():
+                backup = (self.root / "tools"
+                          / f".{self.target_name}-old-{uuid.uuid4().hex[:8]}")
+                target.rename(backup)
+            try:
+                shutil.move(str(staging), str(target))
+            except Exception:
+                if backup is not None and backup.exists() and not target.exists():
+                    backup.rename(target)
+                raise
+            if backup is not None:
+                shutil.rmtree(backup, ignore_errors=True)
+            if str(target) not in sys.path:
+                sys.path.insert(0, str(target))
+            try:
+                importlib.invalidate_caches()
+                importlib.import_module(self.package)
+            except Exception as exc:
+                shutil.rmtree(target, ignore_errors=True)
+                raise RuntimeError(f"附加包已解压但无法导入：{type(exc).__name__}") from exc
+            self._set("done", 100, f"{self.label} 安装完成")
+        except (HTTPError, URLError, TimeoutError, OSError, RuntimeError,
+                zipfile.BadZipFile) as exc:
+            detail = str(exc).strip() or type(exc).__name__
+            self._set("failed", self._snapshot()[1], f"安装失败：{detail}")
+        except Exception as exc:  # 兜底，不让后台线程静默死掉
+            self._set("failed", self._snapshot()[1],
+                      f"安装失败：{type(exc).__name__}: {exc}")
+        finally:
+            if self._snapshot()[0] == "done":
+                for wheel in verified:
+                    wheel.unlink(missing_ok=True)
+            for spec in self.specs:
+                (downloads / f"{spec.filename}.part").unlink(missing_ok=True)
+            shutil.rmtree(staging, ignore_errors=True)
+
+    def _download(self, wheel: Path, part: Path,
+                  spec: EngineSpec | None = None,
+                  base_pct: int = 1, span_pct: int = 60) -> None:
+        spec = spec or self.spec
+        self._set("downloading", base_pct, f"正在下载 {spec.name}")
+        req = Request(spec.url, headers={
+            "User-Agent": "OmniForm/1.0 (+https://github.com/)",
+            "Accept": "application/octet-stream",
+        })
+        with urlopen(req, timeout=60) as resp, open(part, "wb") as out:
+            total = int(resp.headers.get("Content-Length") or 0)
+            done = 0
+            last = 0.0
+            while True:
+                chunk = resp.read(1 << 20)
+                if not chunk:
+                    break
+                out.write(chunk)
+                done += len(chunk)
+                ratio = (done / total) if total else 0
+                pct = base_pct + int(span_pct * min(1.0, ratio))
+                now = time.time()
+                if now - last >= 0.5:
+                    last = now
+                    got = f"{done / (1 << 20):.0f}MB"
+                    size = f"/{total / (1 << 20):.0f}MB" if total else ""
+                    self._set("downloading", pct, f"正在下载 {spec.name} {got}{size}")
+        part.replace(wheel)
+

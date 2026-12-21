@@ -41,7 +41,12 @@ from application.events import Events  # noqa: E402
 from bootstrap import ROOT, build_config, build_service  # noqa: E402
 from domain.model import ARCHIVE, MEDIA, Format, Formats  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
-from infrastructure.engines.manager import EngineManager, JxlManager, PyArrowManager  # noqa: E402
+from infrastructure.engines.manager import (  # noqa: E402
+    EngineManager,
+    JxlManager,
+    OcrPackManager,
+    PyArrowManager,
+)
 from infrastructure.locale_packs import (  # noqa: E402
     LocalePackError,
     uninstall_pack,
@@ -101,6 +106,7 @@ MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 ENGINE_MANAGER = EngineManager(ROOT)
 PYARROW_MANAGER = PyArrowManager(ROOT)
 JXL_MANAGER = JxlManager(ROOT)
+OCR_MANAGER = OcrPackManager(ROOT)
 
 
 def engine_manager(engine_id: str = ""):
@@ -110,6 +116,8 @@ def engine_manager(engine_id: str = ""):
         return PYARROW_MANAGER
     if key == "jxl":
         return JXL_MANAGER
+    if key == "ocr":
+        return OCR_MANAGER
     return ENGINE_MANAGER
 
 # 设置与预设（JSON 落 data/config.json，与 CLI 共用同一个文件）
@@ -165,6 +173,7 @@ def engine_status() -> list[dict]:
         ENGINE_MANAGER.status(),
         PYARROW_MANAGER.status(),
         JXL_MANAGER.status(),
+        OCR_MANAGER.status(),
     ]
 
 

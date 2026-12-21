@@ -34,6 +34,7 @@
   "engine.name.libreoffice": "LibreOffice",
   "engine.name.pyarrow": "PyArrow (Parquet / ORC)",
   "engine.name.jxl": "JPEG XL (pillow-jxl-plugin)",
+  "engine.name.ocr": "RapidOCR (high-accuracy scanning)",
   "drop.title": "Drop files or folders here",
   "drop.sub": "or",
   "btn.browse": "choose files",

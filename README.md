@@ -86,6 +86,8 @@
 
 扫描件识别（OCR）：`pdf-ocr` 给扫描 PDF 叠一层**不可见文字层**，产出可搜索、可复制的 PDF，外观完全不变；`pdf-ocr-text` 只出 .txt；`image-ocr` 对单张图片出 .txt。`--ocr-dpi`（100-400，默认 200，模糊扫描件调 300）、`--ocr-lang auto|ch|en`、`--ocr-min-chars`（已有文字达到该字符数就跳过该页，默认 30，填 0 强制全部重做）、`--ocr-pages 1-5,8` 只识别指定页。后端自动回退：RapidOCR（`pip install rapidocr_onnxruntime`，中英混排最准）→ Windows 内置 OCR（无需安装，打包版默认）→ Tesseract；一个都没有时给出中文安装指引，不会假装成功。混合稿里已有文字层的前几页会被跳过，不会叠两层文字。
 
+OCR 附加包（按需下载）：OCR 默认用 Windows 内置识别引擎（无需安装，中文会把字间加空格、偶发丢标点）。想要更高准确率，去「设置 → 引擎」点 **RapidOCR** 那一行的「安装」：会依次下载 rapidocr_onnxruntime / onnxruntime / protobuf / shapely / pyclipper / flatbuffers / six 七个官方 wheel（合计约 31 MB，解包约 200 MB），逐个校验 SHA-256 后解到 `数据目录/tools/ocr`，装完自动优先使用，转换参数不用改。numpy、cv2、PyYAML 已在主包里，不重复下载。安装失败不会破坏已有引擎；macOS / Linux 用 `pip install "wanxiang-omniform[ocr]"`。
+
 ### 界面：主页 / 格式预设 / 转换历史 / 设置
 
 - **格式预设**：把常用的目标格式、质量、编码预设存成命名预设（落 `data/config.json`），下次在主页选好文件即可一键套用。

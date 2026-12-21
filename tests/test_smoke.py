@@ -77,6 +77,32 @@ def test_linux_system_install_uses_xdg(tmp_path, monkeypatch):
     assert paths._xdg_data_home() == tmp_path / "OmniForm"
 
 
+def test_windows_readonly_install_uses_localappdata(tmp_path, monkeypatch):
+    """全机器安装（Program Files）时 exe 同目录不可写，附加包必须落到 %LOCALAPPDATA%。"""
+    import paths
+
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.delenv("OMNIFORM_HOME", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    exe_dir = tmp_path / "Program Files" / "OmniForm"
+    exe_dir.mkdir(parents=True)
+    exe = exe_dir / "OmniForm.exe"
+
+    monkeypatch.setattr(paths, "_windows_dir_unwritable", lambda directory: True)
+    assert paths._writable_root(exe) == tmp_path / "OmniForm"
+    assert paths._local_appdata_root() == tmp_path / "OmniForm"
+
+    monkeypatch.setattr(paths, "_windows_dir_unwritable", lambda directory: False)
+    assert paths._writable_root(exe) == exe_dir.resolve()
+
+    # 探针必须打在 exe 所在目录，而不是 exe 文件本身（否则恒判为不可写）
+    probed: list = []
+    monkeypatch.setattr(paths, "_windows_dir_unwritable",
+                        lambda directory: probed.append(directory) or False)
+    paths._writable_root(exe)
+    assert probed == [exe_dir.resolve()]
+
+
 def test_engine_status_falls_back_to_path(tmp_path, monkeypatch):
     """系统包管理器装的 ffmpeg 不在 tools/ 里，也必须显示为可用。"""
     import paths

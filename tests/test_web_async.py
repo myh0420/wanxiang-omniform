@@ -833,9 +833,9 @@ check("预设删除生效", code == 200 and not any(
     p["name"] == "test-preset" for p in deleted.get("presets", [])), str(deleted)[:160])
 
 code, settings = get_json("/api/settings")
-check("设置接口给出输出目录与五个引擎",
+check("设置接口给出输出目录与六个引擎",
       code == 200 and settings.get("output_dir")
-      and len(settings.get("engines", [])) == 5, str(settings)[:200])
+      and len(settings.get("engines", [])) == 6, str(settings)[:200])
 lo = next((e for e in settings.get("engines", []) if e.get("id") == "libreoffice"), {})
 check("设置接口包含语言包目录与安装状态",
       settings.get("locale_catalog_url")
