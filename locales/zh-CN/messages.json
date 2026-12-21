@@ -143,5 +143,8 @@
   "name.redact": "涂黑",
   "name.form_values": "表单值",
   "name.clean_blank": "去空白页",
-  "name.strip_meta": "清元数据"
+  "name.strip_meta": "清元数据",
+  "name.outline_generate": "自动书签",
+  "name.watermark_tile": "平铺水印",
+  "name.annots": "批注"
 }

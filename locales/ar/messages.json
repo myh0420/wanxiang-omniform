@@ -143,5 +143,8 @@
   "name.redact": "محجوب",
   "name.form_values": "قيم النماذج",
   "name.clean_blank": "بلا صفحات فارغة",
-  "name.strip_meta": "بلا بيانات وصفية"
+  "name.strip_meta": "بلا بيانات وصفية",
+  "name.outline_generate": "إشارات تلقائية",
+  "name.watermark_tile": "علامة مبلّطة",
+  "name.annots": "تعليقات"
 }

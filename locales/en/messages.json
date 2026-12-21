@@ -143,5 +143,8 @@
   "name.redact": "redacted",
   "name.form_values": "form-values",
   "name.clean_blank": "blank-removed",
-  "name.strip_meta": "metadata-stripped"
+  "name.strip_meta": "metadata-stripped",
+  "name.outline_generate": "auto bookmarks",
+  "name.watermark_tile": "tiled watermark",
+  "name.annots": "annotations"
 }

@@ -2560,6 +2560,102 @@ if pdf_blobs:
             doc.close()
         check("Web 元数据已清空", meta == {}, str(meta))
 
+print("\n=== 34. Web 自动书签 / 平铺水印 / 批注导出 ===")
+if pdf_blobs:
+    from urllib.parse import quote as _quote7
+
+    import pymupdf as _fitz7
+
+    def fetch_bytes4(name: str):
+        code, body = get_raw(f"/api/download?name={_quote7(name)}")
+        return body if code == 200 else None
+
+    outline_doc = _fitz7.open()
+    op1 = outline_doc.new_page(width=420, height=600)
+    op1.insert_text((30, 60), "Chapter One", fontsize=20)
+    op1.insert_text((30, 130), "Body line for size baseline", fontsize=10)
+    op2 = outline_doc.new_page(width=420, height=600)
+    op2.insert_text((30, 130), "Body line for size baseline", fontsize=10)
+    outline_blob = outline_doc.tobytes()
+    outline_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_自动书签.pdf", outline_blob, "pdf-outline-generate",
+        extra_fields={"outline_ratio": "1.2", "outline_max_level": "2"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-outline-generate 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    outline_name = (view or {}).get("output") or ""
+    check("Web 自动书签产物命名",
+          outline_name.endswith("-自动书签.pdf"), outline_name)
+    if outline_name:
+        blob = fetch_bytes4(outline_name)
+        tmp = TMP / f"{PREFIX}_dl_outline.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz7.open(tmp) if tmp.is_file() else None
+        toc = doc.get_toc() if doc else []
+        if doc:
+            doc.close()
+        check("Web 书签已写入", len(toc) >= 1, str(toc))
+        check("Web 书签指向第 1 页",
+              bool(toc) and toc[0][2] == 1, str(toc))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_平铺.pdf", outline_blob, "pdf-watermark-tile",
+        extra_fields={"tile_text": "CONFIDENTIAL", "tile_angle": "30",
+                      "tile_size": "20", "tile_gap": "60",
+                      "tile_opacity": "15"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-watermark-tile 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    tile_name = (view or {}).get("output") or ""
+    check("Web 平铺水印产物命名",
+          tile_name.endswith("-平铺水印.pdf"), tile_name)
+    if tile_name:
+        blob = fetch_bytes4(tile_name)
+        tmp = TMP / f"{PREFIX}_dl_tile.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz7.open(tmp) if tmp.is_file() else None
+        # 旋转后的英文短语会被拆成 CON / FIDENT 之类碎片，按碎片计数更稳
+        text0 = doc[0].get_text() if doc else ""
+        hits = text0.count("CON")
+        pages = doc.page_count if doc else 0
+        if doc:
+            doc.close()
+        check("Web 水印多次铺排", hits >= 6, f"{hits} / {text0[:80]!r}")
+        check("Web 页数未改变", pages == 2, str(pages))
+
+    annot_doc = _fitz7.open()
+    ap = annot_doc.new_page(width=420, height=600)
+    ap.insert_text((30, 60), "Review", fontsize=14)
+    note = ap.add_text_annot((100, 90), "Please reword")
+    note.set_info(title="Reviewer")
+    annot_blob = annot_doc.tobytes()
+    annot_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_批注导出.pdf", annot_blob, "pdf-annots-export",
+        extra_fields={"annots_format": "json"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-annots-export 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    annot_name = (view or {}).get("output") or ""
+    check("Web 批注产物命名",
+          annot_name.endswith("-批注.json"), annot_name)
+    if annot_name:
+        import json as _json7
+        payload = _json7.loads(
+            (fetch_bytes4(annot_name) or b"{}").decode("utf-8"))
+        check("Web 批注条数正确", payload.get("count") == 1,
+              str(payload.get("count")))
+        content = (payload.get("annotations") or [{}])[0].get("content", "")
+        check("Web 批注内容正确", content == "Please reword", content)
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

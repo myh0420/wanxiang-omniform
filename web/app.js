@@ -330,6 +330,23 @@ function selectTarget(target) {
   }
   $('blankRow').hidden = target !== 'pdf-clean-blank';
   if (target !== 'pdf-clean-blank') $('blankThreshold').value = '';
+  $('outlineRow').hidden = target !== 'pdf-outline-generate';
+  if (target !== 'pdf-outline-generate') {
+    $('outlineRatio').value = '';
+    $('outlineMaxLevel').value = '';
+    $('outlineOverwrite').checked = false;
+  }
+  $('tileRow').hidden = target !== 'pdf-watermark-tile';
+  $('tileMoreRow').hidden = target !== 'pdf-watermark-tile';
+  if (target !== 'pdf-watermark-tile') {
+    $('tileText').value = '';
+    $('tileAngle').value = '';
+    $('tileSize').value = '';
+    $('tileGap').value = '';
+    $('tileOpacity').value = '';
+  }
+  $('annotsRow').hidden = target !== 'pdf-annots-export';
+  if (target !== 'pdf-annots-export') $('annotsFormat').value = 'csv';
   $('pageLabelsRow').hidden = target !== 'pdf-page-labels';
   if (target !== 'pdf-page-labels') {
     $('labelStartsAt').value = '';
@@ -398,6 +415,10 @@ function renderTargets() {
   $('checkDpiRow').hidden = true;
   $('redactRow').hidden = true;
   $('blankRow').hidden = true;
+  $('outlineRow').hidden = true;
+  $('tileRow').hidden = true;
+  $('tileMoreRow').hidden = true;
+  $('annotsRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -551,6 +572,17 @@ function capturePayload(entries, target) {
       redactFill: $('redactFill') ? $('redactFill').value : '',
       blankThreshold: $('blankThreshold')
         && $('blankThreshold').value.trim(),
+      outlineRatio: $('outlineRatio') && $('outlineRatio').value.trim(),
+      outlineMaxLevel: $('outlineMaxLevel')
+        && $('outlineMaxLevel').value.trim(),
+      outlineOverwrite: $('outlineOverwrite') && $('outlineOverwrite').checked
+        ? '1' : '0',
+      tileText: $('tileText') && $('tileText').value.trim(),
+      tileAngle: $('tileAngle') && $('tileAngle').value.trim(),
+      tileSize: $('tileSize') && $('tileSize').value.trim(),
+      tileGap: $('tileGap') && $('tileGap').value.trim(),
+      tileOpacity: $('tileOpacity') && $('tileOpacity').value.trim(),
+      annotsFormat: $('annotsFormat') ? $('annotsFormat').value : '',
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
@@ -636,6 +668,15 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.redactPages) form.append('redact_pages', payload.fields.redactPages);
     if (payload.fields.redactFill) form.append('redact_fill', payload.fields.redactFill);
     if (payload.fields.blankThreshold) form.append('blank_threshold', payload.fields.blankThreshold);
+    if (payload.fields.outlineRatio) form.append('outline_ratio', payload.fields.outlineRatio);
+    if (payload.fields.outlineMaxLevel) form.append('outline_max_level', payload.fields.outlineMaxLevel);
+    form.append('outline_overwrite', payload.fields.outlineOverwrite);
+    if (payload.fields.tileText) form.append('tile_text', payload.fields.tileText);
+    if (payload.fields.tileAngle) form.append('tile_angle', payload.fields.tileAngle);
+    if (payload.fields.tileSize) form.append('tile_size', payload.fields.tileSize);
+    if (payload.fields.tileGap) form.append('tile_gap', payload.fields.tileGap);
+    if (payload.fields.tileOpacity) form.append('tile_opacity', payload.fields.tileOpacity);
+    if (payload.fields.annotsFormat) form.append('annots_format', payload.fields.annotsFormat);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);

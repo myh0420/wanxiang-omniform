@@ -92,6 +92,9 @@ _PSEUDO_CATEGORY = {
     "pdf-forms-export": "document",
     "pdf-clean-blank": "document",
     "pdf-metadata-strip": "document",
+    "pdf-outline-generate": "document",
+    "pdf-watermark-tile": "document",
+    "pdf-annots-export": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -604,6 +607,24 @@ def cmd_convert(args) -> None:
         preset["redact_fill"] = args.redact_fill
     if getattr(args, "blank_threshold", None) is not None:
         preset["blank_threshold"] = args.blank_threshold
+    if getattr(args, "outline_ratio", None) is not None:
+        preset["outline_ratio"] = args.outline_ratio
+    if getattr(args, "outline_max_level", None) is not None:
+        preset["outline_max_level"] = args.outline_max_level
+    if getattr(args, "outline_overwrite", False):
+        preset["outline_overwrite"] = True
+    if getattr(args, "tile_text", None):
+        preset["tile_text"] = args.tile_text
+    if getattr(args, "tile_angle", None) is not None:
+        preset["tile_angle"] = args.tile_angle
+    if getattr(args, "tile_size", None) is not None:
+        preset["tile_size"] = args.tile_size
+    if getattr(args, "tile_gap", None) is not None:
+        preset["tile_gap"] = args.tile_gap
+    if getattr(args, "tile_opacity", None) is not None:
+        preset["tile_opacity"] = args.tile_opacity
+    if getattr(args, "annots_format", None):
+        preset["annots_format"] = args.annots_format
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -1161,6 +1182,43 @@ def main() -> None:
     p_conv.add_argument(
         "--blank-threshold", type=int, default=None,
         help="pdf-clean-blank 目标：白度阈值 1-255，默认 250（越高删得越多）",
+    )
+    p_conv.add_argument(
+        "--outline-ratio", type=float, default=None,
+        help="pdf-outline-generate 目标：标题字号 ≥ 正文 × 该倍率，"
+             "1.05-3.0，默认 1.2",
+    )
+    p_conv.add_argument(
+        "--outline-max-level", type=int, default=None,
+        help="pdf-outline-generate 目标：书签最多几级，1-4，默认 3",
+    )
+    p_conv.add_argument(
+        "--outline-overwrite", action="store_true",
+        help="pdf-outline-generate 目标：已有书签时覆盖（默认拒绝，避免误删）",
+    )
+    p_conv.add_argument(
+        "--tile-text", default=None,
+        help="pdf-watermark-tile 目标：平铺水印文字，如「内部资料」",
+    )
+    p_conv.add_argument(
+        "--tile-angle", type=float, default=None,
+        help="pdf-watermark-tile 目标：倾斜角度 -90~90，默认 30",
+    )
+    p_conv.add_argument(
+        "--tile-size", type=float, default=None,
+        help="pdf-watermark-tile 目标：字号 pt，8-72，默认 28",
+    )
+    p_conv.add_argument(
+        "--tile-gap", type=float, default=None,
+        help="pdf-watermark-tile 目标：水印间距 pt，20-300，默认 90",
+    )
+    p_conv.add_argument(
+        "--tile-opacity", type=float, default=None,
+        help="pdf-watermark-tile 目标：不透明度 1-60（百分比），默认 12",
+    )
+    p_conv.add_argument(
+        "--annots-format", default=None,
+        help="pdf-annots-export 目标：导出格式 csv / json，默认 csv",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

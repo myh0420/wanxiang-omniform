@@ -353,6 +353,22 @@ class DocumentEngine:
                 )
             if target_ext == "pdf-metadata-strip":
                 return self._strip_metadata(Path(src), Path(output))
+            if target_ext == "pdf-outline-generate":
+                return self._generate_outline(
+                    job, Path(src), Path(output), preset.get("outline_ratio"),
+                    preset.get("outline_max_level"),
+                    preset.get("outline_overwrite"),
+                )
+            if target_ext == "pdf-watermark-tile":
+                return self._tile_watermark(
+                    job, Path(src), Path(output), preset.get("tile_text"),
+                    preset.get("tile_angle"), preset.get("tile_size"),
+                    preset.get("tile_gap"), preset.get("tile_opacity"),
+                )
+            if target_ext == "pdf-annots-export":
+                return self._export_annotations(
+                    Path(src), Path(output), preset.get("annots_format")
+                )
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -3037,6 +3053,282 @@ class DocumentEngine:
             doc.save(str(output), garbage=3, deflate=True)
         finally:
             doc.close()
+        return Result.success(output)
+
+    def _generate_outline(self, job: Job, src: Path, output: Path,
+                          ratio, max_level, overwrite) -> Result:
+        """按字号识别标题并写入书签：正文最大字数对应的字号作为基准。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "自动生成书签需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            ratio_value = float(str(ratio if ratio not in (None, "") else "1.2"))
+        except ValueError:
+            return Result.failure(f"标题倍率必须是数字，当前：{ratio}")
+        if ratio_value < 1.05 or ratio_value > 3.0:
+            return Result.failure("标题倍率需在 1.05-3.0 之间（越大识别出的标题越少）。")
+
+        try:
+            level_value = int(str(max_level if max_level not in (None, "")
+                                  else "3"))
+        except ValueError:
+            return Result.failure(f"书签层级必须是整数，当前：{max_level}")
+        if level_value < 1 or level_value > 4:
+            return Result.failure("书签层级需在 1-4 之间。")
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再生成书签。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可分析的页面。")
+            if total > 3000:
+                return Result.failure("页数过多（上限 3000 页），请先拆分。")
+            if doc.get_toc() and overwrite not in (True, "1", "true", "on"):
+                return Result.failure(
+                    "这个 PDF 已有书签，自动生成会整体覆盖；"
+                    "确认覆盖请加 --outline-overwrite。"
+                )
+
+            lines: list[tuple[int, float, str]] = []
+            for page in doc:
+                data = page.get_text("dict")
+                for block in data.get("blocks", []):
+                    if block.get("type") != 0:
+                        continue
+                    for line in block.get("lines", []):
+                        spans = [span for span in line.get("spans", [])
+                                 if str(span.get("text", "")).strip()]
+                        if not spans:
+                            continue
+                        text = "".join(str(span.get("text", ""))
+                                       for span in spans).strip()
+                        if not text:
+                            continue
+                        size = max(float(span.get("size", 0) or 0)
+                                   for span in spans)
+                        lines.append((page.number + 1, size, text))
+                job.progress = (page.number + 1) / total * 0.6
+
+            if not lines:
+                return Result.failure("这个 PDF 没有文字层，无法识别标题。")
+
+            # 正文基准字号 = 覆盖字符数最多的字号
+            weights: dict[float, int] = {}
+            for _, size, text in lines:
+                key = round(size * 2) / 2
+                weights[key] = weights.get(key, 0) + len(text)
+            body = max(weights.items(), key=lambda item: item[1])[0]
+            threshold = body * ratio_value
+
+            candidates = [
+                (page_no, size, text) for page_no, size, text in lines
+                if size >= threshold and len(text) <= 120
+            ]
+            if not candidates:
+                return Result.failure(
+                    f"没有识别出标题：正文字号约 {body:g}pt，"
+                    f"阈值 {threshold:.1f}pt。可调低 --outline-ratio。"
+                )
+
+            # 页眉页脚会在多数页面重复出现，按出现次数剔除
+            counts: dict[str, int] = {}
+            for _, _, text in candidates:
+                key = " ".join(text.split())
+                counts[key] = counts.get(key, 0) + 1
+            repeated = {key for key, count in counts.items()
+                        if count >= 3 and count >= total * 0.5}
+            if repeated:
+                candidates = [item for item in candidates
+                              if " ".join(item[2].split()) not in repeated]
+            if not candidates:
+                return Result.failure("识别到的文字都是重复的页眉页脚，没有可用标题。")
+
+            sizes = sorted({round(size, 1) for _, size, _ in candidates},
+                           reverse=True)
+            rank = {size: index for index, size in enumerate(sizes)}
+            toc: list[list] = []
+            previous = 1
+            for page_no, size, text in candidates:
+                level = min(rank[round(size, 1)] + 1, level_value)
+                # 首条必须是 1 级，且层级只能逐级加一，否则 set_toc 会拒绝
+                level = min(level, previous + 1)
+                if not toc:
+                    level = 1
+                toc.append([level, " ".join(text.split()), page_no])
+                previous = level
+
+            if len(toc) > 2000:
+                return Result.failure("识别到的标题超过 2000 条，请调高 --outline-ratio。")
+            doc.set_toc(toc)
+            job.progress = 0.95
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _tile_watermark(self, job: Job, src: Path, output: Path, text,
+                        angle, size, gap, opacity) -> Result:
+        """斜向平铺文字水印：整页铺满，章节页/合同页更难被裁掉。"""
+        try:
+            import math
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "平铺水印需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        label = str(text or "").strip()
+        if not label:
+            return Result.failure("请填写平铺水印文字，例如「内部资料」。")
+        if len(label) > 100:
+            return Result.failure("平铺水印文字过长，请控制在 100 字以内。")
+
+        def number(raw, default, low, high, name):
+            try:
+                value = float(str(raw if raw not in (None, "") else default))
+            except ValueError:
+                return None, f"{name}必须是数字，当前：{raw}"
+            if value < low or value > high:
+                return None, f"{name}需在 {low:g}-{high:g} 之间。"
+            return value, None
+
+        angle_value, error = number(angle, "30", -90, 90, "倾斜角度")
+        if error:
+            return Result.failure(error)
+        size_value, error = number(size, "28", 8, 72, "字号")
+        if error:
+            return Result.failure(error)
+        gap_value, error = number(gap, "90", 20, 300, "间距")
+        if error:
+            return Result.failure(error)
+        opacity_value, error = number(opacity, "12", 1, 60, "不透明度")
+        if error:
+            return Result.failure(error)
+        fill_opacity = opacity_value / 100
+
+        radians = math.radians(angle_value)
+        cosine, sine = math.cos(radians), math.sin(radians)
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再加平铺水印。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可加水印的页面。")
+
+            for page_no in range(total):
+                page = doc.load_page(page_no)
+                rect = page.rect
+                width = fitz.get_text_length(
+                    label, fontname="china-s", fontsize=size_value)
+                step_x = width + gap_value
+                step_y = max(size_value * 1.6, gap_value * 0.9)
+                start_y = rect.y0 - rect.height * 0.5
+                end_y = rect.y1 + rect.height * 0.5
+                start_x = rect.x0 - rect.width * 0.5
+                end_x = rect.x1 + rect.width * 0.5
+                inserts = 0
+                row = 0
+                y = start_y
+                while y < end_y:
+                    # 隔行错位半格，避免出现整齐的竖列
+                    offset = step_x / 2 if row % 2 else 0.0
+                    x = start_x + offset
+                    while x < end_x:
+                        pivot = fitz.Point(x, y)
+                        page.insert_text(
+                            pivot, label, fontname="china-s",
+                            fontsize=size_value, color=(0.45, 0.45, 0.45),
+                            fill_opacity=fill_opacity,
+                            morph=(pivot, (cosine, sine, -sine, cosine, 0, 0)),
+                        )
+                        inserts += 1
+                        x += step_x
+                    y += step_y
+                    row += 1
+                    if inserts > 4000:
+                        break
+                job.progress = (page_no + 1) / total
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _export_annotations(self, src: Path, output: Path, fmt) -> Result:
+        """导出批注与评论：审校意见清单，CSV 给表格，JSON 给程序。"""
+        try:
+            import csv
+            import json
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "导出批注需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        style = str(fmt or "csv").strip().lower()
+        if style not in ("csv", "json"):
+            return Result.failure("导出格式只支持 csv / json。")
+
+        doc = fitz.open(str(src))
+        rows: list[dict] = []
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再导出批注。")
+            if doc.page_count == 0:
+                return Result.failure("PDF 没有可检查的页面。")
+            for page in doc:
+                for annot in page.annots() or []:
+                    info = annot.info or {}
+                    rect = annot.rect
+                    rows.append({
+                        "page": page.number + 1,
+                        "type": str(annot.type[1]) if annot.type else "",
+                        "author": str(info.get("title", "") or ""),
+                        "content": str(info.get("content", "") or ""),
+                        "modified": str(info.get("modDate", "")
+                                        or info.get("creationDate", "") or ""),
+                        "rect": [round(rect.x0, 1), round(rect.y0, 1),
+                                 round(rect.x1, 1), round(rect.y1, 1)],
+                    })
+            if not rows:
+                return Result.failure("这个 PDF 没有批注或评论。")
+        finally:
+            doc.close()
+
+        output.parent.mkdir(parents=True, exist_ok=True)
+        if style == "json":
+            payload = {"count": len(rows), "annotations": rows}
+            output.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        else:
+            with output.open("w", newline="", encoding="utf-8-sig") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["页", "类型", "作者", "内容", "修改时间",
+                                 "左", "上", "右", "下"])
+                for row in rows:
+                    writer.writerow([row["page"], row["type"], row["author"],
+                                     row["content"], row["modified"],
+                                     *row["rect"]])
         return Result.success(output)
 
     @staticmethod

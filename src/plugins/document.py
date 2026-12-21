@@ -64,6 +64,9 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-forms-export", DOCUMENT), # 表单值导出 CSV
                     Format("pdf-clean-blank", DOCUMENT), # 删除空白页
                     Format("pdf-metadata-strip", DOCUMENT), # 清除元数据
+                    Format("pdf-outline-generate", DOCUMENT), # 按字号自动生成书签
+                    Format("pdf-watermark-tile", DOCUMENT), # 斜向平铺水印
+                    Format("pdf-annots-export", DOCUMENT), # 批注清单导出
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -203,6 +206,18 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-metadata-strip":
             output = self.storage.plan_output(
                 job.primary_source, "pdf", name=name("strip_meta", "清元数据"))
+        elif target_ext == "pdf-outline-generate":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("outline_generate", "自动书签"))
+        elif target_ext == "pdf-watermark-tile":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("watermark_tile", "平铺水印"))
+        elif target_ext == "pdf-annots-export":
+            annots_style = str(
+                job.preset.get("annots_format") or "csv").strip().lower()
+            output = self.storage.plan_output(
+                job.primary_source, "json" if annots_style == "json" else "csv",
+                name=name("annots", "批注"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

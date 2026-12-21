@@ -153,6 +153,9 @@ class HeaderDetector:
         "pdf-forms-export": Format("pdf-forms-export", "document"), # 伪目标：表单值导出
         "pdf-clean-blank": Format("pdf-clean-blank", "document"), # 伪目标：删空白页
         "pdf-metadata-strip": Format("pdf-metadata-strip", "document"), # 伪目标：清元数据
+        "pdf-outline-generate": Format("pdf-outline-generate", "document"), # 伪目标：自动生成书签
+        "pdf-watermark-tile": Format("pdf-watermark-tile", "document"), # 伪目标：平铺水印
+        "pdf-annots-export": Format("pdf-annots-export", "document"), # 伪目标：批注导出
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),
         "slides-jpg": Format("slides-jpg", "document"),
