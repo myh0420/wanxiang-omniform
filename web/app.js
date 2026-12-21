@@ -359,6 +359,22 @@ function selectTarget(target) {
     $('findContext').value = '';
     $('findFormat').value = 'csv';
   }
+  const wantPair = target === 'pdf-compare' || target === 'pdf-forms-import';
+  $('pairRow').hidden = !wantPair;
+  $('compareRow').hidden = target !== 'pdf-compare';
+  if (wantPair) {
+    const isCompare = target === 'pdf-compare';
+    const pairLabel = $('pairLabel');
+    pairLabel.dataset.i18n = isCompare ? 'label.pairFile' : 'label.pairCsv';
+    pairLabel.textContent = t(pairLabel.dataset.i18n);
+    const pairHint = $('pairHint');
+    pairHint.dataset.i18n = isCompare ? 'hint.pairCompare' : 'hint.pairForms';
+    pairHint.textContent = t(pairHint.dataset.i18n);
+    $('pairFile').accept = isCompare ? '.pdf' : '.csv,.txt';
+  } else {
+    $('pairFile').value = '';
+    $('compareThreshold').value = '';
+  }
   $('pageLabelsRow').hidden = target !== 'pdf-page-labels';
   if (target !== 'pdf-page-labels') {
     $('labelStartsAt').value = '';
@@ -606,6 +622,8 @@ function capturePayload(entries, target) {
       findText: $('findText') && $('findText').value.trim(),
       findContext: $('findContext') && $('findContext').value.trim(),
       findFormat: $('findFormat') ? $('findFormat').value : '',
+      compareThreshold: $('compareThreshold')
+        && $('compareThreshold').value.trim(),
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
@@ -706,6 +724,7 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.findText) form.append('find_text', payload.fields.findText);
     if (payload.fields.findContext) form.append('find_context', payload.fields.findContext);
     if (payload.fields.findFormat) form.append('find_format', payload.fields.findFormat);
+    if (payload.fields.compareThreshold) form.append('compare_threshold', payload.fields.compareThreshold);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);
@@ -769,6 +788,17 @@ $('startBtn').addEventListener('click', async () => {
         : t('ui.merge.imagesToPdf', { count: state.entries.length }));
     addTaskCard(tid, title, target);
     tasks = [submitJob(tid, state.entries, target)];
+  } else if (target === 'pdf-compare' || target === 'pdf-forms-import') {
+    // 双文件目标：主文件 + 第二个文件（参考版 / 表单值 CSV）进同一个任务
+    const primary = state.entries[0];
+    const picked = $('pairFile') && $('pairFile').files
+      ? $('pairFile').files[0] : null;
+    const second = picked
+      ? { file: picked, rel: picked.name }
+      : (state.entries[1] || null);
+    const tid = `local-${Date.now()}-p-${suffix()}`;
+    addTaskCard(tid, primary.file.name, target);
+    tasks = [submitJob(tid, second ? [primary, second] : [primary], target)];
   } else {
     // 普通转换：全部文件同时入队（后端线程池并发执行），各自轮询进度
     tasks = state.entries.map((entry) => {

@@ -424,5 +424,14 @@
   "placeholder.outlineNumberSep": "默认 .",
   "placeholder.outlineNumberSuffix": "默认一个空格",
   "placeholder.findText": "多个关键词用逗号分隔",
-  "placeholder.findContext": "默认 30"
+  "placeholder.findContext": "默认 30",
+  "ui.target.pdf-compare": "两版对比",
+  "ui.target.pdf-forms-import": "表单回填",
+  "label.pairFile": "对比版 PDF",
+  "label.pairCsv": "表单值 CSV",
+  "hint.pairCompare": "先选原版，这里选新版",
+  "hint.pairForms": "选 pdf-forms-export 导出的 CSV",
+  "label.compareThreshold": "差异阈值",
+  "placeholder.compareThreshold": "默认 0.5（百分比）",
+  "hint.compareThreshold": "低于阈值的像素差异视为未改动"
 }

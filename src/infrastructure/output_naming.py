@@ -52,6 +52,8 @@ _FALLBACK = {
     "annots_summary": "批注统计",
     "outline_number": "书签编号",
     "find": "检索",
+    "compare": "对比报告",
+    "forms_import": "表单回填",
     "split": "split",
     "pages": "pages",
     "images": "图片",

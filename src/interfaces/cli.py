@@ -98,6 +98,8 @@ _PSEUDO_CATEGORY = {
     "pdf-annot-summary": "document",
     "pdf-outline-number": "document",
     "pdf-text-find": "document",
+    "pdf-compare": "document",
+    "pdf-forms-import": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -640,6 +642,8 @@ def cmd_convert(args) -> None:
         preset["find_context"] = args.find_context
     if getattr(args, "find_format", None):
         preset["find_format"] = args.find_format
+    if getattr(args, "compare_threshold", None) is not None:
+        preset["compare_threshold"] = args.compare_threshold
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -654,8 +658,8 @@ def cmd_convert(args) -> None:
             sources if ext != "unzip" else [sources[0]], target, preset=preset,
             language=language,
         )]
-    elif ext in ("pdf-merge", "pdf-insert"):
-        # PDF 合并 / 插入：全部源文件一次性交给同一个任务
+    elif ext in ("pdf-merge", "pdf-insert", "pdf-compare", "pdf-forms-import"):
+        # PDF 合并 / 插入 / 两版对比 / 表单回填：全部源文件一次性交给同一个任务
         job_ids = [svc.convert(sources, target, preset=preset,
                                 language=language)]
     elif ext == "pdf" and len(sources) > 1 and all(
@@ -1258,6 +1262,11 @@ def main() -> None:
     p_conv.add_argument(
         "--find-format", default=None,
         help="pdf-text-find 目标：导出格式 csv / json，默认 csv",
+    )
+    p_conv.add_argument(
+        "--compare-threshold", type=float, default=None,
+        help="pdf-compare 目标：判定页面有改动的像素差异阈值（百分比），"
+             "0.01-20，默认 0.5",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

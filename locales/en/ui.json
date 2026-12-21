@@ -424,5 +424,14 @@
   "placeholder.outlineNumberSep": "Default .",
   "placeholder.outlineNumberSuffix": "Default one space",
   "placeholder.findText": "Separate keywords with commas",
-  "placeholder.findContext": "Default 30"
+  "placeholder.findContext": "Default 30",
+  "ui.target.pdf-compare": "Compare two versions",
+  "ui.target.pdf-forms-import": "Fill form from CSV",
+  "label.pairFile": "New version PDF",
+  "label.pairCsv": "Form values CSV",
+  "hint.pairCompare": "Pick the original first, the new version here",
+  "hint.pairForms": "Use the CSV exported by pdf-forms-export",
+  "label.compareThreshold": "Diff threshold",
+  "placeholder.compareThreshold": "Default 0.5 (percent)",
+  "hint.compareThreshold": "Pixel differences below this count as unchanged"
 }

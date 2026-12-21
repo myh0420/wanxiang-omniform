@@ -2747,6 +2747,120 @@ if pdf_blobs:
         hit = (payload.get("hits") or [{}])[0]
         check("Web 命中页号为 2", hit.get("page") == 2, str(hit.get("page")))
 
+print("\n=== 36. Web 两版对比 / CSV 回填表单 ===")
+if pdf_blobs:
+    import pymupdf as _fitz9
+
+    code, tdata = get_json("/api/targets?ext=pdf&count=2")
+    names = list(tdata.get("targets") or [])
+    check("Web 源目标含两个双输入工具",
+          code == 200 and "pdf-compare" in names and "pdf-forms-import" in names,
+          str(names[-6:]))
+
+    def build_blob(pages):
+        doc = _fitz9.open()
+        for text, at, size in pages:
+            page = doc.new_page(width=500, height=700)
+            page.insert_text(at, text, fontsize=size, fontname="china-s")
+        blob = doc.tobytes()
+        doc.close()
+        return blob
+
+    old_blob = build_blob([("总则", (50, 80), 14),
+                           ("付款方式：电汇", (50, 80), 14),
+                           ("附件说明", (50, 80), 40)])
+    new_blob = build_blob([("总则", (50, 80), 14),
+                           ("付款方式：月结", (50, 80), 14),
+                           ("附件说明", (230, 210), 40),
+                           ("新增条款", (50, 80), 14)])
+
+    code, data = post_convert_files(
+        [(f"{PREFIX}_原版.pdf", old_blob), (f"{PREFIX}_新版.pdf", new_blob)],
+        "pdf-compare")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-compare 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    compare_name = (view or {}).get("output") or ""
+    check("Web 对比产物命名",
+          compare_name.endswith("-对比报告.json"), compare_name)
+    if compare_name:
+        compare_bytes = fetch_bytes5(compare_name)
+        import json as _json9
+        payload = _json9.loads((compare_bytes or b"{}").decode("utf-8"))
+        statuses = {item["page"]: item["status"]
+                    for item in payload.get("pages", [])}
+        check("Web 对比逐页状态", statuses.get(1) == "same"
+              and statuses.get(2) == "changed"
+              and statuses.get(4) == "added", str(statuses))
+        check("Web 对比页数记录", (payload.get("pages_old"),
+                                  payload.get("pages_new")) == (3, 4),
+              f"{payload.get('pages_old')}/{payload.get('pages_new')}")
+
+    code, data = post_convert_files(
+        [(f"{PREFIX}_单份.pdf", old_blob)], "pdf-compare")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 对比只给一份时报错",
+          bool(view) and view.get("status") == "failed"
+          and "正好 2 个" in (view.get("error") or ""),
+          str((view or {}).get("error")))
+
+    form_doc = _fitz9.open()
+    form_page = form_doc.new_page(width=500, height=700)
+    form_page.insert_text((50, 60), "报销单", fontsize=14, fontname="china-s")
+    for fname, rect in (("姓名", (50, 100, 250, 122)),
+                        ("部门", (50, 140, 250, 162))):
+        widget = _fitz9.Widget()
+        widget.field_name = fname
+        widget.field_type = _fitz9.PDF_WIDGET_TYPE_TEXT
+        widget.rect = _fitz9.Rect(*rect)
+        widget.field_value = ""
+        form_page.add_widget(widget)
+    form_blob = form_doc.tobytes()
+    form_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_报销单.pdf", form_blob, "pdf-forms-export")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 表单值导出完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    export_name = (view or {}).get("output") or ""
+    check("Web 表单值导出命名", export_name.endswith("-表单值.csv"), export_name)
+
+    values_csv = ("页码,字段名,类型,当前值,备选值,只读\n"
+                  "1,姓名,Text,张三,,否\n"
+                  "1,部门,Text,财务部,,否\n").encode("utf-8-sig")
+    code, data = post_convert_files(
+        [(f"{PREFIX}_报销单.pdf", form_blob),
+         (f"{PREFIX}_表单值.csv", values_csv)],
+        "pdf-forms-import")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-forms-import 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    filled_name = (view or {}).get("output") or ""
+    check("Web 表单回填产物命名",
+          filled_name.endswith("-表单回填.pdf"), filled_name)
+    if filled_name:
+        blob = fetch_bytes5(filled_name)
+        tmp = TMP / f"{PREFIX}_dl_filled.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz9.open(tmp) if tmp.is_file() else None
+        values = {w.field_name: w.field_value
+                  for page in doc for w in (page.widgets() or [])} if doc else {}
+        if doc:
+            doc.close()
+        check("Web 回填字段值正确",
+              values.get("姓名") == "张三" and values.get("部门") == "财务部",
+              str(values))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_报销单.pdf", form_blob, "pdf-forms-import")
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web 回填只给一份时报错",
+          bool(view) and view.get("status") == "failed"
+          and "2 个文件" in (view.get("error") or ""),
+          str((view or {}).get("error")))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

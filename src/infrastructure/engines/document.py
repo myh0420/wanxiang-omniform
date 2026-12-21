@@ -383,6 +383,12 @@ class DocumentEngine:
                     job, Path(src), Path(output), preset.get("find_text"),
                     preset.get("find_context"), preset.get("find_format"),
                 )
+            if target_ext == "pdf-compare":
+                return self._compare_pdfs(
+                    job, Path(output), preset.get("compare_threshold"))
+            if target_ext == "pdf-forms-import":
+                return self._import_form_values(
+                    job, Path(output), preset.get("flatten"))
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -3555,6 +3561,267 @@ class DocumentEngine:
                 for hit in hits:
                     writer.writerow([hit["page"], hit["keyword"],
                                      hit["context"]])
+        return Result.success(output)
+
+    @staticmethod
+    def _pair_sources(job: Job) -> list[Path]:
+        """取本次任务的全部输入；单源任务也能拿到一份。"""
+        raw = getattr(job, "sources", None) or [job.primary_source]
+        return [Path(item) for item in raw]
+
+    def _compare_pdfs(self, job: Job, output: Path, threshold) -> Result:
+        """逐页对比两版 PDF：文本是否变化 + 像素差异百分比，输出 JSON 报告。"""
+        try:
+            import json
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "版本对比需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            limit = float(str(threshold if threshold not in (None, "") else "0.5"))
+        except ValueError:
+            return Result.failure(f"差异阈值必须是数字，当前：{threshold}")
+        if limit < 0.01 or limit > 20:
+            return Result.failure("差异阈值需在 0.01-20（百分比）之间。")
+
+        sources = self._pair_sources(job)
+        if len(sources) != 2:
+            return Result.failure(
+                "版本对比需要正好 2 个 PDF：第一份是原版，第二份是新版。"
+            )
+        old_path, new_path = sources
+        for path in (old_path, new_path):
+            if path.suffix.lower() != ".pdf":
+                return Result.failure(f"{path.name} 不是 PDF，版本对比只接受两个 PDF。")
+
+        old_doc = fitz.open(str(old_path))
+        new_doc = fitz.open(str(new_path))
+        try:
+            for path, doc in ((old_path, old_doc), (new_path, new_doc)):
+                if doc.needs_pass:
+                    return Result.failure(f"{path.name} 已加密，请先解密后再对比。")
+            total_old, total_new = old_doc.page_count, new_doc.page_count
+            if total_old == 0 and total_new == 0:
+                return Result.failure("两个 PDF 都没有页面。")
+            if max(total_old, total_new) > 2000:
+                return Result.failure("页数过多（上限 2000 页），请先拆分再对比。")
+
+            pairs: list[dict] = []
+            changed: list[int] = []
+            same = added = removed = 0
+            for index in range(max(total_old, total_new)):
+                page_no = index + 1
+                has_old, has_new = index < total_old, index < total_new
+                if not has_old:
+                    added += 1
+                    pairs.append({"page": page_no, "status": "added",
+                                  "pixel_diff_percent": 100.0,
+                                  "text_changed": True, "chars_a": 0,
+                                  "chars_b": len(" ".join(
+                                      new_doc[index].get_text().split()))})
+                    changed.append(page_no)
+                    continue
+                if not has_new:
+                    removed += 1
+                    pairs.append({"page": page_no, "status": "removed",
+                                  "pixel_diff_percent": 100.0,
+                                  "text_changed": True,
+                                  "chars_a": len(" ".join(
+                                      old_doc[index].get_text().split())),
+                                  "chars_b": 0})
+                    changed.append(page_no)
+                    continue
+
+                text_a = " ".join(old_doc[index].get_text().split())
+                text_b = " ".join(new_doc[index].get_text().split())
+                pixel_diff, error = self._page_pixel_diff(
+                    old_doc[index], new_doc[index], fitz)
+                if error:
+                    return Result.failure(error)
+                text_changed = text_a != text_b
+                status = "same"
+                if text_changed or pixel_diff > limit:
+                    status = "changed"
+                    changed.append(page_no)
+                if status == "same":
+                    same += 1
+                pairs.append({
+                    "page": page_no,
+                    "status": status,
+                    "pixel_diff_percent": round(pixel_diff, 3),
+                    "text_changed": text_changed,
+                    "chars_a": len(text_a),
+                    "chars_b": len(text_b),
+                })
+                job.progress = page_no / max(total_old, total_new) * 0.9
+
+            payload = {
+                "old": old_path.name,
+                "new": new_path.name,
+                "pages_old": total_old,
+                "pages_new": total_new,
+                "threshold_percent": limit,
+                "summary": {
+                    "same": same,
+                    "changed": len(changed) - added - removed,
+                    "added": added,
+                    "removed": removed,
+                    "identical": not changed,
+                    "changed_pages": changed,
+                },
+                "pages": pairs,
+            }
+        finally:
+            old_doc.close()
+            new_doc.close()
+
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
+                          encoding="utf-8")
+        job.progress = 1.0
+        return Result.success(output)
+
+    @staticmethod
+    def _page_pixel_diff(page_a, page_b, fitz) -> tuple[float, str | None]:
+        """72 DPI 灰度渲染两页，返回不一致像素占比（百分比）。"""
+        try:
+            if abs(page_a.rect.width - page_b.rect.width) > 1 or \
+                    abs(page_a.rect.height - page_b.rect.height) > 1:
+                return 100.0, None
+            pix_a = page_a.get_pixmap(dpi=72, colorspace=fitz.csGRAY)
+            pix_b = page_b.get_pixmap(dpi=72, colorspace=fitz.csGRAY)
+        except Exception as exc:
+            return 0.0, f"渲染页面失败：{exc}"
+        if (pix_a.width, pix_a.height) != (pix_b.width, pix_b.height):
+            return 100.0, None
+        data_a, data_b = pix_a.samples, pix_b.samples
+        if not data_a or not data_b or len(data_a) != len(data_b):
+            return 100.0, None
+        # 8 级灰度容差：抗锯齿与压缩噪声不算改动
+        differing = sum(1 for left, right in zip(data_a, data_b, strict=False)
+                        if abs(left - right) > 8)
+        return differing * 100.0 / len(data_a), None
+
+    def _import_form_values(self, job: Job, output: Path,
+                            flatten) -> Result:
+        """把 pdf-forms-export 导出的 CSV 回填进同名表单字段。"""
+        try:
+            import csv
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "表单回填需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        sources = self._pair_sources(job)
+        pdf_path = next((p for p in sources if p.suffix.lower() == ".pdf"), None)
+        csv_path = next((p for p in sources
+                         if p.suffix.lower() in (".csv", ".txt")), None)
+        if pdf_path is None or csv_path is None:
+            return Result.failure(
+                "表单回填需要 2 个文件：一份 PDF 表单 + 一份导出的表单值 CSV。"
+            )
+
+        rows: list[tuple[str, str]] = []
+        try:
+            with csv_path.open(encoding="utf-8-sig", newline="") as handle:
+                reader = csv.reader(handle)
+                header = next(reader, None)
+                if not header:
+                    return Result.failure(f"{csv_path.name} 是空文件。")
+                names = [str(cell).strip() for cell in header]
+                if "字段名" not in names:
+                    return Result.failure(
+                        f"{csv_path.name} 缺少「字段名」列；请用 pdf-forms-export 导出的表格。"
+                    )
+                name_index = names.index("字段名")
+                value_index = names.index("当前值") if "当前值" in names else None
+                if value_index is None:
+                    return Result.failure(
+                        f"{csv_path.name} 缺少「当前值」列；请用 pdf-forms-export 导出的表格。"
+                    )
+                for row in reader:
+                    if len(row) <= max(name_index, value_index):
+                        continue
+                    field = str(row[name_index]).strip()
+                    if not field:
+                        continue
+                    rows.append((field, str(row[value_index])))
+        except UnicodeDecodeError:
+            try:
+                with csv_path.open(encoding="gbk", newline="") as handle:
+                    reader = csv.reader(handle)
+                    header = next(reader, None) or []
+                    names = [str(cell).strip() for cell in header]
+                    if "字段名" not in names or "当前值" not in names:
+                        return Result.failure(
+                            f"{csv_path.name} 需要「字段名」与「当前值」两列。"
+                        )
+                    name_index, value_index = names.index("字段名"), names.index("当前值")
+                    for row in reader:
+                        if len(row) <= max(name_index, value_index):
+                            continue
+                        field = str(row[name_index]).strip()
+                        if field:
+                            rows.append((field, str(row[value_index])))
+            except Exception as exc:
+                return Result.failure(f"读取 {csv_path.name} 失败：{exc}")
+
+        if not rows:
+            return Result.failure(f"{csv_path.name} 里没有可回填的字段行。")
+
+        doc = fitz.open(str(pdf_path))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再回填表单。")
+            if not doc.is_form_pdf:
+                return Result.failure(f"{pdf_path.name} 没有 AcroForm 表单字段。")
+
+            widgets: dict[str, list] = {}
+            for page in doc:
+                for widget in page.widgets() or []:
+                    name = str(widget.field_name or "").strip()
+                    if name:
+                        widgets.setdefault(name, []).append(widget)
+            if not widgets:
+                return Result.failure(f"{pdf_path.name} 没有可填写的表单字段。")
+
+            filled = 0
+            missing: list[str] = []
+            for field, value in rows:
+                targets = widgets.get(field)
+                if not targets:
+                    missing.append(field)
+                    continue
+                for widget in targets:
+                    try:
+                        widget.field_value = value
+                        widget.update()
+                        filled += 1
+                    except Exception:
+                        missing.append(field)
+            if filled == 0:
+                sample = "、".join(missing[:5])
+                return Result.failure(
+                    f"CSV 里的字段在 PDF 中都不存在（如 {sample}），未生成文件。"
+                )
+
+            if flatten in (True, "1", "true", "on"):
+                doc.bake()
+            job.progress = 0.9
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
         return Result.success(output)
 
     @staticmethod

@@ -70,6 +70,8 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-annot-summary", DOCUMENT), # 批注统计
                     Format("pdf-outline-number", DOCUMENT), # 书签自动编号
                     Format("pdf-text-find", DOCUMENT), # 关键词检索清单
+                    Format("pdf-compare", DOCUMENT), # 两版差异对比
+                    Format("pdf-forms-import", DOCUMENT), # CSV 回填表单
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -233,6 +235,12 @@ class DocumentConverter(BaseConverter):
             output = self.storage.plan_output(
                 job.primary_source, "json" if find_style == "json" else "csv",
                 name=name("find", "检索"))
+        elif target_ext == "pdf-compare":
+            output = self.storage.plan_output(
+                job.primary_source, "json", name=name("compare", "对比报告"))
+        elif target_ext == "pdf-forms-import":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("forms_import", "表单回填"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

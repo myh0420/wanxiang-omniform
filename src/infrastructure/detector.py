@@ -159,6 +159,8 @@ class HeaderDetector:
         "pdf-annot-summary": Format("pdf-annot-summary", "document"), # 伪目标：批注统计
         "pdf-outline-number": Format("pdf-outline-number", "document"), # 伪目标：书签编号
         "pdf-text-find": Format("pdf-text-find", "document"), # 伪目标：关键词检索
+        "pdf-compare": Format("pdf-compare", "document"), # 伪目标：两版对比
+        "pdf-forms-import": Format("pdf-forms-import", "document"), # 伪目标：CSV 回填
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),
         "slides-jpg": Format("slides-jpg", "document"),

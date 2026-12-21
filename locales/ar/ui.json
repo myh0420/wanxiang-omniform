@@ -424,5 +424,14 @@
   "placeholder.outlineNumberSep": "الافتراضي .",
   "placeholder.outlineNumberSuffix": "الافتراضي مسافة واحدة",
   "placeholder.findText": "افصل الكلمات بفواصل",
-  "placeholder.findContext": "الافتراضي 30"
+  "placeholder.findContext": "الافتراضي 30",
+  "ui.target.pdf-compare": "مقارنة نسختين",
+  "ui.target.pdf-forms-import": "تعبئة نموذج من CSV",
+  "label.pairFile": "ملف PDF للنسخة الجديدة",
+  "label.pairCsv": "ملف CSV لقيم النموذج",
+  "hint.pairCompare": "اختر النسخة الأصلية أولاً ثم النسخة الجديدة هنا",
+  "hint.pairForms": "استخدم ملف CSV الذي صدّره pdf-forms-export",
+  "label.compareThreshold": "حد الاختلاف",
+  "placeholder.compareThreshold": "الافتراضي 0.5 (بالمئة)",
+  "hint.compareThreshold": "فروق البكسل الأقل من الحد تُعد بلا تغيير"
 }
