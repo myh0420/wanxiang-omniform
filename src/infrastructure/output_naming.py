@@ -40,6 +40,8 @@ _FALLBACK = {
     "cropbox_reset": "还原裁边",
     "page_labels": "页码标签",
     "link_report": "链接清单",
+    "outline_shift": "书签校准",
+    "check_report": "体检报告",
     "split": "split",
     "pages": "pages",
     "images": "图片",

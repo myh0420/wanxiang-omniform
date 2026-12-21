@@ -86,6 +86,8 @@ _PSEUDO_CATEGORY = {
     "pdf-cropbox-reset": "document",
     "pdf-page-labels": "document",
     "pdf-link-report": "document",
+    "pdf-outline-shift": "document",
+    "pdf-check": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",
@@ -580,6 +582,16 @@ def cmd_convert(args) -> None:
         preset["label_prefix"] = args.label_prefix
     if getattr(args, "label_front", None):
         preset["label_front"] = args.label_front
+    if getattr(args, "image_per_page", False):
+        preset["image_per_page"] = True
+    if getattr(args, "image_min_size", None) is not None:
+        preset["image_min_size"] = args.image_min_size
+    if getattr(args, "toc_shift", None) is not None:
+        preset["toc_shift"] = args.toc_shift
+    if getattr(args, "toc_shift_drop", False):
+        preset["toc_shift_drop"] = True
+    if getattr(args, "check_dpi", None) is not None:
+        preset["check_dpi"] = args.check_dpi
     if getattr(args, "flatten", False):
         preset["flatten"] = True
     if getattr(args, "sheet", None):
@@ -1101,6 +1113,26 @@ def main() -> None:
         "--label-front", default=None,
         help="pdf-page-labels 目标：起始页之前的页面编号 roman（小写罗马）"
              "或 none，默认 roman",
+    )
+    p_conv.add_argument(
+        "--image-per-page", action="store_true",
+        help="pdf-images 目标：按页建子目录 p01/ p02/ 存放图片",
+    )
+    p_conv.add_argument(
+        "--image-min-size", type=int, default=None,
+        help="pdf-images 目标：最小边长像素 1-2000，默认 16",
+    )
+    p_conv.add_argument(
+        "--toc-shift", type=int, default=None,
+        help="pdf-outline-shift 目标：书签页码整体平移量，如 -2 或 3",
+    )
+    p_conv.add_argument(
+        "--toc-shift-drop", action="store_true",
+        help="pdf-outline-shift 目标：平移后越界的书签直接丢弃（默认钳到首末页）",
+    )
+    p_conv.add_argument(
+        "--check-dpi", type=int, default=None,
+        help="pdf-check 目标：图片有效 DPI 告警阈值 30-600，默认 96",
     )
     p_conv.add_argument(
         "--normalize", action="store_true",

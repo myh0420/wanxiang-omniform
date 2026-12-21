@@ -310,6 +310,18 @@ function selectTarget(target) {
     $('autocropMargin').value = '';
     $('autocropThreshold').value = '';
   }
+  $('imagesRow').hidden = target !== 'pdf-images';
+  if (target !== 'pdf-images') {
+    $('imagePerPage').checked = false;
+    $('imageMinSize').value = '';
+  }
+  $('outlineShiftRow').hidden = target !== 'pdf-outline-shift';
+  if (target !== 'pdf-outline-shift') {
+    $('tocShift').value = '';
+    $('tocShiftDrop').checked = false;
+  }
+  $('checkDpiRow').hidden = target !== 'pdf-check';
+  if (target !== 'pdf-check') $('checkDpi').value = '';
   $('pageLabelsRow').hidden = target !== 'pdf-page-labels';
   if (target !== 'pdf-page-labels') {
     $('labelStartsAt').value = '';
@@ -373,6 +385,9 @@ function renderTargets() {
   $('resizeRow').hidden = true;
   $('autocropRow').hidden = true;
   $('pageLabelsRow').hidden = true;
+  $('imagesRow').hidden = true;
+  $('outlineShiftRow').hidden = true;
+  $('checkDpiRow').hidden = true;
   $('volumeRow').hidden = true;
   const sqliteSource = ['sqlite', 'sqlite3', 'db'].includes(state.sourceExt);
   $('dbTableRow').hidden = !sqliteSource;
@@ -516,6 +531,11 @@ function capturePayload(entries, target) {
       labelStyle: $('labelStyle') ? $('labelStyle').value : '',
       labelPrefix: $('labelPrefix') ? $('labelPrefix').value : '',
       labelFront: $('labelFront') ? $('labelFront').value : '',
+      imagePerPage: $('imagePerPage') && $('imagePerPage').checked ? '1' : '0',
+      imageMinSize: $('imageMinSize') && $('imageMinSize').value.trim(),
+      tocShift: $('tocShift') && $('tocShift').value.trim(),
+      tocShiftDrop: $('tocShiftDrop') && $('tocShiftDrop').checked ? '1' : '0',
+      checkDpi: $('checkDpi') && $('checkDpi').value.trim(),
       at: $('insertAt') && $('insertAt').value.trim(),
       rotate: target === 'pdf-rotate'
         ? ($('rotateAngle').value || '90') : '',
@@ -592,6 +612,11 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.labelStyle) form.append('label_style', payload.fields.labelStyle);
     if (payload.fields.labelPrefix) form.append('label_prefix', payload.fields.labelPrefix);
     if (payload.fields.labelFront) form.append('label_front', payload.fields.labelFront);
+    form.append('image_per_page', payload.fields.imagePerPage);
+    if (payload.fields.imageMinSize) form.append('image_min_size', payload.fields.imageMinSize);
+    if (payload.fields.tocShift) form.append('toc_shift', payload.fields.tocShift);
+    form.append('toc_shift_drop', payload.fields.tocShiftDrop);
+    if (payload.fields.checkDpi) form.append('check_dpi', payload.fields.checkDpi);
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);

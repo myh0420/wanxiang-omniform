@@ -2354,6 +2354,89 @@ if pdf_blobs:
               "书签" in text and "Web 第一章" in text
               and "https://example.com/web" in text, text[:120])
 
+print("\n=== 32. Web 图片分页 / 书签校准 / 交付体检 ===")
+if pdf_blobs:
+    import json as _json2
+    from urllib.parse import quote as _quote5
+
+    import pymupdf as _fitz5
+
+    def fetch_bytes2(name: str):
+        code, body = get_raw(f"/api/download?name={_quote5(name)}")
+        return body if code == 200 else None
+
+    img_doc = _fitz5.open()
+    ip = img_doc.new_page(width=400, height=560)
+    ip.insert_text((30, 50), "WEB-IMG", fontsize=12)
+    color = _fitz5.Pixmap(_fitz5.csRGB, _fitz5.IRect(0, 0, 40, 40), 0)
+    for y in range(40):
+        for x in range(40):
+            color.set_pixel(x, y, (200, 40, 40))
+    ip.insert_image(_fitz5.Rect(30, 70, 170, 210), pixmap=color)
+    img_blob = img_doc.tobytes()
+    img_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_取图.pdf", img_blob, "pdf-images",
+        extra_fields={"image_per_page": "1", "image_min_size": "8"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-images 按页目录完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    images_dir = OUT / ((view or {}).get("output") or "")
+    sub = sorted(p.name for p in images_dir.iterdir()) if images_dir.is_dir() else []
+    check("Web 产物按页建子目录", sub == ["p01"], str(sub))
+
+    toc_doc = _fitz5.open()
+    for i in range(4):
+        tp = toc_doc.new_page(width=400, height=560)
+        tp.insert_text((40, 70), f"WEB-TOC-{i + 1}", fontsize=12)
+    toc_doc.set_toc([[1, "Web 章一", 1], [2, "Web 节", 2]])
+    toc_blob = toc_doc.tobytes()
+    toc_doc.close()
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_书签校准.pdf", toc_blob, "pdf-outline-shift",
+        extra_fields={"toc_shift": "1"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-outline-shift 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    shift_name = (view or {}).get("output") or ""
+    check("Web 书签校准产物命名",
+          shift_name.endswith("-书签校准.pdf"), shift_name)
+    if shift_name:
+        blob = fetch_bytes2(shift_name)
+        tmp = TMP / f"{PREFIX}_dl_shift.pdf"
+        if blob:
+            tmp.write_bytes(blob)
+        doc = _fitz5.open(tmp) if tmp.is_file() else None
+        toc = doc.get_toc(simple=True) if doc else []
+        if doc:
+            doc.close()
+        check("Web 书签页码整体后移 1 页",
+              [row[2] for row in toc] == [2, 3], str(toc))
+
+    code, data, _ = post_convert(
+        f"{PREFIX}_体检.pdf", img_blob, "pdf-check",
+        extra_fields={"check_dpi": "300"},
+    )
+    view = wait_job(data.get("job_id")) if data.get("job_id") else None
+    check("Web pdf-check 完成",
+          bool(view) and view.get("status") == "done", str(view or data)[:200])
+    report_name = (view or {}).get("output") or ""
+    check("Web 体检报告为 JSON",
+          report_name.endswith("-体检报告.json"), report_name)
+    if report_name:
+        blob = fetch_bytes2(report_name) or b"{}"
+        report = _json2.loads(blob.decode("utf-8"))
+        codes = [item["code"] for item in report.get("issues", [])]
+        check("Web 报告页数正确", report.get("pages") == 1, str(report)[:120])
+        check("Web 高 DPI 阈值下报出低清图片",
+              "image_low_dpi" in codes, str(codes))
+        check("Web 报告结论为不通过", report.get("ok") is False,
+              str(report.get("ok")))
+
 print(f"\n结果：{passed} 通过，{failed} 失败")
 
 # ---------------------------------------------------------------- 收尾清理

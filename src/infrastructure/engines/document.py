@@ -228,7 +228,11 @@ class DocumentEngine:
                     job, Path(src), Path(output), preset.get("watermark")
                 )
             if target_ext == "pdf-images":
-                return self._extract_pdf_images(job, Path(src), Path(output))
+                return self._extract_pdf_images(
+                    job, Path(src), Path(output),
+                    preset.get("image_per_page"),
+                    preset.get("image_min_size"),
+                )
             if target_ext == "pdf-rotate":
                 return self._rotate_pdf(
                     job, Path(src), Path(output), preset.get("rotate")
@@ -327,6 +331,15 @@ class DocumentEngine:
                 )
             if target_ext == "pdf-link-report":
                 return self._link_report(Path(src), Path(output))
+            if target_ext == "pdf-outline-shift":
+                return self._shift_outline(
+                    job, Path(src), Path(output), preset.get("toc_shift"),
+                    preset.get("toc_shift_drop"),
+                )
+            if target_ext == "pdf-check":
+                return self._pdf_check(
+                    Path(src), Path(output), preset.get("check_dpi")
+                )
             if target_ext == "txt":
                 return self._extract_text(job, Path(src), Path(output))
             if target_ext == "md":
@@ -2565,6 +2578,232 @@ class DocumentEngine:
             writer.writerows(rows)
         return Result.success(output)
 
+    def _shift_outline(self, job: Job, src: Path, output: Path,
+                       shift, drop) -> Result:
+        """整体平移书签字标页码：重排/删页后书签还能对得上。"""
+        try:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 书签校准需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            offset = int(str(shift if shift not in (None, "") else "0"))
+        except ValueError:
+            return Result.failure(f"书签页码偏移量必须是整数，当前：{shift}")
+        if offset == 0:
+            return Result.failure("书签页码偏移量为 0，无需校准。")
+        if offset < -9999 or offset > 9999:
+            return Result.failure("书签页码偏移量需在 -9999 到 9999 之间。")
+        drop_outside = bool(drop) and str(drop).strip().lower() not in (
+            "", "0", "false", "none")
+
+        doc = fitz.open(str(src))
+        dropped = 0
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再校准书签。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+            toc = doc.get_toc(simple=True) or []
+            if not toc:
+                return Result.failure("这个 PDF 没有书签，无法校准。")
+
+            rebuilt: list[list] = []
+            skip_level = 0                 # 父书签被丢弃时，子书签一起丢
+            for level, title, page in toc:
+                level = int(level)
+                if skip_level and level > skip_level:
+                    dropped += 1
+                    continue
+                skip_level = 0
+                target = int(page) + offset
+                if target < 1 or target > total:
+                    if drop_outside:
+                        dropped += 1
+                        skip_level = level
+                        continue
+                    target = min(max(target, 1), total)
+                rebuilt.append([level, str(title), target])
+            if not rebuilt:
+                return Result.failure("所有书签平移后都超出页面范围，已放弃。")
+            doc.set_toc(rebuilt)
+            doc.save(str(output), garbage=3, deflate=True)
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _pdf_check(self, src: Path, output: Path, dpi) -> Result:
+        """交付前体检：混排纸张、未嵌入字体、低清图片、无文字层与空白页。"""
+        try:
+            import json
+
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "PDF 体检需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
+            )
+
+        try:
+            min_dpi = int(str(dpi if dpi not in (None, "") else "96"))
+        except ValueError:
+            return Result.failure(f"图片 DPI 阈值必须是整数，当前：{dpi}")
+        if min_dpi < 30 or min_dpi > 600:
+            return Result.failure("图片 DPI 阈值需在 30-600 之间。")
+
+        doc = fitz.open(str(src))
+        issues: list[dict] = []
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解密后再体检。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可处理的页面。")
+
+            sizes: dict[str, int] = {}
+            rotations = 0
+            fonts: dict[str, int] = {}
+            not_embedded: dict[str, list[int]] = {}
+            image_xrefs: set[int] = set()
+            low_dpi: list[str] = []
+            low_dpi_count = 0
+            no_text_pages: list[int] = []
+            blank_pages: list[int] = []
+            image_pages: dict[int, int] = {}
+
+            for index in range(total):
+                page = doc.load_page(index)
+                key = f"{round(page.rect.width)}×{round(page.rect.height)} pt"
+                sizes[key] = sizes.get(key, 0) + 1
+                if page.rotation:
+                    rotations += 1
+
+                page_fonts = page.get_fonts(full=True) or []
+                for font in page_fonts:
+                    basefont = str(font[3])
+                    fonts[basefont] = fonts.get(basefont, 0) + 1
+                    ext = str(font[1]).lower()
+                    # PDF 标准 14 字体不嵌入也能正确显示，不算问题
+                    if ext in ("n/a", "") and not basefont.lower().startswith(
+                            ("helvetica", "helv", "times", "tiro", "courier",
+                             "cour", "symbol", "syma", "zapfdingbats", "zadb")):
+                        if basefont not in not_embedded:
+                            not_embedded[basefont] = []
+                        if len(not_embedded[basefont]) < 5:
+                            not_embedded[basefont].append(index + 1)
+
+                infos = page.get_image_info(xrefs=True) or []
+                for info in infos:
+                    xref = info.get("xref")
+                    if xref is not None:
+                        image_xrefs.add(int(xref))
+                    box = info.get("bbox") or ()
+                    if len(box) != 4:
+                        continue
+                    display_w = float(box[2]) - float(box[0])
+                    if display_w <= 1:
+                        continue
+                    effective = float(info.get("width") or 0) / (display_w / 72)
+                    if effective < min_dpi:
+                        low_dpi_count += 1
+                        if len(low_dpi) < 5:
+                            low_dpi.append(
+                                f"第 {index + 1} 页 {int(effective)} DPI"
+                            )
+                if infos:
+                    image_pages[index + 1] = len(infos)
+
+                text = page.get_text("text").strip()
+                if not text:
+                    no_text_pages.append(index + 1)
+                    if not infos:
+                        blank_pages.append(index + 1)
+
+            if len(sizes) > 1:
+                issues.append({
+                    "code": "page_size_mixed",
+                    "level": "warn",
+                    "message": "页面尺寸不一致，打印或拼版前需统一",
+                    "count": len(sizes),
+                    "samples": [f"{name}：{count} 页"
+                                for name, count in sorted(
+                                    sizes.items(), key=lambda kv: -kv[1])][:5],
+                })
+            if not_embedded:
+                issues.append({
+                    "code": "font_not_embedded",
+                    "level": "warn",
+                    "message": "有字体没有嵌入，换设备打开可能变形",
+                    "count": len(not_embedded),
+                    "samples": [f"{name}（首次见于第 "
+                                f"{min(pages)} 页）" if pages else name
+                                for name, pages in list(not_embedded.items())[:5]],
+                })
+            if low_dpi_count:
+                issues.append({
+                    "code": "image_low_dpi",
+                    "level": "warn",
+                    "message": f"图片有效分辨率低于 {min_dpi} DPI，印刷会发虚",
+                    "count": low_dpi_count,
+                    "samples": low_dpi,
+                })
+            if no_text_pages and not blank_pages:
+                issues.append({
+                    "code": "no_text_layer",
+                    "level": "info",
+                    "message": "有页面没有文字层（可能是扫描页），需要 OCR 才能检索",
+                    "count": len(no_text_pages),
+                    "samples": [f"第 {page} 页" for page in no_text_pages[:5]],
+                })
+            if blank_pages:
+                issues.append({
+                    "code": "blank_page",
+                    "level": "warn",
+                    "message": "疑似空白页，打印前建议删除",
+                    "count": len(blank_pages),
+                    "samples": [f"第 {page} 页" for page in blank_pages[:5]],
+                })
+            if rotations:
+                issues.append({
+                    "code": "rotated_pages",
+                    "level": "info",
+                    "message": "有页面带旋转角，下游工具需按显示方向处理",
+                    "count": rotations,
+                    "samples": [],
+                })
+
+            report = {
+                "file": src.name,
+                "pages": total,
+                "summary": {
+                    "page_sizes": sizes,
+                    "rotated_pages": rotations,
+                    "fonts": len(fonts),
+                    "images": len(image_xrefs),
+                    "pages_with_images": len(image_pages),
+                    "bookmarks": len(doc.get_toc(simple=True) or []),
+                    "attachments": len(doc.embfile_names() or []),
+                    "has_form": bool(doc.is_form_pdf),
+                },
+                "issues": issues,
+                "ok": not any(item["level"] == "warn" for item in issues),
+            }
+        finally:
+            doc.close()
+
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+                          encoding="utf-8")
+        return Result.success(output)
+
     @staticmethod
     def _form_font(text: str) -> tuple[str, str | None]:
         """给表单外观选字体：CJK 用 MuPDF 内置，其他非 ASCII 找系统字体。"""
@@ -3366,8 +3605,8 @@ class DocumentEngine:
             if tmp is not None:
                 tmp.unlink(missing_ok=True)
 
-    def _extract_pdf_images(self, job: Job, src: Path,
-                            output: Path) -> Result:
+    def _extract_pdf_images(self, job: Job, src: Path, output: Path,
+                            per_page=None, min_size=None) -> Result:
         """提取页面内嵌图片：同一 xref 只导出一次，文件名带首次出现页号。"""
         try:
             try:
@@ -3378,6 +3617,15 @@ class DocumentEngine:
             return Result.failure(
                 "提取 PDF 图片需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。"
             )
+
+        use_page_dir = bool(per_page) and str(per_page).strip().lower() not in (
+            "", "0", "false", "none")
+        try:
+            min_side = int(str(min_size if min_size not in (None, "") else "16"))
+        except ValueError:
+            return Result.failure(f"最小边长必须是整数，当前：{min_size}")
+        if min_side < 1 or min_side > 2000:
+            return Result.failure("最小边长需在 1-2000 像素之间。")
 
         doc = fitz.open(str(src))
         try:
@@ -3396,6 +3644,9 @@ class DocumentEngine:
                     xref = info[0]
                     if xref in seen:
                         continue
+                    # 纯遮罩 XObject 没有颜色空间，导出来只是黑白蒙版
+                    if info[5] in (None, "None"):
+                        continue
                     seen.add(xref)
                     try:
                         data = doc.extract_image(xref)
@@ -3403,12 +3654,17 @@ class DocumentEngine:
                         continue
                     if not data or not data.get("image"):
                         continue
-                    # 略过 1×1 / 极小遮罩，避免导出一堆无意义碎片
-                    if data.get("width", 0) < 16 or data.get("height", 0) < 16:
+                    # 略过极小图标/装饰碎片，阈值可调
+                    if (data.get("width", 0) < min_side
+                            or data.get("height", 0) < min_side):
                         continue
                     ext = (data.get("ext") or "bin").lower()
                     name = f"p{page_no + 1:02d}-img{index:02d}.{ext}"
-                    (output / name).write_bytes(data["image"])
+                    target_dir = output
+                    if use_page_dir:
+                        target_dir = output / f"p{page_no + 1:02d}"
+                        target_dir.mkdir(parents=True, exist_ok=True)
+                    (target_dir / name).write_bytes(data["image"])
                     count += 1
                 job.progress = (page_no + 1) / total
 

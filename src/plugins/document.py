@@ -58,6 +58,8 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-cropbox-reset", DOCUMENT), # 还原 CropBox
                     Format("pdf-page-labels", DOCUMENT), # 写页码标签
                     Format("pdf-link-report", DOCUMENT), # 链接与书签清单
+                    Format("pdf-outline-shift", DOCUMENT), # 平移书签页码
+                    Format("pdf-check", DOCUMENT), # 交付前体检报告
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
@@ -179,6 +181,12 @@ class DocumentConverter(BaseConverter):
         elif target_ext == "pdf-link-report":
             output = self.storage.plan_output(
                 job.primary_source, "csv", name=name("link_report", "链接清单"))
+        elif target_ext == "pdf-outline-shift":
+            output = self.storage.plan_output(
+                job.primary_source, "pdf", name=name("outline_shift", "书签校准"))
+        elif target_ext == "pdf-check":
+            output = self.storage.plan_output(
+                job.primary_source, "json", name=name("check_report", "体检报告"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext

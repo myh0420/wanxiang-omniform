@@ -137,5 +137,7 @@
   "name.attachments": "附件",
   "name.cropbox_reset": "还原裁边",
   "name.page_labels": "页码标签",
-  "name.link_report": "链接清单"
+  "name.link_report": "链接清单",
+  "name.outline_shift": "书签校准",
+  "name.check_report": "体检报告"
 }

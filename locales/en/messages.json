@@ -137,5 +137,7 @@
   "name.attachments": "attachments",
   "name.cropbox_reset": "uncropped",
   "name.page_labels": "labelled",
-  "name.link_report": "links"
+  "name.link_report": "links",
+  "name.outline_shift": "outline-shifted",
+  "name.check_report": "check"
 }

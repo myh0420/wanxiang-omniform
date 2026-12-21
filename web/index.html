@@ -315,6 +315,29 @@
               </select>
             </div>
 
+            <div class="quality-row" id="imagesRow" hidden>
+              <label class="check-label">
+                <input type="checkbox" id="imagePerPage">
+                <span data-i18n="label.imagePerPage">按页建子目录</span>
+              </label>
+              <label data-i18n="label.imageMinSize">最小边长(px)</label>
+              <input type="number" id="imageMinSize" class="text-input" min="1" max="2000" step="1" data-i18n-placeholder="placeholder.imageMinSize" placeholder="默认 16" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="outlineShiftRow" hidden>
+              <label data-i18n="label.tocShift">书签偏移(页)</label>
+              <input type="number" id="tocShift" class="text-input" min="-9999" max="9999" step="1" data-i18n-placeholder="placeholder.tocShift" placeholder="如 -2 或 3" autocomplete="off">
+              <label class="check-label">
+                <input type="checkbox" id="tocShiftDrop">
+                <span data-i18n="label.tocShiftDrop">越界书签直接丢弃</span>
+              </label>
+            </div>
+
+            <div class="quality-row" id="checkDpiRow" hidden>
+              <label data-i18n="label.checkDpi">图片 DPI 阈值</label>
+              <input type="number" id="checkDpi" class="text-input" min="30" max="600" step="1" data-i18n-placeholder="placeholder.checkDpi" placeholder="默认 96" autocomplete="off">
+            </div>
+
             <div class="quality-row" id="dbTableRow" hidden>
               <label data-i18n="label.dbTable">数据表</label>
               <input type="text" id="dbTable" class="text-input" data-i18n-placeholder="placeholder.dbTable" placeholder="留空使用第一张表，可填表名" autocomplete="off">

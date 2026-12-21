@@ -364,5 +364,15 @@
   "option.labelFront.none": "بدون ترقيم",
   "placeholder.labelStartsAt": "الافتراضي 1",
   "placeholder.labelStart": "الافتراضي 1",
-  "placeholder.labelPrefix": "مثل A-، اختياري"
+  "placeholder.labelPrefix": "مثل A-، اختياري",
+  "ui.target.pdf-outline-shift": "إزاحة صفحات العلامات",
+  "ui.target.pdf-check": "فحص قبل التسليم",
+  "label.imagePerPage": "مجلد لكل صفحة",
+  "label.imageMinSize": "أصغر ضلع (بكسل)",
+  "label.tocShift": "إزاحة العلامات (صفحات)",
+  "label.tocShiftDrop": "حذف العلامات الخارجة عن النطاق",
+  "label.checkDpi": "عتبة دقة الصور",
+  "placeholder.imageMinSize": "الافتراضي 16",
+  "placeholder.tocShift": "مثل -2 أو 3",
+  "placeholder.checkDpi": "الافتراضي 96"
 }

@@ -137,5 +137,7 @@
   "name.attachments": "مرفقات",
   "name.cropbox_reset": "هوامش مستعادة",
   "name.page_labels": "بتسميات صفحات",
-  "name.link_report": "روابط"
+  "name.link_report": "روابط",
+  "name.outline_shift": "علامات معادة",
+  "name.check_report": "فحص"
 }

@@ -1604,6 +1604,9 @@ class APIHandler(BaseHTTPRequestHandler):
             preset["form_spec"] = form_spec          # PDF 新建表单规格（JSON）
         if fields.get("flatten") in ("1", "true", "on"):
             preset["flatten"] = True                 # PDF 表单填写后压平
+        for flag in ("image_per_page", "toc_shift_drop"):
+            if fields.get(flag) in ("1", "true", "on"):
+                preset[flag] = True                  # PDF 图片分页目录 / 书签丢弃
         meta = (fields.get("meta") or "").strip()
         if meta:
             preset["meta"] = meta                    # PDF 元数据，每行 键=值
@@ -1623,7 +1626,8 @@ class APIHandler(BaseHTTPRequestHandler):
                     "split_every", "resize_paper", "resize_mode",
                     "autocrop_margin", "autocrop_threshold",
                     "label_starts_at", "label_start", "label_style",
-                    "label_prefix", "label_front"):
+                    "label_prefix", "label_front", "image_min_size",
+                    "toc_shift", "check_dpi"):
             raw = (fields.get(key) or "").strip()
             if raw:
                 preset[key] = raw                    # 页码/书签/加密/拼版/小册子参数

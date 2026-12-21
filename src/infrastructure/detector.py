@@ -147,6 +147,8 @@ class HeaderDetector:
         "pdf-cropbox-reset": Format("pdf-cropbox-reset", "document"), # 伪目标：还原裁边
         "pdf-page-labels": Format("pdf-page-labels", "document"), # 伪目标：页码标签
         "pdf-link-report": Format("pdf-link-report", "document"), # 伪目标：链接清单
+        "pdf-outline-shift": Format("pdf-outline-shift", "document"), # 伪目标：书签校准
+        "pdf-check": Format("pdf-check", "document"), # 伪目标：交付前体检
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),
         "slides-jpg": Format("slides-jpg", "document"),

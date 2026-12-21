@@ -364,5 +364,15 @@
   "option.labelFront.none": "Unnumbered",
   "placeholder.labelStartsAt": "default 1",
   "placeholder.labelStart": "default 1",
-  "placeholder.labelPrefix": "e.g. A-, optional"
+  "placeholder.labelPrefix": "e.g. A-, optional",
+  "ui.target.pdf-outline-shift": "Shift bookmark pages",
+  "ui.target.pdf-check": "Pre-delivery check",
+  "label.imagePerPage": "One folder per page",
+  "label.imageMinSize": "Min side (px)",
+  "label.tocShift": "Bookmark offset (pages)",
+  "label.tocShiftDrop": "Drop out-of-range bookmarks",
+  "label.checkDpi": "Image DPI threshold",
+  "placeholder.imageMinSize": "default 16",
+  "placeholder.tocShift": "e.g. -2 or 3",
+  "placeholder.checkDpi": "default 96"
 }

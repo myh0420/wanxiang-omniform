@@ -364,5 +364,15 @@
   "option.labelFront.none": "不编号",
   "placeholder.labelStartsAt": "默认 1",
   "placeholder.labelStart": "默认 1",
-  "placeholder.labelPrefix": "如 A-，可留空"
+  "placeholder.labelPrefix": "如 A-，可留空",
+  "ui.target.pdf-outline-shift": "平移书签页码",
+  "ui.target.pdf-check": "交付前体检",
+  "label.imagePerPage": "按页建子目录",
+  "label.imageMinSize": "最小边长(px)",
+  "label.tocShift": "书签偏移(页)",
+  "label.tocShiftDrop": "越界书签直接丢弃",
+  "label.checkDpi": "图片 DPI 阈值",
+  "placeholder.imageMinSize": "默认 16",
+  "placeholder.tocShift": "如 -2 或 3",
+  "placeholder.checkDpi": "默认 96"
 }
