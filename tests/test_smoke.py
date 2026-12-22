@@ -683,7 +683,9 @@ def test_failure_message_classification():
         ("不能删除全部页面，请至少保留 1 页。", "pdf.keep_one_page", {}),
         ("EPUB 解析失败。", "document.parse_failed", {}),
         ("源文件不是有效的 docx 文档。", "document.invalid_source", {}),
-        ("渲染精度必须是整数，当前：72", None, {}),
+        ("渲染精度必须是整数，当前：72", "param.not_integer",
+         {"field": "@field.render_dpi|渲染精度", "value": "72", "unit": ""}),
+        ("奇怪字段必须是整数，当前：72", None, {}),
         ("一句认不出来的话", None, {}),
     ]
     for message, code, params in cases:
@@ -734,7 +736,7 @@ def test_media_failure_message_classification():
         ("音量增益请在 -30 到 +30 dB 之间。", "media.level_gain_range", {}),
         # 「没有抽取到可用于拼版的帧」不能因为含「没有可」被误判成页面问题
         ("没有抽取到可用于拼版的帧。", "media.storyboard_no_frames", {}),
-        ("渲染精度必须是整数，当前：72", None, {}),
+        ("奇怪字段必须是整数，当前：72", None, {}),
     ]
     for message, code, params in cases:
         assert classify_failure(message) == (code, params), message
@@ -822,6 +824,66 @@ def test_error_code_audit_passes():
                   for lang in module.LANGS
                   for text in [messages[lang].get(code)] if text is not None}
         assert len({tuple(v) for v in shapes.values()}) == 1, (code, shapes)
+
+
+def test_param_failure_classification():
+    """参数校验：中文标签换成 field.* key，渲染时跟随界面语言。"""
+    from domain.errors import classify_failure
+
+    code, params = classify_failure("渲染精度必须是整数，当前：abc")
+    assert code == "param.not_integer"
+    assert params["field"] == "@field.render_dpi|渲染精度"
+    assert params["value"] == "abc"
+
+    code, params = classify_failure("页间距必须是数字（毫米），当前：xx")
+    assert code == "param.not_number_mm" and params["value"] == "xx"
+
+    code, params = classify_failure("识别语言只能是 auto / ch / en，当前：jp")
+    assert code == "param.not_allowed"
+    assert params["allowed"] == "auto / ch / en" and params["value"] == "jp"
+
+    code, params = classify_failure("页间距需在 0-30 毫米之间。")
+    assert code == "param.out_of_range_unit"
+    assert (params["low"], params["high"]) == ("0", "30")
+    assert params["unit"] == "@unit.mm| 毫米"
+
+    code, params = classify_failure("编号起始页需在 1-500 之间，当前：0")
+    assert code == "param.out_of_range_value" and params["value"] == "0"
+
+    # 字段名不在字典里：宁可留原文，也不给半截译文
+    assert classify_failure("奇怪字段必须是整数，当前：1") == (None, {})
+
+
+def test_param_error_code_end_to_end():
+    """端到端：纯图 PDF 的 dpi 填非数字，拿到 param.not_integer 并三语重画。"""
+    import fitz
+
+    from infrastructure.locales import LocaleService
+
+    root = Path(__file__).resolve().parents[1] / ".runtime" / "temp" / "param-code"
+    root.mkdir(parents=True, exist_ok=True)
+    src = root / "plain.pdf"
+    doc = fitz.open()
+    doc.new_page().insert_text((72, 72), "hello")
+    doc.save(str(src))
+    doc.close()
+
+    svc = build_service()
+    jid = svc.convert([src], Format("pdf-rasterize", "document"),
+                      preset={"raster_dpi": "abc"})
+    svc.queue.wait_all()
+    job = svc.status(jid)
+    assert job is not None and job.status == "failed", job
+    assert job.error_code == "param.not_integer", job.error
+    assert job.error_params.get("value") == "abc", job.error_params
+
+    service = LocaleService(builtin_root=Path(__file__).resolve().parents[1] / "locales")
+    zh = service.translate("zh-CN", job.error_code, job.error_params,
+                           fallback=job.error)
+    en = service.translate("en", job.error_code, job.error_params,
+                           fallback=job.error)
+    assert zh == job.error, (zh, job.error)          # 中文原文一键不变
+    assert "Render DPI" in en and "渲染精度" not in en, en
 
 
 def test_encrypted_pdf_reports_encrypted_code():

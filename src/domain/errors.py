@@ -107,7 +107,91 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^页数过多（上限 (?P<limit>\d+) 页）"), "pdf.too_many_pages"),
 )
 
-# ---------------------------------------------------------------- 3. 关键词兜底
+# ---------------------------------------------------------------- 3. 参数校验
+# 字段中文名 → 词条 key。引擎侧只写中文标签，这里翻译成 key 塞进 params，
+# 渲染时按当前语言取 field.* 词条；表里没有的字段宁可留原文也不给半截译文。
+_FIELD_KEYS: dict[str, str] = {
+    "上下文字数": "field.context_chars",
+    "书签层级": "field.bookmark_level",
+    "书签页码偏移量": "field.bookmark_page_offset",
+    "书脊厚度": "field.spine_width",
+    "出血": "field.bleed",
+    "出血宽度": "field.bleed_width",
+    "分卷份数": "field.volume_count",
+    "压缩方式": "field.compression",
+    "图像精度下限": "field.image_dpi_min",
+    "图片 DPI 阈值": "field.image_dpi_threshold",
+    "图片质量": "field.image_quality",
+    "孔径": "field.hole_diameter",
+    "孔距": "field.hole_spacing",
+    "对位标记": "field.registration_mark",
+    "差异阈值": "field.diff_threshold",
+    "总页数": "field.total_pages",
+    "新页序": "field.new_page_order",
+    "最大高度": "field.max_height",
+    "最小出血": "field.min_bleed",
+    "最小边长": "field.min_edge",
+    "标记样式": "field.mark_style",
+    "标记长度": "field.mark_length",
+    "标题倍率": "field.heading_scale",
+    "每个印张页数": "field.pages_per_sheet",
+    "每份页数": "field.pages_per_copy",
+    "每块宽度": "field.block_width",
+    "每版页数": "field.pages_per_view",
+    "每行列数": "field.columns_per_row",
+    "渲染精度": "field.render_dpi",
+    "白度阈值": "field.whiteness_threshold",
+    "白边": "field.white_margin",
+    "目标 DPI": "field.target_dpi",
+    "目标体积": "field.target_size",
+    "精度": "field.dpi",
+    "纸张克重": "field.paper_weight",
+    "编号位数": "field.number_digits",
+    "编号字号": "field.number_font_size",
+    "编号起始页": "field.number_start_page",
+    "缩略图宽度": "field.thumbnail_width",
+    "色彩模式": "field.color_mode",
+    "色标选项": "field.color_bar",
+    "补齐方式": "field.pad_mode",
+    "裁切标记": "field.crop_marks",
+    "装订边": "field.gutter_side",
+    "订口宽度": "field.gutter_width",
+    "订口方向": "field.gutter_direction",
+    "订口线": "field.gutter_line",
+    "订口距离": "field.gutter_distance",
+    "识别语言": "field.ocr_language",
+    "起始编号": "field.start_number",
+    "起始页码": "field.start_page",
+    "输出格式": "field.output_format",
+    "边距": "field.margin",
+    "重叠宽度": "field.overlap",
+    "钻孔数量": "field.hole_count",
+    "间距": "field.spacing",
+    "页码字号": "field.page_number_size",
+    "页间距": "field.page_gap",
+}
+
+# 参数校验的句式骨架；`field` 与 `value` 由分组取出，字段名再换成 field.*
+_PARAM_SHAPES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)必须是整数，当前：(?P<value>.*)$"),
+     "param.not_integer"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)必须是整数（KB），当前：(?P<value>.*)$"),
+     "param.not_integer_kb"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)必须是数字（毫米），当前：(?P<value>.*)$"),
+     "param.not_number_mm"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)必须是数字，当前：(?P<value>.*)$"),
+     "param.not_number"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)只能是 (?P<allowed>[^，。]+?)，"
+                r"当前：(?P<value>.*)$"), "param.not_allowed"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)需在 (?P<low>[\d.]+)-(?P<high>[\d.]+)"
+                r" 之间，当前：(?P<value>.*)$"), "param.out_of_range_value"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)需在 (?P<low>[\d.]+)-(?P<high>[\d.]+)"
+                r"(?P<unit> 毫米| 页)之间。$"), "param.out_of_range_unit"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)需在 (?P<low>[\d.]+)-(?P<high>[\d.]+)"
+                r" 之间。$"), "param.out_of_range"),
+)
+
+# ---------------------------------------------------------------- 4. 关键词兜底
 # (必须全部出现的片段, 错误码)；「没有可」这类宽前缀必须配「页面」，
 # 否则「没有抽取到可用于拼版的帧」会被误判成 pdf.no_pages。
 _NEEDLES: tuple[tuple[tuple[str, ...], str], ...] = (
@@ -133,6 +217,19 @@ def classify_failure(message: str) -> tuple[str | None, dict]:
         found = pattern.match(text)
         if found:
             return code, {k: v for k, v in found.groupdict().items() if v is not None}
+    for pattern, code in _PARAM_SHAPES:
+        found = pattern.match(text)
+        if not found:
+            continue
+        groups = {k: v for k, v in found.groupdict().items() if v is not None}
+        field = groups.pop("field", "")
+        key = _FIELD_KEYS.get(field)
+        if not key:
+            continue
+        groups["field"] = f"@{key}|{field}"
+        unit = (groups.pop("unit", "") or "").strip()
+        groups["unit"] = {"毫米": "@unit.mm| 毫米", "页": "@unit.page| 页"}.get(unit, "")
+        return code, groups
     for needles, code in _NEEDLES:
         if all(needle in text for needle in needles):
             return code, {}

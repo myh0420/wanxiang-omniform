@@ -177,14 +177,31 @@ class LocaleService:
     def translate(self, code: str | None, key: str,
                   params: dict[str, Any] | None = None,
                   fallback: str | None = None) -> str:
-        """按回退链取词条并替换 `{name}` 占位符。"""
-        params = params or {}
+        """按回退链取词条并替换 `{name}` 占位符。
+
+        参数值可以是 `@other.key|原文`：先用同一条回退链翻译 `other.key`，
+        取不到才用 `|` 后面的原文。字段名（"渲染精度"）这样就能跟着界面语言
+        走，而不必让引擎知道当前语言——引擎只管给码和字段 key。
+        """
+        params = self._resolve_params(code, params or {})
         for candidate in self.fallback_chain(code):
             for bundle in (self.messages(candidate), self.ui(candidate)):
                 value = bundle.get(key)
                 if isinstance(value, str) and value:
                     return self._format(value, params)
         return fallback if fallback is not None else key
+
+    def _resolve_params(self, code: str | None,
+                        params: dict[str, Any]) -> dict[str, Any]:
+        resolved: dict[str, Any] = {}
+        for name, value in params.items():
+            if isinstance(value, str) and value.startswith("@"):
+                key, _, literal = value[1:].partition("|")
+                text = self.translate(code, key, None, fallback=literal or key)
+                resolved[name] = text
+            else:
+                resolved[name] = value
+        return resolved
 
     def ui_payload(self, code: str | None = None) -> dict[str, Any]:
         code = self.normalize(code)

@@ -27,6 +27,8 @@ LANGS = ("zh-CN", "en", "ar")
 
 CODE_SHAPE = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$")
 CODE_KW = re.compile(r"""code\s*=\s*["']([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)["']""")
+# params 里的 "@field.render_dpi|渲染精度"：词条 key 内嵌在参数值里
+AT_KEY = re.compile(r"@([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)\|")
 PATTERN_NAMES = {"_EXACT", "_PATTERNS", "_NEEDLES"}
 
 
@@ -55,6 +57,7 @@ def scan_sources() -> tuple[dict[str, set[str]], set[str], set[str]]:
                               if CODE_SHAPE.match(item)}
         for code in codes:
             emitted.setdefault(code, set()).add(path.name)
+        literals |= {item for item in AT_KEY.findall(text) if CODE_SHAPE.match(item)}
         try:
             tree = ast.parse(text)
         except SyntaxError:
