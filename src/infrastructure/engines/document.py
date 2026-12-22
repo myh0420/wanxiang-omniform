@@ -541,9 +541,21 @@ class DocumentEngine:
             if total == 0:
                 return Result.failure("PDF 没有可拆分的页面。")
 
+            # 页码范围是可选收窄：不给就拆全部页。给了只拆所选页，命名仍用
+            # 原页码（第 2-3 页拆出来还是 -p02/-p03），不会错位成 -p01/-p02——
+            # 「按页拆分」的产物要能对回原文件，页号就是唯一的线索。
+            spec = str(getattr(job, "preset", {}).get("pages") or "").strip()
+            if spec:
+                picked, problem = self._parse_pages(spec, total)
+                if problem:
+                    return Result.failure(problem)
+                indexes = [page_no - 1 for page_no in picked]
+            else:
+                indexes = list(range(total))
+
             output.mkdir(parents=True, exist_ok=True)
             stem = src.stem
-            for i in range(total):
+            for done, i in enumerate(indexes, start=1):
                 if mode == "pdf-split":
                     page_doc = fitz.open()
                     try:
@@ -556,7 +568,7 @@ class DocumentEngine:
                     # 150 DPI：屏幕阅读与打印预览都够清晰，体积可控
                     pix = page.get_pixmap(matrix=fitz.Matrix(150 / 72, 150 / 72))
                     pix.save(str(output / f"{stem}-p{i + 1:02d}.png"))
-                job.progress = (i + 1) / total
+                job.progress = done / len(indexes)
         finally:
             doc.close()
 

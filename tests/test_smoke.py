@@ -1370,3 +1370,39 @@ def test_elapsed_seconds_shared_formula() -> None:
     job.started_at = 10.0
     job.finished_at = 12.5
     assert job.duration == 2.5
+
+
+def test_stale_route_dirs_are_reclaimed(tmp_path: Path) -> None:
+    """进程被强杀留下的 route-* 会被回收，正在用的（新的）不能被误删。"""
+    storage = OutputStorage(tmp_path / "out")
+    base = tmp_path / "out" / ".route-tmp"
+    base.mkdir(parents=True, exist_ok=True)
+
+    stale = base / "route-old"
+    stale.mkdir()
+    (stale / "mid.pdf").write_bytes(b"%PDF-1.4")
+    old = time.time() - storage.STALE_ROUTE_SECONDS - 60
+    os.utime(stale, (old, old))
+
+    fresh = base / "route-live"
+    fresh.mkdir()
+    (fresh / "step.docx").write_bytes(b"PK\x03\x04")
+
+    storage._sweep_stale_route_dirs(base)
+    assert not stale.exists()
+    assert fresh.is_dir() and (fresh / "step.docx").is_file()
+
+
+def test_work_dir_sweeps_before_creating(tmp_path: Path) -> None:
+    """create_work_dir 顺手打扫：老目录消失、新目录建在 .route-tmp 下。"""
+    storage = OutputStorage(tmp_path / "out")
+    base = storage.default_dir / ".route-tmp"
+    base.mkdir(parents=True, exist_ok=True)
+    stale = base / "route-dead"
+    stale.mkdir()
+    old = time.time() - storage.STALE_ROUTE_SECONDS - 60
+    os.utime(stale, (old, old))
+
+    work = storage.create_work_dir()
+    assert work.parent == base and work.is_dir()
+    assert not stale.exists(), "陈旧的 route 目录应在建新目录前被收掉"

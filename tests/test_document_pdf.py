@@ -450,12 +450,16 @@ if rot_out and rot_out.is_file():
 
 job_rot_bad = run_convert([multi], Format("pdf-rotate", DOCUMENT), {"rotate": "45"})
 check("非法角度被拒绝", job_rot_bad is not None and job_rot_bad.status == "failed"
-      and "90 / 180 / 270" in (job_rot_bad.error or ""),
-      str(job_rot_bad.error if job_rot_bad else ""))
+      and "90、180 或 270" in (job_rot_bad.error or "")
+      and job_rot_bad.error_code == "param.rotate_choices",
+      f"{job_rot_bad.error if job_rot_bad else ''} / "
+      f"{job_rot_bad.error_code if job_rot_bad else ''}")
 job_rot_none = run_convert([multi], Format("pdf-rotate", DOCUMENT), {})
 check("未选角度被拒绝", job_rot_none is not None and job_rot_none.status == "failed"
-      and "90 / 180 / 270" in (job_rot_none.error or ""),
-      str(job_rot_none.error if job_rot_none else ""))
+      and "90、180 或 270" in (job_rot_none.error or "")
+      and job_rot_none.error_code == "param.rotate_choices",
+      f"{job_rot_none.error if job_rot_none else ''} / "
+      f"{job_rot_none.error_code if job_rot_none else ''}")
 
 print("\n=== 14. 临时目录与跨进程锁文件 ===")
 lo_after = set(TMP_ROOT.glob("omniform_lo_*"))

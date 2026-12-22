@@ -275,7 +275,7 @@ function selectTarget(target) {
     $('spineMarks').checked = true;
   }
   const pageTargets = ['pdf-range', 'pdf-delete', 'pdf-reorder', 'pdf-stamp',
-    'pdf-pagenum', 'pdf-to-tiff'];
+    'pdf-pagenum', 'pdf-to-tiff', 'pdf-split', 'pdf-pages'];
   $('pageRangeRow').hidden = !pageTargets.includes(target);
   if (!pageTargets.includes(target)) {
     $('pageRange').value = '';

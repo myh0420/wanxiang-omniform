@@ -264,5 +264,45 @@ check("没有附件被拒绝",
       job.status == "failed" and "没有内嵌附件" in (job.error or ""),
       job.error if job else "")
 
+print("\n=== 5. 拆分类目标的页码范围 ===")
+
+job = run_convert([SRC10], Format("pdf-split", "document"), {"pages": "2-3"})
+check("pdf-split 按范围只拆两页",
+      job is not None and job.status == "done"
+      and sorted(p.name for p in Path(job.output).glob("*.pdf"))
+      == [f"{SRC10.stem}-p02.pdf", f"{SRC10.stem}-p03.pdf"],
+      f"{job.status if job else 'no job'} {job.error if job else ''} "
+      f"{sorted(p.name for p in Path(job.output).glob('*.pdf')) if job and job.output else ''}")
+split_dir = Path(job.output)
+check("产物页号对回原文件（第 2 页是 P2）",
+      "P2" in page_texts(split_dir / f"{SRC10.stem}-p02.pdf")[0], "页号错位")
+
+job = run_convert([SRC10], Format("pdf-split", "document"), {"pages": "99"})
+check("pdf-split 页码越界被拒绝而不是静默拆全部",
+      job is not None and job.status == "failed"
+      and "页码超出范围" in (job.error or ""),
+      f"{job.status if job else 'no job'} {job.error if job else ''}")
+check("越界失败归到 pdf.page_out_of_range",
+      job is not None and job.error_code == "pdf.page_out_of_range",
+      job.error_code if job else "")
+
+job = run_convert([SRC10], Format("pdf-split", "document"), {"pages": "0-2"})
+check("pdf-split 页码小于 1 被拒绝",
+      job is not None and job.status == "failed" and "不能小于 1" in (job.error or ""),
+      job.error if job else "")
+
+job = run_convert([SRC10], Format("pdf-split", "document"), {"pages": ""})
+check("留空仍拆全部十页",
+      job is not None and job.status == "done"
+      and len(list(Path(job.output).glob("*.pdf"))) == 10,
+      job.error if job else "")
+
+job = run_convert([SRC10], Format("pdf-pages", "document"), {"pages": "1,3"})
+check("pdf-pages 按范围只出两张图",
+      job is not None and job.status == "done"
+      and sorted(p.name for p in Path(job.output).glob("*.png"))
+      == [f"{SRC10.stem}-p01.png", f"{SRC10.stem}-p03.png"],
+      f"{job.status if job else 'no job'} {job.error if job else ''}")
+
 print(f"\n结果：通过 {passed}，失败 {failed}")
 sys.exit(1 if failed else 0)

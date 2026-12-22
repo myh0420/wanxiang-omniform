@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import tempfile
 import threading
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -114,11 +116,36 @@ class OutputStorage:
         self.default_dir = path
         return path
 
+    # 进程被杀（Ctrl+C、任务管理器、测试超时）时 finally 不会执行，会留下空目录。
+    # 超过这个年龄的 route-* 一定不属于任何在跑的任务，可以安全回收。
+    STALE_ROUTE_SECONDS = 6 * 3600
+
     def create_work_dir(self) -> Path:
         """为多跳转换建临时目录，放在输出盘内，避免落 C 盘、也方便原子移动。"""
         base = self.default_dir / ".route-tmp"
         base.mkdir(parents=True, exist_ok=True)
+        self._sweep_stale_route_dirs(base)
         return Path(tempfile.mkdtemp(prefix="route-", dir=str(base)))
+
+    def _sweep_stale_route_dirs(self, base: Path) -> None:
+        """顺手收掉进程被强杀留下的陈旧临时目录。
+
+        只按年龄判断（默认 6 小时），不看“是否为空”：空目录也可能是某个
+        正在跑的任务在两步之间腾空的那一刻，误删会让它的产物 move 失败。
+        回收失败一律忽略——这是打扫，不是主线工作。
+        """
+        cutoff = time.time() - self.STALE_ROUTE_SECONDS
+        try:
+            entries = list(base.glob("route-*"))
+        except OSError:
+            return
+        for entry in entries:
+            try:
+                if not entry.is_dir() or entry.stat().st_mtime > cutoff:
+                    continue
+                shutil.rmtree(entry, ignore_errors=True)
+            except OSError:
+                continue
 
     @contextmanager
     def use_output_dir(self, path: Path):
