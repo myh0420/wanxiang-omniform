@@ -565,7 +565,7 @@ def test_archive_problem_carries_code():
 
 
 def test_web_localizes_engine_error_by_code():
-    """同一条失败：中文/英文渲染结果必须不同，且都来自词条而不是兜底串。"""
+    """默认语言保留引擎原文，其它语言按错误码重画。"""
     from interfaces.web_api import localized_job_error
 
     job = Job(sources=[Path("missing-input.mp4")],
@@ -576,9 +576,10 @@ def test_web_localizes_engine_error_by_code():
     zh = localized_job_error(job, "zh-CN")
     en = localized_job_error(job, "en")
     ar = localized_job_error(job, "ar")
-    assert zh and en and ar
-    assert zh != en and en != ar
-    assert "FFmpeg" in en and zh != "兜底中文"
+    # 中文界面用引擎原文：通用词条会把「源共 3 页」这类细节抹掉
+    assert zh == "兜底中文", zh
+    assert en and ar and en != ar
+    assert "FFmpeg" in en
 
 def test_media_failure_classification_codes():
     """FFmpeg 的英文报错要落到稳定的码上，文案与码一一对应。"""

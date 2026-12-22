@@ -147,11 +147,15 @@ def _cli_text(locale: str | None, key: str, fallback: str, **params) -> str:
 
 
 def _failure_text(locale: str | None, job, error: str) -> str:
-    """失败原因优先按错误码取词条；没码或没词条时退回引擎给的原文。"""
+    """失败原因优先按错误码取词条；没码或没词条时退回引擎给的原文。
+
+    默认语言一律用引擎原文：通用词条会把「源共 3 页」这类细节抹掉。
+    """
     code = getattr(job, "error_code", None)
     params = getattr(job, "error_params", None) or {}
-    if isinstance(code, str) and code:
-        text = _CLI_LOCALES.translate(locale, code, params)
+    target = _CLI_LOCALES.normalize(locale) if locale else None
+    if isinstance(code, str) and code and target and target != _CLI_LOCALES.default:
+        text = _CLI_LOCALES.translate(target, code, params)
         if text and text != code:
             return text
     return error

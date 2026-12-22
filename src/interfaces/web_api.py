@@ -519,11 +519,17 @@ def get_service():
 
 
 def localized_job_error(job, locale: str | None) -> str | None:
-    """按请求语言渲染任务错误；没有错误码时保留引擎原始兜底文案。"""
+    """按请求语言渲染任务错误；没有错误码时保留引擎原始兜底文案。
+
+    默认语言直接用引擎原文：引擎那句话往往比通用词条更具体（「页码超出范围：
+    9（源共 3 页）」vs「指定的页码超出文档范围。」），翻成默认语言只会丢信息。
+    其它语言才走词条重画。
+    """
     if job.status != "failed" or not job.error:
         return None
-    if job.error_code:
-        return LOCALE_SERVICE.translate(locale, job.error_code,
+    target = LOCALE_SERVICE.normalize(locale) if locale else None
+    if job.error_code and target and target != LOCALE_SERVICE.default:
+        return LOCALE_SERVICE.translate(target, job.error_code,
                                         job.error_params, fallback=job.error)
     return job.error
 
