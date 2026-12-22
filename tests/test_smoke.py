@@ -1013,6 +1013,52 @@ def test_failure_kind():
     assert job_view(SimpleNamespace(status=lambda _id: failed), "job-1", "en")["error_action"] is None
 
 
+    # 统计要的是短标签，跟卡片上那句解释分开：取消/未归类也得有标签，
+    # 否则历史页的类别分布会缺项、加起来对不上失败总数
+    from domain.errors import kind_label_key
+
+    assert kind_label_key("engine") == "history.kind.engine"
+    assert kind_label_key("canceled") == "history.kind.canceled"
+    assert kind_label_key("unknown") == "history.kind.unknown"
+    assert kind_label_key("weird") is None
+    assert kind_label_key(None) is None
+
+
+def test_history_stats():
+    """历史统计：成功/失败计数、类别分布按次数降序、错误码前 3 条。"""
+    from interfaces.web_api import _history_stats
+
+    items = [
+        {"status": "done", "error_kind": None, "error_code": None, "error": None},
+        {"status": "failed", "error_kind": "engine", "error_code": "engine.ffmpeg_missing",
+         "error": "未找到 FFmpeg。"},
+        {"status": "failed", "error_kind": "engine", "error_code": "engine.ffmpeg_missing",
+         "error": "未找到 FFmpeg。"},
+        {"status": "failed", "error_kind": "format", "error_code": "convert.unsupported_pair",
+         "error": "没有转换路径。"},
+        {"status": "failed", "error_kind": None, "error_code": None, "error": "未归类"},
+    ]
+    stats = _history_stats(items, "zh-CN")
+    assert stats["total"] == 5 and stats["done"] == 1 and stats["failed"] == 4
+    # 两个 engine 排第一；没有 error_kind 的失败落到 unknown，不能从分布里消失
+    assert [k["kind"] for k in stats["kinds"]] == ["engine", "format", "unknown"]
+    assert stats["kinds"][0]["count"] == 2
+    assert stats["kinds"][0]["label"] == "引擎"
+    assert stats["kinds"][2]["label"] == "未归类"
+    # 最高频在前，文案用第一条的本地化错误原文
+    assert stats["top_codes"][0] == {
+        "code": "engine.ffmpeg_missing", "count": 2, "text": "未找到 FFmpeg。"}
+    assert len(stats["top_codes"]) == 2
+
+    en = _history_stats(items, "en")
+    assert en["kinds"][0]["label"] == "Engine"
+    assert en["kinds"][2]["label"] == "Unclassified"
+
+    # 空历史不炸，也不编造分类
+    empty = _history_stats([], "en")
+    assert empty == {"total": 0, "done": 0, "failed": 0, "kinds": [], "top_codes": []}
+
+
 def test_io_failure_family():
     """「X失败：原因」走通用码，动作名翻成三语；结构性失败各有专用码。"""
     from domain.errors import classify_failure

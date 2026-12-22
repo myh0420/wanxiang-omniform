@@ -556,6 +556,46 @@ def _kind_text(code: str | None, locale: str | None) -> str | None:
     return LOCALE_SERVICE.translate(target, key, None, fallback=None)
 
 
+def _history_stats(items: list[dict], locale: str | None) -> dict:
+    """历史页顶部汇总：成功/失败、失败类别分布、最高频错误码。
+
+    只统计本次返回的条目（受 limit 限制），不落盘——历史本身是内存里最近若干
+    条，为了统计再存一份持久化只是多一个要清理的状态。类别标签由服务端渲染，
+    前端不做 key 拼接，免得漏翻。
+    """
+    from domain.errors import kind_label_key
+
+    target = LOCALE_SERVICE.normalize(locale) if locale else LOCALE_SERVICE.default
+    done = sum(1 for it in items if it.get("status") == "done")
+    failed = [it for it in items if it.get("status") == "failed"]
+    kinds: dict[str, int] = {}
+    codes: dict[str, int] = {}
+    code_text: dict[str, str] = {}
+    for it in failed:
+        kind = it.get("error_kind") or "unknown"
+        kinds[kind] = kinds.get(kind, 0) + 1
+        code = it.get("error_code")
+        if code:
+            codes[code] = codes.get(code, 0) + 1
+            # 同一错误码的文案可能带不同参数（「页码超出范围：9」），取第一条足够做代表
+            code_text.setdefault(code, it.get("error") or code)
+    kind_rows = []
+    for kind, count in sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0])):
+        key = kind_label_key(kind)
+        label = (LOCALE_SERVICE.translate(target, key, None, fallback=None)
+                 if key else None)
+        kind_rows.append({"kind": kind, "label": label or kind, "count": count})
+    top = sorted(codes.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+    return {
+        "total": len(items),
+        "done": done,
+        "failed": len(failed),
+        "kinds": kind_rows,
+        "top_codes": [{"code": code, "count": count, "text": code_text[code]}
+                      for code, count in top],
+    }
+
+
 def localized_job_error(job, locale: str | None) -> str | None:
     """按请求语言渲染任务错误；没有错误码时保留引擎原始兜底文案。
 
@@ -1018,7 +1058,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 "created_at": job.created_at,
                 "finished_at": job.finished_at,
             })
-        self._json(200, {"items": items})
+        self._json(200, {"items": items,
+                          "stats": _history_stats(items, self.locale)})
 
     def _read_json(self, limit: int = 64 * 1024) -> dict:
         length = int(self.headers.get("Content-Length", 0) or 0)

@@ -823,6 +823,22 @@ check("历史项带目标与时间", bool(items) and items[0].get("target")
 check("历史默认只列已结束任务", all(
     it.get("status") in ("done", "failed") for it in items), str(items)[:120])
 
+stats = (hist or {}).get("stats") or {}
+check("历史接口给出成功/失败汇总",
+      stats.get("total") == len(items)
+      and stats.get("done", -1) + stats.get("failed", -1) == stats.get("total"),
+      str(stats)[:200])
+check("历史统计的类别分布加起来等于失败数",
+      sum(k.get("count", 0) for k in stats.get("kinds", []))
+      == stats.get("failed"), str(stats.get("kinds"))[:200])
+check("历史统计的类别都带本地化标签",
+      all(k.get("label") for k in stats.get("kinds", [])), str(stats.get("kinds"))[:200])
+code_en, hist_en = get_json("/api/history?limit=100&lang=en")
+stats_en = (hist_en or {}).get("stats") or {}
+check("历史统计按请求语言渲染标签",
+      all(k.get("label") and not k["label"].startswith("history.kind.")
+          for k in stats_en.get("kinds", [])), str(stats_en.get("kinds"))[:200])
+
 code, saved = post_json_body("/api/presets", {
     "name": "test-preset", "target": "webp", "quality": 90, "profile": "web",
 })

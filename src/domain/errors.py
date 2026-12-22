@@ -701,6 +701,23 @@ def kind_message_key(kind: str | None) -> str | None:
     return KIND_MESSAGE_KEY.get(kind or "")
 
 
+# 统计用的短标签：卡片上那句提示适合解释原因，历史页要的是「引擎 3」这种
+# 两字标签，所以另开一张表，不跟 KIND_MESSAGE_KEY 混用。
+KIND_LABEL_KEY: dict[str, str] = {
+    KIND_INPUT: "history.kind.input",
+    KIND_ENGINE: "history.kind.engine",
+    KIND_FORMAT: "history.kind.format",
+    KIND_IO: "history.kind.io",
+    KIND_CANCELED: "history.kind.canceled",
+    KIND_UNKNOWN: "history.kind.unknown",
+}
+
+
+def kind_label_key(kind: str | None) -> str | None:
+    """类别对应的短标签 key；认不出返回 None。"""
+    return KIND_LABEL_KEY.get(kind or "")
+
+
 def failure_kind(code: str | None) -> str:
     """把错误码归类成失败类别；认不出返回 unknown（前端就不额外提示）。"""
     if not code:

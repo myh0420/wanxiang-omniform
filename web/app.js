@@ -1488,6 +1488,32 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
       goto.addEventListener('click', () => showPage(action.page));
       card.appendChild(goto);
     }
+    // 目标格式选错了，用户自己能修：把同一批文件带回首页让他重选，
+    // 不要求重新拖一遍文件。文件只在本次会话里（payload 存的是 File），
+    // 刷新后没有 payload，这个按钮就不出现。
+    if (kind === 'format' && state.jobPayloads.has(id)) {
+      const retarget = document.createElement('button');
+      retarget.type = 'button';
+      retarget.className = 'error-action';
+      retarget.textContent = t('error_action.retarget');
+      retarget.addEventListener('click', () => {
+        const payload = state.jobPayloads.get(id);
+        if (!payload) return;
+        state.entries = [];
+        state.selectedTarget = null;
+        showPage('home');
+        addEntries(payload.entries.map(e => ({ file: e.file, rel: e.rel })))
+          .then(() => {
+            const box = $('targetChips');
+            if (!box) return;
+            box.classList.remove('flash');
+            void box.offsetWidth;   // 强制回流，同一张卡片连点两次也能再闪一次
+            box.classList.add('flash');
+            box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          });
+      });
+      card.appendChild(retarget);
+    }
     if (state.jobPayloads.has(id)) {
       const retry = document.createElement('button');
       retry.className = 'retry-btn';
@@ -1575,6 +1601,29 @@ document.querySelectorAll('.nav-item').forEach(btn => {
 });
 
 /* ---------- 转换历史 ---------- */
+/* 统计条：一眼看清失败集中在哪一类、哪个码，比逐条读红字快 */
+function renderHistoryStats(stats) {
+  const box = $('historyStats');
+  if (!box) return;
+  if (!stats || !stats.total) {
+    box.hidden = true;
+    box.textContent = '';
+    return;
+  }
+  const kindText = (stats.kinds || [])
+    .map(k => `${k.label} ${num(k.count)}`).join(' · ');
+  const topText = (stats.top_codes || [])
+    .map(c => `${c.text}（${num(c.count)}）`).join('、');
+  const parts = [t('history.stats', {
+    count: stats.total, done: stats.done, failed: stats.failed,
+  })];
+  if (kindText) parts.push(kindText);
+  if (topText) parts.push(t('history.statsTop', { items: topText }));
+  box.innerHTML = parts
+    .map(text => `<span class="stat">${escapeHtml(text)}</span>`).join('');
+  box.hidden = false;
+}
+
 async function loadHistory() {
   const box = $('historyList');
   box.innerHTML = `<p class="hint">${t('common.loading')}</p>`;
@@ -1582,6 +1631,7 @@ async function loadHistory() {
     const res = await fetch('/api/history?limit=100');
     const data = await res.json();
     const items = data.items || [];
+    renderHistoryStats(data.stats);
     if (!items.length) {
       box.innerHTML = `<p class="hint">${t('history.empty')}</p>`;
       return;
