@@ -24,18 +24,18 @@ language packs can be installed from a signed online catalog.
 
 ## Download
 
-Current source version: **1.41.0**.
+Current source version: **1.41.1**.
 
 | Platform | Artifact | Notes |
 | --- | --- | --- |
-| Windows | `OmniForm-Setup-1.41.0.exe` (192,646,592 B, sha256 `de2c52c1d78e1a5a8f55ad449bf84b5e37d49474c5e901d4c3b98e4fccf65c61`) | Bundles FFmpeg + UnRAR; LibreOffice and OCR packs download on demand; **unsigned** |
-| macOS / Linux | still the `v1.2.3` artifacts | not rebuilt for 1.41.0 yet |
+| Windows | `OmniForm-Setup-1.41.1.exe` (192,623,290 B, sha256 `ab2db84342f0d7b6fb4f5aa3d17fa16a5ec1c168fded45718b172954e6473a75`) | Bundles FFmpeg + UnRAR; LibreOffice and OCR packs download on demand; **unsigned** |
+| macOS / Linux | still the `v1.2.3` artifacts | not rebuilt for 1.41.1 yet |
 
-- Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.41.0>
+- Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.41.1>
 - Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json>
 
 Because the installer is **not code-signed**, Windows may warn about an unknown publisher,
-and the built-in updater refuses unsigned packages by design — install 1.41.0 manually.
+and the built-in updater refuses unsigned packages by design — install 1.41.1 manually.
 The manifest itself *is* signed (Ed25519, key id `CF8A45C1A8EB6FFF`).
 
 ## Quick start (Windows)

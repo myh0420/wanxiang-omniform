@@ -73,13 +73,35 @@ def _request(method: str, url: str, token: str, data: bytes | None = None,
 
 
 def _upload(url: str, token: str, path: Path,
-            content_type: str = "application/octet-stream") -> dict:
+            content_type: str = "application/octet-stream",
+            attempts: int = 3, timeout: int = 300) -> dict:
+    """上传资产，失败重试。
+
+    uploads.github.com 偶尔会在 POST 完成后不返回响应，一直卡到超时
+    （1.41.1 就卡在 update.json 这一小步上）。单次超时给足，但失败要重来，
+    否则只能手动补传。
+    """
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" or not parts.hostname:
         raise ReleaseError(f"上传地址必须是 HTTPS：{url}")
     target = parts.path + (f"?{parts.query}" if parts.query else "")
     size = path.stat().st_size
-    conn = http.client.HTTPSConnection(parts.hostname, parts.port, timeout=600)
+    last: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            return _upload_once(parts, target, token, path, size,
+                                content_type, timeout)
+        except (OSError, http.client.HTTPException) as exc:
+            last = exc
+            print(f"上传 {path.name} 第 {attempt}/{attempts} 次失败：{exc}")
+            if attempt < attempts:
+                time.sleep(2 * attempt)
+    raise ReleaseError(f"上传 {path.name} 失败：{last}")
+
+
+def _upload_once(parts, target: str, token: str, path: Path, size: int,
+                 content_type: str, timeout: int) -> dict:
+    conn = http.client.HTTPSConnection(parts.hostname, parts.port, timeout=timeout)
     try:
         conn.putrequest("POST", target)
         for key, value in {
@@ -105,8 +127,6 @@ def _upload(url: str, token: str, path: Path,
                 f"上传 {path.name} 失败（{resp.status}）："
                 f"{raw.decode('utf-8', 'replace')[:500]}")
         return json.loads(raw or b"{}")
-    except (OSError, http.client.HTTPException) as exc:
-        raise ReleaseError(f"上传 {path.name} 失败：{exc}") from exc
     finally:
         conn.close()
 
