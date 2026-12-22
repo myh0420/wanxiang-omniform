@@ -579,3 +579,54 @@ def test_web_localizes_engine_error_by_code():
     assert zh != en and en != ar
     assert "FFmpeg" in en and zh != "兜底中文"
 
+def test_media_failure_classification_codes():
+    """FFmpeg 的英文报错要落到稳定的码上，文案与码一一对应。"""
+    from infrastructure.engines.ffmpeg import MediaEngine
+
+    cases = [
+        (["Could not find tag for codec pcm_s16le in stream #0"],
+         "fastcopy", "media.container_incompatible"),
+        (["No such filter: 'subtitles'"],
+         "compat", "media.subtitles_filter_missing"),
+        (["Output file does not contain any stream"],
+         "compat", "media.no_stream"),
+        (["Unable to open subtitle file"],
+         "compat", "media.subtitle_unreadable"),
+        (["Error opening input files: No such file or directory"],
+         "compat", "media.input_missing"),
+        (["moov atom not found"],
+         "compat", "media.corrupt_input"),
+        (["Error opening input: Invalid data found when processing input"],
+         "compat", "media.corrupt_input"),
+        (["Unknown encoder 'libx265'"],
+         "compat", "media.unknown_encoder"),
+        (["Permission denied"],
+         "compat", "media.output_locked"),
+    ]
+    for lines, profile, expected in cases:
+        message, code, params = MediaEngine._humanize_error(lines, profile)
+        assert code == expected, (lines, code)
+        assert message and isinstance(params, dict)
+    message, code, params = MediaEngine._humanize_error(["something odd"], "compat")
+    assert code == "media.convert_failed"
+    assert params.get("detail") == "something odd"
+    assert message.startswith("音视频转换失败")
+
+
+def test_corrupt_media_job_reports_code():
+    """真跑一次坏文件：失败要带 media.* 码，而不是只有中文串。"""
+    import shutil
+
+    if not shutil.which("ffmpeg"):
+        return
+    root = Path(__file__).resolve().parents[1] / ".runtime" / "temp" / "media-code"
+    root.mkdir(parents=True, exist_ok=True)
+    broken = root / "broken-input.mp4"
+    broken.write_bytes(b"not a real video" * 40)
+    svc = build_service()
+    jid = svc.convert([broken], Format("mkv", "media"))
+    svc.queue.wait_all()
+    job = svc.status(jid)
+    assert job is not None and job.status == "failed"
+    assert job.error_code == "media.corrupt_input", job.error
+

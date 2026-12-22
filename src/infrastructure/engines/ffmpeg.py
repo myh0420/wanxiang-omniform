@@ -152,9 +152,15 @@ class MediaEngine:
         subtitle_path = preset.get("subtitle")
         if subtitle_path not in (None, ""):
             if target not in VIDEO_CONTAINERS:
-                return Result.failure("字幕烧录只支持视频输出，请选择 mp4 / mkv / mov 等视频格式。")
+                return Result.failure(
+                    "字幕烧录只支持视频输出，请选择 mp4 / mkv / mov 等视频格式。",
+                    code="media.burn_video_only",
+                )
             if profile == "fastcopy":
-                return Result.failure("字幕烧录需要重新编码，不能使用「极速换容器」预设。")
+                return Result.failure(
+                    "字幕烧录需要重新编码，不能使用「极速换容器」预设。",
+                    code="media.burn_needs_encode",
+                )
             sub_err = self._check_subtitle_file(Path(str(subtitle_path)))
             if sub_err:
                 return Result.failure(sub_err)
@@ -216,7 +222,11 @@ class MediaEngine:
                 creationflags=creationflags,
             )
         except OSError as exc:
-            return Result.failure(f"无法启动 FFmpeg：{exc}")
+            return Result.failure(
+                f"无法启动 FFmpeg：{exc}",
+                code="media.spawn_failed",
+                params={"detail": str(exc)},
+            )
 
         err_lines: list[str] = []
         try:
@@ -250,9 +260,13 @@ class MediaEngine:
 
         if proc.returncode != 0:
             output.unlink(missing_ok=True)
-            return Result.failure(self._humanize_error(err_lines, profile))
+            message, code, params = self._humanize_error(err_lines, profile)
+            return Result.failure(message, code=code, params=params)
         if not output.exists() or output.stat().st_size == 0:
-            return Result.failure("FFmpeg 未产出有效文件，请检查源文件是否损坏。")
+            return Result.failure(
+                "FFmpeg 未产出有效文件，请检查源文件是否损坏。",
+                code="media.no_output",
+            )
 
         job.progress = 1.0
         return Result.success(output)
@@ -465,10 +479,15 @@ class MediaEngine:
         if duration is not None:
             if at >= duration:
                 return Result.failure(
-                    f"抽帧时间超出视频时长（源仅 {duration:.1f} 秒）。"
+                    f"抽帧时间超出视频时长（源仅 {duration:.1f} 秒）。",
+                    code="media.frame_beyond_duration",
+                    params={"duration": f"{duration:.1f}"},
                 )
         if at < 0:
-            return Result.failure("抽帧时间不能为负数。")
+            return Result.failure(
+                "抽帧时间不能为负数。",
+                code="media.frame_negative_time",
+            )
 
         output.parent.mkdir(parents=True, exist_ok=True)
         cmd = [
@@ -490,7 +509,11 @@ class MediaEngine:
                 creationflags=creationflags,
             )
         except OSError as exc:
-            return Result.failure(f"无法启动 FFmpeg：{exc}")
+            return Result.failure(
+                f"无法启动 FFmpeg：{exc}",
+                code="media.spawn_failed",
+                params={"detail": str(exc)},
+            )
 
         cancel = preset.get("cancel_event")
         job.progress = 0.2
@@ -511,10 +534,17 @@ class MediaEngine:
         if proc.returncode != 0:
             output.unlink(missing_ok=True)
             tail = (stderr or "").strip().splitlines()[-1:] or ["FFmpeg 返回非零退出码"]
-            return Result.failure(f"抽取视频帧失败：{tail[0]}")
+            return Result.failure(
+                f"抽取视频帧失败：{tail[0]}",
+                code="media.frame_extract_failed",
+                params={"detail": tail[0]},
+            )
         if not output.exists() or output.stat().st_size == 0:
             output.unlink(missing_ok=True)
-            return Result.failure("未抽取到视频帧，请检查时间点是否在视频范围内。")
+            return Result.failure(
+                "未抽取到视频帧，请检查时间点是否在视频范围内。",
+                code="media.frame_empty",
+            )
         job.progress = 1.0
         return Result.success(output)
 
@@ -526,10 +556,16 @@ class MediaEngine:
             return Result.failure(err)
         if not any(s.get("codec_type") == "video" for s in self._probe_streams(
                 job.primary_source)):
-            return Result.failure("源文件没有视频画面，不能均匀抽帧。")
+            return Result.failure(
+                "源文件没有视频画面，不能均匀抽帧。",
+                code="media.frame_no_video",
+            )
         duration = self._probe_duration(job.primary_source)
         if duration is None or duration <= 0:
-            return Result.failure("无法读取视频时长，不能均匀抽帧。")
+            return Result.failure(
+                "无法读取视频时长，不能均匀抽帧。",
+                code="media.frame_no_duration",
+            )
 
         output.mkdir(parents=True, exist_ok=True)
         cancel = preset.get("cancel_event")
@@ -1138,7 +1174,13 @@ class MediaEngine:
 
     # ---------------------------------------------------------------- 错误
     @staticmethod
-    def _humanize_error(lines: list[str], profile: str) -> str:
+    def _humanize_error(lines: list[str], profile: str
+                        ) -> tuple[str, str, dict]:
+        """把 FFmpeg 的英文报错归成 (中文兜底文案, 错误码, 参数)。
+
+        中文文案保持原样（CLI/日志直接可读，现有断言依赖这些子串），
+        错误码交给接口层按语言重画。
+        """
         text = "\n".join(lines)
         low = text.lower()
         if profile == "fastcopy" and (
@@ -1147,22 +1189,36 @@ class MediaEngine:
             or "could not write header" in low
             or "only VP8 or VP9" in low
         ):
-            return "所选容器与源编码不兼容，极速换容器失败；请改用「通用兼容」预设重新编码。"
+            return ("所选容器与源编码不兼容，极速换容器失败；请改用「通用兼容」预设重新编码。",
+                    "media.container_incompatible", {})
         if "no such filter" in low and "subtitles" in low:
-            return "当前 FFmpeg 未编译 libass，无法烧录字幕；请更换完整版本的 FFmpeg。"
+            return ("当前 FFmpeg 未编译 libass，无法烧录字幕；请更换完整版本的 FFmpeg。",
+                    "media.subtitles_filter_missing", {})
         if "does not contain any stream" in low:
-            return "源文件不包含所需的内容流，请检查文件是否完整。"
-        if ("error opening input" in low or "unable to open" in low) and "subtitle" not in low:
-            return "字幕文件无法读取，请确认文件未损坏且路径可访问。"
+            return ("源文件不包含所需的内容流，请检查文件是否完整。",
+                    "media.no_stream", {})
+        # 顺序要紧：坏 mp4 会同时报 moov atom 与 "Error opening input"，先判损坏。
         if "invalid data found" in low or "moov atom not found" in low:
-            return "源文件已损坏或不是有效的音视频文件。"
+            return ("源文件已损坏或不是有效的音视频文件。",
+                    "media.corrupt_input", {})
+        if "error opening input" in low or "unable to open" in low:
+            if "subtitle" in low:
+                return ("字幕文件无法读取，请确认文件未损坏且路径可访问。",
+                        "media.subtitle_unreadable", {})
+            if "no such file or directory" in low:
+                return ("源文件不存在或路径不可访问，请重新选择文件。",
+                        "media.input_missing", {})
+            return ("源文件已损坏或不是有效的音视频文件。",
+                    "media.corrupt_input", {})
         if "unknown encoder" in low:
-            return "当前 FFmpeg 缺少所需编码器，请更换完整版本的 FFmpeg。"
+            return ("当前 FFmpeg 缺少所需编码器，请更换完整版本的 FFmpeg。",
+                    "media.unknown_encoder", {})
         if "permission denied" in low:
-            return "输出文件被占用或没有写入权限，请关闭相关程序后重试。"
+            return ("输出文件被占用或没有写入权限，请关闭相关程序后重试。",
+                    "media.output_locked", {})
         # 兜底：取最后一条有效错误行
         tail = [ln for ln in lines if ln.strip()][-1:] or ["未知错误"]
         msg = tail[0]
         if len(msg) > 160:
             msg = msg[:157] + "…"
-        return f"音视频转换失败：{msg}"
+        return f"音视频转换失败：{msg}", "media.convert_failed", {"detail": msg}
