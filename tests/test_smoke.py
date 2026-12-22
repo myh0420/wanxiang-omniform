@@ -858,6 +858,47 @@ def test_param_failure_classification():
     assert classify_failure("奇怪字段必须是整数，当前：1") == (None, {})
 
 
+def test_form_spec_and_bookmark_codes():
+    """书签清单与表单规格的逐条校验：序号/字段名进 params，能整句翻译。"""
+    from domain.errors import classify_failure
+
+    code, params = classify_failure("第 2 条书签页码超出范围：9（源共 3 页）。")
+    assert code == "pdf.bookmark_page_out_of_range"
+    assert (params["index"], params["page"], params["total"]) == ("2", "9", "3")
+
+    code, params = classify_failure("第 2 条书签页码 9 超出范围（1-3）。")
+    assert code == "pdf.bookmark_page_out_of_range"
+    assert (params["page"], params["total"]) == ("9", "3")
+
+    # 两种「标题为空 / 没有标题」的写法归到同一个码
+    for text in ("第 2 条书签标题为空。", "第 2 条书签没有标题。"):
+        code, params = classify_failure(text)
+        assert code == "pdf.bookmark_title_missing" and params["index"] == "2"
+
+    code, params = classify_failure("第 2 条书签从 1 级跳到 3 级；层级只能逐级加深。")
+    assert code == "pdf.bookmark_level_jump"
+    assert (params["from"], params["to"]) == ("1", "3")
+
+    code, params = classify_failure("第 2 条书签层级需在 1-6，当前：9")
+    assert code == "pdf.bookmark_level_range_value" and params["value"] == "9"
+
+    code, params = classify_failure("第 1 个字段缺少 name。")
+    assert code == "document.form_field_no_name" and params["index"] == "1"
+
+    code, params = classify_failure("字段「姓名」的 font_size 需在 5-72 之间。")
+    assert code == "document.form_field_font_size"
+    assert params["name"] == "姓名" and (params["low"], params["high"]) == ("5", "72")
+
+    code, params = classify_failure("字段「签名」超出第 2 页范围 (100×50 pt)。")
+    assert code == "document.form_field_outside_page"
+    assert (params["page"], params["width"], params["height"]) == ("2", "100", "50")
+
+    code, params = classify_failure(
+        "字段「性别」的 type 不支持：switch；可用 text / checkbox / radio。")
+    assert code == "document.form_field_type_unsupported"
+    assert params["allowed"] == "text / checkbox / radio"
+
+
 def test_param_unit_families():
     """像素 / DPI / KB / g/m² / 百分比 与负下界、`到`、尾部括注都要认得。"""
     from domain.errors import classify_failure
@@ -888,12 +929,13 @@ def test_param_unit_families():
     code, params = classify_failure("标题倍率需在 1.05-3.0 之间（越大识别出的标题越少）。")
     assert code == "param.out_of_range" and "note" not in params
 
-    # 序号不是字段名的一部分
+    # 序号不是字段名的一部分：书签层级已升级成专用码，序号进 params
     code, params = classify_failure("第 3 条书签层级需在 1-6 之间。")
-    assert code == "param.out_of_range"
-    assert params["field"] == "@field.bookmark_level|书签层级"
+    assert code == "pdf.bookmark_level_range"
+    assert params["index"] == "3"
     code, params = classify_failure("第 3 条书签层级需在 1-6，当前：9。")
-    assert code == "param.out_of_range_value" and params["value"] == "9"
+    assert code == "pdf.bookmark_level_range_value"
+    assert (params["index"], params["value"]) == ("3", "9")
 
     # 新补的句式
     code, params = classify_failure(

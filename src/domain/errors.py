@@ -122,6 +122,64 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
      "pdf.new_page_order"),
     (re.compile(r"^压到 (?P<target>[\d.]+) KB 做不到：最小只能到 "
                 r"(?P<floor>[\d.]+) KB"), "pdf.target_size_floor"),
+    # 书签清单（写入目录 / 导出后回读）逐条校验
+    (re.compile(r"^第 (?P<index>\d+) 条书签格式不对，应为 \[层级, 标题, 页码\]。$"),
+     "pdf.bookmark_shape"),
+    (re.compile(r"^第 (?P<index>\d+) 条书签的层级或页码不是整数。$"),
+     "pdf.bookmark_not_integer"),
+    (re.compile(r"^第 (?P<index>\d+) 条书签的层级不是数字：(?P<value>.*)$"),
+     "pdf.bookmark_level_not_number"),
+    (re.compile(r"^第 (?P<index>\d+) 条书签的页码不是数字：(?P<value>.*)$"),
+     "pdf.bookmark_page_not_number"),
+    (re.compile(r"^第 (?P<index>\d+) 条书签层级需在 1-6，当前：(?P<value>.*?)。?$"),
+     "pdf.bookmark_level_range_value"),
+    (re.compile(r"^第 (?P<index>\d+) 条书签层级需在 1-6 之间。$"),
+     "pdf.bookmark_level_range"),
+    (re.compile(r"^第 (?P<index>\d+) 条书签(?:标题为空|没有标题)。$"),
+     "pdf.bookmark_title_missing"),
+    (re.compile(r"^第 (?P<index>\d+) 条书签标题过长（上限 (?P<limit>\d+) 字）。$"),
+     "pdf.bookmark_title_too_long"),
+    (re.compile(r"^第 (?P<index>\d+) 条书签页码超出范围：(?P<page>\d+)"
+                r"（源共 (?P<total>\d+) 页）。$"),
+     "pdf.bookmark_page_out_of_range"),
+    (re.compile(r"^第 (?P<index>\d+) 条书签页码 (?P<page>\d+) 超出范围"
+                r"（1-(?P<total>\d+)）。$"),
+     "pdf.bookmark_page_out_of_range"),
+    (re.compile(r"^第 (?P<index>\d+) 条书签层级跳级了（上一级是 (?P<previous>\d+)）。$"),
+     "pdf.bookmark_level_skip"),
+    (re.compile(r"^第 (?P<index>\d+) 条书签从 (?P<from>\d+) 级跳到 "
+                r"(?P<to>\d+) 级；层级只能逐级加深。$"),
+     "pdf.bookmark_level_jump"),
+    # 表单规格（JSON 里逐字段的校验）
+    (re.compile(r"^第 (?P<index>\d+) 个字段必须是 JSON 对象。$"),
+     "document.form_field_not_object"),
+    (re.compile(r"^第 (?P<index>\d+) 个字段缺少 name。$"),
+     "document.form_field_no_name"),
+    (re.compile(r"^字段「(?P<name>[^」]*)」的 page 必须是整数。$"),
+     "document.form_field_page_not_integer"),
+    (re.compile(r"^字段「(?P<name>[^」]*)」的页码 (?P<page>\d+) 超出范围 "
+                r"1-(?P<total>\d+)。$"), "document.form_field_page_out_of_range"),
+    (re.compile(r"^字段「(?P<name>[^」]*)」的 rect 必须是 \[左, 上, 宽, 高\]。$"),
+     "document.form_field_rect"),
+    (re.compile(r"^字段「(?P<name>[^」]*)」的宽高至少为 (?P<min>\d+) pt。$"),
+     "document.form_field_size_min"),
+    (re.compile(r"^字段「(?P<name>[^」]*)」超出第 (?P<page>\d+) 页范围 "
+                r"\((?P<width>[\d.]+)×(?P<height>[\d.]+) pt\)。$"),
+     "document.form_field_outside_page"),
+    (re.compile(r"^字段「(?P<name>[^」]*)」的 type 不支持：(?P<value>[^；]*?)；"
+                r"可用 (?P<allowed>[^。]*?)。$"),
+     "document.form_field_type_unsupported"),
+    (re.compile(r"^字段「(?P<name>[^」]*)」的 font_size 需在 "
+                r"(?P<low>[\d.]+)-(?P<high>[\d.]+) 之间。$"),
+     "document.form_field_font_size"),
+    (re.compile(r"^字段「(?P<name>[^」]*)」需要非空的 options 数组。$"),
+     "document.form_field_options_required"),
+    (re.compile(r"^字段「(?P<name>[^」]*)」的选项为空或重复：(?P<value>.*)$"),
+     "document.form_field_options_empty"),
+    (re.compile(r"^字段「(?P<name>[^」]*)」的选项最多 (?P<limit>\d+) 个。$"),
+     "document.form_field_options_too_many"),
+    (re.compile(r"^字段「(?P<name>[^」]*)」的值 (?P<value>.*?) 不在 options 里。$"),
+     "document.form_field_value_not_in_options"),
 )
 
 # ---------------------------------------------------------------- 3. 参数校验
