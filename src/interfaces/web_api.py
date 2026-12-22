@@ -556,6 +556,37 @@ def _kind_text(code: str | None, locale: str | None) -> str | None:
     return LOCALE_SERVICE.translate(target, key, None, fallback=None)
 
 
+def _duration_of(job) -> float | None:
+    """实际耗时（秒）：第一次开始执行到结束，含自动重试的等待。"""
+    if job.finished_at is None or job.started_at is None:
+        return None
+    return round(max(0.0, job.finished_at - job.started_at), 2)
+
+
+def _diagnostics(job_id: str, job) -> str:
+    """失败任务的一句话诊断：用户贴回来就能定位到码、参数与版本。
+
+    保持 ASCII 键值、单行，方便贴进 issue、聊天和日志检索；只有失败任务才给。
+    """
+    import platform as _platform
+
+    params = json.dumps(dict(job.error_params or {}), ensure_ascii=False,
+                        sort_keys=True, separators=(",", ":"))
+    suffix = job.primary_source.suffix.lstrip(".").lower() or "?"
+    return " ".join([
+        f"job={job_id}",
+        f"v={__version__}",
+        f"src={suffix}",
+        f"target={job.target_format.ext}",
+        f"code={job.error_code or '-'}",
+        f"kind={_kind_of(job.error_code) or 'unknown'}",
+        f"params={params}",
+        f"attempt={job.attempt}/{job.max_attempts}",
+        f"locale={job.language}",
+        f"os={_platform.system()}",
+    ])
+
+
 def _history_stats(items: list[dict], locale: str | None) -> dict:
     """历史页顶部汇总：成功/失败、失败类别分布、最高频错误码。
 
@@ -641,6 +672,11 @@ def job_view(svc, job_id: str, locale: str | None = None) -> dict | None:
                             if status == "failed" else None),
         "error_action": (_kind_action(job.error_code, locale)
                          if status == "failed" else None),
+        # 耗时：结束任务才有；排队时间不计，自动重试的等待计入
+        "duration": _duration_of(job),
+        # 诊断串：失败时给一行可直接粘贴的键值，成功任务没有
+        "diagnostics": (_diagnostics(job_id, job)
+                        if status == "failed" else None),
         "canceled": status == "failed" and (
             job.error_code == "common.canceled" or job.error == "已取消"),
         # 服务端自动重试：attempt 为当前第几次执行，retrying 只在重试等待/执行中为 True
@@ -1055,6 +1091,9 @@ class APIHandler(BaseHTTPRequestHandler):
                                   and job.error != "已取消"
                                   and job.sources
                                   and all(Path(p).exists() for p in job.sources)),
+                "duration": _duration_of(job),
+                "diagnostics": (_diagnostics(jid, job)
+                                if job.status == "failed" else None),
                 "created_at": job.created_at,
                 "finished_at": job.finished_at,
             })

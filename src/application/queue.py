@@ -101,6 +101,9 @@ class JobQueue:
 
     def _run(self, jid: str, job: Job, converter: Converter) -> Result:
         job.status = "running"
+        if job.started_at is None:
+            # 只记第一次：自动重试的等待时间也要算进总耗时，否则「用时」会偏乐观
+            job.started_at = time.time()
         self.bus.emit(Events.PROGRESS, job_id=jid, job=job, percent=0.0)
 
         result: Result
@@ -134,6 +137,10 @@ class JobQueue:
         percent = 100.0 if result.ok else job.progress
         self.bus.emit(Events.PROGRESS, job_id=jid, job=job, percent=percent)
 
+        # 先落「结束时刻」再发终态事件：订阅者和前端可能在事件里立刻查一次视图，
+        # 那时状态已经是终态，duration 不能还是 None（回归里就撞见过这个时间窗）
+        job.finished_at = time.time()
+
         if result.ok:
             job.status = "done"
             job.output = result.output
@@ -147,7 +154,6 @@ class JobQueue:
             job.error_code = result.error_code
             job.error_params = dict(result.error_params)
             self.bus.emit(Events.FAILED, job_id=jid, job=job, error=result.error)
-        job.finished_at = time.time()
         with self._lock:
             self._prune_locked()      # 结束后再清一次，常驻服务不会拖着一堆旧任务
         return result

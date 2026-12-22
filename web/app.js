@@ -778,7 +778,8 @@ async function pollJob(tid, jid) {
     }
     if (data.status === 'failed') {
       updateTaskCard(tid, 'failed', null, data.error || t('task.failed'),
-                     data.is_dir, data.error_kind, data.error_kind_text, data.error_action);
+                     data.is_dir, data.error_kind, data.error_kind_text, data.error_action,
+                       data.duration, data.diagnostics);
       return;
     }
     updateTaskProgress(tid, data.progress || 0, data.status,
@@ -1186,7 +1187,8 @@ async function submitJob(tid, entries, target, savedPayload) {
     const data = await res.json();
     if (!data.job_id) {
       updateTaskCard(tid, 'failed', null, data.error || 'Submit failed',
-                     data.is_dir, data.error_kind, data.error_kind_text, data.error_action);
+                     data.is_dir, data.error_kind, data.error_kind_text, data.error_action,
+                       data.duration, data.diagnostics);
       return;
     }
     if (card) {
@@ -1202,7 +1204,8 @@ async function submitJob(tid, entries, target, savedPayload) {
     }
     if (data.status === 'failed') {
       updateTaskCard(tid, 'failed', null, data.error || t('task.failed'),
-                     data.is_dir, data.error_kind, data.error_kind_text, data.error_action);
+                     data.is_dir, data.error_kind, data.error_kind_text, data.error_action,
+                       data.duration, data.diagnostics);
       return;
     }
     updateTaskProgress(tid, data.progress || 0, data.status,
@@ -1417,6 +1420,15 @@ function updateTaskProgress(id, percent, status, attempt, maxAttempts, retrying)
   }
 }
 
+/* 耗时只在结束时显示：排队中的任务没有可信的「已用时间」 */
+function appendDuration(card, duration) {
+  if (duration === null || duration === undefined) return;
+  const el = document.createElement('div');
+  el.className = 'task-duration';
+  el.textContent = t('task.duration', { seconds: num(Number(duration).toFixed(1)) });
+  card.appendChild(el);
+}
+
 function resetTaskCard(id) {
   const card = $(`task-${id}`);
   const s = $(`status-${id}`);
@@ -1434,7 +1446,8 @@ function resetTaskCard(id) {
   if (cancel) cancel.hidden = true;
 }
 
-function updateTaskCard(id, status, output, error, isDir, kind, kindText, action) {
+function updateTaskCard(id, status, output, error, isDir, kind, kindText, action,
+                        duration, diagnostics) {
   const s = $(`status-${id}`);
   const card = $(`task-${id}`);
   if (!s || !card) return;
@@ -1462,6 +1475,7 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
         card.appendChild(a);
       }
     }
+    appendDuration(card, duration);
   } else if (error === '已取消' || error === 'Canceled') {
     state.jobPayloads.delete(id);
     s.className = 'task-status canceled';
@@ -1477,6 +1491,24 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
       hint.className = 'error-hint';
       hint.textContent = hintText;
       card.appendChild(hint);
+    }
+    appendDuration(card, duration);
+    // 反馈问题最麻烦的是「说不清是什么任务」：把码、参数、版本、目标拼成一行
+    if (diagnostics) {
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'error-action task-diag';
+      copy.textContent = t('task.copyDiag');
+      copy.addEventListener('click', async () => {
+        const ok = await copyText(diagnostics);
+        copy.textContent = ok ? t('task.copied') : t('task.copyFailed');
+        copy.disabled = ok;
+        if (ok) setTimeout(() => {
+          copy.textContent = t('task.copyDiag');
+          copy.disabled = false;
+        }, 2000);
+      });
+      card.appendChild(copy);
     }
     // 光说「该做什么」还不够：能一步到位的地方给个入口
     // 「下一步」由服务端按语言渲染好：page 跳哪页，label 按钮上写什么
@@ -1533,12 +1565,14 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
             if (res.ok && data.job_id) {
               card.dataset.jobId = data.job_id;
               if (data.status === 'done') {
-                updateTaskCard(id, 'done', data.output, null, data.is_dir);
+                updateTaskCard(id, 'done', data.output, null, data.is_dir,
+                               null, null, null, data.duration);
                 return;
               }
               if (data.status === 'failed') {
                 updateTaskCard(id, 'failed', null, data.error || t('task.failed'),
-                       data.is_dir, data.error_kind, data.error_kind_text, data.error_action);
+                       data.is_dir, data.error_kind, data.error_kind_text, data.error_action,
+                       data.duration, data.diagnostics);
                 return;
               }
               updateTaskProgress(id, data.progress || 0, data.status,
@@ -1560,6 +1594,33 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
 function updateTaskCount() {
   const n = document.querySelectorAll('.task-card').length;
   $('taskCount').textContent = num(n);
+}
+
+/* 复制到剪贴板：127.0.0.1 属于安全上下文，优先用异步 API；不行再退回 textarea */
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (err) {
+    /* 权限被拒或非安全上下文：走下面的兜底 */
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch (err) {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
 }
 
 function escapeHtml(s) {
@@ -1650,7 +1711,8 @@ async function loadHistory() {
           : `<span class="hint">${escapeHtml(it.error || '—')}</span>`);
       row.innerHTML = `
         <div class="history-main">${escapeHtml(it.source)} → ${escapeHtml(it.target)}</div>
-        <div class="history-meta">${fmtTime(it.finished_at || it.created_at)}</div>
+        <div class="history-meta">${fmtTime(it.finished_at || it.created_at)}${it.duration != null
+          ? ` · ${escapeHtml(t('task.duration', { seconds: num(Number(it.duration).toFixed(1)) }))}` : ''}</div>
         <div class="history-status ${ok ? 'ok' : 'bad'}">${ok ? t('task.done') : t('task.failed')}</div>
         <div class="history-action">${action}</div>
       `;

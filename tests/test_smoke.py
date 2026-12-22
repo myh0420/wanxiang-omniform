@@ -981,7 +981,9 @@ def test_failure_kind():
     failed = SimpleNamespace(
         status="failed", progress=0.0, output=None, error="第 1 个字段缺少 name。",
         error_code="document.form_field_no_name", error_params={"index": "1"},
-        attempt=1, max_attempts=1, target_format=SimpleNamespace(category="document"),
+        attempt=1, max_attempts=1, target_format=SimpleNamespace(category="document", ext="docx"),
+        primary_source=Path("表单.pdf"), language="zh-CN",
+        started_at=100.0, finished_at=102.5,
     )
     view = job_view(SimpleNamespace(status=lambda _id: failed), "job-1", "en")
     assert view["error_kind"] == "input"
@@ -1012,6 +1014,42 @@ def test_failure_kind():
     failed.error_code = "param.not_number"
     assert job_view(SimpleNamespace(status=lambda _id: failed), "job-1", "en")["error_action"] is None
 
+
+    # 耗时与诊断：结束任务才有耗时，诊断只给失败任务，且必须带码与参数
+    assert view["duration"] == 2.5
+    diag = view["diagnostics"]
+    assert diag is not None
+    assert "job=job-1" in diag and "code=document.form_field_no_name" in diag
+    assert 'params={"index":"1"}' in diag and "target=docx" in diag
+    assert "kind=input" in diag and "src=pdf" in diag
+
+    # 还在排队/执行中的任务没有 finished_at，就不该给出「已用 0 秒」这种假数据
+    running = SimpleNamespace(
+        status="running", progress=0.4, output=None, error=None, error_code=None,
+        error_params={}, attempt=1, max_attempts=1,
+        target_format=SimpleNamespace(category="document", ext="docx"),
+        primary_source=Path("表单.pdf"), language="zh-CN",
+        started_at=100.0, finished_at=None,
+    )
+    view_run = job_view(SimpleNamespace(status=lambda _id: running), "job-2", "zh-CN")
+    assert view_run["duration"] is None and view_run["diagnostics"] is None
+
+    # 成功任务也要有耗时，但不该带诊断串
+    done = SimpleNamespace(
+        status="done", progress=1.0, output=Path("a.txt"), error=None,
+        error_code=None, error_params={}, attempt=1, max_attempts=1,
+        target_format=SimpleNamespace(category="text", ext="txt"),
+        primary_source=Path("a.pdf"), language="zh-CN",
+        started_at=200.0, finished_at=200.25,
+    )
+    view_done = job_view(SimpleNamespace(status=lambda _id: done), "job-3", "zh-CN")
+    assert view_done["duration"] == 0.25 and view_done["diagnostics"] is None
+
+    # 第一次开始执行才计时：created_at 在排队阶段就被写下了，不能用它算「用时」
+    from domain.model import Job
+
+    job = Job(sources=[Path("a.pdf")], target_format=SimpleNamespace(ext="txt"))
+    assert job.started_at is None and job.finished_at is None
 
     # 统计要的是短标签，跟卡片上那句解释分开：取消/未归类也得有标签，
     # 否则历史页的类别分布会缺项、加起来对不上失败总数
@@ -1057,6 +1095,48 @@ def test_history_stats():
     # 空历史不炸，也不编造分类
     empty = _history_stats([], "en")
     assert empty == {"total": 0, "done": 0, "failed": 0, "kinds": [], "top_codes": []}
+
+
+def test_terminal_event_has_finished_at():
+    """终态事件发出时 finished_at 必须已经写好。
+
+    回归里撞见过：事件先发、时间戳后写，订阅者立刻查视图就会拿到
+    status=failed 但 duration=None 的自相矛盾状态。
+    """
+    import threading
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from application.events import EventBus, Events
+    from application.queue import JobQueue
+    from domain.model import Job, Result
+
+    class _Conv:
+        def target_category(self):
+            return "document"
+
+        def convert(self, job):
+            return Result.failure("参数不对：45", code="param.rotate_choices",
+                                  params={"value": "45"})
+
+    seen: dict = {}
+    done = threading.Event()
+
+    def handler(job_id, job, error=None, **kwargs):
+        seen["status"] = job.status
+        seen["finished_at"] = job.finished_at
+        seen["started_at"] = job.started_at
+        done.set()
+
+    bus = EventBus()
+    queue = JobQueue(registry=None, bus=bus, detector=None, retry_attempts=0)
+    bus.subscribe(Events.FAILED, handler)
+    job = Job(sources=[Path("a.pdf")], target_format=SimpleNamespace(ext="pdf"))
+    queue.submit(job, _Conv())
+    assert done.wait(10)
+    assert seen["status"] == "failed"
+    assert seen["started_at"] is not None and seen["finished_at"] is not None
+    assert seen["finished_at"] >= seen["started_at"]
 
 
 def test_io_failure_family():

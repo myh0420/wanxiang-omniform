@@ -528,15 +528,21 @@ check("取消已完成任务被礼貌拒绝",
       str(c))
 
 print("\n=== 2b. 下载文件名 / 上传字节完整性 / 单文件压缩 ===")
-conn = _conn()
-conn.request("GET", f"/api/download?name={out_name}")
-resp = conn.getresponse()
-dl_headers = {k.lower(): v for k, v in resp.getheaders()}
-resp.read()
-conn.close()
-check("下载响应带 Content-Disposition 且含文件名",
-      out_name in dl_headers.get("content-disposition", ""),
-      str(dl_headers.get("content-disposition")))
+# 上游任务没产出时 out_name 是 None：只报这一项失败，不能让整脚本崩掉，
+# 否则后面的几百项检查全被一次异常吞掉（这里就踩过：机器负载高、任务超时）
+if out_name:
+    conn = _conn()
+    conn.request("GET", f"/api/download?name={out_name}")
+    resp = conn.getresponse()
+    dl_headers = {k.lower(): v for k, v in resp.getheaders()}
+    resp.read()
+    conn.close()
+    check("下载响应带 Content-Disposition 且含文件名",
+          out_name in dl_headers.get("content-disposition", ""),
+          str(dl_headers.get("content-disposition")))
+else:
+    check("下载响应带 Content-Disposition 且含文件名", False,
+          "上游任务没有产物名（检查前面的转换用例）")
 
 payload = b"line1\nline2\n"
 code, d, _ = post_convert(f"{PREFIX}_tail.txt", payload, "zip")
@@ -1639,6 +1645,12 @@ if pdf_blobs:
           and view.get("error_code") == "param.rotate_choices"
           and view.get("error_kind") == "input"
           and bool(view.get("error_kind_text")), str(view)[:200])
+    check("失败任务给出耗时与可粘贴的诊断串",
+          bool(view) and isinstance(view.get("duration"), (int, float))
+          and view["duration"] >= 0
+          and "code=param.rotate_choices" in (view.get("diagnostics") or "")
+          and 'params={"value":"45"}' in (view.get("diagnostics") or ""),
+          str({k: view.get(k) for k in ("status", "duration", "diagnostics")})[:300])
 
 print("\n=== 23. PDF 无损压缩 ===")
 code, data = get_json("/api/targets?ext=pdf&count=1")

@@ -62,6 +62,8 @@ class Job:
     max_attempts: int = 1
     retry_preset: dict[str, Any] = field(default_factory=dict)
     created_at: float = field(default_factory=time.time)
+    # 第一次真正开始执行的时刻：排队时间不算在「用时」里，但重试等待算
+    started_at: float | None = None
     finished_at: float | None = None
 
     @property
