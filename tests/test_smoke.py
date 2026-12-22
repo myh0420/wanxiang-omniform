@@ -1020,6 +1020,8 @@ def test_failure_kind():
     diag = view["diagnostics"]
     assert diag is not None
     assert "job=job-1" in diag and "code=document.form_field_no_name" in diag
+    # 引擎摘要跟着诊断一起走：反馈里最常缺的就是「你是不是没装某引擎」
+    assert "engines=" in diag
     assert 'params={"index":"1"}' in diag and "target=docx" in diag
     assert "kind=input" in diag and "src=pdf" in diag
 
@@ -1406,3 +1408,57 @@ def test_work_dir_sweeps_before_creating(tmp_path: Path) -> None:
     work = storage.create_work_dir()
     assert work.parent == base and work.is_dir()
     assert not stale.exists(), "陈旧的 route 目录应在建新目录前被收掉"
+
+
+def test_engines_summary_format(monkeypatch) -> None:
+    """引擎摘要三种取值：ok / missing:id,id / unknown，且缓存不重复探针。"""
+    import interfaces.web_api as web_api
+
+    calls = []
+
+    def fake_status():
+        calls.append(1)
+        return [{"id": "ffmpeg", "ready": True},
+                {"id": "unrar", "ready": False},
+                {"id": "libreoffice", "ready": False}]
+
+    monkeypatch.setattr(web_api, "engine_status", fake_status)
+    monkeypatch.setattr(web_api, "_ENGINE_SNAPSHOT", (0.0, ""))
+    assert web_api._refresh_engines(blocking=True) == "missing:unrar,libreoffice"
+    assert web_api._engines_summary() == "missing:unrar,libreoffice"
+    assert len(calls) == 1, "缓存命中时不该再探一次"
+
+    monkeypatch.setattr(web_api, "engine_status",
+                        lambda: [{"id": "ffmpeg", "ready": True}])
+    assert web_api._refresh_engines(blocking=True) == "ok"
+
+    def boom():
+        raise RuntimeError("probe exploded")
+
+    monkeypatch.setattr(web_api, "engine_status", boom)
+    assert web_api._refresh_engines(blocking=True) == "unknown"
+
+
+def test_engines_summary_never_blocks(monkeypatch) -> None:
+    """缓存为空时立刻给 pending 并丢给后台，不在请求线程里跑探针。"""
+    import interfaces.web_api as web_api
+
+    monkeypatch.setattr(web_api, "_ENGINE_SNAPSHOT", (0.0, ""))
+    monkeypatch.setattr(web_api, "_ENGINE_PROBING", False)
+    started = threading.Event()
+
+    def slow_status():
+        started.set()
+        time.sleep(0.2)
+        return [{"id": "ffmpeg", "ready": False}]
+
+    monkeypatch.setattr(web_api, "engine_status", slow_status)
+    t0 = time.time()
+    assert web_api._engines_summary() == "pending"
+    assert time.time() - t0 < 0.15, "摘要必须在 0.15 秒内返回"
+    assert started.wait(3), "后台探针应该真的被启动了"
+    for _ in range(40):
+        if web_api._engines_summary() != "pending":
+            break
+        time.sleep(0.05)
+    assert web_api._engines_summary() == "missing:ffmpeg"

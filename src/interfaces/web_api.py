@@ -570,6 +570,60 @@ def _duration_of(job) -> float | None:
     return elapsed_seconds(job.started_at, job.finished_at)
 
 
+# 引擎探针冷启动实测要 8 秒（各可选附加包都要 import 一遍），暖了也要 0.7 秒，
+# 所以它只能待在后台线程里；请求线程最多读一眼缓存，永远不阻塞。
+_ENGINE_SNAPSHOT: tuple[float, str] = (0.0, "")
+_ENGINE_LOCK = threading.Lock()
+_ENGINE_PROBING = False
+_ENGINE_TTL = 300.0
+
+
+def _probe_engines() -> str:
+    """真正跑一次探针：全就位给 ok，否则给 missing:id,id。"""
+    try:
+        missing = [str(row.get("id") or "?")
+                   for row in engine_status() if not row.get("ready")]
+        return "ok" if not missing else "missing:" + ",".join(missing)
+    except Exception:      # 探针自己出错不能拖垮诊断
+        return "unknown"
+
+
+def _refresh_engines(*, blocking: bool = False) -> str:
+    """刷新引擎摘要；默认丢给后台线程，blocking=True 只给测试与启动预热用。"""
+    global _ENGINE_SNAPSHOT, _ENGINE_PROBING
+    if blocking:
+        text = _probe_engines()
+        _ENGINE_SNAPSHOT = (time.time(), text)
+        return text
+    with _ENGINE_LOCK:
+        if _ENGINE_PROBING:
+            return _ENGINE_SNAPSHOT[1] or "pending"
+        _ENGINE_PROBING = True
+
+    def work() -> None:
+        global _ENGINE_SNAPSHOT, _ENGINE_PROBING
+        try:
+            text = _probe_engines()
+        finally:
+            _ENGINE_PROBING = False
+        _ENGINE_SNAPSHOT = (time.time(), text)
+
+    threading.Thread(target=work, name="engine-probe", daemon=True).start()
+    return _ENGINE_SNAPSHOT[1] or "pending"
+
+
+def _engines_summary() -> str:
+    """诊断串里的引擎摘要：ok / missing:id,id / pending / unknown。
+
+    缓存 5 分钟；过期就后台刷新并先返回旧值（没有旧值则 pending）。用户刚装完
+    引擎最多等 5 分钟或重启，比让每个失败任务的轮询卡 0.7-8 秒划算得多。
+    """
+    stamp, cached = _ENGINE_SNAPSHOT
+    if cached and time.time() - stamp < _ENGINE_TTL:
+        return cached
+    return _refresh_engines()
+
+
 def _diagnostics(job_id: str, job) -> str:
     """失败任务的一句话诊断：用户贴回来就能定位到码、参数与版本。
 
@@ -591,6 +645,7 @@ def _diagnostics(job_id: str, job) -> str:
         f"attempt={job.attempt}/{job.max_attempts}",
         f"locale={job.language}",
         f"os={_platform.system()}",
+        f"engines={_engines_summary()}",
     ])
 
 
@@ -2068,6 +2123,7 @@ def run(host: str = "127.0.0.1", port: int = 8766) -> None:
         raise SystemExit(1) from exc
     print(f"万象 OmniForm Web 服务已启动：http://{host}:{port}", flush=True)
     start_locale_auto_update()
+    _refresh_engines()      # 预热引擎探针，别让第一个失败任务拿到 pending
     try:
         server.serve_forever()
     except KeyboardInterrupt:
