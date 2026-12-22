@@ -10,14 +10,14 @@
 
 ## 下载
 
-当前版本 **1.41.1**（源码与 Windows 安装包同步；失败分类、错误码、「失败类别」提示与按类别给出的「下一步」按钮都在这版里）。
+当前版本 **1.42.0**（源码与 Windows 安装包同步；失败分布统计与「带文件换格式」、耗时与同格式基准、一行诊断复制、CLI `--json`、拆 PDF 页码范围都在这版里）。
 
-- Windows：[`OmniForm-Setup-1.41.1.exe`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.41.1/OmniForm-Setup-1.41.1.exe)，192,623,290 字节，sha256 `ab2db84342f0d7b6fb4f5aa3d17fa16a5ec1c168fded45718b172954e6473a75`，未签名，内置 FFmpeg / UnRAR
-- macOS / Linux：仍是 [v1.2.3 Release](https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.2.3) 的 dmg / deb / AppImage / tar.gz，尚未按 1.41.1 重新构建
+- Windows：[`OmniForm-Setup-1.42.0.exe`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.42.0/OmniForm-Setup-1.42.0.exe)，192,648,244 字节，sha256 `50c5832715cfda8a783028149f557e3d62990fbb3f5c22ed88760f38224ca26b`，未签名，内置 FFmpeg / UnRAR
+- macOS / Linux：仍是 [v1.2.3 Release](https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.2.3) 的 dmg / deb / AppImage / tar.gz，尚未按 1.42.0 重新构建
 
 更新清单：<https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json>（Ed25519 签名，key id `CF8A45C1A8EB6FFF`）。
 
-安装包没有代码签名，Windows 会提示「未知发布者」，内置更新器也会拒绝未签名包——1.41.1 请手动安装。macOS / Linux 包同样未签名，需自备 FFmpeg / UnRAR。
+安装包没有代码签名，Windows 会提示「未知发布者」，内置更新器也会拒绝未签名包——1.42.0 请手动安装。macOS / Linux 包同样未签名，需自备 FFmpeg / UnRAR。
 
 ## 快速开始（Windows）
 
