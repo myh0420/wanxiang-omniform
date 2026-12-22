@@ -193,5 +193,17 @@
   "media.frame_no_duration": "The video duration is unreadable, so frames cannot be sampled evenly.",
   "media.burn_video_only": "Burning subtitles only works for video output. Choose mp4 / mkv / mov or another video format.",
   "media.burn_needs_encode": "Burning subtitles requires re-encoding and cannot use the stream-copy preset.",
-  "media.input_missing": "The source file does not exist or its path is not accessible. Choose the file again."
+  "media.input_missing": "The source file does not exist or its path is not accessible. Choose the file again.",
+  "archive.lib_missing": "A required archive library is missing. Run the dependency installer (安装依赖.bat / install.sh) first.",
+  "archive.zstd_unsupported": "This Python build has no built-in Zstandard. Upgrade to Python 3.14+, or use tar.gz / 7z instead.",
+  "archive.bad_password": "The archive password is wrong, so it cannot be extracted.",
+  "archive.password_required": "This archive is encrypted. Enter the password before extracting.",
+  "archive.unsupported_encryption": "This archive uses an unsupported encryption or compression method.",
+  "archive.volume_not_first": "This is not the first volume. Select the first part (part1).",
+  "archive.corrupt": "The archive is damaged or cannot be parsed. Check that the file is complete.",
+  "archive.extract_failed": "Extraction failed: {detail}",
+  "archive.compress_failed": "Compression failed: {detail}",
+  "archive.too_large": "Extracted size exceeds the {limit} MB limit, so the job was stopped (possible zip bomb).",
+  "archive.too_many_entries": "The archive has more than {limit} entries, so the job was stopped.",
+  "archive.single_file_only": "{ext} can only compress a single file. For multiple files use tar.gz, tar.bz2, tar.zst, zip or 7z."
 }

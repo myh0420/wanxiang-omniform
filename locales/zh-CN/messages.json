@@ -193,5 +193,17 @@
   "media.frame_no_duration": "无法读取视频时长，不能均匀抽帧。",
   "media.burn_video_only": "字幕烧录只支持视频输出，请选择 mp4 / mkv / mov 等视频格式。",
   "media.burn_needs_encode": "字幕烧录需要重新编码，不能使用「极速换容器」预设。",
-  "media.input_missing": "源文件不存在或路径不可访问，请重新选择文件。"
+  "media.input_missing": "源文件不存在或路径不可访问，请重新选择文件。",
+  "archive.lib_missing": "缺少所需的压缩支持库，请先运行 安装依赖.bat / install.sh 安装依赖。",
+  "archive.zstd_unsupported": "当前 Python 版本没有内置 Zstandard，请升级到 Python 3.14+，或改用 tar.gz / 7z。",
+  "archive.bad_password": "压缩包密码错误，无法解压。",
+  "archive.password_required": "该压缩包已加密，请输入密码后再解压。",
+  "archive.unsupported_encryption": "该压缩包使用了不支持的加密或压缩方式，无法解压。",
+  "archive.volume_not_first": "这是分卷压缩包的非首卷，请选择第一个分卷（part1）。",
+  "archive.corrupt": "压缩包已损坏或无法解析，请确认文件完整。",
+  "archive.extract_failed": "解压失败：{detail}",
+  "archive.compress_failed": "压缩失败：{detail}",
+  "archive.too_large": "解压体积超过上限 {limit} MB，已中止（疑似压缩炸弹）。",
+  "archive.too_many_entries": "压缩包条目超过上限 {limit} 个，已中止。",
+  "archive.single_file_only": "{ext} 只能压缩单个文件；多个文件请选择 tar.gz、tar.bz2、tar.zst、zip 或 7z。"
 }

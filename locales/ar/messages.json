@@ -193,5 +193,17 @@
   "media.frame_no_duration": "تعذّرت قراءة مدة الفيديو، لذا لا يمكن أخذ إطارات متساوية.",
   "media.burn_video_only": "حرق الترجمة يعمل مع خرج الفيديو فقط. اختر mp4 / mkv / mov أو صيغة فيديو أخرى.",
   "media.burn_needs_encode": "حرق الترجمة يتطلب إعادة ترميز ولا يعمل مع إعداد النسخ المباشر.",
-  "media.input_missing": "الملف المصدر غير موجود أو مساره غير متاح. اختر الملف مرة أخرى."
+  "media.input_missing": "الملف المصدر غير موجود أو مساره غير متاح. اختر الملف مرة أخرى.",
+  "archive.lib_missing": "مكتبة ضغط مطلوبة غير متوفرة. شغّل مثبّت التبعيات (安装依赖.bat / install.sh) أولاً.",
+  "archive.zstd_unsupported": "نسخة Python هذه لا تحتوي على Zstandard مدمج. ارتقِ إلى Python 3.14+ أو استخدم tar.gz / 7z.",
+  "archive.bad_password": "كلمة مرور الأرشيف خاطئة، لذا تعذّر فك الضغط.",
+  "archive.password_required": "هذا الأرشيف مشفّر. أدخل كلمة المرور قبل فك الضغط.",
+  "archive.unsupported_encryption": "هذا الأرشيف يستخدم تشفيراً أو طريقة ضغط غير مدعومة.",
+  "archive.volume_not_first": "هذا ليس المجلد الأول. اختر الجزء الأول (part1).",
+  "archive.corrupt": "الأرشيف تالف أو تعذّر تحليله. تحقق من اكتمال الملف.",
+  "archive.extract_failed": "فشل فك الضغط: {detail}",
+  "archive.compress_failed": "فشل الضغط: {detail}",
+  "archive.too_large": "حجم المحتوى المستخرج يتجاوز الحد {limit} ميغابايت، لذا أُوقف التنفيذ (احتمال قنبلة ضغط).",
+  "archive.too_many_entries": "عدد عناصر الأرشيف يتجاوز الحد {limit}، لذا أُوقف التنفيذ.",
+  "archive.single_file_only": "{ext} يضغط ملفاً واحداً فقط. لعدة ملفات استخدم tar.gz أو tar.bz2 أو tar.zst أو zip أو 7z."
 }

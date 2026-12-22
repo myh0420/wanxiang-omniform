@@ -630,3 +630,42 @@ def test_corrupt_media_job_reports_code():
     assert job is not None and job.status == "failed"
     assert job.error_code == "media.corrupt_input", job.error
 
+def test_archive_problem_classification():
+    """归档失败按文案归码；显式传 code 的（缺库/缺工具）优先。"""
+    from infrastructure.engines import archive as arch
+
+    cases = [
+        ("7Z 压缩包密码错误，无法解压。", "archive.bad_password", {}),
+        ("该 ZIP 压缩包已加密，请输入密码后再解压。",
+         "archive.password_required", {}),
+        ("该 ZIP 使用了不支持的加密或压缩方式，无法解压。",
+         "archive.unsupported_encryption", {}),
+        ("这是分卷 RAR 的非首卷，请上传或选择第一个分卷（part1）。",
+         "archive.volume_not_first", {}),
+        ("RAR 压缩包损坏或无法解析：bad", "archive.corrupt", {}),
+        ("Brotli 数据不完整，解压失败。", "archive.corrupt", {}),
+        ("缺少 7Z 支持库 py7zr，请先运行 安装依赖.bat / install.sh 安装依赖。",
+         "archive.lib_missing", {}),
+        ("解压体积超过上限 8192 MB，已中止（疑似压缩炸弹）。",
+         "archive.too_large", {"limit": "8192"}),
+        ("压缩包条目超过上限 200000 个，已中止。",
+         "archive.too_many_entries", {"limit": "200000"}),
+        ("zip 只能压缩单个文件；多个文件请选择 tar.gz、tar.bz2、tar.zst、zip 或 7z。",
+         "archive.single_file_only", {"ext": "zip"}),
+        ("7Z 解压失败：boom", "archive.extract_failed", {"detail": "boom"}),
+        ("7Z 压缩失败：boom", "archive.compress_failed", {"detail": "boom"}),
+        ("当前 Python 版本没有内置 Zstandard；请升级到 Python 3.14+，"
+         "或先使用 tar.gz / 7z。", "archive.zstd_unsupported", {}),
+    ]
+    for message, expected_code, expected_params in cases:
+        problem = arch._ArchiveProblem(message)
+        assert problem.code == expected_code, (message, problem.code)
+        assert problem.params == expected_params, (message, problem.params)
+
+    explicit = arch._ArchiveProblem(
+        "缺少 RAR 支持库 rarfile，请先运行 安装依赖.bat", code="engine.rarfile_missing")
+    assert explicit.code == "engine.rarfile_missing"
+
+    unknown = arch._ArchiveProblem("一句认不出来的话")
+    assert unknown.code is None and unknown.params == {}
+

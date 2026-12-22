@@ -55,15 +55,69 @@ MAX_VOLUME_MB = 4096
 _RAR_TOOL_READY = False
 
 
+# 归档失败的文案口径本来就统一（密码错误 / 已加密 / 损坏 / 解压失败…），
+# 40 多处 raise 逐一手写 code 既重复又容易漏，于是在异常构造处按关键词归纳；
+# 需要精确控制的调用方显式传 code 覆盖（缺库、缺解压工具就是这么写的）。
+_CODE_RULES: tuple[tuple[str, str], ...] = (
+    ("没有内置 Zstandard", "archive.zstd_unsupported"),
+    ("密码错误", "archive.bad_password"),
+    ("已加密，请输入密码", "archive.password_required"),
+    ("不支持的加密或压缩方式", "archive.unsupported_encryption"),
+    ("非首卷", "archive.volume_not_first"),
+    ("压缩包损坏", "archive.corrupt"),
+    ("数据不完整", "archive.corrupt"),
+    ("支持库", "archive.lib_missing"),
+    ("请先运行 安装依赖", "archive.lib_missing"),
+    ("只能压缩单个文件", "archive.single_file_only"),
+    ("解压体积超过上限", "archive.too_large"),
+    ("解压后体积约", "archive.too_large"),
+    ("条目超过上限", "archive.too_many_entries"),
+    ("条目过多", "archive.too_many_entries"),
+    ("解压失败", "archive.extract_failed"),
+    ("压缩失败", "archive.compress_failed"),
+)
+
+_LIMIT_MB_RE = re.compile(r"上限 (\d+) MB")
+_LIMIT_COUNT_RE = re.compile(r"上限 (\d+)")
+
+
+def _classify_problem(message: str) -> tuple[str | None, dict]:
+    """按文案归出 (错误码, 参数)；认不出就返回 (None, {}) 走原文。"""
+    for needle, code in _CODE_RULES:
+        if needle not in message:
+            continue
+        params: dict = {}
+        if code == "archive.too_large":
+            found = _LIMIT_MB_RE.search(message)
+            if found:
+                params["limit"] = found.group(1)
+        elif code == "archive.too_many_entries":
+            found = _LIMIT_COUNT_RE.search(message)
+            if found:
+                params["limit"] = found.group(1)
+        elif code == "archive.single_file_only":
+            params["ext"] = message.split(" ", 1)[0]
+        elif code in ("archive.extract_failed", "archive.compress_failed"):
+            _, _, detail = message.partition("：")
+            if detail:
+                params["detail"] = detail
+        return code, params
+    return None, {}
+
+
 class _ArchiveProblem(Exception):
     """可直接展示给用户的归档错误（不再套一层"压缩操作失败"前缀）。
 
-    `code` 是可选的错误码，接口层按语言重新渲染；没传就退回中文原文。
+    `code` 是可选的错误码，接口层按语言重新渲染；不传则按文案自动归纳，
+    都认不出时接口层仍显示中文原文。
     """
 
-    def __init__(self, message: str, code: str | None = None) -> None:
+    def __init__(self, message: str, code: str | None = None,
+                 params: dict | None = None) -> None:
         super().__init__(message)
-        self.code = code
+        inferred_code, inferred_params = _classify_problem(message)
+        self.code = code or inferred_code
+        self.params = dict(inferred_params if params is None else params)
 
 
 def _volume_info(path: Path) -> tuple[str, int, str] | None:
@@ -290,7 +344,7 @@ class ArchiveEngine:
                 return self._split_archive(job, preset, output)
             return self._compress(job, preset, output)
         except _ArchiveProblem as exc:
-            return Result.failure(str(exc), code=exc.code)
+            return Result.failure(str(exc), code=exc.code, params=exc.params)
         except Exception as exc:
             return Result.failure(f"压缩操作失败：{exc}")
 
