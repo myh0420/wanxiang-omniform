@@ -43,7 +43,7 @@ from plugins.subtitle import SubtitleConverter  # noqa: E402
 from plugins.svg import SvgConverter  # noqa: E402
 from plugins.text import TextConverter  # noqa: E402
 
-ROOT = BASE_ROOT     # 打包后是 exe 同级目录；源码运行时是仓库根
+ROOT = BASE_ROOT     # 打包后是 exe 所在目录的上一级；源码运行时是仓库根
 
 
 def build_service(max_jobs: int = 0, job_retries: int | None = None,

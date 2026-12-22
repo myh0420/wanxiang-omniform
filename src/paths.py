@@ -56,21 +56,27 @@ def _windows_dir_unwritable(directory: Path) -> bool:
     return False
 
 
-def _writable_root(exe: Path) -> Path:
+def _writable_root(app_dir: Path) -> Path:
+    """`app_dir` 是打包后 exe 所在目录（源码运行时是仓库根）。
+
+    返回值是实际写数据、放 `tools/` 的根：打包版沿用「exe 目录的上一级」这一既有布局
+    （老用户的转换历史、预设、语言包都在那里，不做迁移），源码运行则直接用仓库根。
+    """
     override = os.environ.get("OMNIFORM_HOME")
     if override:
         return Path(override).expanduser().resolve()
-    if _mac_app_bundle(exe):
+    if _mac_app_bundle(app_dir):
         return Path.home() / "Library" / "Application Support" / "OmniForm"
     # Linux AppImage 挂载点、/opt 与 /usr 下的系统安装都只读，统一用 XDG 数据目录。
     if sys.platform.startswith("linux") and (
-            os.environ.get("APPIMAGE") or _linux_system_install(exe)):
+            os.environ.get("APPIMAGE") or _linux_system_install(app_dir)):
         return _xdg_data_home()
-    # Windows 全机器安装（Program Files）时 exe 同目录不可写，数据改放本地应用数据目录，
+    root = app_dir.resolve().parent
+    # Windows 全机器安装（Program Files）时该目录不可写，数据改放本地应用数据目录，
     # 否则引擎附加包、外部语言包、日志都会写失败。
-    if _windows_dir_unwritable(exe.resolve().parent):
+    if _windows_dir_unwritable(root):
         return _local_appdata_root()
-    return exe.resolve().parent
+    return root
 
 
 if FROZEN:
