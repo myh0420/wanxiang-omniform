@@ -2,43 +2,138 @@
 
 有些引擎把中文直接写进 `Result.failure()`：`document.py` 一处就有 614 个失败点，
 逐处加 `code=` 不现实。这里只归纳“整句可翻译”的家族——加密、无可处理页面、
-页码越界、表单缺失等；**带具体值或字段名的校验文案故意不归码**，因为翻译外壳
-后 `{detail}` 仍是中文，混排比不翻译更糟，等参数结构化成字段后再做。
+页码越界、表单缺失、音视频参数校验等；**带具体值或字段名的校验文案故意不归码**，
+因为翻译外壳后 `{detail}` 仍是中文，混排比不翻译更糟，等参数结构化成字段后再做。
 
-规则按顺序匹配，先具体后宽泛；认不出返回 `(None, {})`，接口层照旧显示原文。
+三层匹配，先精确后模糊：
+
+1. `_EXACT`：整句等值命中，音视频参数校验这种固定句式最多；
+2. `_PATTERNS`：带数字/路径的句式，用命名分组直接变成 `params`；
+3. `_NEEDLES`：老家族的关键词组合（全部命中才算），兜底文档/PDF 域。
+
+认不出返回 `(None, {})`，接口层照旧显示引擎原文。
 """
 
 from __future__ import annotations
 
 import re
 
-# (文案特征, 错误码)
-_FAILURE_RULES: tuple[tuple[str, str], ...] = (
-    ("已加密", "pdf.encrypted"),
-    ("需要密码", "pdf.encrypted"),
-    ("没有 AcroForm", "pdf.no_form"),
-    ("页码超出", "pdf.page_out_of_range"),
-    ("上限 5000 页", "pdf.too_many_pages"),
-    ("不能删除全部页面", "pdf.keep_one_page"),
-    ("没有可", "pdf.no_pages"),
-    ("没有页面", "pdf.no_pages"),
-    ("解析失败", "document.parse_failed"),
-    ("不是有效的", "document.invalid_source"),
+# ---------------------------------------------------------------- 1. 整句等值
+_EXACT: dict[str, str] = {
+    # 音视频重编码参数（_media_plan）
+    "抽帧目标不重编码整段视频，不能用画面或音轨参数。": "media.param.frame_target",
+    "「极速换容器」不重新编码，改不了分辨率、帧率、码率、采样率、声道或音量；"
+    "请改用「通用兼容」或「轻量压缩」预设。": "media.param.fastcopy",
+    "音频目标没有画面，不能用「分辨率」。": "media.param.size_on_audio",
+    "分辨率要写成 1280x720，或 1080p / 720p / 480p / 360p。": "media.param.size_invalid",
+    "分辨率范围 16–16384 像素。": "media.param.size_range",
+    "H.264 要求宽高都是偶数，请改成偶数分辨率。": "media.param.size_odd",
+    "音频目标没有画面，不能用「帧率」。": "media.param.fps_on_audio",
+    "帧率要填数字，如 24 / 25 / 30 / 60。": "media.param.fps_invalid",
+    "帧率要在 1–120 之间。": "media.param.fps_range",
+    "MXF 标准要求 25fps，不能改成其他帧率。": "media.param.fps_mxf",
+    "音频目标没有画面，不能用「视频码率」。": "media.param.vbitrate_on_audio",
+    "GIF / 动图 WebP 不使用视频码率，请调分辨率、帧率或质量。":
+        "media.param.vbitrate_on_animation",
+    "视频码率要填数字（kbps），如 2500。": "media.param.vbitrate_invalid",
+    "视频码率要在 100–100000 kbps 之间。": "media.param.vbitrate_range",
+    "无损目标不设音频码率，请改用采样率或声道。": "media.param.abitrate_lossless",
+    "GIF / 动图 WebP 不保留音轨，不能用「音频码率」。":
+        "media.param.abitrate_on_animation",
+    "音频码率要填数字（kbps），如 128。": "media.param.abitrate_invalid",
+    "音频码率要在 16–512 kbps 之间。": "media.param.abitrate_range",
+    "采样率要填数字（Hz），如 44100 或 48000。": "media.param.arate_invalid",
+    "采样率要在 8000–192000 Hz 之间。": "media.param.arate_range",
+    "AMR-NB 固定 8kHz，不能改采样率。": "media.param.arate_amr",
+    "MXF 要求 48kHz 音频，不能改采样率。": "media.param.arate_mxf",
+    "声道只能填 1（单声道）或 2（立体声）。": "media.param.channels_invalid",
+    "AMR-NB 固定单声道，不能改声道。": "media.param.channels_amr",
+    "音量要填 dB 数值，如 3 或 -6。": "media.param.volume_invalid",
+    "音量增益要在 -30–30 dB 之间。": "media.param.volume_range",
+    "音频目标本身就是纯音频，不能用「去掉音轨」。": "media.param.no_audio_on_audio",
+    "「去掉音轨」和「音量」互相矛盾，只能留一个。": "media.param.no_audio_vs_volume",
+    "「去掉音轨」和「音频码率」互相矛盾，只能留一个。":
+        "media.param.no_audio_vs_abitrate",
+    # 抽帧与拼版
+    "帧数量与每行帧数必须是整数。": "media.frame_count_invalid",
+    "帧数量需在 1–120 之间。": "media.frame_count_range",
+    "每行帧数需在 1–10 之间。": "media.frame_columns_range",
+    "抽帧时间格式无效，请填秒数（如 12.5）或 HH:MM:SS。": "media.frame_time_invalid",
+    "抽帧时间必须是有限数字。": "media.frame_time_not_finite",
+    "没有抽取到可用于拼版的帧。": "media.storyboard_no_frames",
+    # 字幕烧录
+    "字幕烧录仅支持 SRT / WebVTT / ASS / SSA；其他字幕请先转换为这几种格式。":
+        "media.subtitle_ext",
+    "字幕文件是空的，无法烧录。": "media.subtitle_empty",
+    # 截取片段
+    "截取时间不能为负数。": "media.trim_negative",
+    "截取终点必须大于起点。": "media.trim_end_order",
+    "截取时间必须是数字（单位：秒）。": "media.trim_invalid",
+    # 淡入淡出
+    "淡入淡出时长必须是有限数字（单位：秒）。": "media.fade_not_finite",
+    "淡入淡出时长必须大于 0 秒。": "media.fade_not_positive",
+    "淡入淡出时长过长，请控制在 30 秒以内。": "media.fade_too_long",
+    "无法读取音频时长，暂不能添加淡入淡出。": "media.fade_no_duration",
+    "淡入淡出时长必须是数字（单位：秒）。": "media.fade_invalid",
+    # 音量增益与峰值限制
+    "音量增益必须是有限数字（单位：dB）。": "media.level_gain_not_finite",
+    "音量增益请在 -30 到 +30 dB 之间。": "media.level_gain_range",
+    "音量增益必须是数字（单位：dB）。": "media.level_gain_invalid",
+    "峰值限制必须是有限数字（单位：dB）。": "media.level_limit_not_finite",
+    "峰值限制请在 -20 到 0 dB 之间。": "media.level_limit_range",
+    "峰值限制必须是数字（单位：dB）。": "media.level_limit_invalid",
+}
+
+# ---------------------------------------------------------------- 2. 带值句式
+# (正则, 错误码)；命名分组直接成为 params 的键。
+_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^(?P<ext>[^，。]{1,12}) 不是音视频目标，这些参数用不上。$"),
+     "media.param.not_media_target"),
+    (re.compile(r"^字幕文件不存在：(?P<detail>.+)$"), "media.subtitle_missing"),
+    (re.compile(r"^无法读取字幕文件：(?P<detail>.+)$"), "media.subtitle_stat_failed"),
+    (re.compile(r"^生成缩略图拼版失败：(?P<detail>.+)$"), "media.storyboard_failed"),
+    (re.compile(r"^抽取第 (?P<index>\d+) 帧失败：(?P<detail>.*)$"),
+     "media.grab_frame_failed"),
+    (re.compile(r"^抽取视频帧失败：(?P<detail>.*)$"), "media.grab_failed"),
+    (re.compile(r"^未抽取到第 (?P<index>\d+) 帧，请检查源视频是否可解码。$"),
+     "media.grab_empty_at"),
+    (re.compile(r"^未抽取到视频帧，请检查源视频是否可解码。$"), "media.grab_empty"),
+    (re.compile(r"^截取起点超出时长（源仅 (?P<duration>[\d.]+) 秒）。$"),
+     "media.trim_start_beyond"),
+    (re.compile(r"^淡入淡出各 (?P<fade>[\d.]+) 秒，超过音频总时长 "
+                r"(?P<total>[\d.]+) 秒的一半。$"), "media.fade_exceeds"),
+    (re.compile(r"^抽帧时间超出视频时长（源仅 (?P<duration>[\d.]+) 秒）。$"),
+     "media.frame_beyond_duration"),
+    (re.compile(r"^页数过多（上限 (?P<limit>\d+) 页）"), "pdf.too_many_pages"),
 )
 
-_PAGE_LIMIT_RE = re.compile(r"上限 (\d+) 页")
+# ---------------------------------------------------------------- 3. 关键词兜底
+# (必须全部出现的片段, 错误码)；「没有可」这类宽前缀必须配「页面」，
+# 否则「没有抽取到可用于拼版的帧」会被误判成 pdf.no_pages。
+_NEEDLES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("已加密",), "pdf.encrypted"),
+    (("需要密码",), "pdf.encrypted"),
+    (("没有 AcroForm",), "pdf.no_form"),
+    (("页码超出",), "pdf.page_out_of_range"),
+    (("不能删除全部页面",), "pdf.keep_one_page"),
+    (("没有可", "页面"), "pdf.no_pages"),
+    (("没有页面",), "pdf.no_pages"),
+    (("解析失败",), "document.parse_failed"),
+    (("不是有效的",), "document.invalid_source"),
+)
 
 
 def classify_failure(message: str) -> tuple[str | None, dict]:
     """按中文文案归出 (错误码, 参数)；认不出返回 (None, {})。"""
     text = str(message or "")
-    for needle, code in _FAILURE_RULES:
-        if needle not in text:
-            continue
-        params: dict = {}
-        if code == "pdf.too_many_pages":
-            found = _PAGE_LIMIT_RE.search(text)
-            if found:
-                params["limit"] = found.group(1)
-        return code, params
+    code = _EXACT.get(text)
+    if code:
+        return code, {}
+    for pattern, code in _PATTERNS:
+        found = pattern.match(text)
+        if found:
+            return code, {k: v for k, v in found.groupdict().items() if v is not None}
+    for needles, code in _NEEDLES:
+        if all(needle in text for needle in needles):
+            return code, {}
     return None, {}

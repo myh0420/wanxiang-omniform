@@ -705,6 +705,71 @@ def test_result_failure_adds_code_when_missing():
     assert merged.error_params == {"limit": "5000", "detail": "x"}
 
 
+def test_media_failure_message_classification():
+    """音视频参数/抽帧/字幕/淡入淡出整句家族归码，带值句式转成参数。"""
+    from domain.errors import classify_failure
+
+    cases = [
+        ("音频目标没有画面，不能用「分辨率」。", "media.param.size_on_audio", {}),
+        ("帧率要在 1–120 之间。", "media.param.fps_range", {}),
+        ("「去掉音轨」和「音量」互相矛盾，只能留一个。",
+         "media.param.no_audio_vs_volume", {}),
+        ("H.264 要求宽高都是偶数，请改成偶数分辨率。",
+         "media.param.size_odd", {}),
+        ("MP4 不是音视频目标，这些参数用不上。",
+         "media.param.not_media_target", {"ext": "MP4"}),
+        ("抽帧时间格式无效，请填秒数（如 12.5）或 HH:MM:SS。",
+         "media.frame_time_invalid", {}),
+        ("没有抽取到可用于拼版的帧。", "media.storyboard_no_frames", {}),
+        ("生成缩略图拼版失败：cannot write mode RGBA",
+         "media.storyboard_failed", {"detail": "cannot write mode RGBA"}),
+        ("字幕文件是空的，无法烧录。", "media.subtitle_empty", {}),
+        ("字幕文件不存在：C:/tmp/a.srt", "media.subtitle_missing",
+         {"detail": "C:/tmp/a.srt"}),
+        ("抽取第 3 帧失败：Invalid data found",
+         "media.grab_frame_failed", {"index": "3", "detail": "Invalid data found"}),
+        ("淡入淡出各 12.0 秒，超过音频总时长 20.0 秒的一半。",
+         "media.fade_exceeds", {"fade": "12.0", "total": "20.0"}),
+        ("音量增益请在 -30 到 +30 dB 之间。", "media.level_gain_range", {}),
+        # 「没有抽取到可用于拼版的帧」不能因为含「没有可」被误判成页面问题
+        ("没有抽取到可用于拼版的帧。", "media.storyboard_no_frames", {}),
+        ("渲染精度必须是整数，当前：72", None, {}),
+    ]
+    for message, code, params in cases:
+        assert classify_failure(message) == (code, params), message
+
+
+def test_media_param_error_code_end_to_end():
+    """端到端：给音频目标配分辨率，应用层要拿到 media.param.size_on_audio。"""
+    import struct
+    import wave
+
+    from domain.model import MEDIA
+
+    root = Path(__file__).resolve().parents[1] / ".runtime" / "temp" / "media-code"
+    root.mkdir(parents=True, exist_ok=True)
+    src = root / "tone.wav"
+    with wave.open(str(src), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(8000)
+        handle.writeframes(struct.pack("<1600h", *([0] * 1600)))
+
+    svc = build_service()
+    jid = svc.convert([src], Format("mp3", MEDIA), preset={"media_size": "1280x720"})
+    svc.queue.wait_all()
+    job = svc.status(jid)
+    assert job is not None and job.status == "failed", job
+    assert job.error_code == "media.param.size_on_audio", job.error
+
+    # 有码之后，英文界面应能整句重画，不再混中文
+    from infrastructure.locales import LocaleService
+    service = LocaleService(builtin_root=Path(__file__).resolve().parents[1] / "locales")
+    text = service.translate("en", job.error_code, job.error_params,
+                             fallback=job.error)
+    assert "Audio targets have no picture" in text, text
+
+
 def test_encrypted_pdf_reports_encrypted_code():
     """真造一个加密 PDF，走完整链路确认拿到 pdf.encrypted。"""
     import fitz
