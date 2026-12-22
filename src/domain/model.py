@@ -100,6 +100,13 @@ class Result:
         return cls(output=None, ok=False, error=error, error_code=code,
                    error_params=clean)
 
+    @property
+    def error_kind(self) -> str:
+        """失败类别（input / engine / io / format / canceled / unknown）。"""
+        from domain.errors import failure_kind
+
+        return failure_kind(self.error_code) if not self.ok else "unknown"
+
 
 # 常用格式常量（供注册表与插件声明）
 class Formats:

@@ -991,7 +991,12 @@ class DocumentEngine:
         except (TypeError, ValueError):
             degrees = 0
         if degrees not in (90, 180, 270):
-            return Result.failure("请选择旋转角度：90 / 180 / 270。")
+            return Result.failure(
+                "旋转角度只支持 90、180 或 270，当前收到 {value}。".format(
+                    value=raw or "空"),
+                code="param.rotate_choices",
+                params={"value": raw or "空"},
+            )
 
         doc = fitz.open(str(src))
         try:

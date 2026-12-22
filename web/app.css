@@ -397,3 +397,11 @@ html.i18n-loading body { visibility: hidden; }
 
 /* hidden 属性优先于组件自身的 display，避免质量/预设/密码行在未选目标时露出 */
 [hidden] { display: none !important; }
+
+/* 失败类别提示：一行小字，说明该改参数还是装引擎 */
+.error-hint {
+  margin: 6px 0 0 22px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted, #8b93a1);
+}

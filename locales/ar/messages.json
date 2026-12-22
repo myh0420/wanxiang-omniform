@@ -453,6 +453,7 @@
   "param.not_number_mm_example": "{field} يجب أن يكون رقمًا بالمليمترات، مثل {example}.",
   "param.only_allowed": "{field} يدعم فقط {allowed} (القيمة الحالية: {value}).",
   "param.only_allowed_plain": "{field} يدعم فقط {allowed}.",
+  "param.rotate_choices": "زاوية الدوران تدعم 90 أو 180 أو 270 فقط؛ القيمة المستلمة {value}.",
   "io_action.convert": "التحويل",
   "io_action.convert_chain": "التحويل عبر صيغ متعددة",
   "io_action.convert_document": "تحويل المستند",
@@ -502,5 +503,10 @@
   "io_action.write_ods": "كتابة ODS",
   "io_action.read_text": "قراءة النص",
   "io_action.write_text": "كتابة النص",
-  "io_action.read_image": "قراءة الصورة"
+  "io_action.read_image": "قراءة الصورة",
+  "error_kind.input": "رُفضت المعطيات أو الملف المصدر — صحّح ما يذكره التنبيه ثم أعد المحاولة.",
+  "error_kind.engine": "محرّك خارجي غير متاح — تحقّق من تثبيت LibreOffice / FFmpeg، أو افتح حالة المحرّكات في الإعدادات.",
+  "error_kind.io": "مشكلة قراءة/كتابة أو صلاحيات — تأكّد من أن الملف غير مقفل وأن مجلد الإخراج قابل للكتابة وأن القرص فيه مساحة.",
+  "error_kind.format": "هذه الصيغة غير مدعومة لهذا التحويل — اختر صيغة هدف أخرى أو حوّل عبر صيغة وسيطة أولًا.",
+  "error_kind.unknown": "فشل غير مصنّف — افتح السجل أو أرسل لنا الرسالة."
 }

@@ -618,3 +618,85 @@ def classify_failure(message: str) -> tuple[str | None, dict]:
     if io:
         return io
     return None, {}
+
+
+# ------------------------------------------------------------------ 失败类别
+# 码回答「是什么错」，类别回答「该由谁处理」：用户改参数、还是装引擎、
+# 还是查磁盘/权限。前端据此给不同提示与按钮，不必把 500 多个码逐个映射。
+KIND_CANCELED = "canceled"
+KIND_INPUT = "input"        # 参数、页码、表单规格、源文件本身不合规
+KIND_ENGINE = "engine"      # 缺引擎/缺依赖/启动失败/超时
+KIND_IO = "io"              # 读写、路径、权限、磁盘、损坏的中间文件
+KIND_FORMAT = "format"      # 这种格式组合本来就不支持
+KIND_UNKNOWN = "unknown"
+
+_KIND_EXACT: dict[str, str] = {
+    "common.canceled": KIND_CANCELED,
+    "archive.lib_missing": KIND_ENGINE,
+    "archive.zstd_unsupported": KIND_ENGINE,
+    "json.invalid": KIND_IO,
+    "io.engine_start_failed": KIND_ENGINE,
+    "document.libreoffice_missing": KIND_ENGINE,
+    "document.libreoffice_timeout": KIND_ENGINE,
+    "convert.unsupported_pair": KIND_FORMAT,
+    "convert.text_extract_unsupported": KIND_FORMAT,
+    "convert.page_export_unsupported": KIND_FORMAT,
+    "archive.output_unsupported": KIND_FORMAT,
+    "subtitle.target_unsupported": KIND_FORMAT,
+    "mail.output_unsupported": KIND_FORMAT,
+    "http.unsupported_target": KIND_FORMAT,
+    "media.ffmpeg_missing_encoder": KIND_ENGINE,
+    "media.ffmpeg_no_libass": KIND_ENGINE,
+    "media.grab_failed": KIND_ENGINE,
+    "media.grab_frame_failed": KIND_ENGINE,
+    "media.storyboard_failed": KIND_ENGINE,
+    "media.subtitle_stat_failed": KIND_IO,
+}
+
+_KIND_PREFIX: tuple[tuple[str, str], ...] = (
+    ("engine.", KIND_ENGINE),
+    ("io.", KIND_IO),
+    ("file.", KIND_IO),
+    ("http.", KIND_IO),
+    ("param.", KIND_INPUT),
+    ("unit.", KIND_INPUT),
+    ("field.", KIND_INPUT),
+    ("document.", KIND_INPUT),
+    ("pdf.", KIND_INPUT),
+    ("media.", KIND_INPUT),
+    ("subtitle.", KIND_INPUT),
+    ("mail.", KIND_INPUT),
+    ("archive.", KIND_INPUT),
+    ("tabular.", KIND_INPUT),
+    ("structured.", KIND_INPUT),
+)
+
+
+# 类别 → 词条 key。服务端按请求语言渲染成 error_kind_text 直接给前端，
+# 前端不必知道 key 的命名规则，也不会漏翻。
+KIND_MESSAGE_KEY: dict[str, str] = {
+    KIND_CANCELED: "error_kind.canceled",
+    KIND_INPUT: "error_kind.input",
+    KIND_ENGINE: "error_kind.engine",
+    KIND_IO: "error_kind.io",
+    KIND_FORMAT: "error_kind.format",
+    KIND_UNKNOWN: "error_kind.unknown",
+}
+
+
+def kind_message_key(kind: str | None) -> str | None:
+    """类别对应的词条 key；认不出返回 None。"""
+    return KIND_MESSAGE_KEY.get(kind or "")
+
+
+def failure_kind(code: str | None) -> str:
+    """把错误码归类成失败类别；认不出返回 unknown（前端就不额外提示）。"""
+    if not code:
+        return KIND_UNKNOWN
+    exact = _KIND_EXACT.get(code)
+    if exact:
+        return exact
+    for prefix, kind in _KIND_PREFIX:
+        if code.startswith(prefix):
+            return kind
+    return KIND_UNKNOWN

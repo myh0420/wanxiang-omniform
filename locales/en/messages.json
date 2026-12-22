@@ -453,6 +453,7 @@
   "param.not_number_mm_example": "{field} must be a number in millimetres, e.g. {example}.",
   "param.only_allowed": "{field} only supports {allowed} (current value: {value}).",
   "param.only_allowed_plain": "{field} only supports {allowed}.",
+  "param.rotate_choices": "Rotation only supports 90, 180 or 270; got {value}.",
   "io_action.convert": "convert",
   "io_action.convert_chain": "convert through multiple formats",
   "io_action.convert_document": "convert the document",
@@ -502,5 +503,10 @@
   "io_action.write_ods": "write the ODS",
   "io_action.read_text": "read the text",
   "io_action.write_text": "write the text",
-  "io_action.read_image": "read the image"
+  "io_action.read_image": "read the image",
+  "error_kind.input": "The parameters or the source file were rejected — fix what the message says and try again.",
+  "error_kind.engine": "An external engine is unavailable — check that LibreOffice / FFmpeg is installed, or open the engine status in Settings.",
+  "error_kind.io": "A read/write or permission problem — make sure the file is not locked, the output folder is writable and the disk has space.",
+  "error_kind.format": "This format combination is not supported — pick another target format, or convert through an intermediate format first.",
+  "error_kind.unknown": "Unclassified failure — open the log or send us the message."
 }

@@ -453,6 +453,7 @@
   "param.not_number_mm_example": "{field}必须是数字（单位毫米），例如 {example}。",
   "param.only_allowed": "{field}只支持 {allowed}，当前：{value}",
   "param.only_allowed_plain": "{field}只支持 {allowed}。",
+  "param.rotate_choices": "旋转角度只支持 90、180 或 270，当前收到 {value}。",
   "io_action.convert": "转换",
   "io_action.convert_chain": "多跳转换",
   "io_action.convert_document": "文档转换",
@@ -502,5 +503,10 @@
   "io_action.write_ods": "写出 ODS",
   "io_action.read_text": "读取文本",
   "io_action.write_text": "写入文本",
-  "io_action.read_image": "读取图片"
+  "io_action.read_image": "读取图片",
+  "error_kind.input": "参数或源文件不符合要求：按上面的提示改一下再试。",
+  "error_kind.engine": "外部引擎不可用：检查是否装了 LibreOffice / FFmpeg，或在设置里看引擎状态。",
+  "error_kind.io": "读写或权限问题：确认文件没被占用、输出目录可写、磁盘还有空间。",
+  "error_kind.format": "这种格式组合暂不支持：换一个目标格式，或先转成中间格式再转。",
+  "error_kind.unknown": "未归类的失败：展开日志或把原文反馈给我们。"
 }

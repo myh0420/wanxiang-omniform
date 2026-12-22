@@ -518,6 +518,29 @@ def get_service():
     return _service
 
 
+def _kind_of(code: str | None) -> str | None:
+    """失败类别：只给失败任务，供前端决定提示文案与后续动作。"""
+    if not code:
+        return None
+    from domain.errors import failure_kind
+
+    return failure_kind(code)
+
+
+def _kind_text(code: str | None, locale: str | None) -> str | None:
+    """把类别渲染成当前请求语言的一句话提示；unknown 不给提示。"""
+    from domain.errors import KIND_UNKNOWN, kind_message_key
+
+    kind = _kind_of(code)
+    if not kind or kind == KIND_UNKNOWN:
+        return None
+    key = kind_message_key(kind)
+    if not key:
+        return None
+    target = LOCALE_SERVICE.normalize(locale) if locale else LOCALE_SERVICE.default
+    return LOCALE_SERVICE.translate(target, key, None, fallback=None)
+
+
 def localized_job_error(job, locale: str | None) -> str | None:
     """按请求语言渲染任务错误；没有错误码时保留引擎原始兜底文案。
 
@@ -558,6 +581,9 @@ def job_view(svc, job_id: str, locale: str | None = None) -> dict | None:
         "error": error,
         "error_code": job.error_code if status == "failed" else None,
         "error_params": dict(job.error_params) if status == "failed" and job.error_params else None,
+        "error_kind": _kind_of(job.error_code) if status == "failed" else None,
+        "error_kind_text": (_kind_text(job.error_code, locale)
+                            if status == "failed" else None),
         "canceled": status == "failed" and (
             job.error_code == "common.canceled" or job.error == "已取消"),
         # 服务端自动重试：attempt 为当前第几次执行，retrying 只在重试等待/执行中为 True
@@ -946,6 +972,10 @@ class APIHandler(BaseHTTPRequestHandler):
                 "error_params": (dict(job.error_params)
                                  if job.status == "failed" and job.error_params
                                  else None),
+                "error_kind": (_kind_of(job.error_code)
+                               if job.status == "failed" else None),
+                "error_kind_text": (_kind_text(job.error_code, self.locale)
+                                    if job.status == "failed" else None),
                 "retryable": bool(job.status == "failed"
                                   and job.error_code != "common.canceled"
                                   and job.error != "已取消"

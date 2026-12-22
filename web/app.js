@@ -777,7 +777,8 @@ async function pollJob(tid, jid) {
       return;
     }
     if (data.status === 'failed') {
-      updateTaskCard(tid, 'failed', null, data.error || t('task.failed'));
+      updateTaskCard(tid, 'failed', null, data.error || t('task.failed'),
+                     data.is_dir, data.error_kind, data.error_kind_text);
       return;
     }
     updateTaskProgress(tid, data.progress || 0, data.status,
@@ -1184,7 +1185,8 @@ async function submitJob(tid, entries, target, savedPayload) {
     const res = await fetch('/api/convert', { method: 'POST', body: form });
     const data = await res.json();
     if (!data.job_id) {
-      updateTaskCard(tid, 'failed', null, data.error || 'Submit failed');
+      updateTaskCard(tid, 'failed', null, data.error || 'Submit failed',
+                     data.is_dir, data.error_kind, data.error_kind_text);
       return;
     }
     if (card) {
@@ -1199,7 +1201,8 @@ async function submitJob(tid, entries, target, savedPayload) {
       return;
     }
     if (data.status === 'failed') {
-      updateTaskCard(tid, 'failed', null, data.error || t('task.failed'));
+      updateTaskCard(tid, 'failed', null, data.error || t('task.failed'),
+                     data.is_dir, data.error_kind, data.error_kind_text);
       return;
     }
     updateTaskProgress(tid, data.progress || 0, data.status,
@@ -1431,7 +1434,7 @@ function resetTaskCard(id) {
   if (cancel) cancel.hidden = true;
 }
 
-function updateTaskCard(id, status, output, error, isDir) {
+function updateTaskCard(id, status, output, error, isDir, kind, kindText) {
   const s = $(`status-${id}`);
   const card = $(`task-${id}`);
   if (!s || !card) return;
@@ -1466,6 +1469,15 @@ function updateTaskCard(id, status, output, error, isDir) {
   } else {
     s.className = 'task-status failed';
     s.innerHTML = `<span class="dot red"></span><span>${escapeHtml(error || t('task.failed'))}</span>`;
+    card.querySelectorAll('.error-hint').forEach(el => el.remove());
+    const hintText = kindText || (kind && kind !== 'unknown' && kind !== 'canceled'
+      ? t(`error_kind.${kind}`) : '');
+    if (hintText) {
+      const hint = document.createElement('div');
+      hint.className = 'error-hint';
+      hint.textContent = hintText;
+      card.appendChild(hint);
+    }
     if (state.jobPayloads.has(id)) {
       const retry = document.createElement('button');
       retry.className = 'retry-btn';
@@ -1489,7 +1501,8 @@ function updateTaskCard(id, status, output, error, isDir) {
                 return;
               }
               if (data.status === 'failed') {
-                updateTaskCard(id, 'failed', null, data.error || t('task.failed'));
+                updateTaskCard(id, 'failed', null, data.error || t('task.failed'),
+                       data.is_dir, data.error_kind, data.error_kind_text);
                 return;
               }
               updateTaskProgress(id, data.progress || 0, data.status,

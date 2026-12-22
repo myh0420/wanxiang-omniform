@@ -959,6 +959,42 @@ def test_one_off_hints_and_dynamic_labels():
     assert code == "document.text_control_chars" and params["field"] == "作者"
 
 
+def test_failure_kind():
+    """错误码 → 失败类别；接口把类别和已翻译的提示一起给前端。"""
+    from types import SimpleNamespace
+
+    from domain.errors import failure_kind
+    from interfaces.web_api import job_view
+
+    assert failure_kind("param.not_number") == "input"
+    assert failure_kind("document.form_field_no_name") == "input"
+    assert failure_kind("engine.ffmpeg_missing") == "engine"
+    assert failure_kind("document.libreoffice_timeout") == "engine"
+    assert failure_kind("io.file_read_failed") == "io"
+    assert failure_kind("file.not_found") == "io"
+    assert failure_kind("convert.unsupported_pair") == "format"
+    assert failure_kind("subtitle.target_unsupported") == "format"
+    assert failure_kind("common.canceled") == "canceled"
+    assert failure_kind(None) == "unknown"
+    assert failure_kind("weird.never_seen") == "unknown"
+
+    failed = SimpleNamespace(
+        status="failed", progress=0.0, output=None, error="第 1 个字段缺少 name。",
+        error_code="document.form_field_no_name", error_params={"index": "1"},
+        attempt=1, max_attempts=1, target_format=SimpleNamespace(category="document"),
+    )
+    view = job_view(SimpleNamespace(status=lambda _id: failed), "job-1", "en")
+    assert view["error_kind"] == "input"
+    assert "parameters or the source file" in view["error_kind_text"]
+    view_zh = job_view(SimpleNamespace(status=lambda _id: failed), "job-1", "zh-CN")
+    assert "参数或源文件" in view_zh["error_kind_text"]
+
+    # 认不出的码不给提示，前端就不会多加一行
+    failed.error_code = "weird.never_seen"
+    view2 = job_view(SimpleNamespace(status=lambda _id: failed), "job-1", "en")
+    assert view2["error_kind"] == "unknown" and view2["error_kind_text"] is None
+
+
 def test_io_failure_family():
     """「X失败：原因」走通用码，动作名翻成三语；结构性失败各有专用码。"""
     from domain.errors import classify_failure
