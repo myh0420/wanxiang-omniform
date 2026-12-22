@@ -1324,3 +1324,49 @@ def test_encrypted_pdf_reports_encrypted_code():
         assert job is not None and job.status == "failed", target
         assert job.error_code == "pdf.encrypted", (target, job.error)
 
+
+def test_cli_reports_duration_and_json(tmp_path: Path) -> None:
+    """CLI 的完成行带用时；--json 给出可被脚本消费的结构化结果。"""
+    root = Path(__file__).resolve().parents[1]
+    src = tmp_path / "note.txt"
+    src.write_text("声纹追凶\n第二行\n", encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(root / "src")}
+    base = [sys.executable, "-m", "interfaces.cli", "convert",
+            str(src), "md", "--output", str(tmp_path)]
+
+    human = subprocess.run(base, cwd=root, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", env=env,
+                           timeout=180)
+    assert human.returncode == 0, human.stderr[-800:]
+    assert "用时" in human.stdout, human.stdout
+
+    machine = subprocess.run([*base, "--json"], cwd=root, capture_output=True,
+                             text=True, encoding="utf-8", errors="replace",
+                             env=env, timeout=180)
+    assert machine.returncode == 0, machine.stderr[-800:]
+    payload = json.loads(machine.stdout)
+    assert len(payload["results"]) == 1
+    row = payload["results"][0]
+    assert row["status"] == "done", row
+    assert row["target"] == "md"
+    assert row["output"] and Path(row["output"]).exists()
+    # 耗时必须是真数字：排队不计、执行计，缺一端就不该给 0
+    assert isinstance(row["duration"], float) and row["duration"] >= 0
+    assert row["error"] is None and row["error_code"] is None
+    # JSON 模式下不掺人读行，否则脚本还得再滤一遍
+    assert "用时" not in machine.stdout
+
+
+def test_elapsed_seconds_shared_formula() -> None:
+    """耗时口径只有一个：模型、接口、CLI 都走 elapsed_seconds。"""
+    from domain.model import elapsed_seconds
+
+    assert elapsed_seconds(100.0, 101.25) == 1.25
+    assert elapsed_seconds(None, 101.0) is None      # 还没开始执行
+    assert elapsed_seconds(100.0, None) is None      # 还在跑
+    assert elapsed_seconds(101.0, 100.0) is None     # 时钟回拨不产出负数
+    job = Job(sources=[Path("a.txt")], target_format=Format("md", DATA))
+    assert job.duration is None
+    job.started_at = 10.0
+    job.finished_at = 12.5
+    assert job.duration == 2.5

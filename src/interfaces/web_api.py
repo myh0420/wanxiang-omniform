@@ -39,7 +39,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from application.events import Events  # noqa: E402
 from bootstrap import ROOT, build_config, build_service  # noqa: E402
-from domain.model import ARCHIVE, MEDIA, Format, Formats  # noqa: E402
+from domain.model import (  # noqa: E402
+    ARCHIVE,
+    MEDIA,
+    Format,
+    Formats,
+    elapsed_seconds,
+)
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.engines.manager import (  # noqa: E402
     EngineManager,
@@ -557,10 +563,11 @@ def _kind_text(code: str | None, locale: str | None) -> str | None:
 
 
 def _duration_of(job) -> float | None:
-    """实际耗时（秒）：第一次开始执行到结束，含自动重试的等待。"""
-    if job.finished_at is None or job.started_at is None:
-        return None
-    return round(max(0.0, job.finished_at - job.started_at), 2)
+    """实际耗时（秒）：第一次开始执行到结束，含自动重试的等待。
+
+    口径与 CLI 共用 domain.model.elapsed_seconds，避免两边算法漂移。
+    """
+    return elapsed_seconds(job.started_at, job.finished_at)
 
 
 def _diagnostics(job_id: str, job) -> str:

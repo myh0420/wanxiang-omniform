@@ -39,6 +39,20 @@ class Format:
         return f"{base}[{self.codec}]" if self.codec else base
 
 
+def elapsed_seconds(started_at: float | None,
+                    finished_at: float | None) -> float | None:
+    """两次时间戳之间的秒数（两位小数）；任一端缺失就是 None。
+
+    排队阶段没有 started_at，所以「等队列」不计入用时；自动重试的等待
+    发生在 started_at 之后，会被算进去——那确实是用户等的时间。
+    """
+    if started_at is None or finished_at is None:
+        return None
+    if finished_at < started_at:
+        return None
+    return round(finished_at - started_at, 2)
+
+
 @dataclass
 class Job:
     """命令对象：一次转换的完整描述。
@@ -69,6 +83,11 @@ class Job:
     @property
     def primary_source(self) -> Path:
         return self.sources[0]
+
+    @property
+    def duration(self) -> float | None:
+        """从开始执行到结束的秒数；排队中/执行中为 None。"""
+        return elapsed_seconds(self.started_at, self.finished_at)
 
 
 @dataclass

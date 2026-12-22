@@ -114,6 +114,7 @@
   "name.volumes": "volumes",
   "name.archive_bundle": "archive",
   "cli.done": "[Done] {path}",
+  "cli.elapsed": "in {seconds}s",
   "cli.failed": "[Failed] {error}",
   "cli.missing": "File not found: {paths}",
   "cli.unsupported_language": "Unsupported language: {language}; available: {available}",

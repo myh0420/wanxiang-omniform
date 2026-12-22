@@ -114,6 +114,7 @@
   "name.volumes": "volumes",
   "name.archive_bundle": "压缩包",
   "cli.done": "[完成] {path}",
+  "cli.elapsed": "用时 {seconds} 秒",
   "cli.failed": "[失败] {error}",
   "cli.missing": "文件不存在：{paths}",
   "cli.unsupported_language": "不支持的语言：{language}；可用：{available}",

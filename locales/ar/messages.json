@@ -114,6 +114,7 @@
   "name.volumes": "أجزاء",
   "name.archive_bundle": "أرشيف",
   "cli.done": "[تم] {path}",
+  "cli.elapsed": "خلال {seconds} ثانية",
   "cli.failed": "[فشل] {error}",
   "cli.missing": "الملف غير موجود: {paths}",
   "cli.unsupported_language": "اللغة غير مدعومة: {language}؛ المتاح: {available}",

@@ -24,7 +24,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from application.events import Events  # noqa: E402
 from application.watcher import FolderWatcher  # noqa: E402
 from bootstrap import build_service  # noqa: E402
-from domain.model import ARCHIVE, Format, Formats  # noqa: E402
+from domain.model import (  # noqa: E402
+    ARCHIVE,
+    Format,
+    Formats,
+    elapsed_seconds,
+)
 from infrastructure.locale_packs import (  # noqa: E402
     build_pack,
     install_pack,
@@ -52,6 +57,7 @@ from infrastructure.locale_store import (  # noqa: E402
 from infrastructure.locales import LocaleService  # noqa: E402
 from infrastructure.pseudo_locale import write_pseudo_locale  # noqa: E402
 from paths import BASE_ROOT, EXTERNAL_LOCALES_DIR, LOCALES_DIR  # noqa: E402
+from version import __version__  # noqa: E402
 
 _PSEUDO_CATEGORY = {
     "image-grid": "image",
@@ -389,11 +395,13 @@ def cmd_watch(args) -> None:
 
     svc.subscribe(Events.DONE, lambda job_id, job, result: print(
         "  " + _cli_text(language, "cli.done", f"[完成] {result.output}",
-                        path=str(result.output))))
+                        path=str(result.output))
+        + _elapsed_text(language, job)))
     svc.subscribe(Events.FAILED, lambda job_id, job, error: print(
         "  " + _cli_text(
             language, "cli.failed", f"[失败] {error}",
-            error=_failure_text(language, job, error))))
+            error=_failure_text(language, job, error))
+        + _elapsed_text(language, job)))
     rules_text = "; ".join(
         f"{w['root']}: " + (", ".join(f"{k}→{v}" for k, v in w["rules"].items())
                             or f"*→{w['target']}")
@@ -491,6 +499,34 @@ def cmd_watch(args) -> None:
         print("\n" + _cli_text(language, "cli.watch_stopped", "已停止监听。"))
 
 
+def _elapsed_text(language: str | None, job) -> str:
+    """「 · 用时 1.8 秒」后缀；拿不到耗时就不加，绝不显示「0 秒」。"""
+    seconds = elapsed_seconds(
+        getattr(job, "started_at", None), getattr(job, "finished_at", None))
+    if seconds is None:
+        return ""
+    shown = f"{seconds:g}"
+    return " · " + _cli_text(
+        language, "cli.elapsed", f"用时 {shown} 秒", seconds=shown)
+
+
+def _result_row(job_id: str, job) -> dict:
+    """一只任务的机器可读结果：脚本要判断的就是这几个字段。"""
+    output = getattr(job, "output", None)
+    target = getattr(job, "target_format", None)
+    return {
+        "job_id": job_id,
+        "status": getattr(job, "status", "unknown"),
+        "source": str(job.primary_source) if job is not None else None,
+        "target": getattr(target, "ext", None),
+        "output": str(output) if output else None,
+        "duration": elapsed_seconds(
+            getattr(job, "started_at", None), getattr(job, "finished_at", None)),
+        "error": getattr(job, "error", None),
+        "error_code": getattr(job, "error_code", None),
+    }
+
+
 def cmd_targets(args) -> None:
     svc = _service_from_args(args)
     src = Path(args.file)
@@ -525,14 +561,19 @@ def cmd_convert(args) -> None:
     ext = args.target.lower().lstrip(".")
     target = resolve_target(svc, ext, sources)
 
-    # 订阅进度事件
-    svc.subscribe(Events.DONE, lambda job_id, job, result: print(
-        _cli_text(language, "cli.done", f"[完成] {result.output}",
-                  path=str(result.output))))
-    svc.subscribe(Events.FAILED, lambda job_id, job, error: print(
-        _cli_text(
-            language, "cli.failed", f"[失败] {error}",
-            error=_failure_text(language, job, error))))
+    as_json = bool(getattr(args, "json", False))
+
+    # 订阅进度事件；--json 模式不打印人读行，交由末尾一次性输出
+    if not as_json:
+        svc.subscribe(Events.DONE, lambda job_id, job, result: print(
+            _cli_text(language, "cli.done", f"[完成] {result.output}",
+                      path=str(result.output))
+            + _elapsed_text(language, job)))
+        svc.subscribe(Events.FAILED, lambda job_id, job, error: print(
+            _cli_text(
+                language, "cli.failed", f"[失败] {error}",
+                error=_failure_text(language, job, error))
+            + _elapsed_text(language, job)))
 
     preset = {"quality": args.quality, "profile": getattr(args, "profile", "compat")}
     if getattr(args, "normalize", False):
@@ -768,10 +809,15 @@ def cmd_convert(args) -> None:
                                 language=language) for src in sources]
     svc.wait_all()
 
-    failed = any(
-        (job := svc.status(jid)) is not None and job.status == "failed"
-        for jid in job_ids
-    )
+    jobs = [(jid, svc.status(jid)) for jid in job_ids]
+    failed = any(job is not None and job.status == "failed" for _, job in jobs)
+    if as_json:
+        # 以任务状态为准，不从事件里攒：取消/未触发事件的任务也能有一行
+        payload = {
+            "version": __version__,
+            "results": [_result_row(jid, job) for jid, job in jobs],
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
     if failed:
         sys.exit(1)
 
@@ -1045,6 +1091,8 @@ def main() -> None:
                         help="瞬时失败自动重试次数（默认读配置，缺省 1）")
     p_conv.add_argument("--language", default=None,
                         help="产物命名与完成/失败提示语言，如 zh-CN / en / ar")
+    p_conv.add_argument("--json", action="store_true",
+                        help="以 JSON 输出结果（含用时与错误码），便于脚本消费")
     p_conv.add_argument("-o", "--output", default=None,
                         help="输出目录；默认 data/output")
     p_conv.add_argument("-q", "--quality", type=int, default=85, help="质量 1-100")
