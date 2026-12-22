@@ -41,7 +41,7 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: |
-          python -m pytest -q tests/test_smoke.py tests/test_updater.py tests/test_update_signing.py tests/test_update_api.py tests/test_signature.py
+          python -m pytest -q tests/test_smoke.py tests/test_updater.py tests/test_update_signing.py tests/test_update_api.py tests/test_signature.py tests/test_ocr_pack.py
 
       - name: Compile all
         run: python -m compileall -q src scripts
