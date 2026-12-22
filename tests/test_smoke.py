@@ -899,6 +899,66 @@ def test_form_spec_and_bookmark_codes():
     assert params["allowed"] == "text / checkbox / radio"
 
 
+def test_one_off_hints_and_dynamic_labels():
+    """动态字段名的数字校验、一次性提示（拼版/长图/内存/OCR 已做过）都要能归类。"""
+    from domain.errors import classify_failure
+
+    code, params = classify_failure("font_size 必须是数字。")
+    assert code == "param.not_number_plain" and params["field"] == "font_size"
+
+    code, params = classify_failure("自定义边距必须是数字（毫米），当前：x")
+    assert code == "param.not_number_mm_raw"
+    assert (params["field"], params["value"]) == ("自定义边距", "x")
+
+    code, params = classify_failure("rect 的高度 必须是数字：abc")
+    assert code == "param.not_number_value" and params["value"] == "abc"
+
+    code, params = classify_failure("单选组「性别」至少需要两个选项。")
+    assert code == "document.form_radio_too_few" and params["name"] == "性别"
+
+    code, params = classify_failure(
+        "按 A4 会切成 9 行 × 8 列 = 72 块，数量过多，请改用更大的纸张。")
+    assert code == "document.grid_too_many_blocks"
+    assert (params["rows"], params["cols"], params["total"]) == ("9", "8", "72")
+
+    code, params = classify_failure(
+        "预计占用约 1200 MB 内存，超出安全上限。请降低精度，或用 --pages 分几批导出。")
+    assert code == "document.memory_budget_exceeded" and params["mb"] == "1200"
+
+    code, params = classify_failure(
+        "这份 PDF 已含文字层（5 页达标，阈值 20 字符），无需 OCR；"
+        "想强制重做可把「跳过阈值」设为 0，或直接用「PDF 提取文本」。")
+    assert code == "document.text_layer_present"
+    assert (params["pages"], params["threshold"]) == ("5", "20")
+
+    code, params = classify_failure(
+        "LibreOffice 转换超时（pdf → docx 超过 180 秒），请检查文档是否过大或损坏。")
+    assert code == "document.libreoffice_timeout" and params["seconds"] == "180"
+
+    code, params = classify_failure(
+        "未找到 LibreOffice（docx → PDF 需要它）：请安装 LibreOffice，"
+        "或将便携版放到工程 tools/libreoffice/，或设置 SOFFICE_PATH 环境变量")
+    assert code == "document.libreoffice_missing"
+    assert params["feature"] == "docx → PDF"
+
+    code, params = classify_failure("无法识别的时间码：'00:0x:01'")
+    assert code == "subtitle.timecode_invalid"
+
+    # 动态前缀（文件名/标签在句首）
+    code, params = classify_failure("说明.xlsx 里没有书签条目。")
+    assert code == "pdf.bookmark_table_empty" and params["name"] == "说明.xlsx"
+
+    code, params = classify_failure("主文档.pdf 不是 PDF，版本对比只接受两个 PDF。")
+    assert code == "pdf.diff_needs_pdf"
+
+    code, params = classify_failure("书签标题过长，请控制在 128 字以内。")
+    assert code == "document.text_too_long"
+    assert (params["field"], params["limit"]) == ("书签标题", "128")
+
+    code, params = classify_failure("作者不能包含换行或控制字符。")
+    assert code == "document.text_control_chars" and params["field"] == "作者"
+
+
 def test_io_failure_family():
     """「X失败：原因」走通用码，动作名翻成三语；结构性失败各有专用码。"""
     from domain.errors import classify_failure
@@ -921,7 +981,7 @@ def test_io_failure_family():
     assert (params["path"], params["error"]) == ("report.pdf", "文件被占用")
 
     code, params = classify_failure("解压体积超过上限 2048 MB，已中止（疑似压缩炸弹）。")
-    assert code == "archive.expand_limit" and params["limit"] == "2048"
+    assert code == "archive.too_large" and params["limit"] == "2048"
 
     code, params = classify_failure(
         "这是分卷包的第 3 卷，请选择第一卷（backup.7z.001）后再解压。")

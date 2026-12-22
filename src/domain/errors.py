@@ -181,8 +181,10 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^字段「(?P<name>[^」]*)」的值 (?P<value>.*?) 不在 options 里。$"),
      "document.form_field_value_not_in_options"),
     # ---- 批次 80：归档上限、分卷、未实现组合、位置/权限/元数据 ----
-    (re.compile(r"^解压体积超过上限 (?P<limit>\d+) MB"), "archive.expand_limit"),
-    (re.compile(r"^压缩包条目超过上限 (?P<limit>\d+) 个"), "archive.entry_limit"),
+    # 与引擎层 archive._CODE_RULES 对齐：同一条文案只认一个码。
+    (re.compile(r"^解压体积超过上限 (?P<limit>\d+) MB"), "archive.too_large"),
+    (re.compile(r"^压缩包条目超过上限 (?P<limit>\d+) 个"),
+     "archive.too_many_entries"),
     (re.compile(r"^这是分卷包的第 (?P<index>\d+) 卷，请选择第一卷"
                 r"（(?P<name>[^）]*)）"), "archive.volume_not_first"),
     (re.compile(r"^文档转换 (?P<source>.+?) → (?P<target>.+?) 暂未实现"),
@@ -220,6 +222,100 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
      "io.file_read_failed"),
     (re.compile(r"^无法启动 (?P<engine>LibreOffice|FFmpeg)：(?P<error>.+)$"),
      "io.engine_start_failed"),
+    (re.compile(r"^(?P<field>[^。：，]{1,24}?) 必须是数字：(?P<value>[^。]*)。?$"),
+     "param.not_number_value"),
+    (re.compile(r"^(?P<field>[^。：，]{1,24}?) 必须是数字。$"),
+     "param.not_number_plain"),
+    (re.compile(r"^(?P<field>[^。：，]{1,24}?) 必须是有限数字。$"),
+     "param.not_finite"),
+    # ---- 表单单选组与字段名 ----
+    (re.compile(r"^单选组「(?P<name>[^」]*)」至少需要两个选项。$"),
+     "document.form_radio_too_few"),
+    (re.compile(r"^单选组「(?P<name>[^」]*)」的 rect 太窄：宽度 (?P<width>[\d.]+) pt "
+                r"分给 (?P<count>\d+) 个选项后每项不足 24 pt，圆点和文字会重叠；"
+                r"请把宽度设为至少 (?P<min>[\d.]+) pt（rect 指整组区域，"
+                r"不是单个圆点）。$"), "document.form_radio_too_narrow"),
+    (re.compile(r"^字段名过长或含非法字符：(?P<name>.+)$"),
+     "document.form_field_name_invalid"),
+    (re.compile(r"^字段名重复：(?P<name>.+)$"),
+     "document.form_field_name_duplicate"),
+    (re.compile(r"^找不到表单规格文件：(?P<path>.+)$"),
+     "document.form_spec_file_missing"),
+    (re.compile(r"^(?P<path>.+?) 里没有可回填的字段行。$"),
+     "document.no_fillable_rows"),
+    # ---- 印前 / 拼版 / 长图的一次性提示 ----
+    (re.compile(r"^推算书脊厚度 (?P<value>[\d.]+) 毫米超出 1-60 范围，"
+                r"请直接用「书脊厚度」指定。$"), "document.spine_out_of_range"),
+    (re.compile(r"^按 (?P<paper>.+?) 会切成 (?P<rows>\d+) 行 × (?P<cols>\d+) 列 "
+                r"= (?P<total>\d+) 块，数量过多，请改用更大的纸张。$"),
+     "document.grid_too_many_blocks"),
+    (re.compile(r"^会切成 (?P<rows>\d+) 行 × (?P<cols>\d+) 列，"
+                r"数量过多，请改用更大的纸张。$"),
+     "document.grid_too_many_cells"),
+    (re.compile(r"^预计占用约 (?P<mb>\d+) MB 内存，超出安全上限。"
+                r"请降低精度，或用 --pages 分几批导出。$"),
+     "document.memory_budget_exceeded"),
+    (re.compile(r"^总览图 (?P<width>\d+)x(?P<height>\d+) 过大，"
+                r"请调小缩略图宽度或分页处理。$"),
+     "document.storyboard_too_large"),
+    (re.compile(r"^示意图 (?P<width>\d+)x(?P<height>\d+) 过大，"
+                r"请调小每块宽度。$"), "document.sketch_too_large"),
+    (re.compile(r"^长图高度 (?P<height>[\d.]+) 像素过大，"
+                r"请降低精度或调小最大高度。$"),
+     "document.long_image_too_tall"),
+    (re.compile(r"^插入位置超出范围：(?P<value>-?\d+)（底稿共 (?P<total>\d+) 页，"
+                r"可填 0–(?P<max>\d+)）。?$"),
+     "document.insert_position_out_of_range"),
+    (re.compile(r"^第 (?P<page>\d+) 页裁剪边距过大，"
+                r"裁剪后页面没有有效内容。$"),
+     "document.crop_removes_content"),
+    (re.compile(r"^盖章位置不是数字：(?P<value>.+)$"),
+     "document.stamp_position_not_number"),
+    # ---- 自动识别「已经做过 / 没东西可做」的提示 ----
+    (re.compile(r"^这份 PDF 已含文字层（(?P<pages>\d+) 页达标，"
+                r"阈值 (?P<threshold>\d+) 字符）"), "document.text_layer_present"),
+    (re.compile(r"^没有发现接近纯白的页面（阈值 (?P<threshold>\d+)），"
+                r"未生成文件。$"), "document.no_whiteness_pages"),
+    (re.compile(r"^没有识别出标题：正文字号约 (?P<size>[\d.]+)pt，"
+                r"阈值 (?P<threshold>[\d.]+)pt。可调低 --outline-ratio。$"),
+     "document.no_heading_detected"),
+    (re.compile(r"^CSV 里的字段在 PDF 中都不存在（如 (?P<fields>.+?)），"
+                r"未生成文件。$"), "document.csv_fields_absent"),
+    (re.compile(r"^图片分辨率都不高于 (?P<dpi>\d+) DPI，无需瘦身。$"),
+     "document.image_dpi_already_low"),
+    # ---- 引擎可用性 ----
+    (re.compile(r"^LibreOffice 转换超时（(?P<source>.+?) 超过 "
+                r"(?P<seconds>\d+) 秒），请检查文档是否过大或损坏。$"),
+     "document.libreoffice_timeout"),
+    (re.compile(r"^未找到 LibreOffice（(?P<feature>.+?) 需要它）："),
+     "document.libreoffice_missing"),
+    # ---- 归档收尾 ----
+    (re.compile(r"^分卷包合计 (?P<size>\d+) MB，超过解压输入上限 "
+                r"(?P<limit>\d+) MB，已中止。$"), "archive.split_total_over"),
+    (re.compile(r"^分卷包缺少第 (?P<index>\d+) 卷（(?P<name>[^）]*)），"
+                r"请补全后再解压。$"), "archive.volume_missing"),
+    (re.compile(r"^不支持输出为 (?P<format>.+?) 的压缩格式$"),
+     "archive.output_unsupported"),
+    # ---- 字幕与邮件 ----
+    (re.compile(r"^无法识别的时间码：(?P<value>.+)$"),
+     "subtitle.timecode_invalid"),
+    (re.compile(r"^不支持的字幕目标格式：(?P<format>.+)$"),
+     "subtitle.target_unsupported"),
+    (re.compile(r"^邮件暂不支持输出为 (?P<format>.+)$"),
+     "mail.output_unsupported"),
+    # ---- 动态前缀：文件名/标签在句首，归类后仍能整句翻译 ----
+    (re.compile(r"^(?P<name>.+?) 里没有书签条目。$"),
+     "pdf.bookmark_table_empty"),
+    (re.compile(r"^(?P<name>.+?) 没有书签，先用 pdf-outline-generate 生成一份。$"),
+     "pdf.no_bookmarks_in_file"),
+    (re.compile(r"^(?P<field>[^。，]{1,20}?)过长，请控制在 (?P<limit>\d+) 字以内。$"),
+     "document.text_too_long"),
+    (re.compile(r"^(?P<field>[^。，]{1,20}?)不能包含换行或控制字符。$"),
+     "document.text_control_chars"),
+    (re.compile(r"^(?P<name>.+?) 不是 PDF，版本对比只接受两个 PDF。$"),
+     "pdf.diff_needs_pdf"),
+    (re.compile(r"^(?P<name>.+?) 没有可填写的表单字段。$"),
+     "pdf.no_form_fields"),
 )
 
 # ---------------------------------------------------------------- 3. 参数校验
@@ -349,6 +445,17 @@ _PARAM_SHAPES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^(?P<field>[^，。]{1,16}?)只支持 (?P<allowed>[^，。]+?)。$"),
      "param.only_allowed_plain"),
 )
+
+# 动态字段名（`自定义边距必须是数字（毫米）`）查不到 field.* 表，
+# 只能把标签原样带进 params。这两条**必须排在 _PARAM_SHAPES 之后**，
+# 否则已知标签（`页间距`）会被它们抢走，丢掉已翻译的字段名。
+_PARAM_RAW: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^(?P<field>[^。：，]{1,24}?)必须是数字（毫米），"
+                r"当前：(?P<value>[^。]*)。?$"), "param.not_number_mm_raw"),
+    (re.compile(r"^(?P<field>[^。：，]{1,24}?)必须是数字，"
+                r"当前：(?P<value>[^。]*)。?$"), "param.not_number_raw"),
+)
+
 
 # ---------------------------------------------------------------- 4. 关键词兜底
 # (必须全部出现的片段, 错误码)；「没有可」这类宽前缀必须配「页面」，
@@ -500,6 +607,10 @@ def classify_failure(message: str) -> tuple[str | None, dict]:
     ranged = _classify_range(text)
     if ranged:
         return ranged
+    for pattern, code in _PARAM_RAW:
+        found = pattern.match(text)
+        if found:
+            return code, {k: v for k, v in found.groupdict().items() if v}
     for needles, code in _NEEDLES:
         if all(needle in text for needle in needles):
             return code, {}
