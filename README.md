@@ -2,21 +2,22 @@
 
 万般格式，一键万象。
 
+**简体中文** ｜ [English](README.en.md)
+
 跨平台文件格式转换器，本地运行、不上传文件。当前已可用：图片域互转（含 HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / JPEG XL / HDR / EXR / DDS、PSD 只读与分层导出、动图保帧、EXIF 方向转正、按长边批量缩放、多尺寸 ICO 图标、SVG → PNG/PDF）、音视频互转与提取音轨（保留多音轨与字幕、字幕烧录进画面、响度标准化、截取片段、视频转动图、视频按时间点抽帧、视频均匀抽帧 PNG 序列与缩略图拼版，视频容器含 AVI/WMV/FLV/TS/MPG/3GP/M4V/OGV/VOB/ASF/MXF/M2TS/3G2，音频含 AAC/Opus/WMA/AIFF/MKA/AMR/AC3/EAC3/DTS/WV，APE / DSF 只读源，ALAC 无损输出）、文档 PDF ↔ docx 双向互转、Office/ODF/RTF/TXT/HTML/MD → PDF、PDF 拆分/逐页转图/合并/删页/页面重排/插入其他 PDF 页面/解密/裁剪/文字水印/无损压缩/表单字段列出/填写/新建/直接转单文件 HTML/PDF → PPTX 幻灯片、XLSX 表格、EPUB 电子书、EPUB → 单文件 HTML/Markdown/TXT/PDF/docx、PPT/PPTX/ODP 逐页转 PNG/JPG、PDF / docx / EPUB 提取纯文本、PDF 内嵌图片与整页旋转、docx → 单文件 HTML（样式与图片内联）、Markdown/HTML/TXT 互转（Markdown 可经 HTML 多跳转 PDF/docx）、邮件 EML/MSG → HTML/TXT/PDF、字幕 SRT/WebVTT/ASS/TTML/SBV/SAMI/LRC 互转、数据表格互转（CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro 双向，Parquet / ORC 双向但需可选 PyArrow；DBF / SQLite 只读，可转其余表格与 Markdown）、日历 ICS 与名片 VCF → CSV/JSON/表格、结构化配置互转（JSON ↔ YAML / TOML / INI / properties / XML）、跨平台压缩/解压（ZIP / 7Z / TAR / TAR.BZ2 / TAR.ZST 系列，RAR 只读解压，单文件 GZ / XZ / BZ2 / ZST / BR / LZ4 压缩与解压；ZIP/7Z 分卷创建与拼接解压；加密 ZIP/7Z 创建，加密包支持密码）。
 
 依赖：Pillow + pillow-heif（图片，后者负责 HEIC / AVIF）、pillow-jxl-plugin（可选：JPEG XL 读写）、OpenEXR（EXR 高动态范围图片读写，约 1.3MB，要求 Python 3.11+；Radiance HDR 复用 pdf2docx 已带的 OpenCV，3.10 下也可用）、psd-tools（PSD 分层导出）、pywebview（桌面壳）、pdf2docx（PDF→docx）、pypdf（PDF 表单字段与填写）、fontTools（新建 PDF 表单时嵌入中文字体子集）、python-pptx（PDF → PPTX）、extract-msg（可选：Outlook .msg 读取，GPL-3.0，主包默认不安装不打包）、markdown + markdownify + beautifulsoup4（Markdown/HTML/TXT 互转）、openpyxl + xlrd + xlwt（表格 xlsx/xls 读写；xls 写出为 BIFF8；ODS 直接解析/生成 content.xml，不需要额外库）、PyYAML（YAML 配置）、py7zr + Brotli + lz4（7Z 与现代压缩）、rarfile + cryptography + pyzipper（RAR 解压、RAR 加密头、AES ZIP 创建/解压）、olefile（旧版 Office 识别）、FFmpeg（音视频）、LibreOffice（Office/SVG → PDF、PPT 逐页转图、docx → HTML、Markdown/HTML → docx）。Python 包全部固定在 `requirements.txt`，由 `安装依赖.bat` 自动装到工程内 `.venv`；pdf2docx 的传递依赖（PyMuPDF/numpy/opencv 等约 130MB）首次安装较慢。FFmpeg 是独立可执行文件，Windows 版已内置于 `tools/ffmpeg/`（ffmpeg.exe + ffprobe.exe，约 161MB），无需安装；macOS / Linux 用系统包管理器装到 `PATH` 也能被自动识别（1.2.3 起）。RAR 解压另需 UnRAR 后端：Windows 版已内置 `tools/unrar/UnRAR.exe`（官方 UnRAR 7.30，freeware 许可允许随软件分发，license.txt 同目录）；macOS / Linux 请把系统 `unrar` 或 `unar` 加入 PATH，或用环境变量 `UNRAR_PATH` 指定。Office / SVG 转 PDF/PNG 用 LibreOffice 无头模式：Windows 设置页提供「下载安装」，按需下载官方 26.8.3 MSI（约 359MB，MPL-2.0），校验 SHA-256 后解包到 `tools/libreoffice/`，不随完整包分发；macOS / Linux 请安装 LibreOffice 或设置环境变量 `SOFFICE_PATH`。
 
 ## 下载
 
-当前源码版本为 1.18.0；下面附件仍是已发布的 v1.2.3 安装器，1.18.0 尚未生成/发布安装器，源码用户可按「快速开始」自行运行或打包。
+当前版本 **1.40.0**（源码与 Windows 安装包同步；从 1.39.0 起累积的失败分类与错误本地化都在这版里）。
 
-全部附件在 [v1.2.3 Release](https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.2.3)：
+- Windows：[`OmniForm-Setup-1.40.0.exe`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.40.0/OmniForm-Setup-1.40.0.exe)，192,601,723 字节，sha256 `cfe36b5c2b6a3800870ffc77b7b103b99bb9f6742186730bb01cf1187c0c16ee`，未签名，内置 FFmpeg / UnRAR
+- macOS / Linux：仍是 [v1.2.3 Release](https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.2.3) 的 dmg / deb / AppImage / tar.gz，尚未按 1.40.0 重新构建
 
-- Windows：`OmniForm-Setup-1.2.3.exe`（未签名，含 FFmpeg / UnRAR）
-- macOS：`OmniForm-1.2.3-macos-arm64.dmg` 或 `.zip`（未签名，需自备 FFmpeg / UnRAR）
-- Linux：`OmniForm-1.2.3-linux-amd64.deb`、`OmniForm-1.2.3-linux-x86_64.AppImage` 或 `.tar.gz`（未签名，需自备 FFmpeg / UnRAR）
+更新清单：<https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json>（Ed25519 签名，key id `CF8A45C1A8EB6FFF`）。
 
-每个平台包都附同名 `.sha256`，Windows 安装器与 macOS/Linux 包可在下载后直接核对。
+安装包没有代码签名，Windows 会提示「未知发布者」，内置更新器也会拒绝未签名包——1.40.0 请手动安装。macOS / Linux 包同样未签名，需自备 FFmpeg / UnRAR。
 
 ## 快速开始（Windows）
 

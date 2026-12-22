@@ -1,0 +1,171 @@
+# OmniForm (万象)
+
+*Any format, one click.* — a cross-platform file format converter that runs entirely on
+your machine and never uploads your files.
+
+[简体中文](README.md) ｜ **English**
+
+> This is the English entry point. It covers install, usage and the capability map.
+> The Chinese [README.md](README.md) is the authoritative, exhaustive reference
+> (every CLI flag, every test suite); engineering docs under `docs/` are Chinese-only
+> by policy — see [Docs language policy](#docs-language-policy).
+
+## What it does
+
+Images, audio/video, documents, spreadsheets, structured config, subtitles, archives —
+converted locally with three front ends sharing one engine:
+
+- **Web UI** — `http://127.0.0.1:8766`, same-origin checked, chunked upload/download
+- **Desktop app** — native window via pywebview
+- **CLI** — `convert` / `targets` / `watch` / `locales`
+
+Interface and messages ship in **简体中文 / English / العربية** (RTL-aware), and additional
+language packs can be installed from a signed online catalog.
+
+## Download
+
+Current source version: **1.40.0**.
+
+| Platform | Artifact | Notes |
+| --- | --- | --- |
+| Windows | `OmniForm-Setup-1.40.0.exe` (192,601,723 B, sha256 `cfe36b5c2b6a3800870ffc77b7b103b99bb9f6742186730bb01cf1187c0c16ee`) | Bundles FFmpeg + UnRAR; LibreOffice and OCR packs download on demand; **unsigned** |
+| macOS / Linux | still the `v1.2.3` artifacts | not rebuilt for 1.40.0 yet |
+
+- Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.40.0>
+- Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json>
+
+Because the installer is **not code-signed**, Windows may warn about an unknown publisher,
+and the built-in updater refuses unsigned packages by design — install 1.40.0 manually.
+The manifest itself *is* signed (Ed25519, key id `CF8A45C1A8EB6FFF`).
+
+## Quick start (Windows)
+
+1. Run `安装依赖.bat` once — it creates a project-local `.venv` and installs `requirements.txt`.
+2. Pick a front end:
+   - **Web**: `启动-网页版.bat` → <http://127.0.0.1:8766>
+   - **Desktop**: `启动-桌面版.bat`
+   - **CLI**:
+     ```
+     .venv\Scripts\python.exe src\interfaces\cli.py convert photo.jpg webp -q 85
+     .venv\Scripts\python.exe src\interfaces\cli.py targets photo.jpg
+     ```
+
+Output goes to `data/output/` unless you pass `-o/--output`; existing files are never
+overwritten (`-1`, `-2` suffixes are added instead).
+
+## Quick start (macOS / Linux)
+
+```bash
+bash install.sh                 # finds python3, builds .venv, installs and verifies deps
+bash 启动-网页版.sh              # or 启动-桌面版.sh
+.venv/bin/python src/interfaces/cli.py convert photo.jpg webp -q 85
+```
+
+Linux desktop mode needs system WebKit (`libwebkit2gtk-4.1-0`); the web UI and CLI do not.
+
+## Capability map
+
+| Domain | Highlights |
+| --- | --- |
+| Images | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF / TGA / PPM / PGM / PCX / JP2 / JPEG XL / HDR / EXR / DDS, PSD read + layer export, animated GIF ↔ WebP with all frames, EXIF orientation, longest-edge batch resize, multi-size ICO, SVG → PNG/PDF, images → PDF |
+| Audio / video | MP4 / MKV / WebM / MOV / AVI / WMV / FLV / TS / MPG / 3GP / M4V / OGV / VOB / ASF / MXF / M2TS / 3G2; audio incl. MP3 / WAV / FLAC / M4A / AAC / OGG / Opus / WMA / AIFF / MKA / AMR / AC3 / EAC3 / DTS / WV, APE / DSF read-only, ALAC lossless output; multi-track + subtitle preservation, subtitle burn-in, loudness normalisation (-16 LUFS), fade, gain/peak limit, trim, GIF/WebP, frame grab, frame sequences, storyboard sheets |
+| Documents | PDF ↔ docx both ways (headings restored from PDF bookmarks), Office/ODF/RTF/TXT/HTML/MD → PDF, PDF split / per-page PNG / merge / delete pages / reorder / insert pages / decrypt / crop / watermark / lossless shrink / forms list + fill + create / info / metadata / stamp / page numbers / bookmarks / encrypt / n-up / booklet / flatten / shrink images / volumes / paper size / auto-crop / attachments / page labels / link list / image split / bookmark shift / delivery check / redaction / form values / blank-page removal / metadata scrub / auto bookmarks / tile watermark / annotations / annotation stats / bookmark numbering / keyword search / diff / form refill / font list / attachments / case numbers / bookmark export + refill + transplant / image-only PDF / long image / white border / multi-page TIFF / thumbnail sheet / crop marks / signature split / bleed / fold marks / registration marks / preflight / colour list / tiling / tiling preview / mirror bleed / binding marks / gutter / spine, PDF → PPTX / XLSX / EPUB / single-file HTML, PPT/PPTX/ODP → per-slide PNG/JPG, docx → single-file HTML, EML/MSG → HTML/TXT/PDF |
+| Text | Markdown ↔ HTML ↔ TXT, Markdown → PDF/docx through the HTML route, HTML/TXT/RTF/ODT → docx |
+| Data | CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro both ways, Parquet / ORC both ways with optional PyArrow, DBF / SQLite read-only, table → Markdown / single-file HTML, HTML/Markdown tables → XLSX |
+| Config | JSON ↔ YAML / TOML / INI / properties / XML, nested structures and CJK round-trip |
+| Subtitles | SRT / WebVTT / ASS / TTML / SBV / SAMI / LRC mutually convertible (SSA→ASS, DFXP→TTML, SMI→SAMI) |
+| Archives | ZIP / 7Z / TAR / TAR.GZ / TAR.XZ / TAR.BZ2 / TAR.ZST create + extract, single-file GZ / XZ / BZ2 / ZST / BR / LZ4, RAR read-only, encrypted ZIP/7Z creation, split archives, Zip-Slip and bomb guards |
+
+`targets <file>` lists every reachable target for a source, including multi-hop routes
+(e.g. Markdown → PDF goes Markdown → HTML → PDF).
+
+## External engines
+
+Nothing is bundled that the licence forbids, and everything heavy is optional:
+
+| Engine | Needed for | Availability |
+| --- | --- | --- |
+| FFmpeg | all audio/video work | bundled on Windows (`tools/ffmpeg/`), use your package manager elsewhere |
+| UnRAR | RAR extraction only | bundled on Windows (`tools/unrar/`), `unrar`/`unar` elsewhere |
+| LibreOffice | Office/SVG → PDF, PPT per-slide images, docx → HTML, Markdown/HTML → docx | **not shipped**; downloaded on demand from Settings (official MSI, SHA-256 verified) or installed by the OS |
+| PyArrow | Parquet / ORC | optional extra (`pip install -e ".[columnar]"`) or installed into `tools/pyarrow` from Settings |
+| JPEG XL plugin | JPEG XL read/write | optional extra (`pip install -e ".[jxl]"`) or `tools/jxl` |
+| RapidOCR | high-accuracy OCR for scanned PDFs | optional download from Settings (~31 MB of wheels, SHA-256 verified) |
+
+`python scripts/check_engines.py --versions`, or in a packaged build
+`OmniForm.exe --check-engines [--json] [--strict]`, reports what is present.
+
+## Language packs
+
+Built-in: `zh-CN`, `en`, `ar` (UI, messages, output file naming, CLI prompts, watch log).
+Extras:
+
+```bash
+OmniForm-cli.exe locales check [--strict]      # inspect installed packs
+OmniForm-cli.exe locales install --zip fr.zip  # verify signature, then install
+python scripts/locales_tool.py pseudo --source en --out data/locales   # pseudo-locale qps for layout QA
+```
+
+The online catalog is signature-checked: packages must be signed by a key listed in
+`locales/trusted_keys.json`, and `catalog.json` itself is only accepted with a valid signature.
+
+## Safety and limits
+
+The web server binds to loopback only and rejects cross-origin requests (`Host` must be
+loopback, any `Origin` must match the serving port — blocks DNS rebinding).
+
+| Limit | Default | Override |
+| --- | --- | --- |
+| Upload size | 4096 MB | `OMNIFORM_MAX_UPLOAD_MB` |
+| Total extracted size | 8192 MB | `OMNIFORM_MAX_EXTRACT_MB` |
+| Archive entry count | 200000 | `OMNIFORM_MAX_EXTRACT_ENTRIES` |
+
+Uploads and downloads stream in 1 MB chunks; oversized uploads fail with 413 as soon as the
+headers are read, and extraction aborts on the byte budget (reported as a likely zip bomb).
+CSV/TSV/XLSX cells starting with `=`, `+`, `@`, tab or CR are prefixed with a single quote so
+Excel does not execute them as formulas.
+
+## Project layout
+
+```
+src/domain/          domain layer: models, ports, template-method bases
+src/application/     services: facade, registry, queue, event bus
+src/infrastructure/  engines, detectors, storage, config
+src/plugins/         one strategy per format family
+src/interfaces/      CLI / Web / desktop shell
+web/                 shared front end (incl. i18n.js)
+scripts/             engine checks, PyInstaller build, Inno Setup packaging
+packaging/           PyInstaller spec + Inno Setup script
+tools/ffmpeg/        bundled FFmpeg (Windows)
+tools/unrar/         bundled UnRAR 7.30 (Windows, licence included)
+tools/libreoffice/   optional LibreOffice 26.8.3, created by the Settings downloader
+data/output/         conversion results
+.runtime/            temp files and caches
+```
+
+Hard rules: every artifact, dependency and cache stays inside the project directory;
+`TEMP`/`TMP` are redirected to `.runtime/temp`; no registry writes, no system environment
+changes; the web UI uses port 8766.
+
+## Tests and packaging
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest                      # smoke + 33 real-engine suites
+python -m pytest tests/test_smoke.py  # fast subset
+```
+
+Packaging (Windows): `python scripts/build_exe.py` then `python scripts/build_installer.py`;
+the installer is built with Inno Setup under `.tools/InnoSetup/`. Releases go to
+`myh0420/wanxiang-omniform-releases` with `scripts/publish_release.py`, which generates and
+signs `update.json` itself (do **not** also pass it as `--extra-asset`).
+
+## Docs language policy
+
+- `README.md` (Chinese, exhaustive) and this file (English entry) are both maintained.
+- `docs/架构设计.md` and `docs/格式转换缺口与路线图.md` are engineering documents and stay
+  Chinese: they track internal trade-offs, rule tables and batch history that only the
+  maintainer consumes, and they change with every batch — translating them would rot fast.
+- `docs/private/` is never published.
+- Anything user-visible inside the product (UI labels, messages, error codes, CLI prompts,
+  output names) is localised through `locales/`, which is the part that actually needs i18n.
