@@ -83,8 +83,12 @@ class MediaEngine:
     # ---------------------------------------------------------------- 入口
     def run(self, job: Job, preset: dict, output: Path) -> Result:
         if not self.ffmpeg:
+            # 文案由错误码渲染（locales/*/messages.json 的
+            # engine.ffmpeg_missing）；这里的中文只作没有该词条时的兜底。
             return Result.failure(
-                "未找到 FFmpeg，请把 ffmpeg 与 ffprobe 放入 tools/ffmpeg/ 或加入 PATH。"
+                "未找到 FFmpeg：请把 ffmpeg 与 ffprobe 放入 tools/ffmpeg/、"
+                "加入 PATH，或用系统包管理器安装（Linux：apt install ffmpeg）。",
+                code="engine.ffmpeg_missing",
             )
         src = job.primary_source
         target = job.target_format.ext.lower()

@@ -170,5 +170,9 @@
   "name.color_report": "colors",
   "name.tile": "tiles",
   "name.tile_guide": "tile-guide",
-  "name.mirror_bleed": "mirror-bleed"
+  "name.mirror_bleed": "mirror-bleed",
+  "engine.ffmpeg_missing": "FFmpeg not found: put ffmpeg and ffprobe into tools/ffmpeg/, add them to PATH, or install them with your package manager (Linux: apt install ffmpeg / dnf install ffmpeg).",
+  "engine.unrar_missing": "RAR extraction tool not found: make sure UnRAR exists under tools/unrar/, or install unrar / unar and add it to PATH.",
+  "engine.rarfile_missing": "The rarfile library is missing. Run the dependency installer (安装依赖.bat / install.sh) first.",
+  "engine.libreoffice_missing": "LibreOffice was not found (required by {label}): install LibreOffice, put the portable build under tools/libreoffice/, or set SOFFICE_PATH."
 }

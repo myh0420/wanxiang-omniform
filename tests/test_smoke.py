@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -499,3 +500,82 @@ def test_route_planner_max_hops_is_configurable():
     assert len(route) == 2
     assert "md" in {t.ext for t in multi_hop.targets_for_format(
         Format("pdf", "document"))}
+
+def test_engine_missing_failures_carry_codes():
+    """缺引擎时不能只给一句话：要带错误码，接口层才能按语言重画。"""
+    from infrastructure.engines.ffmpeg import MediaEngine
+
+    engine = MediaEngine()
+    engine.ffmpeg = None
+    job = Job(sources=[Path("missing-input.mp4")],
+              target_format=Format("mp4", "media"))
+    result = engine.run(job, {}, Path("out.mp4"))
+    assert result.ok is False
+    assert result.error_code == "engine.ffmpeg_missing"
+    assert "FFmpeg" in (result.error or "")
+
+
+def test_engine_missing_messages_localized():
+    """三语都要有译文，且占位符真的被替换。"""
+    from infrastructure.locales import LocaleService
+
+    service = LocaleService()
+    label = "Word-PDF"
+    for code in ("zh-CN", "en", "ar"):
+        text = service.translate(code, "engine.ffmpeg_missing")
+        assert text and text != "engine.ffmpeg_missing"
+        assert "FFmpeg" in text
+        unrar = service.translate(code, "engine.unrar_missing")
+        assert unrar and unrar != "engine.unrar_missing"
+        lo = service.translate(code, "engine.libreoffice_missing",
+                               {"label": label})
+        assert label in lo and "LibreOffice" in lo
+    assert (service.translate("en", "engine.unrar_missing")
+            != service.translate("zh-CN", "engine.unrar_missing"))
+
+
+def test_check_engines_json_output():
+    """--check-engines --json 给脚本用的结构必须稳定。"""
+    root = Path(__file__).resolve().parents[1]
+    env = dict(os.environ, PYTHONPATH=str(root / "src"))
+    out = subprocess.run(
+        [sys.executable, str(root / "src" / "launcher.py"),
+         "--check-engines", "--json"],
+        capture_output=True, text=True, encoding="utf-8", env=env, timeout=300)
+    assert out.returncode == 0, out.stderr
+    data = json.loads(out.stdout)
+    assert data["app"] == "OmniForm" and data["version"]
+    ids = [item["id"] for item in data["engines"]]
+    assert ids == ["ffmpeg", "unrar", "libreoffice", "pyarrow", "jxl", "ocr"]
+    for item in data["engines"]:
+        assert set(item) == {"id", "name", "ready", "path", "source"}
+        if not item["ready"]:
+            assert item["id"] in data["missing"]
+    assert data["ok"] == (not data["missing"])
+
+def test_archive_problem_carries_code():
+    """归档侧的错误码要能透传到 Result，否则前端拿不到身份。"""
+    from infrastructure.engines import archive as arch
+
+    problem = arch._ArchiveProblem("未找到 RAR 解压工具", code="engine.unrar_missing")
+    assert problem.code == "engine.unrar_missing"
+    assert str(problem) == "未找到 RAR 解压工具"
+    assert arch._ArchiveProblem("没有码").code is None
+
+
+def test_web_localizes_engine_error_by_code():
+    """同一条失败：中文/英文渲染结果必须不同，且都来自词条而不是兜底串。"""
+    from interfaces.web_api import localized_job_error
+
+    job = Job(sources=[Path("missing-input.mp4")],
+              target_format=Format("mp4", "media"))
+    job.status = "failed"
+    job.error = "兜底中文"
+    job.error_code = "engine.ffmpeg_missing"
+    zh = localized_job_error(job, "zh-CN")
+    en = localized_job_error(job, "en")
+    ar = localized_job_error(job, "ar")
+    assert zh and en and ar
+    assert zh != en and en != ar
+    assert "FFmpeg" in en and zh != "兜底中文"
+

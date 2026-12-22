@@ -8532,7 +8532,9 @@ section.epub-chapter + section.epub-chapter {
         if exe is None:
             return Result.failure(
                 f"未找到 LibreOffice（{label} 需要它）：请安装 LibreOffice，"
-                "或将便携版放到工程 tools/libreoffice/，或设置 SOFFICE_PATH 环境变量。"
+                "或将便携版放到工程 tools/libreoffice/，或设置 SOFFICE_PATH 环境变量。",
+                code="engine.libreoffice_missing",
+                params={"label": label},
             )
 
         from paths import BASE_ROOT

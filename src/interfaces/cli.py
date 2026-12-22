@@ -146,6 +146,17 @@ def _cli_text(locale: str | None, key: str, fallback: str, **params) -> str:
     return _CLI_LOCALES.translate(locale, key, params, fallback=fallback)
 
 
+def _failure_text(locale: str | None, job, error: str) -> str:
+    """失败原因优先按错误码取词条；没码或没词条时退回引擎给的原文。"""
+    code = getattr(job, "error_code", None)
+    params = getattr(job, "error_params", None) or {}
+    if isinstance(code, str) and code:
+        text = _CLI_LOCALES.translate(locale, code, params)
+        if text and text != code:
+            return text
+    return error
+
+
 def _resolve_language(raw: str | None) -> str | None:
     """把 --language 的别名归一化；不支持的语言直接拒绝，避免静默退回中文。"""
     if not raw:
@@ -376,7 +387,9 @@ def cmd_watch(args) -> None:
         "  " + _cli_text(language, "cli.done", f"[完成] {result.output}",
                         path=str(result.output))))
     svc.subscribe(Events.FAILED, lambda job_id, job, error: print(
-        "  " + _cli_text(language, "cli.failed", f"[失败] {error}", error=error)))
+        "  " + _cli_text(
+            language, "cli.failed", f"[失败] {error}",
+            error=_failure_text(language, job, error))))
     rules_text = "; ".join(
         f"{w['root']}: " + (", ".join(f"{k}→{v}" for k, v in w["rules"].items())
                             or f"*→{w['target']}")
@@ -513,7 +526,9 @@ def cmd_convert(args) -> None:
         _cli_text(language, "cli.done", f"[完成] {result.output}",
                   path=str(result.output))))
     svc.subscribe(Events.FAILED, lambda job_id, job, error: print(
-        _cli_text(language, "cli.failed", f"[失败] {error}", error=error)))
+        _cli_text(
+            language, "cli.failed", f"[失败] {error}",
+            error=_failure_text(language, job, error))))
 
     preset = {"quality": args.quality, "profile": getattr(args, "profile", "compat")}
     if getattr(args, "normalize", False):

@@ -56,7 +56,14 @@ _RAR_TOOL_READY = False
 
 
 class _ArchiveProblem(Exception):
-    """可直接展示给用户的归档错误（不再套一层"压缩操作失败"前缀）。"""
+    """可直接展示给用户的归档错误（不再套一层"压缩操作失败"前缀）。
+
+    `code` 是可选的错误码，接口层按语言重新渲染；没传就退回中文原文。
+    """
+
+    def __init__(self, message: str, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def _volume_info(path: Path) -> tuple[str, int, str] | None:
@@ -172,7 +179,8 @@ def _rarfile_mod():
         import rarfile
     except ImportError as exc:
         raise _ArchiveProblem(
-            "缺少 RAR 支持库 rarfile，请先运行 安装依赖.bat / install.sh 安装依赖。"
+            "缺少 RAR 支持库 rarfile，请先运行 安装依赖.bat / install.sh 安装依赖。",
+            code="engine.rarfile_missing",
         ) from exc
     if not _RAR_TOOL_READY:
         exe = _find_unrar()
@@ -182,8 +190,9 @@ def _rarfile_mod():
             rarfile.tool_setup(force=True)
         except Exception as exc:
             raise _ArchiveProblem(
-                "未找到 RAR 解压工具：请确认工程 tools/unrar/ 下存在 UnRAR，"
-                "或安装 unrar / unar 并加入 PATH。"
+                "未找到 RAR 解压工具：请确认 tools/unrar/ 下存在 UnRAR，"
+                "或安装 unrar / unar 并加入 PATH。",
+                code="engine.unrar_missing",
             ) from exc
         _RAR_TOOL_READY = True
     return rarfile
@@ -281,7 +290,7 @@ class ArchiveEngine:
                 return self._split_archive(job, preset, output)
             return self._compress(job, preset, output)
         except _ArchiveProblem as exc:
-            return Result.failure(str(exc))
+            return Result.failure(str(exc), code=exc.code)
         except Exception as exc:
             return Result.failure(f"压缩操作失败：{exc}")
 
@@ -871,8 +880,9 @@ class ArchiveEngine:
             raise
         except rarfile.RarCannotExec as exc:
             raise _ArchiveProblem(
-                "未找到可用的 RAR 解压工具：请确认工程 tools/unrar/ 下存在 UnRAR，"
-                "或安装 unrar / unar 并加入 PATH。"
+                "未找到可用的 RAR 解压工具：请确认 tools/unrar/ 下存在 UnRAR，"
+                "或安装 unrar / unar 并加入 PATH。",
+                code="engine.unrar_missing",
             ) from exc
         except rarfile.PasswordRequired as exc:
             if password:

@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import json
 import sys
 import threading
 from pathlib import Path
@@ -80,7 +81,10 @@ def main() -> None:
             "用法：\n"
             "  OmniForm                         打开桌面窗口\n"
             "  OmniForm --web [--host H] [--port P]  只启动 Web 服务\n"
-            "  OmniForm --check-engines         检查 FFmpeg / UnRAR / LibreOffice\n"
+            "  OmniForm --check-engines [--json] [--strict]\n"
+            "                                   检查 FFmpeg / UnRAR / LibreOffice\n"
+            "                                   --json 输出机器可读结果；"
+            "--strict 有缺失时退出码 2\n"
             "  OmniForm targets <文件>           查看可转换目标\n"
             "  OmniForm convert <文件...> <格式> 命令行转换\n"
             "  OmniForm --version               显示版本\n"
@@ -93,9 +97,41 @@ def main() -> None:
     if "--check-engines" in args:
         from interfaces.web_api import engine_status
 
-        for item in engine_status():
-            flag = "OK" if item["ready"] else "MISSING"
-            print(f"[{flag}] {item['name']}: {item['path'] or '未找到'}")
+        items = engine_status()
+        missing = [item for item in items if not item["ready"]]
+        if "--json" in args:
+            # 给服务器 / CI 用的稳定结构：字段只增不改，脚本可直读。
+            from version import __version__
+
+            payload = {
+                "app": "OmniForm",
+                "version": __version__,
+                "platform": sys.platform,
+                "ok": not missing,
+                "missing": [item.get("id") or "" for item in missing],
+                "engines": [
+                    {
+                        "id": item.get("id") or "",
+                        "name": item.get("name") or "",
+                        "ready": bool(item.get("ready")),
+                        "path": item.get("path") or "",
+                        "source": item.get("source") or "missing",
+                    }
+                    for item in items
+                ],
+            }
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            for item in items:
+                flag = "OK" if item["ready"] else "MISSING"
+                print(f"[{flag}] {item['name']}: {item['path'] or '未找到'}")
+            if missing:
+                # 默认不改变退出码，老脚本照旧；要判死请加 --strict。
+                names = ", ".join(str(item.get("id") or item.get("name"))
+                                  for item in missing)
+                print(f"缺失 {len(missing)} 项：{names}")
+        if "--strict" in args and missing:
+            raise SystemExit(2)
         return
     if "--web" in args:
         _run_web(args)

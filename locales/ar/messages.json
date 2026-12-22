@@ -170,5 +170,9 @@
   "name.color_report": "الألوان",
   "name.tile": "قطع-الطباعة",
   "name.tile_guide": "مخطط-التجميع",
-  "name.mirror_bleed": "هدر-معكوس"
+  "name.mirror_bleed": "هدر-معكوس",
+  "engine.ffmpeg_missing": "لم يتم العثور على FFmpeg: ضع ffmpeg وffprobe في tools/ffmpeg/ أو أضفهما إلى PATH أو ثبّتهما بمدير الحزم (Linux: apt install ffmpeg).",
+  "engine.unrar_missing": "لم يتم العثور على أداة فك ضغط RAR: تأكد من وجود UnRAR داخل tools/unrar/ أو ثبّت unrar / unar وأضفه إلى PATH.",
+  "engine.rarfile_missing": "مكتبة rarfile غير متوفرة. شغّل مثبّت التبعيات (安装依赖.bat / install.sh) أولاً.",
+  "engine.libreoffice_missing": "لم يتم العثور على LibreOffice (يلزمه {label}): ثبّت LibreOffice أو ضع النسخة المحمولة في tools/libreoffice/ أو اضبط SOFFICE_PATH."
 }
