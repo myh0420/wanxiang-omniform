@@ -180,6 +180,46 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
      "document.form_field_options_too_many"),
     (re.compile(r"^字段「(?P<name>[^」]*)」的值 (?P<value>.*?) 不在 options 里。$"),
      "document.form_field_value_not_in_options"),
+    # ---- 批次 80：归档上限、分卷、未实现组合、位置/权限/元数据 ----
+    (re.compile(r"^解压体积超过上限 (?P<limit>\d+) MB"), "archive.expand_limit"),
+    (re.compile(r"^压缩包条目超过上限 (?P<limit>\d+) 个"), "archive.entry_limit"),
+    (re.compile(r"^这是分卷包的第 (?P<index>\d+) 卷，请选择第一卷"
+                r"（(?P<name>[^）]*)）"), "archive.volume_not_first"),
+    (re.compile(r"^文档转换 (?P<source>.+?) → (?P<target>.+?) 暂未实现"),
+     "convert.unsupported_pair"),
+    (re.compile(r"^暂不支持从 (?P<source>.+?) 提取文本"),
+     "convert.text_extract_unsupported"),
+    (re.compile(r"^不支持逐页导出为 (?P<target>[^\s。]+)。?$"),
+     "convert.page_export_unsupported"),
+    (re.compile(r"^页码位置不支持：(?P<value>[^；]+?)(?:；可用：(?P<allowed>.+?))?。?$"),
+     "document.page_number_position_unsupported"),
+    (re.compile(r"^编号位置不支持：(?P<value>[^；]+?)(?:；可用：(?P<allowed>.+?))?。?$"),
+     "document.page_label_position_unsupported"),
+    (re.compile(r"^不认识的权限：(?P<value>.+?)；可用：(?P<allowed>.+?)，或 all。?$"),
+     "pdf.encrypt_permission_unknown"),
+    (re.compile(r"^找不到表单字段：(?P<name>.+?)；可用字段：(?P<allowed>.+)$"),
+     "document.form_field_not_found"),
+    (re.compile(r"^表单值格式应为 字段名=值：(?P<value>.+)$"),
+     "document.form_value_shape"),
+    (re.compile(r"^表单字段名不能为空：(?P<value>.+)$"),
+     "document.form_field_name_empty"),
+    (re.compile(r"^PDF 里已有同名字段：(?P<name>.+)$"), "pdf.form_field_duplicate"),
+    (re.compile(r"^元数据「(?P<key>[^」]*)」过长，请控制在 (?P<limit>\d+) 字以内。$"),
+     "metadata.too_long"),
+    (re.compile(r"^元数据「(?P<key>[^」]*)」不能包含换行或控制字符。$"),
+     "metadata.control_chars"),
+    (re.compile(r"^找不到(?P<kind>附件文件|签名图片|书签清单文件)：(?P<path>.+)$"),
+     "file.not_found"),
+    (re.compile(r"^书签清单不是合法 JSON：(?P<error>.+)$"), "json.invalid"),
+    (re.compile(r"^没有 (?P<level>[^\s。]{1,6}) 级书签，无法按该层级拆分。?$"),
+     "pdf.no_bookmark_at_level"),
+    (re.compile(r"^.+?已有 (?P<count>\d+) 条书签，确认替换请加"),
+     "pdf.bookmark_exists"),
+    (re.compile(r"^打开 (?P<path>.+?) 失败：(?P<error>.+)$"), "io.open_failed"),
+    (re.compile(r"^读取 (?P<path>.+?) 失败：(?P<error>.+)$"),
+     "io.file_read_failed"),
+    (re.compile(r"^无法启动 (?P<engine>LibreOffice|FFmpeg)：(?P<error>.+)$"),
+     "io.engine_start_failed"),
 )
 
 # ---------------------------------------------------------------- 3. 参数校验
@@ -325,6 +365,81 @@ _NEEDLES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("不是有效的",), "document.invalid_source"),
 )
 
+# ------------------------------------------------- 5. IO / 引擎失败（最后兜底）
+# 「X失败：{原因}」是全仓最常见的失败句式，逐条写正则不可能穷尽。
+# 这里把 X 当作**动作**，配 io_action.* 别名表翻译；表里没有的动作回退成
+# 中文原文，译文里会夹一小段中文，但不会丢信息。
+_IO_ACTIONS: dict[str, str] = {
+    "转换": "io_action.convert",
+    "多跳转换": "io_action.convert_chain",
+    "文档转换": "io_action.convert_document",
+    "音视频转换": "io_action.convert_media",
+    "表格转换": "io_action.convert_table",
+    "文本转换": "io_action.convert_text",
+    "结构化转换": "io_action.convert_structured",
+    "字幕转换": "io_action.convert_subtitle",
+    "邮件转换": "io_action.convert_mail",
+    "Pillow 转换": "io_action.convert_image",
+    "OCR 识别": "io_action.ocr",
+    "识别": "io_action.ocr",
+    "Windows 内置 OCR": "io_action.ocr_windows",
+    "Tesseract 识别": "io_action.ocr_tesseract",
+    "ZIP 解压": "io_action.zip_extract",
+    "ZIP 压缩": "io_action.zip_create",
+    "7Z 解压": "io_action.7z_extract",
+    "7Z 压缩": "io_action.7z_create",
+    "RAR 解压": "io_action.rar_extract",
+    "压缩操作": "io_action.archive_write",
+    "抽取视频帧": "io_action.grab_frames",
+    "生成缩略图拼版": "io_action.storyboard",
+    "读取 PDF 表单字段": "io_action.read_form",
+    "填写 PDF 表单": "io_action.fill_form",
+    "新建 PDF 表单": "io_action.create_form",
+    "读取表单规格": "io_action.read_form_spec",
+    "写出可搜索 PDF": "io_action.write_searchable_pdf",
+    "读取源文件大小": "io_action.stat_source",
+    "复制原文件": "io_action.copy_original",
+    "渲染页面": "io_action.render_page",
+    "打开 PDF": "io_action.open_pdf",
+    "docx 转 HTML": "io_action.docx_to_html",
+    "读取 PDF 还原出的 HTML": "io_action.read_pdf_html",
+    "写入 EPUB": "io_action.write_epub",
+    "EXR 解析": "io_action.parse_exr",
+    "EXR 写出": "io_action.write_exr",
+    "PSD 解析": "io_action.parse_psd",
+    "保存图层": "io_action.save_layer",
+    "生成 PDF": "io_action.create_pdf",
+    "拼图写出": "io_action.write_grid",
+    "TOML 解析": "io_action.parse_toml",
+    "INI 解析": "io_action.parse_ini",
+    "XML 解析": "io_action.parse_xml",
+    "TTML 解析": "io_action.parse_ttml",
+    "字幕解析": "io_action.parse_subtitle",
+    "字幕文件读取/写入": "io_action.subtitle_io",
+    "ODS 内容解析": "io_action.parse_ods",
+    "写出 ODS": "io_action.write_ods",
+    "读取文本": "io_action.read_text",
+    "写入文本": "io_action.write_text",
+    "读取图片": "io_action.read_image",
+}
+
+# 动作里带变量（`读取 report.pdf 失败`）时 action 不是固定词，只能原样回退。
+_IO_FAILURE = re.compile(
+    r"^(?P<action>[^：:]{1,40}?)(?:失败|出错)：\s*(?P<error>.+)$", re.S)
+
+
+def _classify_io_failure(message: str) -> tuple[str, dict] | None:
+    found = _IO_FAILURE.match(message)
+    if not found:
+        return None
+    action = found.group("action").strip()
+    error = found.group("error").strip()
+    key = _IO_ACTIONS.get(action)
+    return "io.operation_failed", {
+        "action": f"@{key}|{action}" if key else action,
+        "error": error,
+    }
+
 
 def _unit_text(unit: str) -> str:
     """词条里单位是「带分隔的样子」：中文前导空格，百分比用全角括号。"""
@@ -388,4 +503,7 @@ def classify_failure(message: str) -> tuple[str | None, dict]:
     for needles, code in _NEEDLES:
         if all(needle in text for needle in needles):
             return code, {}
+    io = _classify_io_failure(text)
+    if io:
+        return io
     return None, {}

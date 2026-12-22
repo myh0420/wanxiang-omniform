@@ -899,6 +899,62 @@ def test_form_spec_and_bookmark_codes():
     assert params["allowed"] == "text / checkbox / radio"
 
 
+def test_io_failure_family():
+    """「X失败：原因」走通用码，动作名翻成三语；结构性失败各有专用码。"""
+    from domain.errors import classify_failure
+
+    code, params = classify_failure("读取 PDF 表单字段失败：bad xref")
+    assert code == "io.operation_failed"
+    assert params["action"] == "@io_action.read_form|读取 PDF 表单字段"
+    assert params["error"] == "bad xref"
+
+    # 动作表里没有的词原样回退，不吞信息
+    code, params = classify_failure("手写动作失败：boom")
+    assert code == "io.operation_failed" and params["action"] == "手写动作"
+
+    code, params = classify_failure("无法启动 LibreOffice：找不到 soffice")
+    assert code == "io.engine_start_failed"
+    assert (params["engine"], params["error"]) == ("LibreOffice", "找不到 soffice")
+
+    code, params = classify_failure("打开 report.pdf 失败：文件被占用")
+    assert code == "io.open_failed"
+    assert (params["path"], params["error"]) == ("report.pdf", "文件被占用")
+
+    code, params = classify_failure("解压体积超过上限 2048 MB，已中止（疑似压缩炸弹）。")
+    assert code == "archive.expand_limit" and params["limit"] == "2048"
+
+    code, params = classify_failure(
+        "这是分卷包的第 3 卷，请选择第一卷（backup.7z.001）后再解压。")
+    assert code == "archive.volume_not_first"
+    assert (params["index"], params["name"]) == ("3", "backup.7z.001")
+
+    code, params = classify_failure("文档转换 pdf → pptx 暂未实现")
+    assert code == "convert.unsupported_pair"
+    assert (params["source"], params["target"]) == ("pdf", "pptx")
+
+    code, params = classify_failure("找不到附件文件：合同.pdf")
+    assert code == "file.not_found"
+    assert (params["kind"], params["path"]) == ("附件文件", "合同.pdf")
+
+    code, params = classify_failure("元数据「标题」过长，请控制在 500 字以内。")
+    assert code == "metadata.too_long"
+    assert (params["key"], params["limit"]) == ("标题", "500")
+
+    code, params = classify_failure("这份 PDF 已有 12 条书签，确认替换请加 --outline-overwrite。")
+    assert code == "pdf.bookmark_exists" and params["count"] == "12"
+
+    # 三语渲染：动作名翻译，原因原样保留
+    from infrastructure.locales import LocaleService
+
+    svc = LocaleService()
+    zh = svc.translate("zh-CN", code, params)
+    assert "12" in zh
+    en = svc.translate("en", "io.operation_failed",
+                       {"action": "@io_action.zip_extract|ZIP 解压",
+                        "error": "Bad CRC"})
+    assert en == "Failed to extract the ZIP archive: Bad CRC"
+
+
 def test_param_unit_families():
     """像素 / DPI / KB / g/m² / 百分比 与负下界、`到`、尾部括注都要认得。"""
     from domain.errors import classify_failure
