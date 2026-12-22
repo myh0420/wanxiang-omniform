@@ -146,21 +146,26 @@ def engine_status() -> list[dict]:
     """检查外部引擎是否就位（只看路径，不启动进程，避免设置页卡住）。"""
     from paths import tool_roots
 
-    def probe(env_key: str, *candidates: Path, label: str,
+    def probe(env_key: str, *candidates: Path, label: str, engine_id: str,
               commands: tuple[str, ...] = ()) -> dict:
+        def hit(path: str, source: str) -> dict:
+            return {"id": engine_id, "name": label, "path": path,
+                    "ready": True, "source": source}
+
         env = os.environ.get(env_key)
         if env and Path(env).exists():
-            return {"name": label, "path": env, "ready": True, "source": env_key}
+            return hit(env, env_key)
         for cand in candidates:
             if cand.exists():
-                return {"name": label, "path": str(cand), "ready": True, "source": "bundled"}
+                return hit(str(cand), "bundled")
         # Linux/macOS 常见做法是用系统包管理器装 ffmpeg/unrar，而不是塞进
         # tools/；只查包内路径会把 /usr/bin/ffmpeg 误报成缺失。
         for command in commands:
             found = shutil.which(command)
             if found:
-                return {"name": label, "path": found, "ready": True, "source": "PATH"}
-        return {"name": label, "path": "", "ready": False, "source": "missing"}
+                return hit(found, "PATH")
+        return {"id": engine_id, "name": label, "path": "",
+                "ready": False, "source": "missing"}
 
     roots = tool_roots()
     ffmpeg = [root / "tools" / "ffmpeg" / "ffmpeg.exe" for root in roots]
@@ -168,8 +173,10 @@ def engine_status() -> list[dict]:
     unrar = [root / "tools" / "unrar" / "UnRAR.exe" for root in roots]
     unrar += [root / "tools" / "unrar" / "unrar" for root in roots]
     return [
-        probe("FFMPEG_PATH", *ffmpeg, label="FFmpeg", commands=("ffmpeg",)),
-        probe("UNRAR_PATH", *unrar, label="UnRAR", commands=("unrar", "UnRAR")),
+        probe("FFMPEG_PATH", *ffmpeg, label="FFmpeg", engine_id="ffmpeg",
+              commands=("ffmpeg",)),
+        probe("UNRAR_PATH", *unrar, label="UnRAR", engine_id="unrar",
+              commands=("unrar", "UnRAR")),
         ENGINE_MANAGER.status(),
         PYARROW_MANAGER.status(),
         JXL_MANAGER.status(),

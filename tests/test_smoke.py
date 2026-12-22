@@ -124,6 +124,17 @@ def test_engine_status_falls_back_to_path(tmp_path, monkeypatch):
     assert status["FFmpeg"]["source"] == "PATH"
 
 
+def test_engine_status_entries_all_have_id():
+    """前端靠 engine.name.<id> 取名字并据此点安装，缺 id 会拼出 engine.name.undefined。"""
+    from interfaces import web_api
+
+    engines = web_api.engine_status()
+    ids = [item.get("id") for item in engines]
+    assert all(ids), f"有引擎缺 id：{engines}"
+    assert len(ids) == len(set(ids)) == 6
+    assert {"ffmpeg", "unrar", "libreoffice", "pyarrow", "jxl", "ocr"} == set(ids)
+
+
 def test_launcher_version_flag():
     src = Path(__file__).resolve().parents[1] / "src"
     proc = subprocess.run(
