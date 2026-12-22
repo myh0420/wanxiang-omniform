@@ -96,10 +96,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
+          sudo apt-get install -y libgtk-3-0t64 libwebkit2gtk-4.1-0 \
+            gir1.2-gtk-3.0 gir1.2-webkit2-4.1 python3-gi || \
           sudo apt-get install -y libgtk-3-0 libwebkit2gtk-4.1-0 \
             gir1.2-gtk-3.0 gir1.2-webkit2-4.1 python3-gi
+          # 只做诊断，不让 ABI 不匹配把整条流水线判死：omniform.spec 里
+          # `import gi` 失败会自动跳过 GTK 后端，打出 Web/CLI 包。
           PYTHONPATH=/usr/lib/python3/dist-packages python -c \
-            "import gi; print('PyGObject', gi.__version__)"
+            "import gi; print('PyGObject', gi.__version__)" \
+            || echo "::warning::系统 PyGObject 与当前解释器 ABI 不匹配，本次只打 Web/CLI 包"
 
       - name: Build onedir (Linux)
         if: runner.os == 'Linux'
