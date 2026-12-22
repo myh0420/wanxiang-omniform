@@ -11,6 +11,7 @@
 私钥取 --signing-key、OMNIFORM_UPDATE_SIGNING_KEY 或 .secrets/update-signing-key.pem。
 仅在没有代码签名证书时加 --allow-unsigned 发布手动安装版；自动更新默认仍拒绝未签名包。
 macOS / Linux 等附件用 --extra-asset 重复指定，会和安装器、update.json 一起上传。
+update.json 由本脚本自己生成，不需要再通过 --extra-asset 传一遍；真传了同名的也只会保留一份。
 """
 from __future__ import annotations
 
@@ -166,11 +167,17 @@ def publish(repo: str, tag: str, installer: Path, manifest: Path,
         checksum = Path(f"{path}.sha256")
         if checksum.is_file():
             assets.append((checksum, "text/plain"))
+    # 清单由本脚本自己生成，调用方再用 --extra-asset 传一份同名的 update.json
+    # 属于常见误用：保留先出现的那份，不再直接报错，否则一次发布会卡在最后一步。
     seen: set[str] = set()
+    unique: list[tuple[Path, str]] = []
     for path, ctype in assets:
         if path.name in seen:
-            raise ReleaseError(f"发布资产重名：{path.name}")
+            print(f"跳过重复资产：{path.name}（同名已在待上传列表里）")
+            continue
         seen.add(path.name)
+        unique.append((path, ctype))
+    for path, ctype in unique:
         _delete_asset(repo, release, path.name, token)
         _upload(f"{upload_url}?name={urllib.parse.quote(path.name)}",
                 token, path, ctype)
