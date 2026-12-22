@@ -418,6 +418,10 @@ html.i18n-loading body { visibility: hidden; }
 }
 
 /* 耗时：失败/结束后的一行小字，不能抢错误原文的位置 */
+.task-slow {
+  color: #b45309;
+}
+
 .task-duration {
   margin: 6px 0 0 22px;
   font-size: 12px;

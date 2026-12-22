@@ -132,6 +132,8 @@
   "task.cancel": "取消任务",
   "task.retry": "重试",
   "task.duration": "用时 {seconds} 秒",
+  "task.durationTypical": "用时 {seconds} 秒（平时约 {median} 秒，{target} ×{count}）",
+  "task.durationSlow": "比平时慢 {times} 倍",
   "task.copyDiag": "复制诊断信息",
   "task.copied": "已复制，可直接粘贴",
   "task.copyFailed": "复制失败，请手动选择",

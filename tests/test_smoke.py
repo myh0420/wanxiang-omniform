@@ -1462,3 +1462,65 @@ def test_engines_summary_never_blocks(monkeypatch) -> None:
             break
         time.sleep(0.05)
     assert web_api._engines_summary() == "missing:ffmpeg"
+
+
+def test_typical_duration_baseline(tmp_path: Path) -> None:
+    """同格式中位数：样本够才给、排除自己、失败任务不给。"""
+    from interfaces.web_api import job_view
+
+    def make(seconds: float, target: str = "md", status: str = "done") -> Job:
+        job = Job(sources=[tmp_path / "a.txt"],
+                  target_format=Format(target, DATA))
+        job.status = status
+        job.started_at = 100.0
+        job.finished_at = 100.0 + seconds
+        return job
+
+    current = make(7.5)
+    history = [(f"h{i}", make(d)) for i, d in enumerate((1.0, 2.0, 3.0, 4.0, 10.0))]
+
+    class Svc:
+        def status(self, _jid):
+            return current
+
+        def history(self, _limit):
+            return history
+
+    view = job_view(Svc(), "job-x", "zh-CN")
+    assert view["target"] == "md"
+    typical = view["typical"]
+    # 1,2,3,4,10 的中位数是 3；当前 7.5 → 2.5 倍
+    assert typical == {"median": 3.0, "count": 5, "target": "md", "ratio": 2.5}, typical
+
+    # 样本不足 3 个：不给基准，免得「平均值冒充中位数」
+    class SvcThin(Svc):
+        def history(self, _limit):
+            return history[:2]
+
+    assert job_view(SvcThin(), "job-x", "zh-CN")["typical"] is None
+
+    # 自己不能被算进基准：同一 target 只有它自己时，仍然不给
+    class SvcSelf(Svc):
+        def history(self, _limit):
+            return [("job-x", current)]
+
+    assert job_view(SvcSelf(), "job-x", "zh-CN")["typical"] is None
+
+    # 失败任务不给基准：失败耗时没有可比性
+    failed = make(0.2, status="failed")
+    current = failed
+
+    class SvcFailed(Svc):
+        pass
+
+    assert job_view(SvcFailed(), "job-x", "zh-CN")["typical"] is None
+
+    # 历史不可用（老服务 / 探测异常）时降级为没有基准，而不是抛错
+    class SvcBroken:
+        def status(self, _jid):
+            return make(1.0)
+
+        def history(self, _limit):
+            raise RuntimeError("history down")
+
+    assert job_view(SvcBroken(), "job-y", "zh-CN")["typical"] is None

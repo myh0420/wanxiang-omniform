@@ -28,6 +28,7 @@ import json
 import logging
 import os
 import shutil
+import statistics
 import sys
 import threading
 import time
@@ -624,6 +625,42 @@ def _engines_summary() -> str:
     return _refresh_engines()
 
 
+_TYPICAL_MIN_SAMPLES = 3
+
+
+def _typical_duration(svc, job_id: str, job) -> dict | None:
+    """同目标格式的历史中位数：让「用时 12.4 秒」有个参照。
+
+    只拿成功任务当样本，且至少 3 个才给——两个样本的「中位数」其实是平均值，
+    比不给更误导。当前任务自己排除在外，否则一次慢转换会抬高自己的基准。
+    """
+    own = elapsed_seconds(getattr(job, "started_at", None),
+                          getattr(job, "finished_at", None))
+    if job.status != "done" or not own:
+        return None
+    target = job.target_format.ext
+    seconds: list[float] = []
+    try:
+        history = svc.history(200)
+    except Exception:        # 历史不可用不该影响任务视图
+        return None
+    for other_id, other in history:
+        if other_id == job_id or other.status != "done":
+            continue
+        if other.target_format.ext != target:
+            continue
+        took = elapsed_seconds(getattr(other, "started_at", None),
+                               getattr(other, "finished_at", None))
+        if took and took > 0:
+            seconds.append(float(took))
+    if len(seconds) < _TYPICAL_MIN_SAMPLES:
+        return None
+    median = round(statistics.median(seconds), 2)
+    ratio = round(own / median, 1) if median > 0 else None
+    return {"median": median, "count": len(seconds), "target": target,
+            "ratio": ratio}
+
+
 def _diagnostics(job_id: str, job) -> str:
     """失败任务的一句话诊断：用户贴回来就能定位到码、参数与版本。
 
@@ -723,6 +760,8 @@ def job_view(svc, job_id: str, locale: str | None = None) -> dict | None:
     return {
         "job_id": job_id,
         "status": status,
+        # 目标格式也回给调用方：--json 与同格式耗时基准都要靠它
+        "target": job.target_format.ext,
         "progress": round(max(0.0, min(100.0, percent)), 1),
         "output": out.name if out is not None else None,
         "is_dir": bool(out is not None and out.is_dir()),
@@ -736,6 +775,8 @@ def job_view(svc, job_id: str, locale: str | None = None) -> dict | None:
                          if status == "failed" else None),
         # 耗时：结束任务才有；排队时间不计，自动重试的等待计入
         "duration": _duration_of(job),
+        # 同格式历史中位数：只有成功、样本足够、且有耗时的时候才给
+        "typical": _typical_duration(svc, job_id, job),
         # 诊断串：失败时给一行可直接粘贴的键值，成功任务没有
         "diagnostics": (_diagnostics(job_id, job)
                         if status == "failed" else None),

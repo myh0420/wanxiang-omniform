@@ -132,6 +132,8 @@
   "task.cancel": "Cancel",
   "task.retry": "Retry",
   "task.duration": "Took {seconds}s",
+  "task.durationTypical": "{seconds}s (usually {median}s, {target} ×{count})",
+  "task.durationSlow": "{times}× slower than usual",
   "task.copyDiag": "Copy diagnostics",
   "task.copied": "Copied",
   "task.copyFailed": "Copy failed",

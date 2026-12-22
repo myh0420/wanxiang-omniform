@@ -773,7 +773,8 @@ async function pollJob(tid, jid) {
       return;
     }
     if (data.status === 'done') {
-      updateTaskCard(tid, 'done', data.output, null, data.is_dir);
+      updateTaskCard(tid, 'done', data.output, null, data.is_dir,
+                     null, null, null, data.duration, null, data.typical);
       return;
     }
     if (data.status === 'failed') {
@@ -1199,7 +1200,8 @@ async function submitJob(tid, entries, target, savedPayload) {
       }
     }
     if (data.status === 'done') {
-      updateTaskCard(tid, 'done', data.output, null, data.is_dir);
+      updateTaskCard(tid, 'done', data.output, null, data.is_dir,
+                     null, null, null, data.duration, null, data.typical);
       return;
     }
     if (data.status === 'failed') {
@@ -1421,11 +1423,31 @@ function updateTaskProgress(id, percent, status, attempt, maxAttempts, retrying)
 }
 
 /* 耗时只在结束时显示：排队中的任务没有可信的「已用时间」 */
-function appendDuration(card, duration) {
+function appendDuration(card, duration, typical) {
   if (duration === null || duration === undefined) return;
+  const seconds = num(Number(duration).toFixed(1));
   const el = document.createElement('div');
   el.className = 'task-duration';
-  el.textContent = t('task.duration', { seconds: num(Number(duration).toFixed(1)) });
+  // 基准要谨慎：样本不足、或中位数本身不到 1 秒时不给，否则「0.2 秒比 0.1 秒
+  // 慢 2 倍」这种噪音比没有基准更扰人
+  if (typical && typical.median > 0 && typical.count >= 3 && typical.median >= 1) {
+    el.textContent = t('task.durationTypical', {
+      seconds,
+      median: num(Number(typical.median).toFixed(1)),
+      target: typical.target || '',
+      count: num(typical.count),
+    });
+    if (typical.ratio && typical.ratio >= 2) {
+      const slow = document.createElement('span');
+      slow.className = 'task-slow';
+      slow.textContent = ' · ' + t('task.durationSlow', {
+        times: num(Number(typical.ratio).toFixed(1)),
+      });
+      el.appendChild(slow);
+    }
+  } else {
+    el.textContent = t('task.duration', { seconds });
+  }
   card.appendChild(el);
 }
 
@@ -1447,7 +1469,7 @@ function resetTaskCard(id) {
 }
 
 function updateTaskCard(id, status, output, error, isDir, kind, kindText, action,
-                        duration, diagnostics) {
+                        duration, diagnostics, typical) {
   const s = $(`status-${id}`);
   const card = $(`task-${id}`);
   if (!s || !card) return;
@@ -1475,7 +1497,7 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
         card.appendChild(a);
       }
     }
-    appendDuration(card, duration);
+    appendDuration(card, duration, typical);
   } else if (error === '已取消' || error === 'Canceled') {
     state.jobPayloads.delete(id);
     s.className = 'task-status canceled';
@@ -1492,7 +1514,7 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
       hint.textContent = hintText;
       card.appendChild(hint);
     }
-    appendDuration(card, duration);
+    appendDuration(card, duration, typical);
     // 反馈问题最麻烦的是「说不清是什么任务」：把码、参数、版本、目标拼成一行
     if (diagnostics) {
       const copy = document.createElement('button');
@@ -1566,7 +1588,7 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
               card.dataset.jobId = data.job_id;
               if (data.status === 'done') {
                 updateTaskCard(id, 'done', data.output, null, data.is_dir,
-                               null, null, null, data.duration);
+                               null, null, null, data.duration, null, data.typical);
                 return;
               }
               if (data.status === 'failed') {

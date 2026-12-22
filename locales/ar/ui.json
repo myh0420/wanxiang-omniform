@@ -132,6 +132,8 @@
   "task.cancel": "إلغاء",
   "task.retry": "إعادة المحاولة",
   "task.duration": "استغرق {seconds} ث",
+  "task.durationTypical": "{seconds} ثانية (عادةً {median} ثانية، {target} ×{count})",
+  "task.durationSlow": "أبطأ {times} مرة من المعتاد",
   "task.copyDiag": "انسخ معلومات التشخيص",
   "task.copied": "تم النسخ",
   "task.copyFailed": "فشل النسخ",
