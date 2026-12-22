@@ -1617,9 +1617,12 @@ if pdf_blobs:
     code, data, _ = post_convert(f"{PREFIX}_错角度.pdf", pdf_blobs[0], "pdf-rotate",
                                  extra_fields={"rotate": "45"})
     view = wait_job(data.get("job_id")) if data.get("job_id") else None
-    check("Web 非法旋转角度返回可读错误",
+    check("Web 非法旋转角度返回可读错误且带错误码与类别",
           bool(view) and view.get("status") == "failed"
-          and "90 / 180 / 270" in view.get("error", ""), str(view)[:160])
+          and "90、180 或 270" in view.get("error", "")
+          and view.get("error_code") == "param.rotate_choices"
+          and view.get("error_kind") == "input"
+          and bool(view.get("error_kind_text")), str(view)[:200])
 
 print("\n=== 23. PDF 无损压缩 ===")
 code, data = get_json("/api/targets?ext=pdf&count=1")
