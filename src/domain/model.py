@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from domain.errors import classify_failure
+
 # 五类格式域
 IMAGE = "image"
 DOCUMENT = "document"
@@ -84,6 +86,12 @@ class Result:
     @classmethod
     def failure(cls, error: str, *, code: str | None = None,
                 params: dict[str, Any] | None = None) -> Result:
+        if code is None:
+            # 没显式给码时按文案兜底归纳（加密/无页面/页码越界等整句家族），
+            # 让老代码里的中文失败也能被接口层翻译；认不出就保持 None。
+            code, inferred = classify_failure(error)
+            if inferred:
+                params = {**inferred, **(params or {})}
         clean = {
             key: value if isinstance(value, (str, int, float, bool))
             else str(value)

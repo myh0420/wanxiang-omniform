@@ -205,5 +205,13 @@
   "archive.compress_failed": "压缩失败：{detail}",
   "archive.too_large": "解压体积超过上限 {limit} MB，已中止（疑似压缩炸弹）。",
   "archive.too_many_entries": "压缩包条目超过上限 {limit} 个，已中止。",
-  "archive.single_file_only": "{ext} 只能压缩单个文件；多个文件请选择 tar.gz、tar.bz2、tar.zst、zip 或 7z。"
+  "archive.single_file_only": "{ext} 只能压缩单个文件；多个文件请选择 tar.gz、tar.bz2、tar.zst、zip 或 7z。",
+  "pdf.encrypted": "这个 PDF 已加密，请先解除密码后再操作。",
+  "pdf.no_pages": "这个 PDF 没有可处理的页面。",
+  "pdf.no_form": "这个 PDF 没有可填写的表单字段（AcroForm）。",
+  "pdf.page_out_of_range": "指定的页码超出文档范围。",
+  "pdf.too_many_pages": "页数过多（上限 {limit} 页）。",
+  "pdf.keep_one_page": "不能删除全部页面，请至少保留 1 页。",
+  "document.parse_failed": "文件解析失败，请确认文件完整。",
+  "document.invalid_source": "源文件格式不正确或已损坏。"
 }

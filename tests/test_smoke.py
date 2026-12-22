@@ -669,3 +669,64 @@ def test_archive_problem_classification():
     unknown = arch._ArchiveProblem("一句认不出来的话")
     assert unknown.code is None and unknown.params == {}
 
+def test_failure_message_classification():
+    """整句家族按文案归码；带具体数值的校验文案故意不归码。"""
+    from domain.errors import classify_failure
+
+    cases = [
+        ("PDF 已加密，请先解除密码后再导出。", "pdf.encrypted", {}),
+        ("PDF 没有可检查的页面。", "pdf.no_pages", {}),
+        ("这个 PDF 没有 AcroForm 表单。", "pdf.no_form", {}),
+        ("指定的页码超出文档范围。", "pdf.page_out_of_range", {}),
+        ("页数过多（上限 5000 页）。", "pdf.too_many_pages", {"limit": "5000"}),
+        ("不能删除全部页面，请至少保留 1 页。", "pdf.keep_one_page", {}),
+        ("EPUB 解析失败。", "document.parse_failed", {}),
+        ("源文件不是有效的 docx 文档。", "document.invalid_source", {}),
+        ("渲染精度必须是整数，当前：72", None, {}),
+        ("一句认不出来的话", None, {}),
+    ]
+    for message, code, params in cases:
+        assert classify_failure(message) == (code, params), message
+
+
+def test_result_failure_adds_code_when_missing():
+    """Result.failure 只在没显式给码时归纳，显式码优先。"""
+    inferred = Result.failure("PDF 已加密，请先解密。")
+    assert inferred.error_code == "pdf.encrypted"
+
+    explicit = Result.failure("PDF 已加密，请先解密。", code="custom.code")
+    assert explicit.error_code == "custom.code"
+
+    unknown = Result.failure("一句认不出来的话")
+    assert unknown.error_code is None and unknown.error_params == {}
+
+    merged = Result.failure("页数过多（上限 5000 页）。", params={"detail": "x"})
+    assert merged.error_code == "pdf.too_many_pages"
+    assert merged.error_params == {"limit": "5000", "detail": "x"}
+
+
+def test_encrypted_pdf_reports_encrypted_code():
+    """真造一个加密 PDF，走完整链路确认拿到 pdf.encrypted。"""
+    import fitz
+
+    root = Path(__file__).resolve().parents[1] / ".runtime" / "temp" / "pdf-code"
+    root.mkdir(parents=True, exist_ok=True)
+    locked = root / "locked.pdf"
+    doc = fitz.open()
+    doc.new_page().insert_text((72, 72), "secret")
+    doc.save(str(locked), encryption=fitz.PDF_ENCRYPT_AES_256,
+             owner_pw="owner", user_pw="user")
+    doc.close()
+
+    svc = build_service()
+    # 三个不同工具都要落到同一个码：引擎各处文案不同（旋转/读取信息/拆分），
+    # 但归纳规则只认“已加密”这个家族。
+    for target, preset in (("pdf-rotate", {"rotate": 90}),
+                           ("pdf-info", {}),
+                           ("pdf-split", {})):
+        jid = svc.convert([locked], Format(target, "document"), preset=preset)
+        svc.queue.wait_all()
+        job = svc.status(jid)
+        assert job is not None and job.status == "failed", target
+        assert job.error_code == "pdf.encrypted", (target, job.error)
+

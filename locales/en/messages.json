@@ -205,5 +205,13 @@
   "archive.compress_failed": "Compression failed: {detail}",
   "archive.too_large": "Extracted size exceeds the {limit} MB limit, so the job was stopped (possible zip bomb).",
   "archive.too_many_entries": "The archive has more than {limit} entries, so the job was stopped.",
-  "archive.single_file_only": "{ext} can only compress a single file. For multiple files use tar.gz, tar.bz2, tar.zst, zip or 7z."
+  "archive.single_file_only": "{ext} can only compress a single file. For multiple files use tar.gz, tar.bz2, tar.zst, zip or 7z.",
+  "pdf.encrypted": "This PDF is encrypted. Remove the password before converting it.",
+  "pdf.no_pages": "This PDF has no pages to process.",
+  "pdf.no_form": "This PDF has no fillable form fields (AcroForm).",
+  "pdf.page_out_of_range": "The requested page number is outside the document.",
+  "pdf.too_many_pages": "Too many pages (limit {limit}).",
+  "pdf.keep_one_page": "All pages cannot be deleted. Keep at least one page.",
+  "document.parse_failed": "The file could not be parsed. Check that it is complete.",
+  "document.invalid_source": "The source file is not in the expected format, or it is damaged."
 }

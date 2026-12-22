@@ -205,5 +205,13 @@
   "archive.compress_failed": "فشل الضغط: {detail}",
   "archive.too_large": "حجم المحتوى المستخرج يتجاوز الحد {limit} ميغابايت، لذا أُوقف التنفيذ (احتمال قنبلة ضغط).",
   "archive.too_many_entries": "عدد عناصر الأرشيف يتجاوز الحد {limit}، لذا أُوقف التنفيذ.",
-  "archive.single_file_only": "{ext} يضغط ملفاً واحداً فقط. لعدة ملفات استخدم tar.gz أو tar.bz2 أو tar.zst أو zip أو 7z."
+  "archive.single_file_only": "{ext} يضغط ملفاً واحداً فقط. لعدة ملفات استخدم tar.gz أو tar.bz2 أو tar.zst أو zip أو 7z.",
+  "pdf.encrypted": "هذا الملف PDF مشفّر. أزل كلمة المرور قبل التحويل.",
+  "pdf.no_pages": "لا توجد صفحات قابلة للمعالجة في هذا الملف PDF.",
+  "pdf.no_form": "لا يحتوي هذا الملف PDF على حقول نموذج قابلة للتعبئة (AcroForm).",
+  "pdf.page_out_of_range": "رقم الصفحة المطلوب خارج نطاق المستند.",
+  "pdf.too_many_pages": "عدد الصفحات كبير جداً (الحد {limit}).",
+  "pdf.keep_one_page": "لا يمكن حذف كل الصفحات. أبقِ صفحة واحدة على الأقل.",
+  "document.parse_failed": "تعذّر تحليل الملف. تحقق من اكتماله.",
+  "document.invalid_source": "الملف المصدر ليس بالصيغة المتوقعة أو أنه تالف."
 }
