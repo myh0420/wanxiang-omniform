@@ -82,6 +82,19 @@ _EXACT: dict[str, str] = {
     "峰值限制必须是有限数字（单位：dB）。": "media.level_limit_not_finite",
     "峰值限制请在 -20 到 0 dB 之间。": "media.level_limit_range",
     "峰值限制必须是数字（单位：dB）。": "media.level_limit_invalid",
+    # FFmpeg 能力缺口
+    "当前 FFmpeg 未编译 libass，无法烧录字幕；请更换完整版本的 FFmpeg。":
+        "media.ffmpeg_no_libass",
+    "当前 FFmpeg 缺少所需编码器，请更换完整版本的 FFmpeg。":
+        "media.ffmpeg_missing_encoder",
+    # 表单规格（JSON 结构错误）
+    "表单规格必须是 JSON 对象。": "document.form_spec_not_object",
+    "表单规格根节点必须是 JSON 对象，不能是数组。":
+        "document.form_spec_root_array",
+    "表单规格缺少非空的 fields 数组。": "document.form_spec_no_fields",
+    # PDF 书签与页序
+    "第一条书签必须是 1 级（PDF 目录树不允许直接以子级开头）。":
+        "pdf.first_bookmark_level",
 }
 
 # ---------------------------------------------------------------- 2. 带值句式
@@ -105,6 +118,10 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^抽帧时间超出视频时长（源仅 (?P<duration>[\d.]+) 秒）。$"),
      "media.frame_beyond_duration"),
     (re.compile(r"^页数过多（上限 (?P<limit>\d+) 页）"), "pdf.too_many_pages"),
+    (re.compile(r"^新页序必须恰好包含全部 (?P<total>\d+) 页、每页一次"),
+     "pdf.new_page_order"),
+    (re.compile(r"^压到 (?P<target>[\d.]+) KB 做不到：最小只能到 "
+                r"(?P<floor>[\d.]+) KB"), "pdf.target_size_floor"),
 )
 
 # ---------------------------------------------------------------- 3. 参数校验
@@ -115,9 +132,14 @@ _FIELD_KEYS: dict[str, str] = {
     "书签层级": "field.bookmark_level",
     "书签页码偏移量": "field.bookmark_page_offset",
     "书脊厚度": "field.spine_width",
+    "书脊出血": "field.spine_bleed",
     "出血": "field.bleed",
     "出血宽度": "field.bleed_width",
     "分卷份数": "field.volume_count",
+    "裁剪边距": "field.crop_margin",
+    "插入位置": "field.insert_position",
+    "盖章宽度": "field.stamp_width",
+    "不透明度": "field.opacity",
     "压缩方式": "field.compression",
     "图像精度下限": "field.image_dpi_min",
     "图片 DPI 阈值": "field.image_dpi_threshold",
@@ -142,8 +164,11 @@ _FIELD_KEYS: dict[str, str] = {
     "渲染精度": "field.render_dpi",
     "白度阈值": "field.whiteness_threshold",
     "白边": "field.white_margin",
+    "预留白边": "field.white_margin",
+    "四周边距": "field.margin",
     "目标 DPI": "field.target_dpi",
     "目标体积": "field.target_size",
+    "PDF 目标体积": "field.target_size",
     "精度": "field.dpi",
     "纸张克重": "field.paper_weight",
     "编号位数": "field.number_digits",
@@ -163,6 +188,9 @@ _FIELD_KEYS: dict[str, str] = {
     "起始编号": "field.start_number",
     "起始页码": "field.start_page",
     "输出格式": "field.output_format",
+    "导出格式": "field.output_format",
+    "字体清单格式": "field.font_list_format",
+    "书签导出格式": "field.bookmark_export_format",
     "边距": "field.margin",
     "重叠宽度": "field.overlap",
     "钻孔数量": "field.hole_count",
@@ -170,6 +198,33 @@ _FIELD_KEYS: dict[str, str] = {
     "页码字号": "field.page_number_size",
     "页间距": "field.page_gap",
 }
+
+# 单位后缀 → unit.* 词条。中文侧带前导空格（「5-300 毫米」），
+# 百分比反过来用全角括号包住，跟引擎原文逐字一致。
+_UNITS: dict[str, str] = {
+    "毫米": "unit.mm",
+    "页": "unit.page",
+    "像素": "unit.px",
+    "DPI": "unit.dpi",
+    "KB": "unit.kb",
+    "g/m²": "unit.gsm",
+    "百分比": "unit.percent",
+}
+
+# 「第 3 条书签层级」这类带序号标签：序号不是字段名的一部分。
+_FIELD_INDEX = re.compile(r"^第 \d+ (?:条|个)")
+
+# 范围校验统一骨架：负下界、`到` 连接、括号里写单位、尾部括注都能吃。
+_RANGE_SHAPE = re.compile(
+    r"^(?P<field>[^，。]{1,20}?)需在 (?P<low>-?\d+(?:\.\d+)?)"
+    r"(?: ?-| 到 )(?P<high>-?\d+(?:\.\d+)?)"
+    r"(?:（(?P<punit>[^）]{1,6})）)?"
+    r"(?P<unit> 毫米| 页| 像素| DPI| KB| g/m²)?"
+    r"(?: ?之间)?"
+    r"(?:（[^）]*）)?"
+    r"(?:，当前：(?P<value>.*?))?"
+    r"。?$"
+)
 
 # 参数校验的句式骨架；`field` 与 `value` 由分组取出，字段名再换成 field.*
 _PARAM_SHAPES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -183,12 +238,18 @@ _PARAM_SHAPES: tuple[tuple[re.Pattern[str], str], ...] = (
      "param.not_number"),
     (re.compile(r"^(?P<field>[^，。]{1,16}?)只能是 (?P<allowed>[^，。]+?)，"
                 r"当前：(?P<value>.*)$"), "param.not_allowed"),
-    (re.compile(r"^(?P<field>[^，。]{1,16}?)需在 (?P<low>[\d.]+)-(?P<high>[\d.]+)"
-                r" 之间，当前：(?P<value>.*)$"), "param.out_of_range_value"),
-    (re.compile(r"^(?P<field>[^，。]{1,16}?)需在 (?P<low>[\d.]+)-(?P<high>[\d.]+)"
-                r"(?P<unit> 毫米| 页)之间。$"), "param.out_of_range_unit"),
-    (re.compile(r"^(?P<field>[^，。]{1,16}?)需在 (?P<low>[\d.]+)-(?P<high>[\d.]+)"
-                r" 之间。$"), "param.out_of_range"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)必须是 (?P<base>\d+) 的倍数"
+                r"(?:（[^）]*）)?。$"), "param.not_multiple"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)必须大于 0(?:，[^，。]*)?。$"),
+     "param.must_be_positive"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)必须是整数：?[^。]*。$"),
+     "param.not_integer_plain"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)必须是数字（单位毫米），"
+                r"例如 (?P<example>[^。]*)。$"), "param.not_number_mm_example"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)只支持 (?P<allowed>[^，。]+?)，"
+                r"当前：(?P<value>[^。]*)。?$"), "param.only_allowed"),
+    (re.compile(r"^(?P<field>[^，。]{1,16}?)只支持 (?P<allowed>[^，。]+?)。$"),
+     "param.only_allowed_plain"),
 )
 
 # ---------------------------------------------------------------- 4. 关键词兜底
@@ -207,6 +268,40 @@ _NEEDLES: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 
+def _unit_text(unit: str) -> str:
+    """词条里单位是「带分隔的样子」：中文前导空格，百分比用全角括号。"""
+    return f"（{unit}）" if unit == "百分比" else f" {unit}"
+
+
+def _clean_field(label: str) -> str:
+    return _FIELD_INDEX.sub("", label.strip())
+
+
+def _classify_range(message: str) -> tuple[str, dict] | None:
+    found = _RANGE_SHAPE.match(message)
+    if not found:
+        return None
+    groups = {k: v for k, v in found.groupdict().items() if v is not None}
+    label = _clean_field(groups.pop("field", ""))
+    key = _FIELD_KEYS.get(label)
+    if not key:
+        return None
+    params: dict[str, str] = {
+        "field": f"@{key}|{label}",
+        "low": groups["low"],
+        "high": groups["high"],
+    }
+    if groups.get("value") is not None:
+        params["value"] = groups["value"]
+        return "param.out_of_range_value", params
+    unit = (groups.get("punit") or groups.get("unit") or "").strip()
+    unit_key = _UNITS.get(unit)
+    if unit_key:
+        params["unit"] = f"@{unit_key}|{_unit_text(unit)}"
+        return "param.out_of_range_unit", params
+    return "param.out_of_range", params
+
+
 def classify_failure(message: str) -> tuple[str | None, dict]:
     """按中文文案归出 (错误码, 参数)；认不出返回 (None, {})。"""
     text = str(message or "")
@@ -222,14 +317,16 @@ def classify_failure(message: str) -> tuple[str | None, dict]:
         if not found:
             continue
         groups = {k: v for k, v in found.groupdict().items() if v is not None}
-        field = groups.pop("field", "")
-        key = _FIELD_KEYS.get(field)
+        label = _clean_field(groups.pop("field", ""))
+        key = _FIELD_KEYS.get(label)
         if not key:
             continue
-        groups["field"] = f"@{key}|{field}"
-        unit = (groups.pop("unit", "") or "").strip()
-        groups["unit"] = {"毫米": "@unit.mm| 毫米", "页": "@unit.page| 页"}.get(unit, "")
+        groups["field"] = f"@{key}|{label}"
+        groups.pop("unit", None)
         return code, groups
+    ranged = _classify_range(text)
+    if ranged:
+        return ranged
     for needles, code in _NEEDLES:
         if all(needle in text for needle in needles):
             return code, {}

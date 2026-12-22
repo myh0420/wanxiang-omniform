@@ -685,7 +685,10 @@ def test_failure_message_classification():
         ("EPUB 解析失败。", "document.parse_failed", {}),
         ("源文件不是有效的 docx 文档。", "document.invalid_source", {}),
         ("渲染精度必须是整数，当前：72", "param.not_integer",
-         {"field": "@field.render_dpi|渲染精度", "value": "72", "unit": ""}),
+         {"field": "@field.render_dpi|渲染精度", "value": "72"}),
+        ("页间距需在 0-40 像素之间。", "param.out_of_range_unit",
+         {"field": "@field.page_gap|页间距", "low": "0", "high": "40",
+          "unit": "@unit.px| 像素"}),
         ("奇怪字段必须是整数，当前：72", None, {}),
         ("一句认不出来的话", None, {}),
     ]
@@ -853,6 +856,77 @@ def test_param_failure_classification():
 
     # 字段名不在字典里：宁可留原文，也不给半截译文
     assert classify_failure("奇怪字段必须是整数，当前：1") == (None, {})
+
+
+def test_param_unit_families():
+    """像素 / DPI / KB / g/m² / 百分比 与负下界、`到`、尾部括注都要认得。"""
+    from domain.errors import classify_failure
+
+    cases = {
+        "页间距需在 0-40 像素之间。": ("param.out_of_range_unit",
+                                      "@unit.px| 像素"),
+        "渲染精度需在 72-600 DPI 之间。": ("param.out_of_range_unit",
+                                          "@unit.dpi| DPI"),
+        "PDF 目标体积需在 10-512000 KB 之间。": ("param.out_of_range_unit",
+                                                "@unit.kb| KB"),
+        "纸张克重需在 50-250 g/m² 之间。": ("param.out_of_range_unit",
+                                          "@unit.gsm| g/m²"),
+        "差异阈值需在 0.01-20（百分比）之间。": ("param.out_of_range_unit",
+                                               "@unit.percent|（百分比）"),
+    }
+    for text, (code, unit) in cases.items():
+        got_code, params = classify_failure(text)
+        assert got_code == code, (text, got_code)
+        assert params["unit"] == unit, (text, params)
+
+    # 负下界 + `到` 连接
+    code, params = classify_failure("书签页码偏移量需在 -9999 到 9999 之间。")
+    assert code == "param.out_of_range"
+    assert (params["low"], params["high"]) == ("-9999", "9999")
+
+    # 尾部括注只是解释，不进 params
+    code, params = classify_failure("标题倍率需在 1.05-3.0 之间（越大识别出的标题越少）。")
+    assert code == "param.out_of_range" and "note" not in params
+
+    # 序号不是字段名的一部分
+    code, params = classify_failure("第 3 条书签层级需在 1-6 之间。")
+    assert code == "param.out_of_range"
+    assert params["field"] == "@field.bookmark_level|书签层级"
+    code, params = classify_failure("第 3 条书签层级需在 1-6，当前：9。")
+    assert code == "param.out_of_range_value" and params["value"] == "9"
+
+    # 新补的句式
+    code, params = classify_failure(
+        "每个印张页数必须是 4 的倍数（一张全张纸最多折出 4 的倍数页）。")
+    assert code == "param.not_multiple" and params["base"] == "4"
+    code, params = classify_failure("标记长度必须大于 0，否则画不出裁切线。")
+    assert code == "param.must_be_positive"
+    code, params = classify_failure("插入位置必须是整数：0 表示最前，N 表示第 N 页之后。")
+    assert code == "param.not_integer_plain"
+    code, params = classify_failure(
+        "裁剪边距必须是数字（单位毫米），例如 10 或 10,5,10,5。")
+    assert code == "param.not_number_mm_example"
+    assert params["example"] == "10 或 10,5,10,5"
+    code, params = classify_failure("字体清单格式只支持 csv / json，当前：xml")
+    assert code == "param.only_allowed"
+    assert (params["allowed"], params["value"]) == ("csv / json", "xml")
+    code, params = classify_failure("导出格式只支持 csv / json。")
+    assert code == "param.only_allowed_plain"
+
+    # 整句家族
+    assert classify_failure("表单规格必须是 JSON 对象。")[0] == \
+        "document.form_spec_not_object"
+    assert classify_failure("第一条书签必须是 1 级（PDF 目录树不允许直接以子级开头）。")[0] == \
+        "pdf.first_bookmark_level"
+    code, params = classify_failure("新页序必须恰好包含全部 12 页、每页一次，缺少第 3 页。")
+    assert code == "pdf.new_page_order" and params["total"] == "12"
+    code, params = classify_failure(
+        "压到 500 KB 做不到：最小只能到 820 KB（150 DPI）。可先删空白页/拆卷。")
+    assert code == "pdf.target_size_floor"
+    assert (params["target"], params["floor"]) == ("500", "820")
+    assert classify_failure(
+        "当前 FFmpeg 未编译 libass，无法烧录字幕；请更换完整版本的 FFmpeg。")[0] == \
+        "media.ffmpeg_no_libass"
 
 
 def test_param_error_code_end_to_end():
