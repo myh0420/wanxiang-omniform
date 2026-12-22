@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -768,6 +769,59 @@ def test_media_param_error_code_end_to_end():
     text = service.translate("en", job.error_code, job.error_params,
                              fallback=job.error)
     assert "Audio targets have no picture" in text, text
+
+
+def test_target_size_code_end_to_end():
+    """非图片目标带目标体积：必须报码，英文界面不能落回中文。"""
+    from infrastructure.locales import LocaleService
+
+    root = Path(__file__).resolve().parents[1] / ".runtime" / "temp" / "size-code"
+    root.mkdir(parents=True, exist_ok=True)
+    src = root / "note.txt"
+    src.write_text("万象 OmniForm\n第二行\n", encoding="utf-8")
+
+    svc = build_service()
+    jid = svc.convert([src], Format("pdf", "document"),
+                      preset={"target_kb": 200})
+    svc.queue.wait_all()
+    job = svc.status(jid)
+    assert job is not None and job.status == "failed", job
+    assert job.error_code == "job.target_size_unsupported", job.error
+
+    service = LocaleService(builtin_root=Path(__file__).resolve().parents[1] / "locales")
+    text = service.translate("en", job.error_code, job.error_params,
+                             fallback=job.error)
+    assert "Target file size" in text and "目标体积" not in text, text
+
+
+def test_error_code_audit_passes():
+    """错误码审计：无缺词条、无占位符不一致。"""
+    import importlib.util
+
+    script = Path(__file__).resolve().parents[1] / "scripts" / "error_code_audit.py"
+    spec = importlib.util.spec_from_file_location("error_code_audit", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    messages = {lang: module.load_messages(lang) for lang in module.LANGS}
+    emitted, literals, prefixes = module.scan_sources()
+    all_keys = set().union(*(set(m) for m in messages.values()))
+
+    missing = {code: [lang for lang in module.LANGS if code not in messages[lang]]
+               for code in emitted
+               if any(code not in messages[lang] for lang in module.LANGS)}
+    assert missing == {}, missing
+
+    referenced = set(emitted) | literals
+    orphans = [code for code in all_keys - referenced
+               if not any(code.startswith(prefix) for prefix in prefixes)]
+    assert orphans == [], orphans
+
+    for code in all_keys:
+        shapes = {lang: sorted(set(re.findall(r"\{(\w+)\}", text)))
+                  for lang in module.LANGS
+                  for text in [messages[lang].get(code)] if text is not None}
+        assert len({tuple(v) for v in shapes.values()}) == 1, (code, shapes)
 
 
 def test_encrypted_pdf_reports_encrypted_code():

@@ -1,6 +1,5 @@
 {
   "common.canceled": "أُلغي",
-  "common.canceled_retry": "المهام الملغاة لا تُعاد محاولتها تلقائيًا.",
   "http.cross_origin": "رُفض طلب من مصدر مختلف",
   "http.unknown_route": "مسار API غير معروف",
   "http.unknown_job": "المهمة غير موجودة أو نُظّفت بالفعل",
@@ -274,5 +273,6 @@
   "media.level_gain_invalid": "يجب أن يكون كسب الصوت رقمًا بالديسيبل.",
   "media.level_limit_not_finite": "يجب أن يكون حد الذروة رقمًا منتهيًا بالديسيبل.",
   "media.level_limit_range": "يجب أن يكون حد الذروة بين -20 و0 ديسيبل.",
-  "media.level_limit_invalid": "يجب أن يكون حد الذروة رقمًا بالديسيبل."
+  "media.level_limit_invalid": "يجب أن يكون حد الذروة رقمًا بالديسيبل.",
+  "job.target_size_unsupported": "الحجم المستهدف ينطبق على أهداف الصور (jpg / webp / png / avif / heic / jxl) وضغط PDF فقط؛ لأهداف PDF الأخرى استخدم ضغط PDF."
 }

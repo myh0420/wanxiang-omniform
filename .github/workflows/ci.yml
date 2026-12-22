@@ -37,6 +37,11 @@ jobs:
       - name: Lint
         run: python -m ruff check src scripts tests
 
+      - name: Error code audit
+        env:
+          PYTHONUTF8: "1"
+        run: python scripts/error_code_audit.py
+
       - name: Update, signature and API tests
         env:
           PYTHONUTF8: "1"

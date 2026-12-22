@@ -1,6 +1,5 @@
 {
   "common.canceled": "已取消",
-  "common.canceled_retry": "已取消的任务不自动重跑",
   "http.cross_origin": "跨站请求已被拒绝",
   "http.unknown_route": "未知接口",
   "http.unknown_job": "任务不存在或已被清理",
@@ -274,5 +273,6 @@
   "media.level_gain_invalid": "音量增益必须是数字（单位：dB）。",
   "media.level_limit_not_finite": "峰值限制必须是有限数字（单位：dB）。",
   "media.level_limit_range": "峰值限制请在 -20 到 0 dB 之间。",
-  "media.level_limit_invalid": "峰值限制必须是数字（单位：dB）。"
+  "media.level_limit_invalid": "峰值限制必须是数字（单位：dB）。",
+  "job.target_size_unsupported": "目标体积只对图片目标（jpg / webp / png / avif / heic / jxl）和「PDF 瘦身」有效；其它 PDF 目标请改用「PDF 瘦身」。"
 }

@@ -1,6 +1,5 @@
 {
   "common.canceled": "Canceled",
-  "common.canceled_retry": "Canceled tasks are not retried automatically.",
   "http.cross_origin": "Cross-origin request rejected",
   "http.unknown_route": "Unknown API route",
   "http.unknown_job": "Task not found or already cleaned up",
@@ -274,5 +273,6 @@
   "media.level_gain_invalid": "Volume gain must be a number in dB.",
   "media.level_limit_not_finite": "Peak limit must be a finite number in dB.",
   "media.level_limit_range": "Peak limit must be between -20 and 0 dB.",
-  "media.level_limit_invalid": "Peak limit must be a number in dB."
+  "media.level_limit_invalid": "Peak limit must be a number in dB.",
+  "job.target_size_unsupported": "Target file size only applies to image targets (jpg / webp / png / avif / heic / jxl) and PDF compression; for other PDF targets use PDF compression instead."
 }
