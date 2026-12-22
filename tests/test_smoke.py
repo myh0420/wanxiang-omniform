@@ -993,6 +993,24 @@ def test_failure_kind():
     failed.error_code = "weird.never_seen"
     view2 = job_view(SimpleNamespace(status=lambda _id: failed), "job-1", "en")
     assert view2["error_kind"] == "unknown" and view2["error_kind_text"] is None
+    assert view2["error_action"] is None
+
+    # 能一步到位的类别给「下一步」：引擎 → 设置页，格式 → 换目标格式
+    failed.error_code = "engine.ffmpeg_missing"
+    view3 = job_view(SimpleNamespace(status=lambda _id: failed), "job-1", "en")
+    assert view3["error_kind"] == "engine"
+    assert view3["error_action"]["page"] == "settings"
+    assert "settings" in view3["error_action"]["label"].lower()
+
+    failed.error_code = "convert.unsupported_pair"
+    view4 = job_view(SimpleNamespace(status=lambda _id: failed), "job-1", "zh-CN")
+    assert view4["error_kind"] == "format"
+    assert view4["error_action"]["page"] == "home"
+    assert "目标格式" in view4["error_action"]["label"]
+
+    # 参数类要用户自己看着改，不替用户猜该跳哪页
+    failed.error_code = "param.not_number"
+    assert job_view(SimpleNamespace(status=lambda _id: failed), "job-1", "en")["error_action"] is None
 
 
 def test_io_failure_family():

@@ -527,6 +527,21 @@ def _kind_of(code: str | None) -> str | None:
     return failure_kind(code)
 
 
+def _kind_action(code: str | None, locale: str | None) -> dict | None:
+    """类别的「下一步」：跳到哪一页、按钮上写什么。没有动作就返回 None。"""
+    from domain.errors import kind_action
+
+    action = kind_action(_kind_of(code))
+    if not action:
+        return None
+    page, key = action
+    target = LOCALE_SERVICE.normalize(locale) if locale else LOCALE_SERVICE.default
+    label = LOCALE_SERVICE.translate(target, key, None, fallback=None)
+    if not label:
+        return None
+    return {"page": page, "label": label}
+
+
 def _kind_text(code: str | None, locale: str | None) -> str | None:
     """把类别渲染成当前请求语言的一句话提示；unknown 不给提示。"""
     from domain.errors import KIND_UNKNOWN, kind_message_key
@@ -584,6 +599,8 @@ def job_view(svc, job_id: str, locale: str | None = None) -> dict | None:
         "error_kind": _kind_of(job.error_code) if status == "failed" else None,
         "error_kind_text": (_kind_text(job.error_code, locale)
                             if status == "failed" else None),
+        "error_action": (_kind_action(job.error_code, locale)
+                         if status == "failed" else None),
         "canceled": status == "failed" and (
             job.error_code == "common.canceled" or job.error == "已取消"),
         # 服务端自动重试：attempt 为当前第几次执行，retrying 只在重试等待/执行中为 True
@@ -783,6 +800,21 @@ class APIHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _drain_body(self, length: int, cap: int = 16 * 1024 * 1024) -> None:
+        """拒收请求时先把已声明的请求体读掉。
+
+        不读就回包再关连接，客户端往往还没读到响应就先收到 RST
+        （ConnectionAbortedError / 浏览器报网络错误），用户看到的不是
+        「超过上限」而是一句失败的连接。读掉再回，413 才能稳定送达；
+        超过 cap 的部分不读——大文件不值得为了一句提示全吞下去。
+        """
+        remaining = min(max(0, length), cap)
+        while remaining > 0:
+            chunk = self.rfile.read(min(65536, remaining))
+            if not chunk:
+                return
+            remaining -= len(chunk)
+
     def _json(self, status: int, data: dict) -> None:
         self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"),
                    "application/json; charset=utf-8")
@@ -976,6 +1008,8 @@ class APIHandler(BaseHTTPRequestHandler):
                                if job.status == "failed" else None),
                 "error_kind_text": (_kind_text(job.error_code, self.locale)
                                     if job.status == "failed" else None),
+                "error_action": (_kind_action(job.error_code, self.locale)
+                                 if job.status == "failed" else None),
                 "retryable": bool(job.status == "failed"
                                   and job.error_code != "common.canceled"
                                   and job.error != "已取消"
@@ -1545,6 +1579,7 @@ class APIHandler(BaseHTTPRequestHandler):
             self._err(400, "http.empty_body")
             return
         if length > MAX_UPLOAD_BYTES:
+            self._drain_body(length)
             self._err(413, "http.upload_too_large",
                       {"limit": MAX_UPLOAD_MB})
             return
@@ -1558,6 +1593,7 @@ class APIHandler(BaseHTTPRequestHandler):
             fields, sources, rel_map = self._receive_parts(reader, batch_dir)
         except _UploadTooLarge:
             shutil.rmtree(batch_dir, ignore_errors=True)
+            self._drain_body(length)
             self._err(413, "http.upload_too_large",
                       {"limit": MAX_UPLOAD_MB})
             return

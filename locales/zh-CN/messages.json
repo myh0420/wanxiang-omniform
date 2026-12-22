@@ -508,5 +508,7 @@
   "error_kind.engine": "外部引擎不可用：检查是否装了 LibreOffice / FFmpeg，或在设置里看引擎状态。",
   "error_kind.io": "读写或权限问题：确认文件没被占用、输出目录可写、磁盘还有空间。",
   "error_kind.format": "这种格式组合暂不支持：换一个目标格式，或先转成中间格式再转。",
-  "error_kind.unknown": "未归类的失败：展开日志或把原文反馈给我们。"
+  "error_kind.unknown": "未归类的失败：展开日志或把原文反馈给我们。",
+  "error_action.engine": "打开设置检查引擎 →",
+  "error_action.format": "换一个目标格式 →"
 }

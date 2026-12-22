@@ -778,7 +778,7 @@ async function pollJob(tid, jid) {
     }
     if (data.status === 'failed') {
       updateTaskCard(tid, 'failed', null, data.error || t('task.failed'),
-                     data.is_dir, data.error_kind, data.error_kind_text);
+                     data.is_dir, data.error_kind, data.error_kind_text, data.error_action);
       return;
     }
     updateTaskProgress(tid, data.progress || 0, data.status,
@@ -1186,7 +1186,7 @@ async function submitJob(tid, entries, target, savedPayload) {
     const data = await res.json();
     if (!data.job_id) {
       updateTaskCard(tid, 'failed', null, data.error || 'Submit failed',
-                     data.is_dir, data.error_kind, data.error_kind_text);
+                     data.is_dir, data.error_kind, data.error_kind_text, data.error_action);
       return;
     }
     if (card) {
@@ -1202,7 +1202,7 @@ async function submitJob(tid, entries, target, savedPayload) {
     }
     if (data.status === 'failed') {
       updateTaskCard(tid, 'failed', null, data.error || t('task.failed'),
-                     data.is_dir, data.error_kind, data.error_kind_text);
+                     data.is_dir, data.error_kind, data.error_kind_text, data.error_action);
       return;
     }
     updateTaskProgress(tid, data.progress || 0, data.status,
@@ -1434,7 +1434,7 @@ function resetTaskCard(id) {
   if (cancel) cancel.hidden = true;
 }
 
-function updateTaskCard(id, status, output, error, isDir, kind, kindText) {
+function updateTaskCard(id, status, output, error, isDir, kind, kindText, action) {
   const s = $(`status-${id}`);
   const card = $(`task-${id}`);
   if (!s || !card) return;
@@ -1478,6 +1478,16 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText) {
       hint.textContent = hintText;
       card.appendChild(hint);
     }
+    // 光说「该做什么」还不够：能一步到位的地方给个入口
+    // 「下一步」由服务端按语言渲染好：page 跳哪页，label 按钮上写什么
+    if (action && action.page && action.label) {
+      const goto = document.createElement('button');
+      goto.type = 'button';
+      goto.className = 'error-action';
+      goto.textContent = action.label;
+      goto.addEventListener('click', () => showPage(action.page));
+      card.appendChild(goto);
+    }
     if (state.jobPayloads.has(id)) {
       const retry = document.createElement('button');
       retry.className = 'retry-btn';
@@ -1502,7 +1512,7 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText) {
               }
               if (data.status === 'failed') {
                 updateTaskCard(id, 'failed', null, data.error || t('task.failed'),
-                       data.is_dir, data.error_kind, data.error_kind_text);
+                       data.is_dir, data.error_kind, data.error_kind_text, data.error_action);
                 return;
               }
               updateTaskProgress(id, data.progress || 0, data.status,

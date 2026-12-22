@@ -675,13 +675,25 @@ _KIND_PREFIX: tuple[tuple[str, str], ...] = (
 # 类别 → 词条 key。服务端按请求语言渲染成 error_kind_text 直接给前端，
 # 前端不必知道 key 的命名规则，也不会漏翻。
 KIND_MESSAGE_KEY: dict[str, str] = {
-    KIND_CANCELED: "error_kind.canceled",
     KIND_INPUT: "error_kind.input",
     KIND_ENGINE: "error_kind.engine",
     KIND_IO: "error_kind.io",
     KIND_FORMAT: "error_kind.format",
     KIND_UNKNOWN: "error_kind.unknown",
 }
+
+
+# 能一步到位修好的类别，给一个「动作」：目标页 + 一句动词。
+# key 同样写成完整字面量，静态审计才看得见。
+KIND_ACTION: dict[str, tuple[str, str]] = {
+    KIND_ENGINE: ("settings", "error_action.engine"),
+    KIND_FORMAT: ("home", "error_action.format"),
+}
+
+
+def kind_action(kind: str | None) -> tuple[str, str] | None:
+    """类别对应的动作（目标页, 词条 key）；没有动作返回 None。"""
+    return KIND_ACTION.get(kind or "")
 
 
 def kind_message_key(kind: str | None) -> str | None:

@@ -3755,9 +3755,25 @@ for p in OUT.glob(f"{PREFIX}*"):
         p.unlink()
     elif p.is_dir():
         shutil.rmtree(p, ignore_errors=True)
+def _unlink_quiet(path, tries: int = 5) -> None:
+    """临时文件可能被杀毒或预览进程短暂占用：重试几次，仍失败就留着。
+
+    清理失败不影响「用例是否通过」的结论，不该让退出码变成 1——
+    那会让 CI 永远红，还会盖住真正的失败。
+    """
+    for _ in range(tries):
+        try:
+            path.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            time.sleep(0.1)
+
+
 for p in TMP.glob("*"):
     if p.is_file():
-        p.unlink()
+        _unlink_quiet(p)
 
 if failed:
     sys.exit(1)

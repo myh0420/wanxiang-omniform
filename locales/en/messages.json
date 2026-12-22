@@ -508,5 +508,7 @@
   "error_kind.engine": "An external engine is unavailable — check that LibreOffice / FFmpeg is installed, or open the engine status in Settings.",
   "error_kind.io": "A read/write or permission problem — make sure the file is not locked, the output folder is writable and the disk has space.",
   "error_kind.format": "This format combination is not supported — pick another target format, or convert through an intermediate format first.",
-  "error_kind.unknown": "Unclassified failure — open the log or send us the message."
+  "error_kind.unknown": "Unclassified failure — open the log or send us the message.",
+  "error_action.engine": "Open settings to check engines →",
+  "error_action.format": "Pick another target format →"
 }
