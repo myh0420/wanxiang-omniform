@@ -454,3 +454,69 @@ def test_missing_platform_entry_asks_for_manual_download(update_server):
     message = str(exc.value)
     assert "linux-x64" in message
     assert "手动下载" in message
+
+
+def test_build_manifest_lists_every_platform_asset(update_server, tmp_path):
+    """一个平台多个包：第一个是主下载，全部都进 assets，客户端都要读得回。"""
+    root, base = update_server
+    exe = tmp_path / "OmniForm-Setup-1.3.0.exe"
+    exe.write_bytes(b"win")
+    appimage = tmp_path / "OmniForm-1.3.0-linux-x86_64.AppImage"
+    appimage.write_bytes(b"app")
+    deb = tmp_path / "OmniForm-1.3.0-linux-amd64.deb"
+    deb.write_bytes(b"deb")
+
+    manifest = updater.build_manifest(
+        "1.3.0", base,
+        {"windows-x64": [exe], "linux-x64": [appimage, deb]})
+    assert set(manifest["platforms"]) == {"windows-x64", "linux-x64"}
+    linux = manifest["platforms"]["linux-x64"]
+    assert linux["url"].endswith("AppImage")
+    assert [a["name"] for a in linux["assets"]] == [appimage.name, deb.name]
+    assert linux["sha256"] == hashlib.sha256(b"app").hexdigest()
+
+    (root / "update.json").write_text(
+        json.dumps(manifest), encoding="utf-8")
+    info = check_update(base + "update.json", "1.0.0", platform="linux-x64")
+    assert info.available is True
+    assert [a.name for a in info.assets] == [appimage.name, deb.name]
+    assert info.assets[1].sha256 == hashlib.sha256(b"deb").hexdigest()
+    assert info.assets[1].size == 3
+
+
+def test_asset_with_bad_digest_is_rejected(update_server):
+    """清单是签过名的，assets 里的坏 sha256 必须报错，不能发给用户。"""
+    root, base = update_server
+    manifest = {
+        "version": "1.3.0",
+        "platforms": {"linux-x64": {
+            "url": base + "a.deb", "sha256": "0" * 64, "size": 1,
+            "assets": [{"name": "a.deb", "url": base + "a.deb",
+                        "sha256": "not-a-digest", "size": 1}]}},
+    }
+    (root / "update.json").write_text(
+        json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(UpdateError) as exc:
+        check_update(base + "update.json", "1.0.0", platform="linux-x64")
+    assert "sha256" in str(exc.value)
+
+
+def test_duplicate_asset_name_is_rejected(update_server):
+    """同平台两个文件同名时，下载地址无法区分，直接报错。"""
+    root, base = update_server
+    manifest = {
+        "version": "1.3.0",
+        "platforms": {"linux-x64": {
+            "url": base + "a.tar.gz", "sha256": "0" * 64, "size": 1,
+            "assets": [
+                {"name": "a.tar.gz", "url": base + "a.tar.gz",
+                 "sha256": "0" * 64, "size": 1},
+                {"name": "a.tar.gz", "url": base + "b.tar.gz",
+                 "sha256": "1" * 64, "size": 1},
+            ]}},
+    }
+    (root / "update.json").write_text(
+        json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(UpdateError) as exc:
+        check_update(base + "update.json", "1.0.0", platform="linux-x64")
+    assert "重复" in str(exc.value)

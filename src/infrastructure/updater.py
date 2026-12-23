@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -49,6 +50,20 @@ class IncompleteDownload(UpdateError):
 
 
 @dataclass(frozen=True)
+class UpdateAsset:
+    """同一平台下的一个安装包（deb / AppImage / tar.gz / exe）。
+
+    一个平台只有主下载时清单里不写 assets，客户端因此不必区分
+    「只有一个包」和「只有一个包但还列了一遍」这两种写法。
+    """
+
+    name: str
+    url: str
+    sha256: str
+    size: int
+
+
+@dataclass(frozen=True)
 class UpdateInfo:
     current_version: str
     latest_version: str
@@ -63,6 +78,7 @@ class UpdateInfo:
     publisher: str = ""
     signature_key_id: str = ""
     signed: bool = False
+    assets: tuple[UpdateAsset, ...] = ()
 
 
 def version_key(value: str) -> tuple[int, int, int, int]:
@@ -278,6 +294,7 @@ def check_update(manifest_url: str, current_version: str,
         raise UpdateError("更新清单的安装包大小必须是整数") from exc
     if size <= 0 or size > MAX_INSTALLER_BYTES:
         raise UpdateError("更新清单的安装包大小超出允许范围")
+    assets = _parse_assets(entry, platform)
     notes = data.get("notes", "")
     if not isinstance(notes, str):
         notes = ""
@@ -295,7 +312,44 @@ def check_update(manifest_url: str, current_version: str,
         publisher=publisher,
         signature_key_id=signature_key_id,
         signed=bool(signature_key_id),
+        assets=assets,
     )
+
+
+def _parse_assets(entry: dict, platform: str) -> tuple[UpdateAsset, ...]:
+    """解析平台条目里可选的 assets 数组（同平台的多个安装包）。
+
+    清单是签过名的，所以这里的格式错误一律当硬错误：宁可在检查更新时
+    报出来，也不要把 sha256 对不上的地址发给用户。
+    """
+    raw = entry.get("assets")
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise UpdateError(f"更新清单的 {platform}.assets 必须是数组")
+    assets: list[UpdateAsset] = []
+    names: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            raise UpdateError(f"更新清单的 {platform}.assets 每一项都必须是对象")
+        name = str(item.get("name", "")).strip()
+        if not name:
+            raise UpdateError(f"更新清单的 {platform}.assets 项缺少文件名")
+        if name in names:
+            raise UpdateError(f"更新清单的 {platform}.assets 文件名重复：{name}")
+        names.add(name)
+        url = _validate_url(str(item.get("url", "")).strip(), f"{name} 地址")
+        digest = str(item.get("sha256", "")).strip().lower()
+        if not SHA256_RE.fullmatch(digest):
+            raise UpdateError(f"更新清单的 {name} sha256 必须是 64 位十六进制")
+        try:
+            size = int(item.get("size"))
+        except (TypeError, ValueError) as exc:
+            raise UpdateError(f"更新清单的 {name} 大小必须是整数") from exc
+        if size <= 0 or size > MAX_INSTALLER_BYTES:
+            raise UpdateError(f"更新清单的 {name} 大小超出允许范围")
+        assets.append(UpdateAsset(name=name, url=url, sha256=digest, size=size))
+    return tuple(assets)
 
 
 def _safe_name(info: UpdateInfo) -> str:
@@ -504,6 +558,79 @@ def make_manifest(version: str, installer: Path, base_url: str,
         "published_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "notes": notes,
         "platforms": {platform: entry},
+    }
+    if signing_key:
+        from infrastructure.update_signing import sign_manifest
+        try:
+            manifest = sign_manifest(manifest, signing_key,
+                                     password=signing_password)
+        except UpdateSignatureError as exc:
+            raise UpdateError(f"更新清单签名失败：{exc}") from exc
+    return manifest
+
+
+def build_manifest(version: str, base_url: str,
+                   platform_files: Mapping[str, Sequence[Path]],
+                   notes: str = "", signer_thumbprint: str = "",
+                   publisher: str = "",
+                   signing_key: str | Path | None = None,
+                   signing_password: bytes | None = None) -> dict:
+    """一次写入多个平台的清单；每个平台第一个文件是该平台的主下载。
+
+    平台键由 `platform_key()` 的规则给出（windows-x64 / linux-x64 ……）。
+    主下载字段 `url / sha256 / size` 是指向第一个文件的兼容层：只认这三个
+    字段的旧客户端仍然能更新；`assets` 列出该平台的全部包，顺序与传入一致，
+    由新客户端和发布页决定怎么展示。
+
+    顺序因此不是随手排的：Windows 放 exe，Linux 放 AppImage（三件里最接近
+    「拿到就能跑」的那个），deb 与 tar.gz 跟在后面。
+    """
+    version_key(version)
+    if not platform_files:
+        raise UpdateError("清单至少要有一个平台")
+    if not base_url.endswith("/"):
+        base_url += "/"
+    _validate_url(base_url, "发布地址")
+    thumbprint = (signer_thumbprint or "").strip().upper()
+    if thumbprint and not THUMBPRINT_RE.fullmatch(thumbprint):
+        raise UpdateError("签名证书指纹必须是 40 位十六进制")
+    publisher = (publisher or "").strip()
+    if len(publisher) > 512:
+        raise UpdateError("发布者主体不能超过 512 个字符")
+
+    platforms: dict[str, dict] = {}
+    for name, files in platform_files.items():
+        paths = [Path(p) for p in files]
+        if not paths:
+            raise UpdateError(f"平台 {name} 没有给出安装包")
+        assets = []
+        for path in paths:
+            if not path.is_file() or path.stat().st_size <= 0:
+                raise UpdateError(f"安装包不存在或为空：{path}")
+            assets.append({
+                "name": path.name,
+                "url": base_url + path.name,
+                "sha256": _sha256(path),
+                "size": path.stat().st_size,
+            })
+        main = assets[0]
+        entry = {
+            "url": main["url"],
+            "sha256": main["sha256"],
+            "size": main["size"],
+            "assets": assets,
+        }
+        if thumbprint:
+            entry["signer_thumbprint"] = thumbprint
+        if publisher:
+            entry["publisher"] = publisher
+        platforms[name] = entry
+
+    manifest = {
+        "version": version,
+        "published_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "notes": notes,
+        "platforms": platforms,
     }
     if signing_key:
         from infrastructure.update_signing import sign_manifest

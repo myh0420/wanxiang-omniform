@@ -11,6 +11,9 @@
 私钥取 --signing-key、OMNIFORM_UPDATE_SIGNING_KEY 或 .secrets/update-signing-key.pem。
 仅在没有代码签名证书时加 --allow-unsigned 发布手动安装版；自动更新默认仍拒绝未签名包。
 macOS / Linux 等附件用 --extra-asset 重复指定，会和安装器、update.json 一起上传。
+要让某个附件进入清单的平台条目，用 --platform-asset PLATFORM=PATH 指定，
+例如 --platform-asset linux-x64=dist/OmniForm-1.42.0-linux-x86_64.AppImage；
+同一平台可以给多个文件，第一个即该平台的主下载（旧客户端只认这一项）。
 update.json 由本脚本自己生成，不需要再通过 --extra-asset 传一遍；真传了同名的也只会保留一份。
 """
 from __future__ import annotations
@@ -39,7 +42,7 @@ from infrastructure.update_signing import (  # noqa: E402
     UpdateSignatureError,
     verify_manifest,
 )
-from infrastructure.updater import UpdateError, make_manifest  # noqa: E402
+from infrastructure.updater import UpdateError, build_manifest  # noqa: E402
 from version import __version__  # noqa: E402
 
 API = "https://api.github.com"
@@ -218,6 +221,12 @@ def main() -> int:
                         help="从文件读取 Release 说明（优先于 --notes）")
     parser.add_argument("--extra-asset", type=Path, action="append", default=[],
                         help="额外上传的附件，可重复指定（同名 .sha256 会自动带上）")
+    parser.add_argument("--platform-asset", action="append", default=[],
+                        metavar="PLATFORM=PATH",
+                        help="把附件登记进 update.json 的平台条目，如 "
+                             "linux-x64=dist/OmniForm-1.42.0-linux-x86_64.AppImage；"
+                             "可重复，同一平台内第一个文件是该平台主下载。"
+                             "登记的文件会自动加入上传列表")
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / "update.json")
     parser.add_argument("--signing-key", default=os.environ.get(
         "OMNIFORM_UPDATE_SIGNING_KEY", ""))
@@ -238,6 +247,23 @@ def main() -> int:
         if not path.is_file():
             print(f"额外附件不存在：{path}")
             return 2
+
+    platform_files: dict[str, list[Path]] = {"windows-x64": [installer.resolve()]}
+    for raw in args.platform_asset:
+        name, sep, value = raw.partition("=")
+        name, value = name.strip(), value.strip()
+        if not sep or not name or not value:
+            print(f"--platform-asset 需要 PLATFORM=PATH 形式：{raw}")
+            return 2
+        path = Path(value).resolve()
+        if not path.is_file():
+            print(f"平台附件不存在：{path}")
+            return 2
+        bucket = platform_files.setdefault(name, [])
+        if path not in bucket:
+            bucket.append(path)
+        if path not in extras:
+            extras.append(path)
     if args.notes_file:
         if not args.notes_file.is_file():
             print(f"说明文件不存在：{args.notes_file}")
@@ -286,15 +312,18 @@ def main() -> int:
 
     base_url = f"https://github.com/{args.repo}/releases/download/{tag}/"
     try:
-        manifest = make_manifest(
-            version, installer, base_url, notes=notes,
-            platform="windows-x64", signer_thumbprint=thumbprint,
-            publisher=publisher, signing_key=signing_key or None,
+        manifest = build_manifest(
+            version, base_url, platform_files, notes=notes,
+            signer_thumbprint=thumbprint, publisher=publisher,
+            signing_key=signing_key or None,
         )
         key_id = verify_manifest(manifest, required=bool(signing_key))
     except (UpdateError, UpdateSignatureError, OSError) as exc:
         print(f"生成/校验更新清单失败：{exc}")
         return 4
+    for name, entry in manifest["platforms"].items():
+        print(f"清单平台 {name}：{len(entry['assets'])} 个包，"
+              f"主下载 {entry['assets'][0]['name']}")
     if key_id:
         print(f"清单已签名，key_id={key_id}")
     else:
