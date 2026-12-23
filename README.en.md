@@ -24,19 +24,19 @@ language packs can be installed from a signed online catalog.
 
 ## Download
 
-Current source version: **1.43.0**. This release is a consolidated update-chain drop: one-click launcher with a probe cache, controlled `update install`, the post-upgrade receipt banner, and download progress with resume.
+Current source version: **1.43.1**. This release fixes one bug: in an installed build the updater finished installing but never relaunched, and the upgrade was recorded as failed (an empty argument list tripped PowerShell's `ArgumentList` validation).
 
 | Platform | Artifact | Notes |
 | --- | --- | --- |
-| Windows | `OmniForm-Setup-1.43.0.exe` (192,697,953 B, sha256 `d72a0fc30591c04c6b8c6f41aa64f77347115adeb267047b000a764cbcc7c570`) | Bundles FFmpeg + UnRAR; LibreOffice and OCR packs download on demand; **unsigned** |
-| Linux | `OmniForm-1.43.0-linux-amd64.deb` (195,376,464 B), `...-linux-x86_64.AppImage` (223,828,472 B), `...-linux-x86_64.tar.gz` (241,192,477 B) | **unsigned**; bring your own FFmpeg / UnRAR (LibreOffice and OCR packs download on demand) |
-| macOS | still the `v1.2.3` dmg | not rebuilt for 1.43.0 — a dmg has to be produced on macOS, and an unsigned/unnotarized one is blocked by Gatekeeper |
+| Windows | `OmniForm-Setup-1.43.1.exe` (192,726,884 B, sha256 `88f0f0b85fb4fd0cb6f43bdf762f535892abb2ce619f7048927101ac6022bbf3`) | Bundles FFmpeg + UnRAR; LibreOffice and OCR packs download on demand; **unsigned** |
+| Linux | `OmniForm-1.43.1-linux-amd64.deb` (191,881,440 B), `...-linux-x86_64.AppImage` (220,350,968 B), `...-linux-x86_64.tar.gz` (237,702,177 B) | **unsigned**; bring your own FFmpeg / UnRAR (LibreOffice and OCR packs download on demand) |
+| macOS | still the `v1.2.3` dmg | not rebuilt for 1.43.1 — a dmg has to be produced on macOS, and an unsigned/unnotarized one is blocked by Gatekeeper |
 
-- Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.43.0>
+- Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.43.1>
 - Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json>
 
 Because the installer is **not code-signed**, Windows may warn about an unknown publisher,
-and the built-in updater refuses unsigned packages by design — install 1.43.0 manually.
+and the built-in updater refuses unsigned packages by design — if you are on the 1.43.0 installer, install 1.43.1 manually once; later upgrades work normally.
 The manifest itself *is* signed (Ed25519, key id `CF8A45C1A8EB6FFF`).
 
 ## Quick start (Windows)

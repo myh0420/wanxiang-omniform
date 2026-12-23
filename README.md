@@ -10,15 +10,15 @@
 
 ## 下载
 
-当前版本 **1.43.0**（更新链集中发版：一键启动脚本与引擎探针磁盘缓存、CLI `update install` 受控安装、升级后回执横幅、下载进度与断点重试）。
+当前版本 **1.43.1**（修复安装版升级「装完不重启」：更新助手在空启动参数下会触发 PowerShell 的 ArgumentList 校验失败）。
 
-- Windows：[`OmniForm-Setup-1.43.0.exe`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.0/OmniForm-Setup-1.43.0.exe)，192,697,953 字节，sha256 `d72a0fc30591c04c6b8c6f41aa64f77347115adeb267047b000a764cbcc7c570`，未签名，内置 FFmpeg / UnRAR
-- Linux：[`deb`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.0/OmniForm-1.43.0-linux-amd64.deb) 195,376,464 字节 / [`AppImage`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.0/OmniForm-1.43.0-linux-x86_64.AppImage) 223,828,472 字节 / [`tar.gz`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.0/OmniForm-1.43.0-linux-x86_64.tar.gz) 241,192,477 字节，均未签名，需自备 FFmpeg / UnRAR（LibreOffice 与 OCR 包可在设置页按需下载）
-- macOS：仍是 [v1.2.3 Release](https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.2.3) 的 dmg，尚未按 1.43.0 重建——dmg 必须在 macOS 上产出，且不做签名公证会被 Gatekeeper 拦住
+- Windows：[`OmniForm-Setup-1.43.1.exe`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.1/OmniForm-Setup-1.43.1.exe)，192,726,884 字节，sha256 `88f0f0b85fb4fd0cb6f43bdf762f535892abb2ce619f7048927101ac6022bbf3`，未签名，内置 FFmpeg / UnRAR
+- Linux：[`deb`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.1/OmniForm-1.43.1-linux-amd64.deb) 191,881,440 字节 / [`AppImage`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.1/OmniForm-1.43.1-linux-x86_64.AppImage) 220,350,968 字节 / [`tar.gz`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.1/OmniForm-1.43.1-linux-x86_64.tar.gz) 237,702,177 字节，均未签名，需自备 FFmpeg / UnRAR（LibreOffice 与 OCR 包可在设置页按需下载）
+- macOS：仍是 [v1.2.3 Release](https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.2.3) 的 dmg，尚未按 1.43.1 重建——dmg 必须在 macOS 上产出，且不做签名公证会被 Gatekeeper 拦住
 
 更新清单：<https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json>（Ed25519 签名，key id `CF8A45C1A8EB6FFF`）。
 
-安装包没有代码签名，Windows 会提示「未知发布者」，内置更新器也会拒绝未签名包——1.43.0 请手动安装。macOS / Linux 包同样未签名，需自备 FFmpeg / UnRAR。
+安装包没有代码签名，Windows 会提示「未知发布者」，内置更新器也会拒绝未签名包——1.43.0 请手动安装一次 1.43.1，之后的升级链已恢复。macOS / Linux 包同样未签名，需自备 FFmpeg / UnRAR。
 
 ## 快速开始（Windows）
 
