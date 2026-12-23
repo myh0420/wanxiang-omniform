@@ -395,14 +395,24 @@ def _safe_asset_name(asset: UpdateAsset) -> str:
     return name
 
 
-def status_path(app_dir: Path | None = None) -> Path:
-    """安装助手写结果的位置；app_dir 默认是当前 exe/源码根目录。"""
+def updates_dir(app_dir: Path | None = None) -> Path:
+    """升级相关工作目录；app_dir 默认是当前 exe 目录或源码根。"""
     if app_dir is None:
         if getattr(sys, "frozen", False):
             app_dir = Path(sys.executable).resolve().parent
         else:
             app_dir = Path(__file__).resolve().parents[2]
-    return Path(app_dir) / "data" / "updates" / "status.json"
+    return Path(app_dir) / "data" / "updates"
+
+
+def status_path(app_dir: Path | None = None) -> Path:
+    """安装助手写结果的位置。"""
+    return updates_dir(app_dir) / "status.json"
+
+
+def ack_path(app_dir: Path | None = None) -> Path:
+    """用户点过「知道了」的标记，记的是 status 里的 updated_at。"""
+    return updates_dir(app_dir) / "ack.json"
 
 
 def read_update_status(app_dir: Path | None = None) -> dict:
@@ -432,6 +442,53 @@ def read_update_status(app_dir: Path | None = None) -> dict:
         "updated_at": str(data.get("updated_at", ""))[:64],
     }
 
+
+def _read_ack(app_dir: Path | None = None) -> str:
+    path = ack_path(app_dir)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return ""
+    if isinstance(data, dict):
+        return str(data.get("updated_at", ""))[:64]
+    return ""
+
+
+def read_update_receipt(app_dir: Path | None = None) -> dict:
+    """升级助手留下的结果，只在用户还没确认过时返回。
+
+    `installing` 不算回执（同一次升级的中间态），ack 记录的 updated_at 与
+    status 里的相同就说明已经看过，返回空字典让前端把 banner 收起来。
+    额外给 `log` / `installer` 两个绝对路径，供失败时让用户自己去看。
+    """
+    status = read_update_status(app_dir)
+    if status.get("state") not in ("installed", "failed"):
+        return {}
+    stamp = status.get("updated_at") or ""
+    if stamp and _read_ack(app_dir) == stamp:
+        return {}
+    receipt = dict(status)
+    receipt["log"] = str(updates_dir(app_dir).parent / "logs" / "update.log")
+    return receipt
+
+
+def acknowledge_update_receipt(stamp: str,
+                               app_dir: Path | None = None) -> dict:
+    """标记某次升级结果已读；stamp 必须与当前 status.updated_at 一致。"""
+    stamp = (stamp or "").strip()[:64]
+    status = read_update_status(app_dir)
+    current = status.get("updated_at") or ""
+    if not stamp:
+        raise UpdateError("缺少 updated_at")
+    if current and stamp != current:
+        raise UpdateError("该升级结果已过期，请刷新页面")
+    path = ack_path(app_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".tmp")
+    part.write_text(json.dumps({"updated_at": current or stamp},
+                               ensure_ascii=False), encoding="utf-8")
+    part.replace(path)
+    return {"updated_at": current or stamp}
 
 def find_previous_installer(dest_dir: Path, current_version: str) -> Path | None:
     """在 data/updates 里找比当前版本旧的安装包，供手动回滚。"""

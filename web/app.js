@@ -1393,6 +1393,8 @@ function refreshSettingsLabels() {
     renderLocalePacks(state.localePackItems, state.localePackFromCatalog);
   }
   renderEngines(s.engines || []);
+  // 回执与「上次自动更新失败」都带版本号/退出码，切换语言后一起按新语言重画。
+  renderUpdateState(s);
 }
 
 /* 更新进度条宽度与状态文字（status: pending / running） */
@@ -2278,8 +2280,81 @@ function showUpdateDownload() {
   appendUpdateLink();
 }
 
+function updateText(key, vars) {
+  let text = t(key);
+  Object.keys(vars || {}).forEach((name) => {
+    text = text.replace(`{${name}}`, vars[name]);
+  });
+  return text;
+}
+
+/* 上次升级的结果回执：只显示一次，点过「知道了」后端就不再返回 */
+function renderUpdateReceipt(s) {
+  const box = $('updateReceipt');
+  if (!box) return;
+  const receipt = (s && s.update_receipt) || {};
+  if (!receipt.state) {
+    box.hidden = true;
+    return;
+  }
+  const failed = receipt.state === 'failed';
+  box.hidden = false;
+  box.classList.toggle('is-failed', failed);
+  box.dataset.updatedAt = receipt.updated_at || '';
+  $('updateReceiptTitle').textContent = t(failed
+    ? 'settings.updateReceiptFailedTitle'
+    : 'settings.updateReceiptInstalledTitle');
+  if (failed) {
+    const code = receipt.exit_code === undefined || receipt.exit_code === null
+      ? '—'
+      : (window.OmniI18n ? num(receipt.exit_code) : String(receipt.exit_code));
+    $('updateReceiptBody').textContent = updateText(
+      'settings.updateReceiptFailedBody',
+      { message: receipt.message || '—', code },
+    );
+  } else {
+    $('updateReceiptBody').textContent = updateText(
+      'settings.updateReceiptInstalledBody',
+      { version: receipt.version || '—', current: (s && s.version) || '—' },
+    );
+  }
+  const details = [];
+  if (receipt.installer) {
+    details.push(updateText('settings.updateReceiptInstaller',
+      { path: receipt.installer }));
+  }
+  if (receipt.log) {
+    details.push(updateText('settings.updateReceiptLog', { path: receipt.log }));
+  }
+  const detailBox = $('updateReceiptDetail');
+  detailBox.textContent = details.join(' · ');
+  detailBox.hidden = details.length === 0;
+}
+
+async function ackUpdateReceipt() {
+  const box = $('updateReceipt');
+  if (!box || box.hidden) return;
+  const stamp = box.dataset.updatedAt || '';
+  box.hidden = true;
+  if (!stamp) return;
+  try {
+    await fetch('/api/update/ack', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ updated_at: stamp }),
+    });
+  } catch (err) {
+    // 记不上就等下次启动再提示一次，不打断当前操作
+  }
+}
+
+$('updateReceiptAck').addEventListener('click', ackUpdateReceipt);
+
 function renderUpdateState(s) {
   const status = $('updateStatus');
+  // 语言/数字样式切换后要按新语言重画回执，这里留一份最近一次设置。
+  state.settings = s;
+  renderUpdateReceipt(s);
   const last = (s && s.update_status) || {};
   if (last.state === 'failed') {
     status.textContent = t('settings.updateLastFailed')

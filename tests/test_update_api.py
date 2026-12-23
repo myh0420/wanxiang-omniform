@@ -425,3 +425,59 @@ def test_update_api_reports_assets_and_downloads_named(tmp_path, monkeypatch):
         conn.close()
         srv.shutdown()
         srv.server_close()
+
+
+def test_update_receipt_settings_and_ack(tmp_path, monkeypatch):
+    """上次升级的回执只出现一次：settings 带出，POST ack 后清空。"""
+    from infrastructure import updater as up
+
+    monkeypatch.setattr(
+        up, "updates_dir", lambda app_dir=None: tmp_path / "data" / "updates")
+    stamp = "2026-12-23T10:05:00+08:00"
+    status = tmp_path / "data" / "updates" / "status.json"
+    status.parent.mkdir(parents=True)
+    status.write_text(json.dumps({
+        "state": "installed", "version": "1.43.0", "message": "安装完成",
+        "installer": str(tmp_path / "OmniForm-Setup-1.43.0.exe"),
+        "exit_code": 0, "updated_at": stamp,
+    }), encoding="utf-8")
+
+    srv = wa.create_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    try:
+        code, raw, _ = _get(conn, "/api/settings")
+        assert code == 200
+        receipt = json.loads(raw)["update_receipt"]
+        assert receipt["state"] == "installed"
+        assert receipt["version"] == "1.43.0"
+        assert receipt["log"].endswith("update.log")
+
+        conn.request("POST", "/api/update/ack", body=b"{}",
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        assert resp.status == 400
+        assert json.loads(resp.read())["error_code"] == "http.update_ack_missing"
+
+        body = json.dumps({"updated_at": "2020-01-01T00:00:00+08:00"}).encode()
+        conn.request("POST", "/api/update/ack", body=body,
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        assert resp.status == 409
+        assert json.loads(resp.read())["error_code"] == "http.update_ack_stale"
+
+        body = json.dumps({"updated_at": stamp}).encode()
+        conn.request("POST", "/api/update/ack", body=body,
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        payload = json.loads(resp.read())
+        assert resp.status == 200 and payload["ok"]
+        assert payload["updated_at"] == stamp
+
+        code, raw, _ = _get(conn, "/api/settings")
+        assert json.loads(raw)["update_receipt"] == {}
+        assert (tmp_path / "data" / "updates" / "ack.json").is_file()
+    finally:
+        conn.close()
+        srv.shutdown()
+        srv.server_close()

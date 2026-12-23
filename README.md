@@ -664,7 +664,7 @@ set GITHUB_TOKEN=...
 
 GitHub 的网页/下载域名在部分网络下会超时，但 `api.github.com` 通常仍可访问。更新器会先把 `github.com/.../releases/...` 地址解析成 Release Asset API 地址，优先从 API 通道读取清单和安装包；API 不可用时再回退直连，仍失败才报错。回退不改变安全边界：清单照样强制 Ed25519 验签，安装包照样校验 SHA-256。匿名 API 有每小时 60 次的额度，一次检查加一次下载约用 2 次；额度耗尽时会自动回退直连。
 
-设置页会检查更新、下载并校验 SHA-256；安装版还会校验 Authenticode，并在清单声明了 `publisher` / `signer_thumbprint` 时校验证书主体和指纹。用户确认后退出程序、静默安装并自动重启；安装助手最多等安装器 300 秒，并在新版本启动后观察 8 秒，启动即退出会标记失败。过程写入 `data/logs/update.log`，结果写入 `data/updates/status.json`，设置页会显示上次失败原因，并可在 `data/updates` 保留旧安装包时回滚上一版。下载支持 `.part` 断点续传。便携版和源码运行不自动替换，只提供下载链接。
+设置页会检查更新、下载并校验 SHA-256；安装版还会校验 Authenticode，并在清单声明了 `publisher` / `signer_thumbprint` 时校验证书主体和指纹。用户确认后退出程序、静默安装并自动重启；安装助手最多等安装器 300 秒，并在新版本启动后观察 8 秒，启动即退出会标记失败。过程写入 `data/logs/update.log`，结果写入 `data/updates/status.json`；升级后首次启动时，设置页顶部会用一条横幅给出结果（成功显示版本，失败显示原因、退出码、安装包与日志路径），点「知道了」后不再重复提示，确认记录在 `data/updates/ack.json`。设置页同时保留上次失败原因，并可在 `data/updates` 保留旧安装包时回滚上一版。下载支持 `.part` 断点续传。便携版和源码运行不自动替换，只提供下载链接。
 
 清单本身用 Ed25519 签名，公钥随程序打包；生产 HTTPS 默认强制验签，未签名或内容被篡改的清单会被拒绝。私钥取 `--signing-key`、`OMNIFORM_UPDATE_SIGNING_KEY` 或 `.secrets/update-signing-key.pem`；公钥在 `src/resources/update-public-key.pem`。本机回环测试可用未签名清单，设置 `OMNIFORM_ALLOW_UNSIGNED_UPDATE=1` 也能临时放行，但不要用于正式发布。
 

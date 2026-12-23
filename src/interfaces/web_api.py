@@ -79,6 +79,7 @@ from infrastructure.signature import (  # noqa: E402
 )
 from infrastructure.updater import (  # noqa: E402
     UpdateError,
+    acknowledge_update_receipt,
     check_update,
     download_asset,
     download_update,
@@ -86,6 +87,7 @@ from infrastructure.updater import (  # noqa: E402
     find_previous_installer,
     is_installed_build,
     platform_key,
+    read_update_receipt,
     read_update_status,
     sha256_file,
     spawn_update_helper,
@@ -447,6 +449,7 @@ def settings_view() -> dict:
         "auto_install_supported": os.name == "nt" and is_installed_build(),
         "allow_unsigned_updates": unsigned_updates_allowed(cfg),
         "update_status": read_update_status(),
+        "update_receipt": read_update_receipt(),
         "update_previous": previous.name if previous else "",
         "engines": engine_status_cached(),
         "limits": {"max_upload_mb": MAX_UPLOAD_MB},
@@ -1514,6 +1517,30 @@ class APIHandler(BaseHTTPRequestHandler):
             "sha256": sha256_file(path),
         })
 
+    def _api_update_ack(self) -> None:
+        """把上次升级的回执标记为已读；stamp 必须与当前 status 一致。"""
+        try:
+            data = self._read_json(limit=4 * 1024)
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._err(400, "http.request_parse_failed", {"detail": exc})
+            return
+        stamp = str(data.get("updated_at") or "").strip()
+        if not stamp:
+            self._err(400, "http.update_ack_missing")
+            return
+        try:
+            result = acknowledge_update_receipt(stamp)
+        except UpdateError:
+            self._err(409, "http.update_ack_stale")
+            return
+        except OSError as exc:
+            self._err(500, "http.update_ack_failed", {"detail": exc})
+            return
+        self._json(200, {"ok": True, **result})
+
     def _api_update_install(self) -> None:
         """确认后静默安装并重启；只允许安装版 + 已签名安装包。"""
         global _installing
@@ -1855,6 +1882,9 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/update/install":
             self._api_update_install()
+            return
+        if parsed.path == "/api/update/ack":
+            self._api_update_ack()
             return
         if parsed.path == "/api/update/rollback":
             self._api_update_rollback()

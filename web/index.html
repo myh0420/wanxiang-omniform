@@ -926,6 +926,16 @@
                   data-i18n="settings.localeUpdateCheck">检查语言包更新</button>
 
           <h2 class="panel-title" data-i18n="settings.update">软件更新</h2>
+          <!-- 上次自动升级的结果：确认过（ack）就不再显示 -->
+          <div class="update-receipt" id="updateReceipt" hidden>
+            <p class="update-receipt-title" id="updateReceiptTitle"></p>
+            <p class="update-receipt-body" id="updateReceiptBody"></p>
+            <p class="update-receipt-detail" id="updateReceiptDetail" hidden></p>
+            <div class="update-receipt-actions">
+              <button class="ghost-btn" id="updateReceiptAck"
+                      data-i18n="settings.updateReceiptAck">知道了</button>
+            </div>
+          </div>
           <div class="form-grid two">
             <span class="hint" id="updateVersion"></span>
             <button class="primary-btn" id="updateBtn" data-i18n="settings.updateCheck">检查更新</button>

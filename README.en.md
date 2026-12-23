@@ -124,6 +124,18 @@ OmniForm-cli.exe update install --file D:\dl\OmniForm-Setup-1.42.0.exe
 The online catalog is signature-checked: packages must be signed by a key listed in
 `locales/trusted_keys.json`, and `catalog.json` itself is only accepted with a valid signature.
 
+## Updates
+
+Settings checks the manifest, downloads the package and verifies SHA-256 (plus Authenticode on
+Windows installs). After confirmation the app exits, the installer runs silently and the new
+build starts; the helper writes the outcome to `data/updates/status.json` and the log to
+`data/logs/update.log`. On the first start after an upgrade, Settings shows the result once as a
+banner: the version on success, and the reason, exit code, installer path and log path on
+failure. Dismissing it with **Got it** records the timestamp in `data/updates/ack.json`, so the
+same result is not shown again; a later upgrade writes a new timestamp and the banner returns.
+Rollback to the previous installer is offered while it is still kept in `data/updates`. Portable
+and source runs cannot self-replace and only offer a download link.
+
 ## Safety and limits
 
 The web server binds to loopback only and rejects cross-origin requests (`Host` must be

@@ -227,6 +227,28 @@ body {
 .update-assets { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 6px 0; }
 .update-assets .ghost-btn { font-size: 11px; text-align: start; }
 .update-foreign { color: var(--amber); margin: 4px 0; }
+/* 上次升级的结果回执：成功走主色，失败走红色，逻辑属性兼容 RTL */
+.update-receipt {
+  border-inline-start: 3px solid var(--teal-500);
+  background: var(--teal-50);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  margin: 8px 0 12px;
+}
+.update-receipt.is-failed {
+  border-inline-start-color: var(--red);
+  background: var(--red-50);
+}
+.update-receipt p { margin: 0; line-height: 1.6; }
+.update-receipt-title { font-weight: 600; color: var(--ink); }
+.update-receipt-body { font-size: 13px; color: var(--ink-2); }
+.update-receipt-detail {
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-top: 4px !important;
+  overflow-wrap: anywhere;
+}
+.update-receipt-actions { display: flex; gap: 8px; margin-top: 8px; }
 
 @media (max-width: 1100px) {
   .app { grid-template-columns: 180px 1fr; }
