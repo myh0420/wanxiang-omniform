@@ -824,7 +824,15 @@ def spawn_update_helper(installer: Path, app_exe: Path,
     if expected_sha256 and not SHA256_RE.fullmatch(expected_sha256):
         raise UpdateError("安装包 SHA-256 必须是 64 位十六进制")
 
-    args_json = json.dumps([str(a) for a in app_args], ensure_ascii=False)
+    # 参数要拼成 PowerShell 字面量，不能写成 @('...' | ConvertFrom-Json)：
+    # PowerShell 5.1 里 `[string[]]$x = @('[]' | ConvertFrom-Json)` 得到的是
+    # 「含一个空字符串」的数组（Count=1、[bool] 为 False），于是
+    # `Start-Process -ArgumentList $x` 立刻抛
+    # 「Cannot validate argument on parameter 'ArgumentList'」——
+    # 安装明明成功（安装器 exit=0），新版本却不会启动，状态还被记成 failed。
+    # 空列表必须落成真正的 `@()`；顺带丢掉空白参数，空参数对启动没有意义。
+    app_args = [str(a) for a in app_args if str(a).strip()]
+    args_literal = "@(" + ", ".join(_ps_quote(a) for a in app_args) + ")"
     script = "\n".join([
         "$ErrorActionPreference = 'Stop'",
         "$ProgressPreference = 'SilentlyContinue'",
@@ -833,7 +841,7 @@ def spawn_update_helper(installer: Path, app_exe: Path,
         f"$app = {_ps_quote(str(app_exe))}",
         f"$version = {_ps_quote(version)}",
         f"$expectedSha256 = {_ps_quote(expected_sha256)}",
-        f"[string[]]$appArgs = @({_ps_quote(args_json)} | ConvertFrom-Json)",
+        f"[string[]]$appArgs = {args_literal}",
         "$runInstaller = $installer",
         "$tempInstaller = ''",
         "$appDir = Split-Path -Parent $app",
@@ -896,7 +904,7 @@ def spawn_update_helper(installer: Path, app_exe: Path,
         "    exit 1",
         "  }",
         "  Start-Sleep -Milliseconds 800",
-        "  if ($appArgs.Count -gt 0) {",
+        "  if ($null -ne $appArgs -and $appArgs.Count -gt 0) {",
         "    $started = Start-Process -FilePath $app -ArgumentList $appArgs -WorkingDirectory $appDir -PassThru",
         "  } else {",
         "    $started = Start-Process -FilePath $app -WorkingDirectory $appDir -PassThru",

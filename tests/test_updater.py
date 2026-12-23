@@ -180,11 +180,14 @@ def test_spawn_update_helper_writes_wait_install_restart(tmp_path, monkeypatch):
         assert "Get-FileHash" in text
         assert "omniform-setup-" in text
         assert "[string[]]$appArgs" in text
+        assert "@('--web', '--port', '8786')" in text
+        assert "ConvertFrom-Json" not in text
+        assert "if ($null -ne $appArgs -and $appArgs.Count -gt 0) {" in text
         assert "DETACHED_PROCESS" not in text
         assert "CREATE_NO_WINDOW" not in text
         assert calls[0][1]["stdin"] is not None
         assert calls[0][1]["stdout"] is not None
-        assert '"--web", "--port", "8786"' in text
+        assert "@('--web', '--port', '8786')" in text
         assert str(app).replace("'", "''") in text
         assert calls
     finally:
@@ -206,6 +209,10 @@ def test_spawn_update_helper_writes_status_and_log_paths(tmp_path, monkeypatch):
         assert "Write-Status 'installed'" in text
         assert "'1.2.0'" in text
         assert "ErrorActionPreference = 'Stop'" in text
+        # 空参数必须落成真正的 @()，不能是 @('' | ConvertFrom-Json)（PS 5.1 会得到
+        # 含一个空串的数组，-ArgumentList 直接抛错，安装成功也不重启）
+        assert "[string[]]$appArgs = @()" in text
+        assert "ConvertFrom-Json" not in text
     finally:
         script.unlink(missing_ok=True)
 
