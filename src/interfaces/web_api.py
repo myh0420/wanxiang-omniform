@@ -1057,7 +1057,7 @@ class APIHandler(BaseHTTPRequestHandler):
             engine_id = parse_qs(parsed.query).get("id", [""])[0]
             self._json(200, engine_manager(engine_id).status())
         elif route == "/api/update/check":
-            self._api_update_check()
+            self._api_update_check(parsed.query)
         elif route == "/api/update/status":
             self._api_update_status()
         elif route == "/api/update/file":
@@ -1318,16 +1318,20 @@ class APIHandler(BaseHTTPRequestHandler):
         cfg.set("presets", presets)
         self._json(200, {"presets": presets})
 
-    def _update_info(self):
+    def _update_info(self, platform: str | None = None):
         url = manifest_url()
         if not url:
             raise UpdateError("未配置更新源：请在 data/config.json 设置 "
                               "update_manifest_url，或设置 OMNIFORM_UPDATE_MANIFEST")
-        return check_update(url, __version__)
+        return check_update(url, __version__, platform=platform)
 
-    def _api_update_check(self) -> None:
+    def _api_update_check(self, query: str = "") -> None:
+        # `?platform=linux-x64` 覆盖本机平台，用来在任意机器上取别的平台的包
+        # （Windows 上也能看到并下载 Linux 的 deb/AppImage）。平台串只作为
+        # 清单 platforms 的字典键使用，不拼 URL，长度截断防超长日志。
+        platform = (parse_qs(query).get("platform", [""])[0] or "").strip()[:32]
         try:
-            info = self._update_info()
+            info = self._update_info(platform or None)
         except UpdateError as exc:
             self._json(400, {
                 "error": self._t("http.update_failed", {"detail": exc},
@@ -1359,24 +1363,27 @@ class APIHandler(BaseHTTPRequestHandler):
         })
 
     def _api_update_download(self) -> None:
-        # 请求体可选：{"asset": "<文件名>"} 下载同平台的其它包；
-        # 不带 body（老前端）就下主下载。
+        # 请求体可选：{"asset": "<文件名>", "platform": "<平台键>"}；
+        # 不带 body（老前端）就按本机平台下主下载。
         wanted = ""
+        platform = ""
         try:
             length = int(self.headers.get("Content-Length", 0) or 0)
         except ValueError:
             length = 0
         if length > 0:
             try:
-                wanted = str(self._read_json().get("asset") or "").strip()
+                body = self._read_json()
             except _RequestError as exc:
                 self._err(400, exc.code, exc.params)
                 return
             except (ValueError, json.JSONDecodeError) as exc:
                 self._err(400, "http.request_parse_failed", {"detail": exc})
                 return
+            wanted = str(body.get("asset") or "").strip()
+            platform = str(body.get("platform") or "").strip()[:32]
         try:
-            info = self._update_info()
+            info = self._update_info(platform or None)
             if not info.available:
                 self._err(409, "http.already_latest")
                 return

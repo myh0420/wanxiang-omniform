@@ -2179,6 +2179,15 @@ let updateAction = 'check';
 let updateInfo = null;
 let updateFile = null;
 let updateAssets = [];   // check 返回的同平台全部包，[0] 是主下载
+/* 页面带 ?platform=linux-x64 时，更新检查与下载都按这个平台走，
+   这样在 Windows 上也能预览并取走 Linux 的 deb/AppImage。 */
+const updatePlatform = (() => {
+  try {
+    return new URLSearchParams(window.location.search).get('platform') || '';
+  } catch (err) {
+    return '';
+  }
+})();
 
 /* 同平台其它安装包（Linux 的 deb / tar.gz）：默认不下，点了才下载并给链接。
    下载接口会校验 SHA-256，链接只对校验过的文件有效。 */
@@ -2209,10 +2218,12 @@ function renderUpdateAssets() {
       btn.disabled = true;
       btn.textContent = t('settings.updateDownloading');
       try {
+        const body = { asset: asset.name };
+        if (updatePlatform) body.platform = updatePlatform;
         const res = await fetch('/api/update/download', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ asset: asset.name }),
+          body: JSON.stringify(body),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || t('settings.updateError'));
@@ -2301,7 +2312,11 @@ $('updateBtn').addEventListener('click', async () => {
     btn.disabled = true;
     btn.textContent = t('settings.updateDownloading');
     try {
-      const res = await fetch('/api/update/download', { method: 'POST' });
+      const res = await fetch('/api/update/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatePlatform ? { platform: updatePlatform } : {}),
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || t('settings.updateError'));
       updateFile = { name: data.filename, size: data.size };
@@ -2329,7 +2344,8 @@ $('updateBtn').addEventListener('click', async () => {
   btn.textContent = t('settings.updateChecking');
   status.textContent = '';
   try {
-    const res = await fetch('/api/update/check');
+    const res = await fetch('/api/update/check'
+      + (updatePlatform ? `?platform=${encodeURIComponent(updatePlatform)}` : ''));
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || t('settings.updateError'));
     if (data.available) {
