@@ -86,6 +86,7 @@ from infrastructure.updater import (  # noqa: E402
     find_asset,
     find_previous_installer,
     is_installed_build,
+    planned_download,
     platform_key,
     read_update_receipt,
     read_update_status,
@@ -464,6 +465,11 @@ _installing = False
 # 用一个集合而不是「文件名前缀是 OmniForm-Setup- 且 .exe」来判，
 # 是因为清单可以给 Linux 平台 AppImage/deb/tar.gz，前缀规则会把它们全挡掉。
 _verified_update_names: set[str] = set()
+
+# 正在下载的目标：文件名 → 清单声明的总字节。只给 /api/update/download/progress
+# 读，避免为了一个进度条每次轮询都重新拉一遍清单（那会 800ms 打一次 GitHub）。
+_download_targets: dict[str, int] = {}
+
 
 # 打包版默认从公开 Release 仓库检查更新；源码运行不写死，避免误触发。
 # 清单地址的解析规则放在 infrastructure/updater.py，CLI 与网页共用一套，
@@ -1160,6 +1166,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._api_update_check(parsed.query)
         elif route == "/api/update/status":
             self._api_update_status()
+        elif route == "/api/update/download/progress":
+            self._api_update_download_progress()
         elif route == "/api/update/file":
             self._api_update_file(parsed.query)
         elif route == "/api/download":
@@ -1468,6 +1476,32 @@ class APIHandler(BaseHTTPRequestHandler):
             "main_asset": info.assets[0].name if info.assets else "",
         })
 
+    def _api_update_download_progress(self) -> None:
+        """下载进度：只读登记表与 data/updates 里的 .part，不联网。"""
+        if not _download_targets:
+            self._json(200, {"downloading": False})
+            return
+        name, total = next(reversed(_download_targets.items()))
+        root = Path(UPDATE_ROOT)
+        final = root / name
+        part = root / (name + ".part")
+        if final.is_file():
+            received = final.stat().st_size
+        elif part.is_file():
+            received = part.stat().st_size
+        else:
+            received = 0
+        if total:
+            received = min(received, total)
+        percent = int(received * 100 / total) if total else 0
+        self._json(200, {
+            "downloading": bool(total) and received < total,
+            "name": name,
+            "received": received,
+            "total": total,
+            "percent": percent,
+        })
+
     def _api_update_download(self) -> None:
         # 请求体可选：{"asset": "<文件名>", "platform": "<平台键>"}；
         # 不带 body（老前端）就按本机平台下主下载。
@@ -1496,12 +1530,17 @@ class APIHandler(BaseHTTPRequestHandler):
             if not info.available:
                 self._err(409, "http.already_latest")
                 return
+            planned_name, planned_total = planned_download(info, wanted)
             with _update_lock:
-                if wanted:
-                    asset = find_asset(info, wanted)
-                    path = download_asset(asset, UPDATE_ROOT)
-                else:
-                    path = download_update(info, UPDATE_ROOT)
+                _download_targets[planned_name] = planned_total
+                try:
+                    if wanted:
+                        asset = find_asset(info, wanted)
+                        path = download_asset(asset, UPDATE_ROOT)
+                    else:
+                        path = download_update(info, UPDATE_ROOT)
+                finally:
+                    _download_targets.pop(planned_name, None)
         except UpdateError as exc:
             self._err(400, "http.update_failed", {"detail": exc},
                       fallback=str(exc))

@@ -204,6 +204,8 @@
   "settings.updateReceiptInstaller": "حزمة التثبيت: {path}",
   "settings.updateReceiptLog": "السجل: {path}",
   "settings.updateReceiptAck": "حسنًا",
+  "settings.updateDownloadProgress": "تم تنزيل {done} من {total} ميغابايت ({percent}%)",
+  "settings.updateRetry": "إعادة التنزيل",
   "settings.updateLastFailed": "فشل آخر تحديث تلقائي: {msg}",
   "settings.updateLastInstalled": "تم التحديث إلى {version}",
   "settings.allowUnsigned": "السماح بالمثبّتات غير الموقّعة (تجريبي)",

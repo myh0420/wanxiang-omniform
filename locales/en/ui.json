@@ -204,6 +204,8 @@
   "settings.updateReceiptInstaller": "Installer: {path}",
   "settings.updateReceiptLog": "Log: {path}",
   "settings.updateReceiptAck": "Got it",
+  "settings.updateDownloadProgress": "Downloaded {done} / {total} MB ({percent}%)",
+  "settings.updateRetry": "Retry download",
   "settings.updateLastFailed": "Last automatic update failed: {msg}",
   "settings.updateLastInstalled": "Updated to {version}",
   "settings.allowUnsigned": "Allow unsigned installers (Beta)",

@@ -133,8 +133,10 @@ build starts; the helper writes the outcome to `data/updates/status.json` and th
 banner: the version on success, and the reason, exit code, installer path and log path on
 failure. Dismissing it with **Got it** records the timestamp in `data/updates/ack.json`, so the
 same result is not shown again; a later upgrade writes a new timestamp and the banner returns.
-Rollback to the previous installer is offered while it is still kept in `data/updates`. Portable
-and source runs cannot self-replace and only offer a download link.
+While downloading, the status line shows received/total and a percentage; a dropped transfer
+reports how many bytes were kept and offers **Retry download**, which resumes from the `.part`
+file. Rollback to the previous installer is offered while it is still kept in `data/updates`.
+Portable and source runs cannot self-replace and only offer a download link.
 
 ## Safety and limits
 

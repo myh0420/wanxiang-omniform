@@ -510,6 +510,24 @@ def find_previous_installer(dest_dir: Path, current_version: str) -> Path | None
     return candidates[0][1]
 
 
+def planned_download(info: UpdateInfo, name: str = "") -> tuple[str, int]:
+    """下载前预测「文件名 + 总字节」，不发起网络。
+
+    进度接口只读文件系统，所以必须提前知道目标文件名和清单声明的大小；
+    这里的规则必须和 download_update / download_asset 完全一致，统一放一处。
+    """
+    if name:
+        # 单包清单（没有 assets）时前端根本选不到「其它包」，按主包处理即可。
+        if not info.assets:
+            return _safe_name(info), int(info.size or 0)
+        asset = find_asset(info, name)
+        return _safe_asset_name(asset), int(asset.size or 0)
+    if info.assets:
+        first = info.assets[0]
+        return _safe_asset_name(first), int(first.size or 0)
+    return _safe_name(info), int(info.size or 0)
+
+
 def download_update(info: UpdateInfo, dest_dir: Path,
                     timeout: float = 60.0, progress=None) -> Path:
     """下载并校验安装包（清单里的主下载）。

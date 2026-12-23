@@ -2234,6 +2234,7 @@ function renderUpdateAssets() {
       const label2 = btn.textContent;
       btn.disabled = true;
       btn.textContent = t('settings.updateDownloading');
+      startDownloadPoll();
       try {
         const body = { asset: asset.name };
         if (updatePlatform) body.platform = updatePlatform;
@@ -2253,6 +2254,8 @@ function renderUpdateAssets() {
         btn.disabled = false;
         btn.textContent = label2;
         status.textContent = `${t('settings.updateError')}：${err.message}`;
+      } finally {
+        stopDownloadPoll();
       }
     });
     box.appendChild(btn);
@@ -2370,6 +2373,80 @@ function renderUpdateState(s) {
   }
 }
 
+let downloadPoll = null;
+
+function stopDownloadPoll() {
+  if (downloadPoll) clearInterval(downloadPoll);
+  downloadPoll = null;
+}
+
+function mbText(bytes) {
+  const mb = Number(bytes || 0) / 1048576;
+  return window.OmniI18n ? num(mb, { maximumFractionDigits: 1 }) : mb.toFixed(1);
+}
+
+/* 进度是服务端登记的当前下载目标，不带参数；失败就静默，不能影响下载本身 */
+async function pollDownloadProgress() {
+  try {
+    const res = await fetch('/api/update/download/progress');
+    if (!res.ok) return;
+    const p = await res.json();
+    if (!p || !p.total) return;
+    const percent = window.OmniI18n ? num(p.percent || 0) : String(p.percent || 0);
+    $('updateStatus').textContent = t('settings.updateDownloadProgress')
+      .replace('{done}', mbText(p.received))
+      .replace('{total}', mbText(p.total))
+      .replace('{percent}', percent);
+  } catch (err) { /* 进度只是显示，失败不重试 */ }
+}
+
+function startDownloadPoll() {
+  stopDownloadPoll();
+  pollDownloadProgress();
+  downloadPoll = setInterval(pollDownloadProgress, 800);
+}
+
+async function downloadUpdate() {
+  const btn = $('updateBtn');
+  const status = $('updateStatus');
+  btn.disabled = true;
+  btn.textContent = t('settings.updateDownloading');
+  $('updateRetryBtn').hidden = true;
+  startDownloadPoll();
+  try {
+    const body = {};
+    if (updatePlatform) body.platform = updatePlatform;
+    const res = await fetch('/api/update/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || t('settings.updateError'));
+    updateFile = { name: data.filename, size: data.size };
+    const auto = state.settings && state.settings.auto_install_supported;
+    if (auto) {
+      updateAction = 'install';
+      btn.textContent = t('settings.updateInstall');
+    } else {
+      btn.textContent = t('settings.updateDownload');
+    }
+    showUpdateDownload();
+    if (!auto) {
+      status.appendChild(document.createTextNode(' ' + t('settings.updatePortable')));
+    }
+  } catch (err) {
+    status.textContent = `${t('settings.updateError')}：${err.message}`;
+    btn.textContent = t('settings.updateDownload');
+    $('updateRetryBtn').hidden = false;
+  } finally {
+    stopDownloadPoll();
+    btn.disabled = false;
+  }
+}
+
+$('updateRetryBtn').addEventListener('click', downloadUpdate);
+
 $('updateBtn').addEventListener('click', async () => {
   const btn = $('updateBtn');
   const status = $('updateStatus');
@@ -2399,34 +2476,7 @@ $('updateBtn').addEventListener('click', async () => {
     return;
   }
   if (updateAction === 'download') {
-    btn.disabled = true;
-    btn.textContent = t('settings.updateDownloading');
-    try {
-      const res = await fetch('/api/update/download', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updatePlatform ? { platform: updatePlatform } : {}),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || t('settings.updateError'));
-      updateFile = { name: data.filename, size: data.size };
-      const auto = state.settings && state.settings.auto_install_supported;
-      if (auto) {
-        updateAction = 'install';
-        btn.textContent = t('settings.updateInstall');
-      } else {
-        btn.textContent = t('settings.updateDownload');
-      }
-      showUpdateDownload();
-      if (!auto) {
-        status.appendChild(document.createTextNode(' ' + t('settings.updatePortable')));
-      }
-    } catch (err) {
-      status.textContent = `${t('settings.updateError')}：${err.message}`;
-      btn.textContent = t('settings.updateDownload');
-    } finally {
-      btn.disabled = false;
-    }
+    await downloadUpdate();
     return;
   }
 

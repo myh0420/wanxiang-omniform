@@ -941,6 +941,9 @@
             <button class="primary-btn" id="updateBtn" data-i18n="settings.updateCheck">检查更新</button>
           </div>
           <p class="hint" id="updateHint"></p>
+          <!-- 下载失败后出现：重发同一个请求，已下载的部分从 .part 续传 -->
+          <button class="ghost-btn" id="updateRetryBtn" hidden
+                  data-i18n="settings.updateRetry">重试下载</button>
           <!-- 跨平台预览（?platform=）时说明：这些包装不到本机 -->
           <p class="hint update-foreign" id="updateForeign" hidden></p>
           <!-- 同平台其它安装包（Linux 的 deb / tar.gz），点击后才下载 -->

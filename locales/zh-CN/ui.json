@@ -203,6 +203,8 @@
   "settings.updateReceiptInstaller": "安装包：{path}",
   "settings.updateReceiptLog": "日志：{path}",
   "settings.updateReceiptAck": "知道了",
+  "settings.updateDownloadProgress": "已下载 {done} / {total} MB（{percent}%）",
+  "settings.updateRetry": "重试下载",
   "settings.updateLastFailed": "上次自动更新失败：{msg}",
   "settings.updateLastInstalled": "已更新到 {version}",
   "settings.allowUnsigned": "允许安装未签名版本（Beta）",
