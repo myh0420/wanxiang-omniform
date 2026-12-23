@@ -24,19 +24,19 @@ language packs can be installed from a signed online catalog.
 
 ## Download
 
-Current source version: **1.42.0**.
+Current source version: **1.43.0**. This release is a consolidated update-chain drop: one-click launcher with a probe cache, controlled `update install`, the post-upgrade receipt banner, and download progress with resume.
 
 | Platform | Artifact | Notes |
 | --- | --- | --- |
-| Windows | `OmniForm-Setup-1.42.0.exe` (192,648,244 B, sha256 `50c5832715cfda8a783028149f557e3d62990fbb3f5c22ed88760f38224ca26b`) | Bundles FFmpeg + UnRAR; LibreOffice and OCR packs download on demand; **unsigned** |
-| Linux | `OmniForm-1.42.0-linux-amd64.deb` (195,328,478 B), `...-linux-x86_64.AppImage` (223,762,936 B), `...-linux-x86_64.tar.gz` (241,129,204 B) | **unsigned**; bring your own FFmpeg / UnRAR (LibreOffice and OCR packs download on demand) |
-| macOS | still the `v1.2.3` dmg | not rebuilt for 1.42.0 — a dmg has to be produced on macOS, and an unsigned/unnotarized one is blocked by Gatekeeper |
+| Windows | `OmniForm-Setup-1.43.0.exe` (192,697,953 B, sha256 `d72a0fc30591c04c6b8c6f41aa64f77347115adeb267047b000a764cbcc7c570`) | Bundles FFmpeg + UnRAR; LibreOffice and OCR packs download on demand; **unsigned** |
+| Linux | `OmniForm-1.43.0-linux-amd64.deb` (195,376,464 B), `...-linux-x86_64.AppImage` (223,828,472 B), `...-linux-x86_64.tar.gz` (241,192,477 B) | **unsigned**; bring your own FFmpeg / UnRAR (LibreOffice and OCR packs download on demand) |
+| macOS | still the `v1.2.3` dmg | not rebuilt for 1.43.0 — a dmg has to be produced on macOS, and an unsigned/unnotarized one is blocked by Gatekeeper |
 
-- Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.42.0>
+- Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.43.0>
 - Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json>
 
 Because the installer is **not code-signed**, Windows may warn about an unknown publisher,
-and the built-in updater refuses unsigned packages by design — install 1.42.0 manually.
+and the built-in updater refuses unsigned packages by design — install 1.43.0 manually.
 The manifest itself *is* signed (Ed25519, key id `CF8A45C1A8EB6FFF`).
 
 ## Quick start (Windows)
