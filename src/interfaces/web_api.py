@@ -1079,7 +1079,13 @@ class APIHandler(BaseHTTPRequestHandler):
         for key, value in (extra_headers or {}).items():
             self.send_header(key, value)
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # 浏览器刷新/关标签时连接已经断了（Windows 上是 WinError 10053）。
+            # 这是客户端行为，不是服务端故障：静默结束本请求，别让
+            # socketserver 打一整屏 traceback 吓人。
+            self.close_connection = True
 
     def _drain_body(self, length: int, cap: int = 16 * 1024 * 1024) -> None:
         """拒收请求时先把已声明的请求体读掉。

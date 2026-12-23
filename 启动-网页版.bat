@@ -1,35 +1,42 @@
 @echo off
+setlocal
 chcp 65001 >nul
-title 万象 OmniForm - 网页版
 cd /d "%~dp0"
+
+rem Keep this file pure ASCII. cmd.exe parses .bat with the console code page
+rem (936 on Chinese Windows); UTF-8 Chinese bytes here turn into garbled
+rem commands and can eat the trailing line break, so nearby lines get joined
+rem and executed. Chinese prompts come from the Python side only.
 
 set "ROOT=%~dp0"
 set "TEMP=%ROOT%.runtime\temp"
 set "TMP=%ROOT%.runtime\temp"
 set "TMPDIR=%ROOT%.runtime\temp"
 set "PIP_CACHE_DIR=%ROOT%.runtime\cache\pip"
-if not exist "%TEMP%" mkdir "%TEMP%"
+if not exist "%TEMP%" mkdir "%TEMP%" >nul 2>nul
 
+title OmniForm Web
 echo.
-echo   万象 OmniForm
-echo   万般格式，一键万象
-echo.
-echo   正在启动网页版：端口被占会自动换一个，就绪后自动打开浏览器。
+echo   OmniForm Web
+echo   Starting local web app; a busy port moves to the next one,
+echo   and the browser opens when it is ready.
 echo.
 
-if not exist "%ROOT%.venv\Scripts\python.exe" (
-  echo   [错误] 没找到 .venv，请先双击「安装依赖.bat」。
-  echo.
-  pause
-  exit /b 2
-)
+if not exist "%ROOT%.venv\Scripts\python.exe" goto noenv
 
 "%ROOT%.venv\Scripts\python.exe" "%ROOT%scripts\serve.py" --port 8766
 set "CODE=%ERRORLEVEL%"
 if not "%CODE%"=="0" (
   echo.
-  echo   [错误] 启动失败，退出码 %CODE%，上面一行是原因。
+  echo   [ERROR] Startup failed with code %CODE%. The line above says why.
 )
 echo.
 pause
 exit /b %CODE%
+
+:noenv
+echo   [ERROR] Python environment not found: %ROOT%.venv
+echo   Double-click the dependency installer first.
+echo.
+pause
+exit /b 2
