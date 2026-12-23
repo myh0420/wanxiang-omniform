@@ -1,5 +1,8 @@
-"""批次 94：CLI update 子命令测试（本地回环，不连外网）。"""
+"""批次 94/101：CLI update 子命令测试（本地回环，不连外网）。"""
+import hashlib
 from types import SimpleNamespace
+
+import pytest
 
 from infrastructure import updater
 from interfaces import cli
@@ -100,3 +103,128 @@ def test_cli_update_check_warns_when_platform_foreign(update_server, capsys,
                                platform="linux-x64", json=False))
     out = capsys.readouterr().out
     assert "这是 linux-x64 的安装包，本机是 windows-x64" in out
+
+
+# ---------------------------------------------------------------- update install
+
+
+def _install_args(**kw):
+    base = {"manifest": "", "current": "1.0.0", "platform": "windows-x64",
+            "file": "", "sha256": "", "app": "", "dry_run": False,
+            "install": False, "json": False}
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def _info(version="1.2.0"):
+    return SimpleNamespace(latest_version=version)
+
+
+def _package(tmp_path, payload=b"setup-bytes"):
+    package = tmp_path / "OmniForm-Setup-1.2.0.exe"
+    package.write_bytes(payload)
+    app = tmp_path / "OmniForm.exe"
+    app.write_bytes(b"app")
+    return package, app, hashlib.sha256(payload).hexdigest()
+
+
+def test_install_rejects_non_windows(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli.os, "name", "posix")
+    with pytest.raises(SystemExit) as exc:
+        cli._install_package(_install_args(), _info(), tmp_path / "x.exe", "0" * 64)
+    assert exc.value.code == 4
+    assert "只支持 Windows" in capsys.readouterr().err
+
+
+def test_install_rejects_portable_build(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli.os, "name", "nt")
+    monkeypatch.setattr(cli, "is_installed_build", lambda: False)
+    with pytest.raises(SystemExit) as exc:
+        cli._install_package(_install_args(), _info(), tmp_path / "x.exe", "0" * 64)
+    assert exc.value.code == 4
+    assert "不是安装版" in capsys.readouterr().err
+
+
+def test_install_reports_missing_package(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli.os, "name", "nt")
+    monkeypatch.setattr(cli, "is_installed_build", lambda: True)
+    with pytest.raises(SystemExit) as exc:
+        cli._install_package(_install_args(), _info(),
+                             tmp_path / "missing.exe", "0" * 64)
+    assert exc.value.code == 5
+    assert "找不到安装包" in capsys.readouterr().err
+
+
+def test_install_stops_on_hash_mismatch(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli.os, "name", "nt")
+    monkeypatch.setattr(cli, "is_installed_build", lambda: True)
+    package, app, _ = _package(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        cli._install_package(_install_args(app=str(app)), _info(), package, "0" * 64)
+    assert exc.value.code == 5
+    assert "安装包校验失败" in capsys.readouterr().err
+
+
+def test_install_requires_explicit_hash_without_manifest_match(
+        monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli.os, "name", "nt")
+    monkeypatch.setattr(cli, "is_installed_build", lambda: True)
+    package, app, _ = _package(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        cli._install_package(_install_args(app=str(app)), _info(), package, "")
+    assert exc.value.code == 5
+    assert "--sha256" in capsys.readouterr().err
+
+
+def test_install_dry_run_does_not_spawn(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli.os, "name", "nt")
+    monkeypatch.setattr(cli, "is_installed_build", lambda: True)
+    package, app, digest = _package(tmp_path)
+    called = []
+    monkeypatch.setattr(cli, "spawn_update_helper",
+                        lambda *a, **k: called.append((a, k)))
+    cli._install_package(_install_args(app=str(app), dry_run=True),
+                         _info(), package, digest)
+    out = capsys.readouterr().out
+    assert "[dry-run]" in out and "1.2.0" in out
+    assert called == []
+
+
+def test_install_spawns_helper_with_sha(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli.os, "name", "nt")
+    monkeypatch.setattr(cli, "is_installed_build", lambda: True)
+    package, app, digest = _package(tmp_path)
+    seen = {}
+
+    def fake_spawn(installer, app_exe, app_args, parent_pid, **kwargs):
+        seen.update({"installer": installer, "app": app_exe,
+                     "args": app_args, "pid": parent_pid, **kwargs})
+        return tmp_path / "helper.ps1"
+
+    monkeypatch.setattr(cli, "spawn_update_helper", fake_spawn)
+    cli._install_package(_install_args(app=str(app)), _info(), package, digest)
+    out = capsys.readouterr().out
+    assert "[就绪]" in out
+    assert seen["installer"] == package and seen["app"] == app
+    assert seen["expected_sha256"] == digest and seen["version"] == "1.2.0"
+    assert seen["args"] == []
+
+
+def test_download_install_refuses_json_output(update_server, tmp_path):
+    root, base_url = update_server
+    _linux_manifest(root, base_url)
+    with pytest.raises(SystemExit) as exc:
+        cli.cmd_update_download(_args(manifest=base_url + "update.json",
+                                      to=str(tmp_path / "dl"),
+                                      install=True, json=True))
+    assert "--install 不能与 --json" in str(exc.value)
+
+
+def test_download_install_refuses_all_assets(update_server, tmp_path):
+    root, base_url = update_server
+    _linux_manifest(root, base_url)
+    with pytest.raises(SystemExit) as exc:
+        cli.cmd_update_download(_args(manifest=base_url + "update.json",
+                                      to=str(tmp_path / "dl"),
+                                      install=True, all=True))
+    assert "只能配合单个安装包" in str(exc.value)

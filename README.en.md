@@ -116,6 +116,9 @@ OmniForm-cli.exe update check
 OmniForm-cli.exe update check --platform linux-x64 --json
 OmniForm-cli.exe update download --to /tmp/dl
 OmniForm-cli.exe update download --asset OmniForm-1.42.0-linux-amd64.deb
+OmniForm-cli.exe update download --install      # Windows install build only
+OmniForm-cli.exe update install --dry-run        # show what would happen
+OmniForm-cli.exe update install --file D:\dl\OmniForm-Setup-1.42.0.exe
 ```
 
 The online catalog is signature-checked: packages must be signed by a key listed in

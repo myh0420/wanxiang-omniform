@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -64,8 +65,10 @@ from infrastructure.updater import (  # noqa: E402
     download_asset,
     download_update,
     find_asset,
+    is_installed_build,
     platform_key,
     sha256_file,
+    spawn_update_helper,
 )
 from paths import BASE_ROOT, EXTERNAL_LOCALES_DIR, LOCALES_DIR  # noqa: E402
 from version import __version__  # noqa: E402
@@ -1161,9 +1164,17 @@ def cmd_update_check(args) -> None:
 
 
 def cmd_update_download(args) -> None:
+    if getattr(args, "install", False):
+        # 先判互斥再联网/下载：不要让用户白等一个 190MB 的包才被拒绝。
+        if args.all:
+            raise SystemExit("--install 只能配合单个安装包，不要同时用 --all")
+        if args.json:
+            raise SystemExit("--install 不能与 --json 同时使用")
     info = _update_info(args)
     if not info.available:
         print(f"当前 {info.current_version} 已是最新版本，无需下载")
+        if getattr(args, "install", False):
+            print("如需重装，请用 update install --file <安装包> --sha256 <哈希>")
         return
     dest = (Path(args.to).expanduser() if args.to
             else BASE_ROOT / "data" / "updates")
@@ -1213,6 +1224,80 @@ def cmd_update_download(args) -> None:
     if quiet:
         print(json.dumps({"version": info.latest_version, "files": files},
                          ensure_ascii=False, indent=2))
+
+    if getattr(args, "install", False):
+        _install_package(args, info, Path(files[0]["path"]), files[0]["sha256"])
+
+
+def _install_target(args) -> Path:
+    """要重启的主程序：默认 OmniForm.exe，其次当前解释器同名的可执行文件。"""
+    chosen = str(getattr(args, "app", "") or "").strip()
+    if chosen:
+        return Path(chosen).expanduser()
+    exe = Path(sys.executable)
+    main = exe.parent / ("OmniForm.exe" if os.name == "nt" else exe.name)
+    return main if main.is_file() else exe
+
+
+def _install_package(args, info, path: Path, digest: str) -> None:
+    """校验安装包并启动脱离进程的安装助手（Windows 安装版专用）。
+
+    退出码：4 环境不允许（非 Windows / 非安装版 / 找不到主程序），
+    5 安装包问题（不存在 / 无法确认哈希 / 哈希不符），6 助手启动失败。
+    """
+    if os.name != "nt":
+        print("自动安装只支持 Windows；macOS / Linux 请手动运行下载到的安装包。",
+              file=sys.stderr)
+        raise SystemExit(4)
+    if not is_installed_build():
+        print("当前不是安装版（便携版或源码运行），替换自身没有意义；"
+              "请直接运行下载到的安装包。", file=sys.stderr)
+        raise SystemExit(4)
+    if not path.is_file():
+        print(f"找不到安装包：{path}\n先运行 update download，或用 --file 指定。",
+              file=sys.stderr)
+        raise SystemExit(5)
+    expected = str(getattr(args, "sha256", "") or "").strip().lower() or digest
+    if not expected:
+        print("无法确认这个安装包的 SHA-256：清单里没有同名包，"
+              "请用 --sha256 显式给出。", file=sys.stderr)
+        raise SystemExit(5)
+    actual = sha256_file(path)
+    if actual != expected:
+        print(f"安装包校验失败，已中止：\n  期望 {expected}\n  实际 {actual}",
+              file=sys.stderr)
+        raise SystemExit(5)
+    app_exe = _install_target(args)
+    if not app_exe.is_file():
+        print(f"找不到要重启的主程序：{app_exe}", file=sys.stderr)
+        raise SystemExit(4)
+    if getattr(args, "dry_run", False):
+        print("[dry-run] 将要启动安装助手：")
+        print(f"  安装包 {path}（{_update_size_text(path.stat().st_size)}）")
+        print(f"  主程序 {app_exe}")
+        print(f"  版本   {info.latest_version}，哈希 {expected}")
+        print("  真实执行时会等本进程退出，再静默安装并重新打开 OmniForm。")
+        return
+    try:
+        helper = spawn_update_helper(path, app_exe, [], os.getpid(),
+                                     version=info.latest_version,
+                                     expected_sha256=expected)
+    except UpdateError as exc:
+        print(f"启动安装助手失败：{exc}", file=sys.stderr)
+        raise SystemExit(6) from exc
+    print(f"[就绪] 安装助手已启动：{helper}")
+    print("本进程退出后开始静默安装，完成后会自动打开新版本。")
+    print("进度：data/logs/update.log    结果：data/updates/status.json")
+
+
+def cmd_update_install(args) -> None:
+    info = _update_info(args)
+    path = (Path(args.file).expanduser() if args.file
+            else BASE_ROOT / "data" / "updates" / _update_main_name(info))
+    digest = next((str(asset["sha256"] or "").lower()
+                   for asset in _update_assets(info)
+                   if asset["name"] == path.name), "")
+    _install_package(args, info, path, digest)
 
 
 def _trusted_keys(path: str) -> dict[str, bytes]:
@@ -2110,7 +2195,27 @@ def main() -> None:
                          help="单次网络超时秒数，默认 60")
     p_up_dl.add_argument("--json", action="store_true",
                          help="以 JSON 输出，便于脚本消费")
+    p_up_dl.add_argument("--install", action="store_true",
+                         help="下载完成后直接校验并静默安装（Windows 安装版）")
     p_up_dl.set_defaults(func=cmd_update_download)
+
+    p_up_install = update_sub.add_parser(
+        "install", help="校验并静默安装已下载的安装包（Windows 安装版）")
+    p_up_install.add_argument("--manifest", default="",
+                              help="清单地址；默认读 data/config.json 或环境变量")
+    p_up_install.add_argument("--current", default="",
+                              help="当作当前版本比较（默认本程序版本）")
+    p_up_install.add_argument("--platform", default="",
+                              help="按指定平台查询，如 linux-x64；默认按本机判断")
+    p_up_install.add_argument("--file", default="",
+                              help="安装包路径；默认 data/updates 下的主下载")
+    p_up_install.add_argument("--sha256", default="",
+                              help="显式期望哈希（清单里没有同名包时必填）")
+    p_up_install.add_argument("--app", default="",
+                              help="安装后要重启的主程序；默认同目录 OmniForm.exe")
+    p_up_install.add_argument("--dry-run", action="store_true",
+                              help="只打印将要执行的动作，不启动安装助手")
+    p_up_install.set_defaults(func=cmd_update_install)
 
     args = parser.parse_args()
     if hasattr(args, "func"):

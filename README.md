@@ -135,6 +135,10 @@ OCR 附加包（按需下载）：OCR 默认用 Windows 内置识别引擎（无
 .venv\Scripts\python.exe src\interfaces\cli.py update check --platform linux-x64 --json
 .venv\Scripts\python.exe src\interfaces\cli.py update download --to D:\dl
 .venv\Scripts\python.exe src\interfaces\cli.py update download --asset OmniForm-1.42.0-linux-amd64.deb
+# 下载完直接装（仅 Windows 安装版；会先核 SHA-256，再等本进程退出后静默安装并重启）
+.venv\Scripts\python.exe src\interfaces\cli.py update download --install
+.venv\Scripts\python.exe src\interfaces\cli.py update install --dry-run
+.venv\Scripts\python.exe src\interfaces\cli.py update install --file D:\dl\OmniForm-Setup-1.42.0.exe
 
 # 在线目录：安装、检查更新、更新、卸载
 .venv\Scripts\python.exe src\interfaces\cli.py locales remote-install --catalog https://example.com/catalog.json --code fr
