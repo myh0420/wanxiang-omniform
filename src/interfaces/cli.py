@@ -30,6 +30,7 @@ from domain.model import (  # noqa: E402
     Formats,
     elapsed_seconds,
 )
+from infrastructure.config import ConfigStore  # noqa: E402
 from infrastructure.locale_packs import (  # noqa: E402
     build_pack,
     install_pack,
@@ -56,6 +57,15 @@ from infrastructure.locale_store import (  # noqa: E402
 )
 from infrastructure.locales import LocaleService  # noqa: E402
 from infrastructure.pseudo_locale import write_pseudo_locale  # noqa: E402
+from infrastructure.updater import (  # noqa: E402
+    UpdateError,
+    check_update,
+    default_manifest_url,
+    download_asset,
+    download_update,
+    find_asset,
+    sha256_file,
+)
 from paths import BASE_ROOT, EXTERNAL_LOCALES_DIR, LOCALES_DIR  # noqa: E402
 from version import __version__  # noqa: E402
 
@@ -1065,6 +1075,136 @@ def cmd_locales_update(args) -> None:
     print(f"更新 {result['updated']} 个，失败 {result['failed']} 个")
 
 
+def _update_size_text(value: int) -> str:
+    """体积按 MB 显示，不足 1 MB 用 KB，避免「0.0 MB」。"""
+    value = int(value or 0)
+    if value >= 1024 * 1024:
+        return f"{value / 1048576:.1f} MB"
+    if value >= 1024:
+        return f"{value / 1024:.0f} KB"
+    return f"{value} B"
+
+
+def _update_manifest(args) -> str:
+    explicit = str(getattr(args, "manifest", "") or "").strip()
+    if explicit:
+        return explicit
+    cfg = ConfigStore(BASE_ROOT / "data" / "config.json")
+    return default_manifest_url(
+        {"update_manifest_url": cfg.get("update_manifest_url")})
+
+
+def _update_main_name(info) -> str:
+    if info.assets:
+        return info.assets[0].name
+    tail = info.url.rsplit("/", 1)[-1]
+    return tail.split("?")[0] or "安装包"
+
+
+def _update_assets(info) -> list[dict]:
+    if info.assets:
+        return [{"name": a.name, "url": a.url, "sha256": a.sha256,
+                 "size": a.size} for a in info.assets]
+    return [{"name": _update_main_name(info), "url": info.url,
+             "sha256": info.sha256, "size": info.size}]
+
+
+def _update_info(args):
+    url = _update_manifest(args)
+    if not url:
+        raise SystemExit(
+            "未配置更新源：用 --manifest 指定清单地址，"
+            "或在 data/config.json 设 update_manifest_url")
+    try:
+        return check_update(
+            url,
+            str(getattr(args, "current", "") or __version__),
+            platform=(getattr(args, "platform", "") or None),
+        )
+    except UpdateError as exc:
+        raise SystemExit(f"检查更新失败：{exc}") from exc
+
+
+def cmd_update_check(args) -> None:
+    info = _update_info(args)
+    assets = _update_assets(info)
+    if args.json:
+        print(json.dumps({
+            "current": info.current_version,
+            "latest": info.latest_version,
+            "available": info.available,
+            "platform": info.platform,
+            "signed": info.signed,
+            "main": _update_main_name(info),
+            "assets": assets,
+        }, ensure_ascii=False, indent=2))
+        return
+    if not info.available:
+        print(f"当前 {info.current_version} 已是最新版本（最新 {info.latest_version}）")
+        return
+    print(f"发现新版本 {info.latest_version}（当前 {info.current_version}）")
+    print(f"平台 {info.platform}，主下载 {_update_main_name(info)}"
+          f"（{_update_size_text(info.size)}）")
+    others = assets[1:]
+    if others:
+        print("同平台其它安装包：")
+        for item in others:
+            print(f"  {item['name']}（{_update_size_text(item['size'])}）")
+        print("需要时用 --asset 指定其中一个下载")
+
+
+def cmd_update_download(args) -> None:
+    info = _update_info(args)
+    if not info.available:
+        print(f"当前 {info.current_version} 已是最新版本，无需下载")
+        return
+    dest = (Path(args.to).expanduser() if args.to
+            else BASE_ROOT / "data" / "updates")
+    if args.asset and args.all:
+        raise SystemExit("--asset 与 --all 只能选一个")
+    if args.all:
+        targets = list(info.assets) or [None]
+    elif args.asset:
+        targets = [find_asset(info, args.asset)]
+    else:
+        targets = [info.assets[0] if info.assets else None]
+
+    quiet = bool(args.json)
+
+    def _progress(done: int, total: int) -> None:
+        if quiet:
+            return
+        pct = 100.0 if not total else min(100.0, done * 100.0 / total)
+        sys.stdout.write(f"\r  {pct:5.1f}%  {_update_size_text(done)}"
+                         f" / {_update_size_text(total)}")
+        sys.stdout.flush()
+
+    files = []
+    for index, asset in enumerate(targets):
+        try:
+            if asset is None:
+                path = download_update(info, dest, timeout=args.timeout,
+                                       progress=_progress)
+                digest = sha256_file(path)
+            else:
+                path = download_asset(asset, dest, timeout=args.timeout,
+                                      progress=_progress)
+                digest = asset.sha256
+        except UpdateError as exc:
+            raise SystemExit(f"下载失败：{exc}") from exc
+        size = path.stat().st_size
+        files.append({"name": path.name, "size": size, "sha256": digest,
+                      "path": str(path)})
+        if not quiet:
+            if index == 0 and targets[0] is not None:
+                sys.stdout.write("\r" + " " * 60 + "\r")
+            print(f"[完成] {path.name} → {path}（{_update_size_text(size)}）")
+
+    if quiet:
+        print(json.dumps({"version": info.latest_version, "files": files},
+                         ensure_ascii=False, indent=2))
+
+
 def _trusted_keys(path: str) -> dict[str, bytes]:
     keys = load_trusted_keys(LOCALES_DIR / "trusted_keys.json",
                              EXTERNAL_LOCALES_DIR / "trusted_keys.json")
@@ -1927,6 +2067,40 @@ def main() -> None:
     p_loc_update.add_argument("--require-signature", action="store_true")
     p_loc_update.add_argument("--dry-run", action="store_true")
     p_loc_update.set_defaults(func=cmd_locales_update)
+
+    p_update = sub.add_parser("update", help="检查更新与下载安装包")
+    update_sub = p_update.add_subparsers(dest="update_command", required=True)
+    p_up_check = update_sub.add_parser(
+        "check", help="查看是否有新版本，并列出同平台的其它安装包")
+    p_up_check.add_argument("--manifest", default="",
+                            help="清单地址；默认读 data/config.json 或环境变量")
+    p_up_check.add_argument("--current", default="",
+                            help="当作当前版本比较（默认本程序版本）")
+    p_up_check.add_argument("--platform", default="",
+                            help="按指定平台查询，如 linux-x64；默认按本机判断")
+    p_up_check.add_argument("--json", action="store_true",
+                            help="以 JSON 输出，便于脚本消费")
+    p_up_check.set_defaults(func=cmd_update_check)
+
+    p_up_dl = update_sub.add_parser(
+        "download", help="下载安装包（默认下主下载，可 --asset 指定其它包）")
+    p_up_dl.add_argument("--manifest", default="",
+                         help="清单地址；默认读 data/config.json 或环境变量")
+    p_up_dl.add_argument("--current", default="",
+                         help="当作当前版本比较（默认本程序版本）")
+    p_up_dl.add_argument("--platform", default="",
+                         help="按指定平台查询，如 linux-x64；默认按本机判断")
+    p_up_dl.add_argument("--asset", default="",
+                         help="要下载的包名，如 OmniForm-1.42.0-linux-amd64.deb")
+    p_up_dl.add_argument("--all", action="store_true",
+                         help="下载该平台全部安装包")
+    p_up_dl.add_argument("--to", default="",
+                         help="保存目录；默认 data/updates")
+    p_up_dl.add_argument("--timeout", type=float, default=60.0,
+                         help="单次网络超时秒数，默认 60")
+    p_up_dl.add_argument("--json", action="store_true",
+                         help="以 JSON 输出，便于脚本消费")
+    p_up_dl.set_defaults(func=cmd_update_download)
 
     args = parser.parse_args()
     if hasattr(args, "func"):

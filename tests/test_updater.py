@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
-from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
@@ -21,27 +21,6 @@ from infrastructure.updater import (
     spawn_update_helper,
     version_key,
 )
-
-
-@pytest.fixture
-def update_server(tmp_path):
-    root = tmp_path / "served"
-    root.mkdir()
-
-    class Handler(SimpleHTTPRequestHandler):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, directory=str(root), **kwargs)
-
-        def log_message(self, *args):
-            pass
-
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    try:
-        yield root, f"http://127.0.0.1:{srv.server_address[1]}/"
-    finally:
-        srv.shutdown()
-        srv.server_close()
 
 
 def _publish(root, base_url, version="1.2.0", content=b"installer-bytes"):
@@ -520,3 +499,20 @@ def test_duplicate_asset_name_is_rejected(update_server):
     with pytest.raises(UpdateError) as exc:
         check_update(base + "update.json", "1.0.0", platform="linux-x64")
     assert "重复" in str(exc.value)
+
+
+def test_asset_name_with_path_separator_is_rejected(update_server):
+    """清单里的文件名带路径分隔符时，在解析阶段就拒绝（不能等到落盘）。"""
+    root, base = update_server
+    manifest = {
+        "version": "1.3.0",
+        "platforms": {"linux-x64": {
+            "url": base + "a.deb", "sha256": "0" * 64, "size": 1,
+            "assets": [{"name": "../evil.deb", "url": base + "a.deb",
+                        "sha256": "0" * 64, "size": 1}]}},
+    }
+    (root / "update.json").write_text(
+        json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(UpdateError) as exc:
+        check_update(base + "update.json", "1.0.0", platform="linux-x64")
+    assert "不安全" in str(exc.value)

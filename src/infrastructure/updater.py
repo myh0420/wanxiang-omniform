@@ -228,6 +228,31 @@ def _fetch_manifest(url: str, timeout: float) -> dict:
     return data
 
 
+BUILTIN_UPDATE_MANIFEST = (
+    "https://github.com/myh0420/wanxiang-omniform-releases/"
+    "releases/latest/download/update.json"
+)
+
+
+def default_manifest_url(cfg: Mapping | None = None,
+                         frozen: bool | None = None) -> str:
+    """清单地址的优先级：配置 > 环境变量 > 打包版内置。
+
+    源码运行且没配任何一项时返回空串：开发机上不该悄悄连线上清单，
+    否则调更新流程时容易把「本地改动」和「线上发版」搞混。
+    """
+    cfg = cfg or {}
+    explicit = str(cfg.get("update_manifest_url", "") or "").strip()
+    if explicit:
+        return explicit
+    env = os.environ.get("OMNIFORM_UPDATE_MANIFEST", "").strip()
+    if env:
+        return env
+    if frozen is None:
+        frozen = bool(getattr(sys, "frozen", False))
+    return BUILTIN_UPDATE_MANIFEST if frozen else ""
+
+
 def platform_key(machine: str | None = None,
                  system: str | None = None) -> str:
     """更新清单里的平台键：windows-x64 / linux-arm64 / macos-arm64 ……
@@ -337,6 +362,9 @@ def _parse_assets(entry: dict, platform: str) -> tuple[UpdateAsset, ...]:
             raise UpdateError(f"更新清单的 {platform}.assets 项缺少文件名")
         if name in names:
             raise UpdateError(f"更新清单的 {platform}.assets 文件名重复：{name}")
+        if Path(name).name != name or name in (".", ".."):
+            raise UpdateError(
+                f"更新清单的 {platform}.assets 文件名不安全：{name!r}")
         names.add(name)
         url = _validate_url(str(item.get("url", "")).strip(), f"{name} 地址")
         digest = str(item.get("sha256", "")).strip().lower()
@@ -356,6 +384,15 @@ def _safe_name(info: UpdateInfo) -> str:
     if not VERSION_RE.fullmatch(info.latest_version):
         raise UpdateError("版本号不能用于文件名")
     return f"OmniForm-Setup-{info.latest_version}.exe"
+
+
+def _safe_asset_name(asset: UpdateAsset) -> str:
+    """清单里的文件名只允许是纯文件名，防止 `../` 之类写到目录外。"""
+    raw = (asset.name or "").strip()
+    name = Path(raw).name
+    if not raw or name != raw or name in (".", ".."):
+        raise UpdateError(f"安装包文件名不安全：{raw!r}")
+    return name
 
 
 def status_path(app_dir: Path | None = None) -> Path:
@@ -417,21 +454,52 @@ def find_previous_installer(dest_dir: Path, current_version: str) -> Path | None
 
 
 def download_update(info: UpdateInfo, dest_dir: Path,
-                    timeout: float = 60.0,
-                    progress=None) -> Path:
-    """下载并校验安装包；支持 .part 断点续传。
+                    timeout: float = 60.0, progress=None) -> Path:
+    """下载并校验安装包（清单里的主下载）。
+
+    1.42.0 起清单可以给同一平台多个包，主下载就是 assets[0]；旧清单没有
+    assets，就回落到按版本号命名的 Windows 安装包名。文件名一律取自清单，
+    不再假设扩展名是 .exe —— Linux 的主下载是 AppImage。
+    """
+    if not info.available:
+        raise UpdateError("当前已是最新版本，无需下载")
+    if info.assets:
+        return download_asset(info.assets[0], dest_dir, timeout, progress)
+    return _download_to(info.url, info.size, info.sha256,
+                        _safe_name(info), dest_dir, timeout, progress)
+
+
+def download_asset(asset: UpdateAsset, dest_dir: Path,
+                   timeout: float = 60.0, progress=None) -> Path:
+    """下载清单里指定的某个包，包括非主下载的 deb / tar.gz。"""
+    return _download_to(asset.url, asset.size, asset.sha256,
+                        _safe_asset_name(asset), dest_dir, timeout, progress)
+
+
+def find_asset(info: UpdateInfo, name: str) -> UpdateAsset:
+    """按文件名找同平台的包；找不到时把可选名字列进错误里。"""
+    wanted = (name or "").strip()
+    for asset in info.assets:
+        if asset.name == wanted:
+            return asset
+    known = "、".join(a.name for a in info.assets) or "（清单未列出其它包）"
+    raise UpdateError(f"清单里没有安装包 {wanted!r}；可选：{known}")
+
+
+def _download_to(url: str, size: int, sha256: str, filename: str,
+                 dest_dir: Path, timeout: float = 60.0,
+                 progress=None) -> Path:
+    """下载并校验单个文件；支持 .part 断点续传。
 
     网络中断时保留 .part，下一次调用从已有字节继续；只有大小或 SHA-256
     校验失败才删除断点，避免把损坏文件当成可续传的起点。
     """
-    if not info.available:
-        raise UpdateError("当前已是最新版本，无需下载")
-    _validate_url(info.url, "安装包地址")
+    _validate_url(url, "安装包地址")
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    final = dest_dir / _safe_name(info)
-    if final.is_file() and final.stat().st_size == info.size:
-        if _sha256(final) == info.sha256:
+    final = dest_dir / filename
+    if final.is_file() and final.stat().st_size == size:
+        if _sha256(final) == sha256:
             return final
         final.unlink()
     part = dest_dir / (final.name + ".part")
@@ -440,12 +508,12 @@ def download_update(info: UpdateInfo, dest_dir: Path,
     digest = hashlib.sha256()
     if part.is_file():
         existing = part.stat().st_size
-        if existing == info.size:
-            if _sha256(part) == info.sha256:
+        if existing == size:
+            if _sha256(part) == sha256:
                 os.replace(part, final)
                 return final
             part.unlink()
-        elif 0 < existing < info.size:
+        elif 0 < existing < size:
             offset = existing
             with open(part, "rb") as fh:
                 for chunk in iter(lambda: fh.read(1 << 20), b""):
@@ -459,7 +527,7 @@ def download_update(info: UpdateInfo, dest_dir: Path,
         headers["Range"] = f"bytes={offset}-"
     total = offset
     try:
-        with _open_update_stream(info.url, headers, timeout) as resp:
+        with _open_update_stream(url, headers, timeout) as resp:
             _validate_url(resp.geturl(), "安装包最终地址")
             status = int(getattr(resp, "status", 200) or 200)
             if offset and status != 206:
@@ -469,25 +537,25 @@ def download_update(info: UpdateInfo, dest_dir: Path,
                 digest = hashlib.sha256()
                 part.unlink(missing_ok=True)
             if progress and offset:
-                progress(offset, info.size)
+                progress(offset, size)
             with open(part, "ab" if offset else "wb") as fh:
                 while True:
                     chunk = resp.read(1 << 20)
                     if not chunk:
                         break
                     total += len(chunk)
-                    if total > info.size or total > MAX_INSTALLER_BYTES:
+                    if total > size or total > MAX_INSTALLER_BYTES:
                         raise UpdateError("安装包实际大小超过清单声明")
                     digest.update(chunk)
                     fh.write(chunk)
                     if progress:
-                        progress(total, info.size)
-        if total < info.size:
+                        progress(total, size)
+        if total < size:
             raise IncompleteDownload(
-                f"下载不完整（{total}/{info.size} 字节），已保留断点，可重试")
-        if total > info.size:
-            raise UpdateError(f"安装包大小不符：期望 {info.size}，实际 {total}")
-        if digest.hexdigest() != info.sha256:
+                f"下载不完整（{total}/{size} 字节），已保留断点，可重试")
+        if total > size:
+            raise UpdateError(f"安装包大小不符：期望 {size}，实际 {total}")
+        if digest.hexdigest() != sha256:
             raise UpdateError("安装包 SHA-256 校验失败，已删除")
         os.replace(part, final)
         return final

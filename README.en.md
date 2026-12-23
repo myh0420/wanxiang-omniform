@@ -107,6 +107,17 @@ OmniForm-cli.exe locales install --zip fr.zip  # verify signature, then install
 python scripts/locales_tool.py pseudo --source en --out data/locales   # pseudo-locale qps for layout QA
 ```
 
+Update check and download work from the CLI too, with the same manifest signature check.
+When one platform ships several packages (AppImage / deb / tar.gz), `check` lists them and
+`--asset` picks one:
+
+```bash
+OmniForm-cli.exe update check
+OmniForm-cli.exe update check --platform linux-x64 --json
+OmniForm-cli.exe update download --to /tmp/dl
+OmniForm-cli.exe update download --asset OmniForm-1.42.0-linux-amd64.deb
+```
+
 The online catalog is signature-checked: packages must be signed by a key listed in
 `locales/trusted_keys.json`, and `catalog.json` itself is only accepted with a valid signature.
 

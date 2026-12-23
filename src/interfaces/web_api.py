@@ -47,6 +47,7 @@ from domain.model import (  # noqa: E402
     Formats,
     elapsed_seconds,
 )
+from infrastructure import updater as updater_module  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.engines.manager import (  # noqa: E402
     EngineManager,
@@ -78,7 +79,9 @@ from infrastructure.signature import (  # noqa: E402
 from infrastructure.updater import (  # noqa: E402
     UpdateError,
     check_update,
+    download_asset,
     download_update,
+    find_asset,
     find_previous_installer,
     is_installed_build,
     read_update_status,
@@ -363,21 +366,14 @@ _update_lock = threading.Lock()
 _installing = False
 
 # 打包版默认从公开 Release 仓库检查更新；源码运行不写死，避免误触发。
-BUILTIN_UPDATE_MANIFEST = (
-    "https://github.com/myh0420/wanxiang-omniform-releases/"
-    "releases/latest/download/update.json"
-)
+# 清单地址的解析规则放在 infrastructure/updater.py，CLI 与网页共用一套，
+# 免得「网页说没配更新源、命令行却连得通」这种两套逻辑的老问题。
+BUILTIN_UPDATE_MANIFEST = updater_module.BUILTIN_UPDATE_MANIFEST
 
 
 def manifest_url(cfg: dict | None = None) -> str:
     cfg = cfg if cfg is not None else get_config()
-    explicit = str(cfg.get("update_manifest_url", "")).strip()
-    if explicit:
-        return explicit
-    env = os.environ.get("OMNIFORM_UPDATE_MANIFEST", "").strip()
-    if env:
-        return env
-    return BUILTIN_UPDATE_MANIFEST if getattr(sys, "frozen", False) else ""
+    return updater_module.default_manifest_url(cfg)
 
 
 def unsigned_updates_allowed(cfg: dict | None = None) -> bool:
@@ -1348,16 +1344,44 @@ class APIHandler(BaseHTTPRequestHandler):
             "platform": info.platform,
             "signed": info.signed,
             "publisher": info.publisher,
+            # 同一平台可能有多个包（Windows 只有 exe，Linux 有 AppImage/deb/tar.gz）。
+            # 前端只用主下载，"download" 接口可以带 asset 指定其它包。
+            "assets": [
+                {"name": a.name, "url": a.url, "sha256": a.sha256,
+                 "size": a.size}
+                for a in info.assets
+            ],
+            "main_asset": info.assets[0].name if info.assets else "",
         })
 
     def _api_update_download(self) -> None:
+        # 请求体可选：{"asset": "<文件名>"} 下载同平台的其它包；
+        # 不带 body（老前端）就下主下载。
+        wanted = ""
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            length = 0
+        if length > 0:
+            try:
+                wanted = str(self._read_json().get("asset") or "").strip()
+            except _RequestError as exc:
+                self._err(400, exc.code, exc.params)
+                return
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._err(400, "http.request_parse_failed", {"detail": exc})
+                return
         try:
             info = self._update_info()
             if not info.available:
                 self._err(409, "http.already_latest")
                 return
             with _update_lock:
-                path = download_update(info, UPDATE_ROOT)
+                if wanted:
+                    asset = find_asset(info, wanted)
+                    path = download_asset(asset, UPDATE_ROOT)
+                else:
+                    path = download_update(info, UPDATE_ROOT)
         except UpdateError as exc:
             self._err(400, "http.update_failed", {"detail": exc},
                       fallback=str(exc))
@@ -1369,7 +1393,7 @@ class APIHandler(BaseHTTPRequestHandler):
             "version": info.latest_version,
             "filename": path.name,
             "size": path.stat().st_size,
-            "sha256": info.sha256,
+            "sha256": sha256_file(path),
         })
 
     def _api_update_install(self) -> None:

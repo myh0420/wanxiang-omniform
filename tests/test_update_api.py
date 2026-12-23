@@ -352,3 +352,64 @@ def test_update_rollback_uses_previous_installer(tmp_path, monkeypatch):
         conn.close()
         srv.shutdown()
         srv.server_close()
+
+
+def test_update_api_reports_assets_and_downloads_named(tmp_path, monkeypatch):
+    """同平台多包：check 要列出全部，download 带 asset 时下指定包。"""
+    from infrastructure.updater import UpdateAsset
+
+    deb = UpdateAsset("OmniForm-1.2.0-linux-amd64.deb",
+                      "https://example.com/a.deb", "b" * 64, 11)
+    tar = UpdateAsset("OmniForm-1.2.0-linux-x86_64.tar.gz",
+                      "https://example.com/b.tar.gz", "c" * 64, 12)
+    info = UpdateInfo(
+        current_version=wa.__version__, latest_version="1.2.0",
+        available=True, notes="更新说明", url=deb.url, sha256=deb.sha256,
+        size=deb.size, published_at="2026-12-23T00:00:00Z",
+        platform="linux-x64", assets=(deb, tar),
+    )
+    cfg = {"update_manifest_url": "https://example.com/update.json"}
+    monkeypatch.setattr(wa, "get_config", lambda: cfg)
+    monkeypatch.setattr(wa, "check_update", lambda *a, **k: info)
+    monkeypatch.setattr(wa, "UPDATE_ROOT", tmp_path)
+
+    saved = tmp_path / deb.name
+    saved.write_bytes(b"deb-payload")
+    calls = []
+
+    def _fake_asset(asset, dest, timeout=60.0, progress=None):
+        calls.append(asset.name)
+        return saved
+
+    monkeypatch.setattr(wa, "download_asset", _fake_asset)
+
+    srv = wa.create_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1],
+                                      timeout=10)
+    try:
+        code, raw, _ = _get(conn, "/api/update/check")
+        assert code == 200
+        data = json.loads(raw)
+        assert data["main_asset"] == deb.name
+        assert [a["name"] for a in data["assets"]] == [deb.name, tar.name]
+        assert data["assets"][1]["size"] == tar.size
+
+        body = json.dumps({"asset": deb.name}).encode("utf-8")
+        conn.request("POST", "/api/update/download", body=body)
+        resp = conn.getresponse()
+        assert resp.status == 200
+        payload = json.loads(resp.read())
+        assert payload["filename"] == deb.name
+        assert payload["size"] == len(b"deb-payload")
+        assert calls == [deb.name]
+
+        body = json.dumps({"asset": "nope.deb"}).encode("utf-8")
+        conn.request("POST", "/api/update/download", body=body)
+        resp = conn.getresponse()
+        assert resp.status == 400
+        assert "nope.deb" in json.loads(resp.read())["error"]
+    finally:
+        conn.close()
+        srv.shutdown()
+        srv.server_close()
