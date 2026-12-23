@@ -2202,6 +2202,31 @@ def create_server(host: str = "127.0.0.1", port: int = 8766) -> ThreadingHTTPSer
     return ThreadingHTTPServer((host, port), APIHandler)
 
 
+def _warmup() -> None:
+    """语言包自动更新 + 引擎探针预热。
+
+    探针会去跑 `soffice --version` 之类的外部命令，本机实测要十几秒；
+    以前它在 serve_forever() 之前同步跑，端口已经 listen 但不处理请求，
+    首屏就白等。预热失败也不该拦住服务。
+    """
+    try:
+        start_locale_auto_update()
+    except Exception:
+        pass
+    try:
+        _refresh_engines()
+    except Exception:
+        pass
+
+
+def warmup_in_background() -> threading.Thread:
+    """起一个守护线程做预热，调用方可以立刻进入 serve_forever()。"""
+    thread = threading.Thread(target=_warmup, name="omniform-warmup",
+                              daemon=True)
+    thread.start()
+    return thread
+
+
 def run(host: str = "127.0.0.1", port: int = 8766) -> None:
     try:
         server = create_server(host, port)
@@ -2211,8 +2236,8 @@ def run(host: str = "127.0.0.1", port: int = 8766) -> None:
         print("请关闭占用该端口的程序，或修改 web_api.py 中的默认端口。", flush=True)
         raise SystemExit(1) from exc
     print(f"万象 OmniForm Web 服务已启动：http://{host}:{port}", flush=True)
-    start_locale_auto_update()
-    _refresh_engines()      # 预热引擎探针，别让第一个失败任务拿到 pending
+    # 先服务、后预热：引擎探针要跑外部命令，同步跑会让首屏白等十几秒。
+    warmup_in_background()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

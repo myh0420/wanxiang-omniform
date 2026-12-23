@@ -43,7 +43,7 @@ The manifest itself *is* signed (Ed25519, key id `CF8A45C1A8EB6FFF`).
 
 1. Run `安装依赖.bat` once — it creates a project-local `.venv` and installs `requirements.txt`.
 2. Pick a front end:
-   - **Web**: `启动-网页版.bat` → <http://127.0.0.1:8766>
+   - **Web**: `启动-网页版.bat` — the browser opens only after the port is actually accepting connections; if 8766 is taken it moves to 8767, 8768… and prints the real URL.
    - **Desktop**: `启动-桌面版.bat`
    - **CLI**:
      ```
