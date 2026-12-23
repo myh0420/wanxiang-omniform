@@ -187,6 +187,7 @@
   "settings.updateDownloading": "جارٍ التنزيل والتحقق…",
   "settings.updateDownloaded": "تم التحقق من المثبّت. احفظه هنا:",
   "settings.updateOtherAssets": "حزم أخرى لهذه المنصة",
+  "settings.updateForeign": "أنت تعرض حزم منصة {platform} (هذا الجهاز {local}). لا يمكن تثبيت هذه الحزم على هذا الجهاز.",
   "settings.updateInstall": "التثبيت وإعادة التشغيل",
   "settings.updateInstalling": "جارٍ الخروج والتثبيت…",
   "settings.updateInstallConfirm": "سيخرج التطبيق، ويثبّت {version} بصمت، ثم يعيد التشغيل. هل تريد المتابعة؟",

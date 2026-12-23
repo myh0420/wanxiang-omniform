@@ -64,6 +64,7 @@ from infrastructure.updater import (  # noqa: E402
     download_asset,
     download_update,
     find_asset,
+    platform_key,
     sha256_file,
 )
 from paths import BASE_ROOT, EXTERNAL_LOCALES_DIR, LOCALES_DIR  # noqa: E402
@@ -1134,6 +1135,8 @@ def cmd_update_check(args) -> None:
             "latest": info.latest_version,
             "available": info.available,
             "platform": info.platform,
+            "local_platform": platform_key(),
+            "foreign": info.platform != platform_key(),
             "signed": info.signed,
             "main": _update_main_name(info),
             "assets": assets,
@@ -1145,6 +1148,10 @@ def cmd_update_check(args) -> None:
     print(f"发现新版本 {info.latest_version}（当前 {info.current_version}）")
     print(f"平台 {info.platform}，主下载 {_update_main_name(info)}"
           f"（{_update_size_text(info.size)}）")
+    local = platform_key()
+    if info.platform != local:
+        print(f"注意：这是 {info.platform} 的安装包，本机是 {local}，"
+              f"这些包无法在本机安装")
     others = assets[1:]
     if others:
         print("同平台其它安装包：")
@@ -1170,6 +1177,9 @@ def cmd_update_download(args) -> None:
         targets = [info.assets[0] if info.assets else None]
 
     quiet = bool(args.json)
+    if not quiet and info.platform != platform_key():
+        print(f"注意：将下载 {info.platform} 的安装包（本机 {platform_key()}），"
+              f"这些包无法在本机安装")
 
     def _progress(done: int, total: int) -> None:
         if quiet:

@@ -931,6 +931,8 @@
             <button class="primary-btn" id="updateBtn" data-i18n="settings.updateCheck">检查更新</button>
           </div>
           <p class="hint" id="updateHint"></p>
+          <!-- 跨平台预览（?platform=）时说明：这些包装不到本机 -->
+          <p class="hint update-foreign" id="updateForeign" hidden></p>
           <!-- 同平台其它安装包（Linux 的 deb / tar.gz），点击后才下载 -->
           <div class="update-assets" id="updateAssets" hidden></div>
           <p class="hint" id="updateStatus"></p>

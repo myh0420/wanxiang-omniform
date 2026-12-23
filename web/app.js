@@ -2189,6 +2189,21 @@ const updatePlatform = (() => {
   }
 })();
 
+/* 跨平台预览（?platform=linux-x64）时说明：这些包装不到本机，别下错。 */
+function renderUpdateForeign(data) {
+  const box = $('updateForeign');
+  if (!box) return;
+  if (data && data.foreign) {
+    box.textContent = t('settings.updateForeign')
+      .replace('{platform}', data.platform || '')
+      .replace('{local}', data.local_platform || '');
+    box.hidden = false;
+  } else {
+    box.hidden = true;
+    box.textContent = '';
+  }
+}
+
 /* 同平台其它安装包（Linux 的 deb / tar.gz）：默认不下，点了才下载并给链接。
    下载接口会校验 SHA-256，链接只对校验过的文件有效。 */
 function renderUpdateAssets() {
@@ -2355,16 +2370,19 @@ $('updateBtn').addEventListener('click', async () => {
       status.textContent = `${t('settings.updateAvailable')}：${data.latest}`;
       $('updateHint').textContent = data.notes || '';
       renderUpdateAssets();
+      renderUpdateForeign(data);
       updateAction = 'download';
       btn.textContent = t('settings.updateDownload');
     } else {
       status.textContent = t('settings.updateLatest');
       btn.textContent = t('settings.updateCheck');
+      renderUpdateForeign(null);
       updateAction = 'check';
     }
   } catch (err) {
     status.textContent = `${t('settings.updateError')}：${err.message}`;
     btn.textContent = t('settings.updateCheck');
+    renderUpdateForeign(null);
     updateAction = 'check';
   } finally {
     btn.disabled = false;

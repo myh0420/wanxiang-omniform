@@ -393,6 +393,8 @@ def test_update_api_reports_assets_and_downloads_named(tmp_path, monkeypatch):
         assert code == 200
         data = json.loads(raw)
         assert data["main_asset"] == deb.name
+        assert data["local_platform"]
+        assert data["foreign"] is (info.platform != data["local_platform"])
         assert [a["name"] for a in data["assets"]] == [deb.name, tar.name]
         assert data["assets"][1]["size"] == tar.size
 

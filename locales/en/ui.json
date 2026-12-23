@@ -187,6 +187,7 @@
   "settings.updateDownloading": "Downloading and verifying…",
   "settings.updateDownloaded": "Installer verified. Save it here:",
   "settings.updateOtherAssets": "Other packages for this platform",
+  "settings.updateForeign": "You are viewing installers for {platform} (this machine is {local}). They cannot be installed here.",
   "settings.updateInstall": "Install and restart",
   "settings.updateInstalling": "Exiting and installing…",
   "settings.updateInstallConfirm": "The app will exit, install {version} silently, and restart. Continue?",

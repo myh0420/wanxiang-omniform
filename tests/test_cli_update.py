@@ -75,3 +75,28 @@ def test_cli_update_download_all_assets(update_server, tmp_path):
                                   all=True, to=str(tmp_path / "dl")))
     names = sorted(p.name for p in (tmp_path / "dl").iterdir())
     assert names == sorted([app.name, deb.name, tar.name])
+
+
+def test_cli_update_check_reports_local_and_foreign(update_server, capsys):
+    """--platform 查别的平台时，JSON 要给出本机平台与跨平台标记。"""
+    import json
+    root, base_url = update_server
+    _linux_manifest(root, base_url)
+    cli.cmd_update_check(_args(manifest=base_url + "update.json",
+                               platform="linux-x64"))
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["platform"] == "linux-x64"
+    assert payload["local_platform"] == updater.platform_key()
+    assert payload["foreign"] is (payload["platform"] != payload["local_platform"])
+
+
+def test_cli_update_check_warns_when_platform_foreign(update_server, capsys,
+                                                      monkeypatch):
+    """文本模式要明说「这些包装不到本机」，避免下了装不上。"""
+    root, base_url = update_server
+    _linux_manifest(root, base_url)
+    monkeypatch.setattr(cli, "platform_key", lambda: "windows-x64")
+    cli.cmd_update_check(_args(manifest=base_url + "update.json",
+                               platform="linux-x64", json=False))
+    out = capsys.readouterr().out
+    assert "这是 linux-x64 的安装包，本机是 windows-x64" in out

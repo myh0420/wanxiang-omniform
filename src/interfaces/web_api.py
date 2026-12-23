@@ -84,6 +84,7 @@ from infrastructure.updater import (  # noqa: E402
     find_asset,
     find_previous_installer,
     is_installed_build,
+    platform_key,
     read_update_status,
     sha256_file,
     spawn_update_helper,
@@ -1350,6 +1351,9 @@ class APIHandler(BaseHTTPRequestHandler):
             "size": info.size,
             "published_at": info.published_at,
             "platform": info.platform,
+            # 本机平台与清单条目的对比：前端据此提示「这些包装不到本机」。
+            "local_platform": platform_key(),
+            "foreign": info.platform != platform_key(),
             "signed": info.signed,
             "publisher": info.publisher,
             # 同一平台可能有多个包（Windows 只有 exe，Linux 有 AppImage/deb/tar.gz）。
