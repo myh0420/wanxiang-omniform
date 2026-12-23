@@ -1323,7 +1323,7 @@ class APIHandler(BaseHTTPRequestHandler):
         if not url:
             raise UpdateError("未配置更新源：请在 data/config.json 设置 "
                               "update_manifest_url，或设置 OMNIFORM_UPDATE_MANIFEST")
-        return check_update(url, __version__, platform="windows-x64")
+        return check_update(url, __version__)
 
     def _api_update_check(self) -> None:
         try:

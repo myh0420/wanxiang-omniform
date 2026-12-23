@@ -434,3 +434,23 @@ def test_installer_stream_asks_for_binary_not_asset_metadata(monkeypatch):
         head = resp.read(64)
     assert head.startswith(b"MZ")
     assert seen["accept"] == "application/octet-stream"
+
+
+def test_platform_key_normalizes_arch_names():
+    """清单键要收敛叫法：amd64 与 x86_64 都是 x64，别让同一台机器查两个键。"""
+    assert updater.platform_key("AMD64", "win32") == "windows-x64"
+    assert updater.platform_key("x86_64", "linux") == "linux-x64"
+    assert updater.platform_key("aarch64", "linux") == "linux-arm64"
+    assert updater.platform_key("arm64", "darwin") == "macos-arm64"
+    assert updater.platform_key("mips", "freebsd13") == "freebsd13-mips"
+
+
+def test_missing_platform_entry_asks_for_manual_download(update_server):
+    """清单只有 windows-x64 时，Linux 端要给出「手动下载」，而不是一句校验失败。"""
+    root, base = update_server
+    _publish(root, base)
+    with pytest.raises(UpdateError) as exc:
+        check_update(base + "update.json", "1.0.0", platform="linux-x64")
+    message = str(exc.value)
+    assert "linux-x64" in message
+    assert "手动下载" in message

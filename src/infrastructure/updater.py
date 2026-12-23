@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform as _platform
 import re
 import shutil
 import subprocess
@@ -211,9 +212,37 @@ def _fetch_manifest(url: str, timeout: float) -> dict:
     return data
 
 
+def platform_key(machine: str | None = None,
+                 system: str | None = None) -> str:
+    """更新清单里的平台键：windows-x64 / linux-arm64 / macos-arm64 ……
+
+    键名刻意不和发布资产（`OmniForm-…-linux-amd64.deb`）保持一致：
+    amd64 与 x64 指的是同一个东西，清单里只留 x64 一种写法，
+    免得同一台机器因为叫法不同去查一个根本不存在的键。
+    """
+    raw_machine = (machine if machine is not None else _platform.machine()).lower()
+    raw_system = (system if system is not None else sys.platform).lower()
+    arch = {
+        "x86_64": "x64", "amd64": "x64", "x64": "x64",
+        "aarch64": "arm64", "arm64": "arm64",
+        "i386": "x86", "i686": "x86", "x86": "x86",
+    }.get(raw_machine, raw_machine or "unknown")
+    if raw_system.startswith("win"):
+        os_name = "windows"
+    elif raw_system.startswith("darwin"):
+        os_name = "macos"
+    elif raw_system.startswith("linux"):
+        os_name = "linux"
+    else:
+        os_name = raw_system.split("-")[0] or "unknown"
+    return f"{os_name}-{arch}"
+
+
 def check_update(manifest_url: str, current_version: str,
-                 platform: str = "windows-x64", timeout: float = 30.0) -> UpdateInfo:
+                 platform: str | None = None,
+                 timeout: float = 30.0) -> UpdateInfo:
     """读取清单并比较版本；不依赖网络时由调用方处理异常。"""
+    platform = platform or platform_key()
     current_key = version_key(current_version)
     data = _fetch_manifest(manifest_url, timeout)
     # 本机回环地址用于离线/测试；生产 HTTPS 默认强制清单签名。
@@ -231,7 +260,9 @@ def check_update(manifest_url: str, current_version: str,
         raise UpdateError("更新清单缺少 platforms 对象")
     entry = platforms.get(platform)
     if not isinstance(entry, dict):
-        raise UpdateError(f"更新清单没有当前平台：{platform}")
+        raise UpdateError(
+            f"当前平台（{platform}）暂未提供自动更新包，"
+            "请到发布页手动下载对应安装包")
     url = str(entry.get("url", "")).strip()
     digest = str(entry.get("sha256", "")).strip().lower()
     if not SHA256_RE.fullmatch(digest):

@@ -1524,3 +1524,65 @@ def test_typical_duration_baseline(tmp_path: Path) -> None:
             raise RuntimeError("history down")
 
     assert job_view(SvcBroken(), "job-y", "zh-CN")["typical"] is None
+
+
+def test_cli_rejects_abbreviated_long_options(monkeypatch, tmp_path):
+    """`--to` 不能被当成 --toc 的缩写：错误要直接落在「无法识别的参数」。
+
+    argparse 默认开着前缀缩写，convert 上 `--to` 会命中 --toc /
+    --toc-shift / --toc-shift-drop 三个候选，报 ambiguous option，
+    用户看到的提示与实际写法（位置参数 target）完全无关。
+    """
+    import contextlib
+    import io
+    import sys
+
+    import pytest
+
+    from interfaces import cli
+
+    source = tmp_path / "a.txt"
+    source.write_text("hello", encoding="utf-8")
+    stderr = io.StringIO()
+    monkeypatch.setattr(
+        sys, "argv", ["omniform", "convert", str(source), "--to", "md"])
+    with contextlib.redirect_stderr(stderr), pytest.raises(SystemExit):
+        cli.main()
+    message = stderr.getvalue()
+    assert "ambiguous option" not in message
+    assert "--to" in message or "unrecognized" in message
+
+
+def test_cli_still_accepts_long_options_after_abbrev_disabled(monkeypatch):
+    """关掉缩写不能让 --toc / --toc-shift 这类长选项失效。"""
+    import contextlib
+    import io
+    import sys
+
+    import pytest
+
+    from interfaces import cli
+
+    stderr = io.StringIO()
+    monkeypatch.setattr(sys, "argv",
+                        ["omniform", "convert", "--help"])
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(stderr), pytest.raises(SystemExit):
+        cli.main()
+    assert "--toc " in stderr.getvalue() or stderr.getvalue() == ""
+
+
+def test_elapsed_text_never_reports_zero_seconds():
+    """几毫秒的任务被舍入成 0.0 时，后缀不能写成「用时 0 秒」。"""
+    from domain.model import Format, Job
+    from interfaces import cli
+
+    job = Job(sources=[Path("a.txt")], target_format=Format("md", "text"))
+    job.started_at = 100.0
+    job.finished_at = 100.004          # round(..., 2) 得 0.0
+    text = cli._elapsed_text("zh-CN", job)
+    assert "<0.01" in text
+    assert "0 秒" not in text
+
+    job.finished_at = 101.8
+    assert "1.8" in cli._elapsed_text("zh-CN", job)

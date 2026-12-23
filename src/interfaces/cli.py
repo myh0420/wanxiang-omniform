@@ -505,7 +505,10 @@ def _elapsed_text(language: str | None, job) -> str:
         getattr(job, "started_at", None), getattr(job, "finished_at", None))
     if seconds is None:
         return ""
-    shown = f"{seconds:g}"
+    # elapsed_seconds 会四舍五入到两位，几毫秒的任务因此可能拿到 0.0。
+    # 「用时 0 秒」等于告诉用户「没花时间」，所以这里保留一个小于号，
+    # 文案保持语言中立（三个语言包的模板都是「{seconds} 秒」这一句）。
+    shown = "<0.01" if seconds < 0.01 else f"{seconds:g}"
     return " · " + _cli_text(
         language, "cli.elapsed", f"用时 {shown} 秒", seconds=shown)
 
@@ -1070,8 +1073,23 @@ def _trusted_keys(path: str) -> dict[str, bytes]:
     return keys
 
 
+class _CliParser(argparse.ArgumentParser):
+    """命令行解析器：所有子命令关闭长选项前缀缩写。
+
+    argparse 默认允许 `--to` 这类前缀缩写，于是 `convert a.txt --to md`
+    会被判成 `--toc / --toc-shift / --toc-shift-drop` 的歧义缩写，报
+    「ambiguous option: --to」，而用户真正想写的是位置参数 target。
+    关掉缩写后错误直接落在「无法识别的参数 --to」，再配合 target 的
+    帮助文案就能一眼看出正确写法是 `convert a.txt md`。
+    """
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("allow_abbrev", False)
+        super().__init__(*args, **kwargs)
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(
+    parser = _CliParser(
         prog="万象 OmniForm", description="跨平台文件格式转换器"
     )
     sub = parser.add_subparsers(dest="command")
@@ -1084,7 +1102,7 @@ def main() -> None:
 
     p_conv = sub.add_parser("convert", help="转换文件")
     p_conv.add_argument("files", nargs="+", help="源文件（可多个）")
-    p_conv.add_argument("target", help="目标格式，如 webp")
+    p_conv.add_argument("target", help="目标格式（位置参数，写在源文件之后），如 webp")
     p_conv.add_argument("--max-hops", type=int, default=None,
                         help="路由最多几跳（默认读配置，缺省 3）")
     p_conv.add_argument("--job-retries", type=int, default=None,
