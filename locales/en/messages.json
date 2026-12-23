@@ -35,6 +35,7 @@
   "http.already_latest": "You are already on the latest version",
   "http.write_update_failed": "Failed to write the update file: {detail}",
   "http.update_failed": "Update failed: {detail}",
+  "update.not_configured": "No update source configured: set update_manifest_url in data/config.json, or the OMNIFORM_UPDATE_MANIFEST environment variable.",
   "http.confirm_rollback": "Explicit confirmation is required before rolling back",
   "http.portable_no_rollback": "This is a portable or source build and cannot roll back automatically",
   "http.no_previous_installer": "No previous installer is available in data/updates",

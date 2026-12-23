@@ -278,7 +278,9 @@ def test_update_api_reports_missing_source(tmp_path, monkeypatch):
     try:
         code, raw, _ = _get(conn, "/api/update/check")
         assert code == 400
-        assert "update_manifest_url" in json.loads(raw)["error"]
+        payload = json.loads(raw)
+        assert "update_manifest_url" in payload["error"]
+        assert payload["error_code"] == "update.not_configured"
     finally:
         conn.close()
         srv.shutdown()

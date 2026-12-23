@@ -35,6 +35,7 @@
   "http.already_latest": "当前已是最新版本",
   "http.write_update_failed": "写入更新文件失败：{detail}",
   "http.update_failed": "更新操作失败：{detail}",
+  "update.not_configured": "未配置更新源：请在 data/config.json 设置 update_manifest_url，或设置环境变量 OMNIFORM_UPDATE_MANIFEST。",
   "http.confirm_rollback": "需要明确确认后才能回滚",
   "http.portable_no_rollback": "当前是便携版或源码运行，不能自动回滚",
   "http.no_previous_installer": "data/updates 里没有可回滚的旧版安装包",

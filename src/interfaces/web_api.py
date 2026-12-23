@@ -1331,6 +1331,9 @@ class APIHandler(BaseHTTPRequestHandler):
         # （Windows 上也能看到并下载 Linux 的 deb/AppImage）。平台串只作为
         # 清单 platforms 的字典键使用，不拼 URL，长度截断防超长日志。
         platform = (parse_qs(query).get("platform", [""])[0] or "").strip()[:32]
+        if not manifest_url():
+            self._err(400, "update.not_configured")
+            return
         try:
             info = self._update_info(platform or None)
         except UpdateError as exc:
@@ -1386,6 +1389,9 @@ class APIHandler(BaseHTTPRequestHandler):
                 return
             wanted = str(body.get("asset") or "").strip()
             platform = str(body.get("platform") or "").strip()[:32]
+        if not manifest_url():
+            self._err(400, "update.not_configured")
+            return
         try:
             info = self._update_info(platform or None)
             if not info.available:

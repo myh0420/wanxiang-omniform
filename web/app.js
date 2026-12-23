@@ -2362,7 +2362,11 @@ $('updateBtn').addEventListener('click', async () => {
     const res = await fetch('/api/update/check'
       + (updatePlatform ? `?platform=${encodeURIComponent(updatePlatform)}` : ''));
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || t('settings.updateError'));
+    if (!res.ok) {
+      const err = new Error(data.error || t('settings.updateError'));
+      err.code = data.error_code || '';
+      throw err;
+    }
     if (data.available) {
       updateInfo = data;
       updateFile = null;
@@ -2380,7 +2384,13 @@ $('updateBtn').addEventListener('click', async () => {
       updateAction = 'check';
     }
   } catch (err) {
-    status.textContent = `${t('settings.updateError')}：${err.message}`;
+    if (err.code === 'update.not_configured') {
+      // 状态行只留一句短的，配置方法放在 hint 里，别再叠「检查更新失败：…」。
+      $('updateHint').textContent = err.message;
+      status.textContent = t('settings.updateNotConfigured');
+    } else {
+      status.textContent = `${t('settings.updateError')}：${err.message}`;
+    }
     btn.textContent = t('settings.updateCheck');
     renderUpdateForeign(null);
     updateAction = 'check';
