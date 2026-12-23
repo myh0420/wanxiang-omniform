@@ -49,6 +49,7 @@ from domain.model import (  # noqa: E402
 )
 from infrastructure import updater as updater_module  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
+from infrastructure.engines import cache as engine_cache  # noqa: E402
 from infrastructure.engines.manager import (  # noqa: E402
     EngineManager,
     JxlManager,
@@ -193,6 +194,97 @@ def engine_status() -> list[dict]:
         JXL_MANAGER.status(),
         OCR_MANAGER.status(),
     ]
+
+
+# 引擎行的内存快照与磁盘缓存。engine_status() 每次都要 import pyarrow /
+# pillow_jxl / rapidocr，冷进程实测 6 秒；页面每开一次设置页都跑一遍不可接受。
+_ENGINE_ROWS: tuple[float, list[dict]] = (0.0, [])
+_ENGINE_ROWS_TTL = 60.0
+_ENGINE_ROWS_LOCK = threading.Lock()
+_ENGINE_REFRESHING = False
+
+
+def _absolute_rows(rows: list[dict]) -> list[dict]:
+    """缓存行补齐安装器自己的实时字段（state/progress/message 不落盘）。"""
+    filled: list[dict] = []
+    for row in rows:
+        item = dict(row)
+        ready = bool(item.get("ready"))
+        item.setdefault("state", "idle")
+        item.setdefault("progress", 100 if ready else 0)
+        item.setdefault("message", "已就位" if ready else "未安装")
+        item["cached"] = True
+        filled.append(item)
+    return filled
+
+
+def engine_status_cached(*, fresh: bool = False) -> list[dict]:
+    """优先内存快照，其次磁盘缓存，最后才真探测。
+
+    `fresh=True` 跳过两层缓存直接探测（诊断、预热、装完引擎后用）。并发调用会被
+    一把锁串起来，后来者若发现别人已经刷新过就直接用那份结果，不重复 import。
+    """
+    global _ENGINE_ROWS
+    stamp, rows = _ENGINE_ROWS
+    if not fresh and rows and time.time() - stamp < _ENGINE_ROWS_TTL:
+        return rows
+    started = time.time()
+    hit_disk = False
+    with _ENGINE_ROWS_LOCK:
+        stamp, rows = _ENGINE_ROWS
+        if rows and stamp >= started:
+            return rows
+        if not fresh:
+            cached = engine_cache.load()
+            if cached:
+                rows = _absolute_rows(cached)
+                _ENGINE_ROWS = (time.time(), rows)
+                hit_disk = True
+        if not hit_disk:
+            rows = engine_status()
+            _ENGINE_ROWS = (time.time(), rows)
+    if hit_disk:
+        # 磁盘缓存最多 12 小时，先把旧结论给页面，后台补一次真实探测。
+        _refresh_engine_rows_in_background()
+        return rows
+    engine_cache.save(rows)
+    return rows
+
+
+def _refresh_engine_rows_in_background() -> None:
+    global _ENGINE_REFRESHING
+    with _ENGINE_ROWS_LOCK:
+        if _ENGINE_REFRESHING:
+            return
+        _ENGINE_REFRESHING = True
+
+    def work() -> None:
+        global _ENGINE_REFRESHING
+        try:
+            engine_status_cached(fresh=True)
+        except Exception:      # 后台刷新失败不影响已经返回的旧结论
+            pass
+        finally:
+            with _ENGINE_ROWS_LOCK:
+                _ENGINE_REFRESHING = False
+
+    threading.Thread(target=work, name="engine-rows-refresh", daemon=True).start()
+
+
+def invalidate_engine_cache() -> None:
+    """作废两层缓存；下次 engine_status_cached() 会重新探测。"""
+    global _ENGINE_ROWS
+    _ENGINE_ROWS = (0.0, [])
+    engine_cache.invalidate()
+
+
+def note_engine_ready(engine_id: str) -> None:
+    """安装轮询发现某引擎刚就位时，把旧缓存里「缺失」的结论作废。"""
+    _, rows = _ENGINE_ROWS
+    for row in rows:
+        if row.get("id") == engine_id and not row.get("ready"):
+            invalidate_engine_cache()
+            return
 
 
 def locale_catalog_url(cfg: dict | None = None) -> str:
@@ -356,7 +448,7 @@ def settings_view() -> dict:
         "allow_unsigned_updates": unsigned_updates_allowed(cfg),
         "update_status": read_update_status(),
         "update_previous": previous.name if previous else "",
-        "engines": engine_status(),
+        "engines": engine_status_cached(),
         "limits": {"max_upload_mb": MAX_UPLOAD_MB},
     }
 
@@ -584,7 +676,7 @@ def _probe_engines() -> str:
     """真正跑一次探针：全就位给 ok，否则给 missing:id,id。"""
     try:
         missing = [str(row.get("id") or "?")
-                   for row in engine_status() if not row.get("ready")]
+                   for row in engine_status_cached(fresh=True) if not row.get("ready")]
         return "ok" if not missing else "missing:" + ",".join(missing)
     except Exception:      # 探针自己出错不能拖垮诊断
         return "unknown"
@@ -1056,7 +1148,11 @@ class APIHandler(BaseHTTPRequestHandler):
             self._json(200, settings_view())
         elif route == "/api/engines/install":
             engine_id = parse_qs(parsed.query).get("id", [""])[0]
-            self._json(200, engine_manager(engine_id).status())
+            status = engine_manager(engine_id).status()
+            if status.get("ready"):
+                # 装完了：让 /api/settings 里那条「缺失」的缓存结论立刻作废。
+                note_engine_ready(engine_id)
+            self._json(200, status)
         elif route == "/api/update/check":
             self._api_update_check(parsed.query)
         elif route == "/api/update/status":

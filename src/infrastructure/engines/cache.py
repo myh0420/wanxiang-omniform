@@ -1,0 +1,145 @@
+"""引擎探针结果的磁盘缓存：让页面首屏不必每次 import 大依赖。
+
+`/api/settings` 里的「引擎就绪」要 import pyarrow / pillow_jxl / rapidocr，
+冷进程实测 6 秒左右。这些结论在「装了/没装」这个维度上几乎不变，所以缓存到
+`data/engine_cache.json`，下一个进程直接读，省掉那次 import。
+
+缓存必须能自己作废，否则用户装了引擎却一直显示缺失。三重校验：
+
+1. 指纹：缓存写入时记下（缓存结构版本 + 程序版本 + 平台 + Python 主次版本 +
+   几个 `*_PATH` 环境变量 + 所有 `tools/` 根）。任何一项变了就整份作废。
+2. 路径存在性：`ready=true` 的每一条都要求 `path` 真的还在。用户删掉
+   `tools/pyarrow` 后第一次读缓存就会作废，不会撒谎。
+3. 生存时间：默认 12 小时，`OMNIFORM_ENGINE_CACHE_TTL`（秒）可覆盖。
+   `OMNIFORM_NO_ENGINE_CACHE=1` 直接关掉这个缓存。
+
+写入是「临时文件 + 原子替换」，缓存坏了只是丢一次加速，不影响转换。
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+from paths import BASE_ROOT, tool_roots
+
+CACHE_VERSION = 1
+DEFAULT_TTL = 12 * 3600
+ENV_TTL = "OMNIFORM_ENGINE_CACHE_TTL"
+ENV_DISABLE = "OMNIFORM_NO_ENGINE_CACHE"
+
+# 环境变量会改变探测结果，任何一项变化都必须让缓存作废。
+_ENV_KEYS = ("FFMPEG_PATH", "UNRAR_PATH", "SOFFICE_PATH", "OMNIFORM_HOME")
+
+# 只缓存稳定字段：state / progress 属于安装器的实时状态，由接口自己给。
+_KEEP = (
+    "id", "name", "path", "ready", "source", "version",
+    "optional", "installable", "download_mb", "message",
+)
+
+
+def cache_path(root: Path | None = None) -> Path:
+    base = Path(root) if root is not None else BASE_ROOT
+    return base / "data" / "engine_cache.json"
+
+
+def disabled() -> bool:
+    return os.environ.get(ENV_DISABLE, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def ttl() -> float:
+    raw = os.environ.get(ENV_TTL, "").strip()
+    if raw:
+        try:
+            value = float(raw)
+        except ValueError:
+            value = DEFAULT_TTL
+        if value > 0:
+            return value
+    return float(DEFAULT_TTL)
+
+
+def fingerprint() -> str:
+    """决定「这份缓存还能不能用」的输入指纹。"""
+    from version import __version__
+
+    parts = [
+        f"v{CACHE_VERSION}",
+        __version__,
+        sys.platform,
+        f"py{sys.version_info[0]}.{sys.version_info[1]}",
+    ]
+    parts.extend(f"{key}={os.environ.get(key, '')}" for key in _ENV_KEYS)
+    parts.extend(str(path) for path in tool_roots())
+    return "|".join(parts)
+
+
+def load(root: Path | None = None) -> list[dict] | None:
+    """读缓存；任何一项校验不过都返回 None（宁可不加速，也不能说谎）。"""
+    if disabled():
+        return None
+    path = cache_path(root)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
+        return None
+    if data.get("fingerprint") != fingerprint():
+        return None
+    try:
+        age = time.time() - float(data.get("probed_at") or 0)
+    except (TypeError, ValueError):
+        return None
+    if age < 0 or age > ttl():
+        return None
+    rows = data.get("engines")
+    if not isinstance(rows, list) or not rows:
+        return None
+    cleaned: list[dict] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            return None
+        if not isinstance(row.get("ready"), bool) or not row.get("id"):
+            return None
+        engine = {key: row[key] for key in _KEEP if key in row}
+        if engine["ready"]:
+            location = str(engine.get("path") or "")
+            if not location or not Path(location).exists():
+                return None
+        cleaned.append(engine)
+    return cleaned
+
+
+def save(rows: list[dict], root: Path | None = None) -> None:
+    """写缓存；写不进去就当没有缓存，不该影响主流程。"""
+    if disabled() or not rows:
+        return
+    payload = {
+        "version": CACHE_VERSION,
+        "fingerprint": fingerprint(),
+        "probed_at": time.time(),
+        "engines": [{key: row[key] for key in _KEEP if key in row} for row in rows],
+    }
+    path = cache_path(root)
+    part = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
+                        encoding="utf-8")
+        part.replace(path)
+    except OSError:
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def invalidate(root: Path | None = None) -> None:
+    """删掉缓存文件（装完引擎、或用户手动要求重新探测时）。"""
+    try:
+        cache_path(root).unlink(missing_ok=True)
+    except OSError:
+        pass
