@@ -29,7 +29,8 @@ Current source version: **1.42.0**.
 | Platform | Artifact | Notes |
 | --- | --- | --- |
 | Windows | `OmniForm-Setup-1.42.0.exe` (192,648,244 B, sha256 `50c5832715cfda8a783028149f557e3d62990fbb3f5c22ed88760f38224ca26b`) | Bundles FFmpeg + UnRAR; LibreOffice and OCR packs download on demand; **unsigned** |
-| macOS / Linux | still the `v1.2.3` artifacts | not rebuilt for 1.42.0 yet |
+| Linux | `OmniForm-1.42.0-linux-amd64.deb` (195,328,478 B), `...-linux-x86_64.AppImage` (223,762,936 B), `...-linux-x86_64.tar.gz` (241,129,204 B) | **unsigned**; bring your own FFmpeg / UnRAR (LibreOffice and OCR packs download on demand) |
+| macOS | still the `v1.2.3` dmg | not rebuilt for 1.42.0 — a dmg has to be produced on macOS, and an unsigned/unnotarized one is blocked by Gatekeeper |
 
 - Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.42.0>
 - Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json>

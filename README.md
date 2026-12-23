@@ -13,7 +13,8 @@
 当前版本 **1.42.0**（源码与 Windows 安装包同步；失败分布统计与「带文件换格式」、耗时与同格式基准、一行诊断复制、CLI `--json`、拆 PDF 页码范围都在这版里）。
 
 - Windows：[`OmniForm-Setup-1.42.0.exe`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.42.0/OmniForm-Setup-1.42.0.exe)，192,648,244 字节，sha256 `50c5832715cfda8a783028149f557e3d62990fbb3f5c22ed88760f38224ca26b`，未签名，内置 FFmpeg / UnRAR
-- macOS / Linux：仍是 [v1.2.3 Release](https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.2.3) 的 dmg / deb / AppImage / tar.gz，尚未按 1.42.0 重新构建
+- Linux：[`deb`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.42.0/OmniForm-1.42.0-linux-amd64.deb) 195,328,478 字节 / [`AppImage`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.42.0/OmniForm-1.42.0-linux-x86_64.AppImage) 223,762,936 字节 / [`tar.gz`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.42.0/OmniForm-1.42.0-linux-x86_64.tar.gz) 241,129,204 字节，均未签名，需自备 FFmpeg / UnRAR（LibreOffice 与 OCR 包可在设置页按需下载）
+- macOS：仍是 [v1.2.3 Release](https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.2.3) 的 dmg，尚未按 1.42.0 重建——dmg 必须在 macOS 上产出，且不做签名公证会被 Gatekeeper 拦住
 
 更新清单：<https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json>（Ed25519 签名，key id `CF8A45C1A8EB6FFF`）。
 

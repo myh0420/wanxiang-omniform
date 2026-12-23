@@ -178,6 +178,28 @@ a_cli = Analysis(
 )
 pyz_cli = PYZ(a_cli.pure)
 
+
+def _merge_unique(*groups):
+    """把多份 binaries / datas 合并去重（按目标路径）。
+
+    GUI 与 CLI 的 Analysis 集合不同：CLI 多出 pdf2docx / fitz / py7zr /
+    rarfile / pyzipper 等只在命令行用到的二进制。以前这些靠 EXE 参数把
+    binaries 塞进 exe 本体来解决，结果 CLI 的 exe 内嵌了一份 TOC，
+    Linux 引导器据此判定为「需要解包到临时目录」，而 exclude_binaries=True
+    又不带文件，于是 CLI 一启动就报 libpython3.12.so.1.0 打不开。
+    改为两侧都进 COLLECT，exe 只留脚本与 PYZ。
+    """
+    seen: set[str] = set()
+    merged = []
+    for group in groups:
+        for entry in group:
+            dest = entry[0]
+            if dest in seen:
+                continue
+            seen.add(dest)
+            merged.append(entry)
+    return merged
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -195,8 +217,6 @@ exe = EXE(
 exe_cli = EXE(
     pyz_cli,
     a_cli.scripts,
-    a.binaries,
-    a.datas,
     [],
     exclude_binaries=True,
     name="OmniForm-cli",
@@ -211,8 +231,8 @@ exe_cli = EXE(
 coll = COLLECT(
     exe,
     exe_cli,
-    a.binaries,
-    a.datas,
+    _merge_unique(a.binaries, a_cli.binaries),
+    _merge_unique(a.datas, a_cli.datas),
     strip=False,
     upx=False,
     name="OmniForm",
