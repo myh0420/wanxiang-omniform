@@ -186,6 +186,7 @@
   "settings.updateDownload": "تنزيل المثبّت",
   "settings.updateDownloading": "جارٍ التنزيل والتحقق…",
   "settings.updateDownloaded": "تم التحقق من المثبّت. احفظه هنا:",
+  "settings.updateOtherAssets": "حزم أخرى لهذه المنصة",
   "settings.updateInstall": "التثبيت وإعادة التشغيل",
   "settings.updateInstalling": "جارٍ الخروج والتثبيت…",
   "settings.updateInstallConfirm": "سيخرج التطبيق، ويثبّت {version} بصمت، ثم يعيد التشغيل. هل تريد المتابعة؟",

@@ -133,10 +133,10 @@ check("三语消息词条均为 513 个",
       and len(service.messages("en")) == 513
       and len(ar_msg) == 513,
       f"zh={len(zh_msg)} en={len(service.messages('en'))} ar={len(ar_msg)}")
-check("三语 UI 词条均为 654 个",
-      len(service.ui("zh-CN")) == 654
-      and len(service.ui("en")) == 654
-      and len(ar_ui) == 654,
+check("三语 UI 词条均为 655 个",
+      len(service.ui("zh-CN")) == 655
+      and len(service.ui("en")) == 655
+      and len(ar_ui) == 655,
       f"zh={len(service.ui('zh-CN'))} en={len(service.ui('en'))} "
       f"ar={len(ar_ui)}")
 check("CLI 提示词条三语齐全",
@@ -165,7 +165,7 @@ with tempfile.TemporaryDirectory() as tmp:
     pseudo_info = pseudo_service.get("qps")
     pseudo_audit = pseudo_service.audit("qps")
     check("伪语言写入外部目录并可被注册表加载",
-          result["ui"] == 654 and result["messages"] == 513
+          result["ui"] == 655 and result["messages"] == 513
           and pseudo_info is not None
           and pseudo_info.status == "experimental"
           and pseudo_info.direction == "ltr",

@@ -382,6 +382,7 @@ def test_update_api_reports_assets_and_downloads_named(tmp_path, monkeypatch):
         return saved
 
     monkeypatch.setattr(wa, "download_asset", _fake_asset)
+    wa._verified_update_names.clear()
 
     srv = wa.create_server("127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -409,6 +410,13 @@ def test_update_api_reports_assets_and_downloads_named(tmp_path, monkeypatch):
         resp = conn.getresponse()
         assert resp.status == 400
         assert "nope.deb" in json.loads(resp.read())["error"]
+
+        # 校验过的包才发得出去：deb 放过，同平台但没下过的 tar.gz 仍拒绝。
+        code, raw, _ = _get(
+            conn, "/api/update/file?name=" + deb.name)
+        assert code == 200 and raw == b"deb-payload"
+        code, _, _ = _get(conn, "/api/update/file?name=" + tar.name)
+        assert code == 400
     finally:
         conn.close()
         srv.shutdown()

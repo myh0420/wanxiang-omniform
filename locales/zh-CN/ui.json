@@ -185,6 +185,7 @@
   "settings.updateDownload": "下载安装包",
   "settings.updateDownloading": "正在下载并校验…",
   "settings.updateDownloaded": "安装包已下载并校验，点击保存：",
+  "settings.updateOtherAssets": "同平台其它安装包",
   "settings.updateInstall": "安装并重启",
   "settings.updateInstalling": "正在退出并安装…",
   "settings.updateInstallConfirm": "将退出当前程序，静默安装 {version} 并重启。继续？",

@@ -2178,6 +2178,58 @@ $('localeAutoUpdate').addEventListener('change', (event) => {
 let updateAction = 'check';
 let updateInfo = null;
 let updateFile = null;
+let updateAssets = [];   // check 返回的同平台全部包，[0] 是主下载
+
+/* 同平台其它安装包（Linux 的 deb / tar.gz）：默认不下，点了才下载并给链接。
+   下载接口会校验 SHA-256，链接只对校验过的文件有效。 */
+function renderUpdateAssets() {
+  const box = $('updateAssets');
+  if (!box) return;
+  box.textContent = '';
+  const others = (updateAssets || []).slice(1);
+  if (!others.length) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const label = document.createElement('div');
+  label.className = 'hint';
+  label.textContent = t('settings.updateOtherAssets');
+  box.appendChild(label);
+  others.forEach((asset) => {
+    const sizeMb = window.OmniI18n
+      ? num(asset.size / 1048576, { maximumFractionDigits: 1 })
+      : (asset.size / 1048576).toFixed(1);
+    const btn = document.createElement('button');
+    btn.className = 'ghost-btn';
+    btn.textContent = `${asset.name} · ${sizeMb} MB`;
+    btn.addEventListener('click', async () => {
+      const status = $('updateStatus');
+      const label2 = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = t('settings.updateDownloading');
+      try {
+        const res = await fetch('/api/update/download', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ asset: asset.name }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || t('settings.updateError'));
+        const link = document.createElement('a');
+        link.className = 'download-link';
+        link.href = `/api/update/file?name=${encodeURIComponent(data.filename)}`;
+        link.textContent = data.filename;
+        btn.replaceWith(link);
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = label2;
+        status.textContent = `${t('settings.updateError')}：${err.message}`;
+      }
+    });
+    box.appendChild(btn);
+  });
+}
 
 function appendUpdateLink() {
   const status = $('updateStatus');
@@ -2283,8 +2335,10 @@ $('updateBtn').addEventListener('click', async () => {
     if (data.available) {
       updateInfo = data;
       updateFile = null;
+      updateAssets = data.assets || [];
       status.textContent = `${t('settings.updateAvailable')}：${data.latest}`;
       $('updateHint').textContent = data.notes || '';
+      renderUpdateAssets();
       updateAction = 'download';
       btn.textContent = t('settings.updateDownload');
     } else {

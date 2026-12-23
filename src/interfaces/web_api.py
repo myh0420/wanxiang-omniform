@@ -364,6 +364,10 @@ _service = None
 _service_lock = threading.Lock()
 _update_lock = threading.Lock()
 _installing = False
+# 只有本进程校验过 SHA-256 的下载才允许通过 /api/update/file 取走。
+# 用一个集合而不是「文件名前缀是 OmniForm-Setup- 且 .exe」来判，
+# 是因为清单可以给 Linux 平台 AppImage/deb/tar.gz，前缀规则会把它们全挡掉。
+_verified_update_names: set[str] = set()
 
 # 打包版默认从公开 Release 仓库检查更新；源码运行不写死，避免误触发。
 # 清单地址的解析规则放在 infrastructure/updater.py，CLI 与网页共用一套，
@@ -1389,6 +1393,7 @@ class APIHandler(BaseHTTPRequestHandler):
         except OSError as exc:
             self._err(500, "http.write_update_failed", {"detail": exc})
             return
+        _verified_update_names.add(path.name)
         self._json(200, {
             "version": info.latest_version,
             "filename": path.name,
@@ -1658,7 +1663,9 @@ class APIHandler(BaseHTTPRequestHandler):
 
     def _api_update_file(self, query: str) -> None:
         name = parse_qs(query).get("name", [""])[0]
-        if not name or not name.startswith("OmniForm-Setup-") or not name.endswith(".exe"):
+        # 只发本进程校验过 SHA-256 的那几个包（Windows 的 exe、Linux 的
+        # AppImage/deb/tar.gz 都走同一规则）；没下载过的一律拒绝。
+        if not name or name not in _verified_update_names:
             self._err(400, "http.invalid_name")
             return
         path = (UPDATE_ROOT / name).resolve()
