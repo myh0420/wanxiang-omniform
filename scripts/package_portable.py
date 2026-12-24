@@ -173,7 +173,8 @@ Description: 万象 OmniForm 本地文件格式转换器
     (stage / "DEBIAN" / "control").write_text(control, encoding="utf-8")
 
 
-def package_linux(make_deb: bool = True, appimage_tool: Path | None = None) -> list[Path]:
+def package_linux(make_deb: bool = True, appimage_tool: Path | None = None,
+                  appimage_runtime: Path | None = None) -> list[Path]:
     folder = DIST / "OmniForm"
     if not folder.is_dir():
         raise SystemExit("未找到 dist/OmniForm，请先运行 scripts/build_exe.py")
@@ -226,7 +227,15 @@ def package_linux(make_deb: bool = True, appimage_tool: Path | None = None) -> l
             image.unlink()
         env = {**os.environ, "ARCH": arch, "VERSION": __version__,
                "APPIMAGE_EXTRACT_AND_RUN": "1"}
-        subprocess.run([str(tool), str(appdir), str(image)], check=True, env=env)
+        command = [str(tool), str(appdir), str(image)]
+        # 不给 --runtime-file 时 appimagetool 会现场去 GitHub 下 runtime，
+        # 遇到 429 就直接失败（2026-12-24 的 1.43.6 构建就卡在这里）。
+        if appimage_runtime:
+            runtime = Path(appimage_runtime).resolve()
+            if not runtime.is_file():
+                raise SystemExit(f"AppImage runtime 不存在：{runtime}")
+            command += ["--runtime-file", str(runtime)]
+        subprocess.run(command, check=True, env=env)
         shutil.rmtree(appdir)
         outputs.append(image)
     return outputs
@@ -237,13 +246,16 @@ def main() -> int:
     parser.add_argument("--no-dmg", action="store_true", help="不生成 macOS dmg")
     parser.add_argument("--no-deb", action="store_true", help="不生成 Linux deb")
     parser.add_argument("--appimage-tool", type=Path, help="appimagetool 路径")
+    parser.add_argument("--appimage-runtime", type=Path,
+                        help="type2 runtime 文件；给了就不让 appimagetool 联网下载")
     args = parser.parse_args()
 
     if sys.platform == "darwin":
         outputs = package_macos(make_dmg=not args.no_dmg)
     elif sys.platform.startswith("linux"):
         outputs = package_linux(
-            make_deb=not args.no_deb, appimage_tool=args.appimage_tool)
+            make_deb=not args.no_deb, appimage_tool=args.appimage_tool,
+            appimage_runtime=args.appimage_runtime)
     else:
         print("Windows 请用 scripts/build_installer.py；本脚本只处理 macOS / Linux。")
         return 0
