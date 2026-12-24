@@ -14,11 +14,11 @@
 
 ## 下载
 
-当前版本 **1.43.7**（产物位置看得见：任务卡与历史记录都显示绝对路径，并带「打开所在目录」；输出目录可在设置页一键选择；清单验签通过的未签名安装包默认允许自动升级）。
+当前版本 **1.43.8**（选中文件逐个列出文件名与大小，拖拽区显示已选数量；「打开所在目录」在服务重启后改用持久化路径，不再报任务不存在；侧栏、主区、任务队列三栏各自独立滚动）。
 
-- Windows：[`OmniForm-Setup-1.43.7.exe`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.7/OmniForm-Setup-1.43.7.exe)，192,726,240 字节，sha256 `1cbb1b3953d161458116c2010cd563b7d128028d9593de49b0f5d9b7ab4922c6`，未签名，内置 FFmpeg / UnRAR
-- Linux：[`AppImage`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.7/OmniForm-1.43.7-linux-x86_64.AppImage) 204,855,800 字节 / [`deb`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.7/OmniForm-1.43.7-linux-amd64.deb) 179,861,896 字节 / [`tar.gz`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.7/OmniForm-1.43.7-linux-x86_64.tar.gz) 219,998,680 字节，均未签名，需自备 FFmpeg / UnRAR（LibreOffice 与 OCR 包可在设置页按需下载）
-- macOS（Apple 芯片 arm64）：[`dmg`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.7/OmniForm-1.43.7-macos-arm64.dmg) 163,621,233 字节（sha256 `885dfbaa90ec16de5f783e35e7b1b2fa128030a517e74e235980cf4fe40d97a5`）/ [`zip`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.7/OmniForm-1.43.7-macos-arm64.zip) 153,778,617 字节，未签名、未公证，首次打开需右键 → 打开绕过 Gatekeeper
+- Windows：[`OmniForm-Setup-1.43.8.exe`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.8/OmniForm-Setup-1.43.8.exe)，192,748,127 字节，sha256 `7afd3603540f94c8813f0c53a88bba9594e4c7a208f524b10553683d3a138478`，未签名，内置 FFmpeg / UnRAR
+- Linux：[`AppImage`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.8/OmniForm-1.43.8-linux-x86_64.AppImage) 204,855,800 字节 / [`deb`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.8/OmniForm-1.43.8-linux-amd64.deb) 179,861,320 字节 / [`tar.gz`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.8/OmniForm-1.43.8-linux-x86_64.tar.gz) 220,000,418 字节，均未签名，需自备 FFmpeg / UnRAR（LibreOffice 与 OCR 包可在设置页按需下载）
+- macOS（Apple 芯片 arm64）：[`dmg`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.8/OmniForm-1.43.8-macos-arm64.dmg) 163,843,050 字节（sha256 `8a64f607a8e17d387d9a248a0b1a05a3683b09e4b00c7dd041e9980d52090408`）/ [`zip`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.8/OmniForm-1.43.8-macos-arm64.zip) 153,779,743 字节，未签名、未公证，首次打开需右键 → 打开绕过 Gatekeeper
 
 更新清单：<https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json>（Ed25519 签名，key id `CF8A45C1A8EB6FFF`，含 `windows-x64` / `linux-x64` / `macos-arm64` 三个平台）。
 
