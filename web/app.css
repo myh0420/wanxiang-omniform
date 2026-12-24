@@ -43,7 +43,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.app { display: grid; grid-template-columns: 208px 1fr 300px; min-height: 100vh; }
+/* 三栏各自独立滚动：整体不滚，溢出只发生在被滚的那一栏里 */
+.app {
+  display: grid; grid-template-columns: 208px 1fr 300px;
+  height: 100vh; min-height: 100vh; overflow: hidden;
+}
 
 /* 侧边栏 */
 .sidebar {
@@ -52,6 +56,10 @@ body {
   padding: 24px 16px;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 28px; }
 .brand-mark {
@@ -83,7 +91,12 @@ body {
 .dot.teal { background: var(--teal-500); }
 
 /* 主区 */
-.main { padding: 28px 36px; max-width: 900px; width: 100%; }
+.main {
+  padding: 28px 36px; max-width: 900px; width: 100%;
+  height: 100%; min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .topbar { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 28px; }
 .page-title { font-size: 15px; font-weight: 500; }
 .page-sub { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
@@ -107,6 +120,13 @@ body {
 .drop-icon svg { width: 26px; height: 26px; }
 .drop-title { font-size: 15px; font-weight: 500; margin-bottom: 6px; }
 .drop-sub { font-size: 12px; color: var(--ink-3); }
+/* 拖过文件之后，拖拽区自己也留一句凭据，避免“看起来没拖进去” */
+.drop-hint {
+  margin-top: 14px; display: inline-block; padding: 4px 12px;
+  border-radius: 999px; background: var(--teal-50); color: var(--teal-800);
+  font-size: 12px; font-weight: 500;
+}
+.drop-hint::before { content: "✓ "; }
 .link-btn { border: none; background: none; color: var(--teal-600); cursor: pointer; font-family: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 
 /* 转换面板 */
@@ -118,6 +138,23 @@ body {
 .selected-count { font-weight: 500; }
 .clear-btn { border: none; background: none; color: var(--ink-3); font-size: 12px; cursor: pointer; font-family: inherit; }
 .clear-btn:hover { color: var(--red); }
+/* 已选文件清单：让“拖进去了几个、分别是什么”一眼可见 */
+.selected-list {
+  list-style: none; margin: -6px 0 16px; padding: 8px 10px;
+  max-height: 132px; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--bg); border-radius: var(--radius-sm);
+  border: 0.5px solid var(--line);
+}
+.selected-list li {
+  display: flex; align-items: baseline; gap: 8px;
+  font-size: 12px; color: var(--ink-2); padding: 3px 0;
+}
+.selected-list .file-name {
+  flex: 1; min-width: 0; word-break: break-all;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.selected-list .file-size { color: var(--ink-3); font-size: 11px; flex-shrink: 0; }
+.selected-list .file-more { color: var(--ink-3); font-size: 11px; }
 .target-row, .quality-row { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
 .target-row label, .quality-row label { font-size: 12px; color: var(--ink-2); min-width: 52px; }
 .target-chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -183,7 +220,10 @@ body {
 /* 任务栏 */
 .taskbar {
   background: var(--surface); border-inline-start: 0.5px solid var(--line);
-  padding: 28px 20px; min-height: 100vh;
+  padding: 28px 20px;
+  height: 100%; min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .taskbar-head { display: flex; align-items: center; justify-content: space-between; }
 .task-count {
@@ -272,7 +312,9 @@ body {
 .update-receipt-actions { display: flex; gap: 8px; margin-top: 8px; }
 
 @media (max-width: 1100px) {
-  .app { grid-template-columns: 180px 1fr; }
+  /* 窄屏任务栏折到第三行：退回整页滚动，避免三栏各自滚动时高度被压扁 */
+  .app { grid-template-columns: 180px 1fr; height: auto; min-height: 100vh; overflow: visible; }
+  .sidebar, .main, .taskbar { height: auto; min-height: 0; overflow-y: visible; }
   .taskbar { grid-column: 1 / -1; min-height: auto; border-inline-start: none; border-top: 0.5px solid var(--line); }
   .quick-grid { grid-template-columns: repeat(3, 1fr); }
 }

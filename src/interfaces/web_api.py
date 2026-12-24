@@ -1307,6 +1307,10 @@ class APIHandler(BaseHTTPRequestHandler):
         带 path 的写法留给「我配置的输出目录」这类没有 job 的场景，但仍然
         必须落在允许的输出根之下——否则本地网页里任何脚本都能借这个接口
         把任意目录拉起来。
+
+        job_id 只活在本次进程里，而历史记录跨进程存在：服务重启后前端手里
+        的任务号已经查不到任务了，这时若请求同时带了持久化的 path，就退到
+        path 继续打开，不要拿「任务不存在」把用户挡在门外。
         """
         try:
             data = self._read_json(limit=8 * 1024)
@@ -1321,16 +1325,18 @@ class APIHandler(BaseHTTPRequestHandler):
         if not job_id and not raw_path:
             self._err(400, "http.reveal_target_missing")
             return
+        target: Path | None = None
         if job_id:
             job = get_service().status(job_id)
-            if job is None:
-                self._err(404, "http.unknown_job")
+            if job is not None and job.output:
+                target = Path(job.output)
+            elif not raw_path:
+                if job is None:
+                    self._err(404, "http.unknown_job")
+                else:
+                    self._err(409, "http.reveal_no_output")
                 return
-            if not job.output:
-                self._err(409, "http.reveal_no_output")
-                return
-            target = Path(job.output)
-        else:
+        if target is None:
             target = Path(raw_path)
         if not target.exists():
             self._err(404, "http.reveal_missing", {"detail": str(target)})

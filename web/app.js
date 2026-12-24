@@ -132,20 +132,76 @@ function walkEntry(entry, prefix, out) {
   });
 }
 
+function sizeText(bytes) {
+  const n = Number(bytes || 0);
+  if (n < 1024) return `${num(n)} B`;
+  if (n < 1048576) return `${num(n / 1024, { maximumFractionDigits: 0 })} KB`;
+  if (n < 1073741824) return `${num(n / 1048576, { maximumFractionDigits: 1 })} MB`;
+  return `${num(n / 1073741824, { maximumFractionDigits: 2 })} GB`;
+}
+
+/* 已选文件必须“看得见”：计数 + 文件名清单 + 拖拽区回执，三处一起刷 */
+const SELECTED_LIST_LIMIT = 200;
+function renderSelection() {
+  const entries = state.entries;
+  const count = $('selectedCount');
+  const list = $('selectedList');
+  const hint = $('dropHint');
+  if (!entries.length) {
+    if (list) { list.textContent = ''; list.hidden = true; }
+    if (hint) { hint.textContent = ''; hint.hidden = true; }
+    return;
+  }
+  const first = entries[0];
+  const folder = first.rel.includes('/') ? first.rel.split('/')[0] : null;
+  if (count) {
+    count.textContent = folder
+      ? t('ui.files.folder', { folder, count: entries.length })
+      : t('ui.files.count', { count: entries.length });
+  }
+  if (list) {
+    list.textContent = '';
+    entries.slice(0, SELECTED_LIST_LIMIT).forEach((e) => {
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.className = 'file-name';
+      name.textContent = e.rel || e.file.name;
+      name.title = name.textContent;
+      const size = document.createElement('span');
+      size.className = 'file-size';
+      size.textContent = sizeText(e.file.size);
+      li.appendChild(name);
+      li.appendChild(size);
+      list.appendChild(li);
+    });
+    if (entries.length > SELECTED_LIST_LIMIT) {
+      const li = document.createElement('li');
+      const more = document.createElement('span');
+      more.className = 'file-more';
+      more.textContent = t('ui.files.listMore', { count: entries.length - SELECTED_LIST_LIMIT });
+      li.appendChild(more);
+      list.appendChild(li);
+    }
+    list.hidden = false;
+  }
+  if (hint) {
+    hint.textContent = t('drop.added', { count: entries.length });
+    hint.hidden = false;
+  }
+}
+
 async function addEntries(newEntries) {
   for (const e of newEntries) {
     const dup = state.entries.some(x => x.rel === e.rel && x.file.size === e.file.size);
     if (!dup) state.entries.push(e);
   }
   if (!state.entries.length) return;
-  const first = state.entries[0];
-  const folder = first.rel.includes('/') ? first.rel.split('/')[0] : null;
-  $('selectedCount').textContent = folder
-    ? t('ui.files.folder', { folder, count: state.entries.length })
-    : t('ui.files.count', { count: state.entries.length });
+  renderSelection();
   $('convertPanel').hidden = false;
 
   // 智能过滤：文件夹固定走压缩域；普通文件用第一个文件后缀 + 文件数向后端查询真实可用目标
+  const first = state.entries[0];
+  const folder = first.rel.includes('/') ? first.rel.split('/')[0] : null;
   const ext = folder ? 'dir' : first.file.name.split('.').pop().toLowerCase();
   state.sourceExt = folder ? null : ext;
   try {
@@ -744,6 +800,7 @@ $('clearBtn').addEventListener('click', () => {
   state.targets = [];
   state.selectedTarget = null;
   state.sourceExt = null;
+  renderSelection();
   $('convertPanel').hidden = true;
   $('passwordRow').hidden = true;
   $('password').value = '';
@@ -1335,13 +1392,7 @@ function refreshDynamicLabels() {
                        Number(card.dataset.maxAttempts || 0),
                        card.dataset.retrying === '1');
   });
-  if (state.entries.length) {
-    const first = state.entries[0];
-    const folder = first.rel.includes('/') ? first.rel.split('/')[0] : null;
-    $('selectedCount').textContent = folder
-      ? t('ui.files.folder', { folder, count: state.entries.length })
-      : t('ui.files.count', { count: state.entries.length });
-  }
+  if (state.entries.length) renderSelection();
   document.querySelectorAll('#targetChips .chip[data-target]').forEach(chip => {
     const target = chip.dataset.target;
     let label = targetLabel(target);
@@ -1482,6 +1533,15 @@ function revealButton(payload, label) {
   return btn;
 }
 
+/* job_id 只在本次进程内有效，服务重启后任务表就空了；output_path 是磁盘上的
+   真切路径。两个都带上，服务端优先信任 job_id，查不到再退到 path。 */
+function revealPayload(jobId, path) {
+  const payload = {};
+  if (jobId) payload.job_id = jobId;
+  if (path) payload.path = path;
+  return payload;
+}
+
 async function revealPath(payload, btn) {
   const original = btn.textContent;
   btn.disabled = true;
@@ -1543,7 +1603,10 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
         a.textContent = `${t('task.download')} ${output}`;
         actions.appendChild(a);
       }
-      actions.appendChild(revealButton(id ? { job_id: id } : { path: where }));
+      const revealTarget = revealPayload(id, where);
+      if (revealTarget.job_id || revealTarget.path) {
+        actions.appendChild(revealButton(revealTarget));
+      }
       card.appendChild(actions);
     }
     appendDuration(card, duration, typical);
@@ -1800,8 +1863,10 @@ async function loadHistory() {
           cell.appendChild(where);
         }
         if (cell) {
-          cell.appendChild(revealButton(it.job_id ? { job_id: it.job_id }
-                                                 : { path: it.output_path }));
+          const target = revealPayload(it.job_id, it.output_path);
+          if (target.job_id || target.path) {
+            cell.appendChild(revealButton(target));
+          }
         }
       }
       if (retry) {
@@ -2683,7 +2748,8 @@ $('pickOutputBtn').addEventListener('click', async () => {
 
 $('openOutputBtn').addEventListener('click', () => {
   const path = $('outputDir').value.trim() || state.outputDir || '';
-  revealPath(path ? { path } : {}, $('openOutputBtn'));
+  if (!path) return;
+  revealPath({ path }, $('openOutputBtn'));
 });
 
 $('saveOutputBtn').addEventListener('click', async () => {

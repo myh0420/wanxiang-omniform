@@ -145,6 +145,26 @@ def test_reveal_reports_missing_product(server_env):
     assert code == 404 and data["error_code"] == "http.reveal_missing"
 
 
+def test_reveal_falls_back_to_path_when_job_is_gone(server_env, monkeypatch):
+    """历史记录里的 job_id 只在当次进程有效；重启后仍要能用持久路径打开。"""
+    conn, out, _ = server_env
+    product = out / "数学试卷-1"
+    product.mkdir()
+    opened = []
+    monkeypatch.setattr(wa, "open_in_file_manager", lambda target: opened.append(target) or target)
+
+    code, data = _post_json(conn, "/api/reveal",
+                            {"job_id": "stale-job-from-last-run", "path": str(product)})
+    assert code == 200 and data["ok"] is True
+    assert opened and Path(opened[0]) == product
+
+    # 退到 path 之后仍然要过输出根校验，不能因为带了个假 job_id 就绕过
+    outside = Path(__file__).resolve()
+    code, data = _post_json(conn, "/api/reveal",
+                            {"job_id": "stale-job-from-last-run", "path": str(outside)})
+    assert code == 403 and data["error_code"] == "http.reveal_forbidden"
+
+
 def test_settings_exposes_output_dir_state(server_env):
     conn, out, default = server_env
     code, data = _get_json(conn, "/api/settings")
