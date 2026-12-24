@@ -32,12 +32,12 @@ Current source version: **1.43.7**. This release makes output locations visible:
 
 | Platform | Artifact | Notes |
 | --- | --- | --- |
-| Windows | `OmniForm-Setup-1.43.6.exe` (192,747,861 B, sha256 `6704077f55b6eaa1b30da166e2eef4c632c2cdbc21cc943a74c90d3090398457`) | Bundles FFmpeg + UnRAR; LibreOffice and OCR packs download on demand; **unsigned** |
-| Linux | `OmniForm-1.43.6-linux-x86_64.AppImage` (204,843,512 B), `...-linux-amd64.deb` (179,890,284 B), `...-linux-x86_64.tar.gz` (219,998,800 B) | **unsigned**; bring your own FFmpeg / UnRAR (LibreOffice and OCR packs download on demand) |
-| macOS (arm64) | `OmniForm-1.43.6-macos-arm64.dmg` (163,831,101 B, sha256 `3025e4b6b152a73a5d5823d4ee70d2fd8987f96500baa0215715a8359910f79a`), `...-macos-arm64.zip` (153,769,159 B) | **unsigned and unnotarized**; right-click → Open on first launch to get past Gatekeeper |
+| Windows | `OmniForm-Setup-1.43.7.exe` (192,726,240 B, sha256 `1cbb1b3953d161458116c2010cd563b7d128028d9593de49b0f5d9b7ab4922c6`) | Bundles FFmpeg + UnRAR; LibreOffice and OCR packs download on demand; **unsigned** |
+| Linux | `OmniForm-1.43.7-linux-x86_64.AppImage` (204,855,800 B), `...-linux-amd64.deb` (179,861,896 B), `...-linux-x86_64.tar.gz` (219,998,680 B) | **unsigned**; bring your own FFmpeg / UnRAR (LibreOffice and OCR packs download on demand) |
+| macOS (arm64) | `OmniForm-1.43.7-macos-arm64.dmg` (163,621,233 B, sha256 `885dfbaa90ec16de5f783e35e7b1b2fa128030a517e74e235980cf4fe40d97a5`), `...-macos-arm64.zip` (153,778,617 B) | **unsigned and unnotarized**; right-click → Open on first launch to get past Gatekeeper |
 
-- Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.43.6>
-- Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/update.json> (platforms: `windows-x64`, `linux-x64`, `macos-arm64`)
+- Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.43.7>
+- Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json> (platforms: `windows-x64`, `linux-x64`, `macos-arm64`)
 
 Because the installer is **not code-signed**, Windows may warn about an unknown publisher. In-app upgrades no longer need the switch: if the manifest passes Ed25519 verification and the downloaded installer matches the manifest's SHA-256 byte for byte, an unsigned installer is accepted — those two checks prove who published it and that it is that exact file; only the OS code-signing certificate is missing. "allow unsigned builds (Beta)" now only matters when the manifest itself is unsigned (local or self-hosted source). Bad signatures, expired certificates and untrusted roots are still rejected, and a manifest that claims a `publisher` / `signer_thumbprint` without a signature is always refused.
 On macOS, install 1.43.5 manually once — the 1.43.4 Mac client does not know the `macos-arm64` key yet — and in-app upgrades work from then on.

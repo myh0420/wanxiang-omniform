@@ -16,11 +16,11 @@
 
 当前版本 **1.43.7**（产物位置看得见：任务卡与历史记录都显示绝对路径，并带「打开所在目录」；输出目录可在设置页一键选择；清单验签通过的未签名安装包默认允许自动升级）。
 
-- Windows：[`OmniForm-Setup-1.43.6.exe`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/OmniForm-Setup-1.43.6.exe)，192,747,861 字节，sha256 `6704077f55b6eaa1b30da166e2eef4c632c2cdbc21cc943a74c90d3090398457`，未签名，内置 FFmpeg / UnRAR
-- Linux：[`AppImage`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/OmniForm-1.43.6-linux-x86_64.AppImage) 204,843,512 字节 / [`deb`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/OmniForm-1.43.6-linux-amd64.deb) 179,890,284 字节 / [`tar.gz`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/OmniForm-1.43.6-linux-x86_64.tar.gz) 219,998,800 字节，均未签名，需自备 FFmpeg / UnRAR（LibreOffice 与 OCR 包可在设置页按需下载）
-- macOS（Apple 芯片 arm64）：[`dmg`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/OmniForm-1.43.6-macos-arm64.dmg) 163,831,101 字节（sha256 `3025e4b6b152a73a5d5823d4ee70d2fd8987f96500baa0215715a8359910f79a`）/ [`zip`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/OmniForm-1.43.6-macos-arm64.zip) 153,769,159 字节，未签名、未公证，首次打开需右键 → 打开绕过 Gatekeeper
+- Windows：[`OmniForm-Setup-1.43.7.exe`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.7/OmniForm-Setup-1.43.7.exe)，192,726,240 字节，sha256 `1cbb1b3953d161458116c2010cd563b7d128028d9593de49b0f5d9b7ab4922c6`，未签名，内置 FFmpeg / UnRAR
+- Linux：[`AppImage`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.7/OmniForm-1.43.7-linux-x86_64.AppImage) 204,855,800 字节 / [`deb`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.7/OmniForm-1.43.7-linux-amd64.deb) 179,861,896 字节 / [`tar.gz`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.7/OmniForm-1.43.7-linux-x86_64.tar.gz) 219,998,680 字节，均未签名，需自备 FFmpeg / UnRAR（LibreOffice 与 OCR 包可在设置页按需下载）
+- macOS（Apple 芯片 arm64）：[`dmg`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.7/OmniForm-1.43.7-macos-arm64.dmg) 163,621,233 字节（sha256 `885dfbaa90ec16de5f783e35e7b1b2fa128030a517e74e235980cf4fe40d97a5`）/ [`zip`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.7/OmniForm-1.43.7-macos-arm64.zip) 153,778,617 字节，未签名、未公证，首次打开需右键 → 打开绕过 Gatekeeper
 
-更新清单：<https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/update.json>（Ed25519 签名，key id `CF8A45C1A8EB6FFF`，含 `windows-x64` / `linux-x64` / `macos-arm64` 三个平台）。
+更新清单：<https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json>（Ed25519 签名，key id `CF8A45C1A8EB6FFF`，含 `windows-x64` / `linux-x64` / `macos-arm64` 三个平台）。
 
 安装包没有代码签名，Windows 会提示「未知发布者」。应用内升级不再需要手动开开关：清单 Ed25519 验签通过、且安装包与清单里的 SHA-256 完全一致时，未签名包会被视为可安装（证明的是「谁发的、发的是不是这个包」，缺的只是操作系统的代码签名证书）。只有清单本身也没签名（本地或自建源）时，才需要在设置页勾「允许安装未签名版本（Beta）」。macOS / Linux 包同样未签名，需自备 FFmpeg / UnRAR。macOS 首次要手动装一次（1.43.4 的 mac 客户端还不认识 `macos-arm64`），之后即可在应用内升级。
 
