@@ -1,0 +1,4 @@
+[console_scripts]
+omniform = interfaces.cli:main
+omniform-desktop = interfaces.desktop:main
+omniform-web = interfaces.web_api:run

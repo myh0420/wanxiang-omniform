@@ -1,0 +1,6 @@
+application
+bootstrap
+domain
+infrastructure
+interfaces
+plugins
