@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import http.client
 import struct
+import sys
 import threading
 from pathlib import Path
 
@@ -126,3 +127,28 @@ def test_pages_reference_brand_assets() -> None:
     assert "logo.ico" in spec and "icon=ICON" in spec
     iss = (ROOT / "packaging" / "omniform.iss").read_text(encoding="utf-8")
     assert "SetupIconFile=..\\src\\resources\\brand\\logo.ico" in iss
+
+
+def test_desktop_window_icon_goes_through_win32() -> None:
+    """窗口图标不能只靠 webview.start(icon=...)：Windows 后端不读它。
+
+    这条守着回归——pywebview 的 icon 参数文档写明只支持 GTK/QT，Windows 上必须
+    自己发 WM_SETICON，否则标题栏和任务栏仍是 python.exe 的图标。
+    """
+    source = (ROOT / "src" / "interfaces" / "desktop.py").read_text(encoding="utf-8")
+    for token in ("WM_SETICON", "LoadImageW", "FindWindowW",
+                  "SetCurrentProcessExplicitAppUserModelID"):
+        assert token in source, f"桌面壳缺 {token}"
+    # start 必须带回调：图标要在窗口建好之后才装得上去
+    assert "webview.start(on_started" in source
+    assert '"icon" in inspect.signature(webview.start).parameters' in source
+
+
+def test_desktop_icon_helper_is_safe_without_window() -> None:
+    """找不到窗口就返回 False，不能抛异常拖垮启动。"""
+    from interfaces import desktop
+
+    assert desktop._win32_apply_icon("不存在的窗口标题", BRAND / "logo.ico") is False
+    if sys.platform != "win32":
+        assert desktop._apply_icon("x", BRAND / "logo.ico", attempts=1, interval=0) is False
+
