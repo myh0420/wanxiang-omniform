@@ -28,7 +28,7 @@ language packs can be installed from a signed online catalog.
 
 ## Download
 
-Current source version: **1.43.6**. This release heals the upgrade record: a version that starts after an install no longer stays stuck at `installing`, the update directory now follows the writable data root so rollback entries exist, and stale installers are pruned automatically.
+Current source version: **1.43.7**. This release makes output locations visible: task cards and history rows show the absolute path and offer "open containing folder", the output folder can be picked in Settings, and unsigned installers are accepted for in-app upgrades once the manifest passes Ed25519 verification and the SHA-256 matches.
 
 | Platform | Artifact | Notes |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ Current source version: **1.43.6**. This release heals the upgrade record: a ver
 - Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.43.6>
 - Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/update.json> (platforms: `windows-x64`, `linux-x64`, `macos-arm64`)
 
-Because the installer is **not code-signed**, Windows may warn about an unknown publisher, and the in-app upgrade needs "allow unsigned builds (Beta)" enabled once in Settings.
+Because the installer is **not code-signed**, Windows may warn about an unknown publisher. In-app upgrades no longer need the switch: if the manifest passes Ed25519 verification and the downloaded installer matches the manifest's SHA-256 byte for byte, an unsigned installer is accepted — those two checks prove who published it and that it is that exact file; only the OS code-signing certificate is missing. "allow unsigned builds (Beta)" now only matters when the manifest itself is unsigned (local or self-hosted source). Bad signatures, expired certificates and untrusted roots are still rejected, and a manifest that claims a `publisher` / `signer_thumbprint` without a signature is always refused.
 On macOS, install 1.43.5 manually once — the 1.43.4 Mac client does not know the `macos-arm64` key yet — and in-app upgrades work from then on.
 The manifest itself *is* signed (Ed25519, key id `CF8A45C1A8EB6FFF`).
 

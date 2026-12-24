@@ -12,6 +12,7 @@
   "http.cancel_requested": "طُلب الإلغاء",
   "http.invalid_name": "اسم ملف غير صالح",
   "http.file_not_found": "الملف غير موجود",
+  "http.reveal_target_missing": "لا يوجد ناتج أو مسار لتحديد موقعه",
   "http.expected_multipart": "يجب أن يستخدم الطلب multipart/form-data",
   "http.missing_boundary": "حدود multipart مفقودة",
   "http.empty_body": "نص الطلب فارغ",
@@ -515,5 +516,11 @@
   "error_kind.format": "هذه الصيغة غير مدعومة لهذا التحويل — اختر صيغة هدف أخرى أو حوّل عبر صيغة وسيطة أولًا.",
   "error_kind.unknown": "فشل غير مصنّف — افتح السجل أو أرسل لنا الرسالة.",
   "error_action.engine": "افتح الإعدادات لفحص المحرّكات ←",
-  "error_action.format": "اختر صيغة هدف أخرى ←"
+  "error_action.format": "اختر صيغة هدف أخرى ←",
+  "http.reveal_no_output": "لا يوجد ناتج لهذه المهمة بعد",
+  "http.reveal_missing": "الناتج لم يعد موجودًا على القرص: {detail}",
+  "http.reveal_forbidden": "المسار خارج مجلدات الإخراج، تم رفض الفتح",
+  "http.reveal_failed": "تعذّر فتح المجلد الحاوي: {detail}",
+  "http.pick_dir_failed": "تعذّر فتح نافذة اختيار المجلد: {detail}",
+  "http.pick_dir_timeout": "نافذة اختيار المجلد لم تستجب، يُرجى كتابة المسار يدويًا"
 }

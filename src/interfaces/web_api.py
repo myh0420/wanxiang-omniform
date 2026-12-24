@@ -71,6 +71,7 @@ from infrastructure.locale_store import (  # noqa: E402
     update_entries,
 )
 from infrastructure.locales import CODE_RE, LocaleService  # noqa: E402
+from infrastructure.reveal import RevealError, open_in_file_manager  # noqa: E402
 from infrastructure.signature import (  # noqa: E402
     SignatureError,
     describe_code_signature,
@@ -172,6 +173,42 @@ def output_root() -> Path:
     storage = getattr(svc, "storage", None)
     root = getattr(storage, "default_dir", None)
     return Path(root) if root else DEFAULT_OUTPUT_DIR
+
+
+def output_roots() -> list[Path]:
+    """允许「打开所在目录」的根：当前输出目录 + 内置默认目录（解析后去重）。"""
+    roots: list[Path] = []
+    for candidate in (output_root(), DEFAULT_OUTPUT_DIR):
+        try:
+            resolved = Path(candidate).resolve()
+        except OSError:
+            continue
+        if resolved not in roots:
+            roots.append(resolved)
+    return roots
+
+
+def _under_roots(target: Path, roots: list[Path]) -> bool:
+    """target 是否落在任一允许根之下（含根本身）。"""
+    try:
+        resolved = Path(target).resolve()
+    except OSError:
+        return False
+    for root in roots:
+        if resolved == root or root in resolved.parents:
+            return True
+    return False
+
+
+def output_path_of(job) -> str:
+    """任务产物的绝对路径；没有产物时返回空串。"""
+    out = getattr(job, "output", None)
+    if out is None:
+        return ""
+    try:
+        return str(Path(out).resolve())
+    except OSError:
+        return str(out)
 
 
 def engine_status() -> list[dict]:
@@ -452,6 +489,8 @@ def settings_view() -> dict:
         language = LOCALE_SERVICE.default
     return {
         "output_dir": str(current),
+        "output_dir_exists": Path(current).is_dir(),
+        "output_dir_custom": str(Path(current)) != str(DEFAULT_OUTPUT_DIR),
         "default_output_dir": str(DEFAULT_OUTPUT_DIR),
         "language": language,
         "default_language": LOCALE_SERVICE.default,
@@ -883,6 +922,7 @@ def job_view(svc, job_id: str, locale: str | None = None) -> dict | None:
         "target": job.target_format.ext,
         "progress": round(max(0.0, min(100.0, percent)), 1),
         "output": out.name if out is not None else None,
+        "output_path": output_path_of(job),
         "is_dir": bool(out is not None and out.is_dir()),
         "error": error,
         "error_code": job.error_code if status == "failed" else None,
@@ -1261,6 +1301,100 @@ class APIHandler(BaseHTTPRequestHandler):
         else:
             self._json(200, view)
 
+    def _api_reveal(self) -> None:
+        """在文件管理器里定位产物：优先按 job_id（只认任务自己的产物）。
+
+        带 path 的写法留给「我配置的输出目录」这类没有 job 的场景，但仍然
+        必须落在允许的输出根之下——否则本地网页里任何脚本都能借这个接口
+        把任意目录拉起来。
+        """
+        try:
+            data = self._read_json(limit=8 * 1024)
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._err(400, "http.request_parse_failed", {"detail": exc})
+            return
+        job_id = str(data.get("job_id") or "").strip()
+        raw_path = str(data.get("path") or "").strip()
+        if not job_id and not raw_path:
+            self._err(400, "http.reveal_target_missing")
+            return
+        if job_id:
+            job = get_service().status(job_id)
+            if job is None:
+                self._err(404, "http.unknown_job")
+                return
+            if not job.output:
+                self._err(409, "http.reveal_no_output")
+                return
+            target = Path(job.output)
+        else:
+            target = Path(raw_path)
+        if not target.exists():
+            self._err(404, "http.reveal_missing", {"detail": str(target)})
+            return
+        if not _under_roots(target, output_roots()):
+            self._err(403, "http.reveal_forbidden")
+            return
+        try:
+            opened = open_in_file_manager(target)
+        except RevealError as exc:
+            self._err(409, "http.reveal_failed", {"detail": exc},
+                      fallback=str(exc))
+            return
+        self._json(200, {"ok": True, "path": str(target),
+                         "opened": str(opened)})
+
+    def _api_pick_output_dir(self) -> None:
+        """弹系统目录选择框，只回选中的路径，不落盘（保存仍走 /api/settings）。
+
+        tkinter 必须在自己的线程里建/毁窗口，而 HTTP 处理线程不能被窗口
+        事件循环占住，所以起一个短命线程并在本线程 join。没有图形环境
+        （Linux 无 DISPLAY、缺少 tkinter）时给可读原因，让前端退回手填。
+        """
+        import threading
+
+        result: dict[str, str] = {}
+
+        def ask() -> None:
+            try:
+                import tkinter as tk
+                from tkinter import filedialog
+
+                root = tk.Tk()
+                root.withdraw()
+                try:
+                    root.attributes("-topmost", True)
+                except tk.TclError:
+                    pass
+                chosen = filedialog.askdirectory(
+                    title=self._t("settings.pickDirTitle",
+                                  fallback="选择输出目录"),
+                    initialdir=str(output_root()),
+                    mustexist=True)
+                root.destroy()
+                result["path"] = chosen or ""
+            except Exception as exc:  # noqa: BLE001 - tk 的异常类型很杂
+                result["error"] = f"{type(exc).__name__}: {exc}"
+
+        thread = threading.Thread(target=ask, name="pick-output-dir",
+                                  daemon=True)
+        thread.start()
+        thread.join(timeout=300)
+        if thread.is_alive():
+            self._err(409, "http.pick_dir_timeout")
+            return
+        if result.get("error"):
+            self._err(409, "http.pick_dir_failed",
+                      {"detail": result["error"]},
+                      fallback=f"无法打开目录选择框：{result['error']}")
+            return
+        chosen = result.get("path", "")
+        self._json(200, {"ok": bool(chosen), "path": chosen,
+                         "output_dir": str(output_root())})
+
     def _api_cancel(self, query: str) -> None:
         """请求取消任务：置位 cancel_event，引擎读到后终止子进程并清理半成品。"""
         qs = parse_qs(query)
@@ -1327,6 +1461,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 "target": job.target_format.ext,
                 "status": job.status,
                 "output": out.name if out is not None else None,
+                "output_path": output_path_of(job),
                 "is_dir": bool(out is not None and out.is_dir()),
                 "error": localized_job_error(job, self.locale),
                 "error_code": job.error_code if job.status == "failed" else None,
@@ -1664,21 +1799,29 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         status = signature.status
         # 「明确无效」（BadDigest / Unknown 之类）必须直接拒绝；只有 NotSigned
-        # 才能在用户显式允许未签名更新时放行，NotApplicable 是 macOS 上不适用。
+        # 才谈得上放行，NotApplicable 是 macOS 上不适用。
         if status not in ("Valid", "NotApplicable", "NotSigned"):
             detail = (f"（{status} {signature.detail}）" if signature.detail
                       else f"（{status}）")
             self._err(400, "http.signature_verify_failed", {"detail": detail},
                       fallback=f"安装包未通过签名校验，已拒绝自动安装{detail}")
             return
+        verified_by = "code-signature"
         if status == "NotSigned":
-            if not unsigned_updates_allowed():
+            # 缺的只是操作系统的代码签名证书，而「谁发的、发的是不是这个包」
+            # 已经由两道校验证明：清单带 Ed25519 签名且本机验签通过
+            # （info.signed），安装包又与清单里的 SHA-256 逐字节一致
+            # （download_update 内部校验）。默认按这条信任链放行，
+            # allow_unsigned_updates 退化成「清单本身没签名时」的额外豁免。
+            if not (info.signed or unsigned_updates_allowed()):
                 detail = (f"（{status} {signature.detail}）"
                           if signature.detail else "")
                 self._err(400, "http.signature_verify_failed",
                           {"detail": detail},
                           fallback=f"安装包未通过签名校验，已拒绝自动安装{detail}")
                 return
+            verified_by = ("manifest+sha256" if info.signed
+                           else "unsigned-opt-in")
             if info.publisher or info.signer_thumbprint:
                 self._err(400, "http.publisher_unsigned")
                 return
@@ -1705,7 +1848,8 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         self._json(202, {"ok": True, "restarting": True,
                          "version": info.latest_version,
-                         "unsigned": status == "NotSigned"})
+                         "unsigned": status == "NotSigned",
+                         "verified_by": verified_by})
         self.wfile.flush()
         threading.Timer(2.0, _exit_process).start()
 
@@ -1894,7 +2038,10 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         self._json(202, {"ok": True, "restarting": True,
                          "version": previous_version,
-                         "unsigned": signature.status == "NotSigned"})
+                         "unsigned": signature.status == "NotSigned",
+                         "verified_by": ("code-signature"
+                                         if signature.status != "NotSigned"
+                                         else "unsigned-opt-in")})
         self.wfile.flush()
         threading.Timer(2.0, _exit_process).start()
 
@@ -1994,6 +2141,12 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/settings":
             self._api_save_settings()
+            return
+        if parsed.path == "/api/settings/pick-dir":
+            self._api_pick_output_dir()
+            return
+        if parsed.path == "/api/reveal":
+            self._api_reveal()
             return
         if parsed.path == "/api/locales/install":
             self._api_locale_install()

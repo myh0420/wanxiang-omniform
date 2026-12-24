@@ -142,6 +142,7 @@
   "task.retrying": "إعادة محاولة تلقائية",
   "task.download": "تنزيل",
   "task.outDir": "مجلد الإخراج",
+  "task.openDir": "فتح المجلد",
   "presets.new": "قالب جديد",
   "presets.name": "اسم القالب، مثل صور ويب",
   "presets.target": "صيغة الهدف، مثل webp / mp4 / xlsx",
@@ -171,6 +172,7 @@
   "settings.output": "مجلد الإخراج",
   "settings.outputHint": "اتركه فارغًا لاستخدام الافتراضي: ",
   "placeholder.output": "مثل D:\\output",
+  "settings.pickDir": "اختيار…",
   "settings.save": "حفظ",
   "settings.saved": "تم الحفظ",
   "settings.language": "اللغة",
@@ -209,7 +211,7 @@
   "settings.updateLastFailed": "فشل آخر تحديث تلقائي: {msg}",
   "settings.updateLastInstalled": "تم التحديث إلى {version}",
   "settings.allowUnsigned": "السماح بالمثبّتات غير الموقّعة (تجريبي)",
-  "settings.allowUnsignedHint": "يُتحقق فقط من البيان الموقّع وSHA-256؛ لا يستطيع Windows التحقق من الناشر. فعّله فقط إذا كنت تثق بمصدر الإصدار.",
+  "settings.allowUnsignedHint": "تُقبل حزم التثبيت غير الموقّعة افتراضيًا عندما يجتاز بيان التحديث التحقق بـ Ed25519 ويطابق SHA-256؛ شغّل هذا الخيار فقط عندما يكون البيان نفسه غير موقّع (مصدر محلي أو ذاتي).",
   "settings.allowUnsignedConfirm": "ستُثبّت المثبّتات غير الموقّعة تلقائيًا أيضًا. لا يستطيع Windows التحقق من الناشر. هل تريد المتابعة؟",
   "settings.allowUnsignedOn": "تم تفعيل قناة غير موقّعة؛ مخصصة للاختبار أو الإصدارات المستضافة ذاتيًا فقط.",
   "settings.engines": "المحركات",
@@ -666,5 +668,9 @@
   "placeholder.ocrPages": "فارغ = الكل، مثال 1-5,8",
   "option.ocrLangAuto": "تلقائي (صيني وإنجليزي)",
   "option.ocrLangCh": "الصينية",
-  "option.ocrLangEn": "الإنجليزية"
+  "option.ocrLangEn": "الإنجليزية",
+  "task.openDirDone": "تم الفتح",
+  "task.openDirFailed": "تعذّر الفتح: {detail}",
+  "settings.pickDirTitle": "اختيار مجلد الإخراج",
+  "settings.pickDirFailed": "تعذّر فتح نافذة اختيار المجلد، يُرجى كتابة المسار يدويًا ({detail})"
 }

@@ -12,6 +12,7 @@
   "http.cancel_requested": "Cancellation requested",
   "http.invalid_name": "Invalid file name",
   "http.file_not_found": "File not found",
+  "http.reveal_target_missing": "Nothing to reveal: missing product or path",
   "http.expected_multipart": "The request must use multipart/form-data",
   "http.missing_boundary": "The multipart boundary is missing",
   "http.empty_body": "The request body is empty",
@@ -515,5 +516,11 @@
   "error_kind.format": "This format combination is not supported — pick another target format, or convert through an intermediate format first.",
   "error_kind.unknown": "Unclassified failure — open the log or send us the message.",
   "error_action.engine": "Open settings to check engines →",
-  "error_action.format": "Pick another target format →"
+  "error_action.format": "Pick another target format →",
+  "http.reveal_no_output": "This task has no output yet",
+  "http.reveal_missing": "The output is no longer on disk: {detail}",
+  "http.reveal_forbidden": "That path is outside the output folders, refused",
+  "http.reveal_failed": "Could not open the containing folder: {detail}",
+  "http.pick_dir_failed": "Could not open the folder picker: {detail}",
+  "http.pick_dir_timeout": "The folder picker did not respond; please type the path"
 }

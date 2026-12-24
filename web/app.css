@@ -225,6 +225,24 @@ body {
 }
 .retry-btn:hover { border-color: var(--teal-500); }
 .download-link { font-size: 11px; color: var(--teal-600); text-decoration: none; margin-top: 6px; display: inline-block; }
+/* 产物的完整保存位置：等宽字体便于核对路径，过长时折行而不是撑破卡片 */
+.output-path {
+  font-size: 11px; color: var(--ink-2); margin-top: 6px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  word-break: break-all; unicode-bidi: plaintext;
+}
+/* 两个按钮并排（打开所在目录 / 下载），窄屏自动换行 */
+.task-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+/* 输出目录一行三键：选择 / 保存 / 打开所在目录 */
+.btn-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ghost-btn {
+  padding: 8px 14px; font-size: 12px; font-family: inherit;
+  color: var(--teal-600); background: transparent;
+  border: 0.5px solid var(--line); border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.ghost-btn:hover:not(:disabled) { border-color: var(--teal-500); background: var(--teal-50); }
+.ghost-btn:disabled { color: var(--ink-3); cursor: default; }
 
 /* 更新面板里的“同平台其它安装包”：一行一个按钮，RTL 下自动镜像 */
 .update-assets { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 6px 0; }

@@ -128,15 +128,15 @@ check("阿拉伯语复数分类词条可渲染",
       == "11 ملفًا",
       f"{service.translate('ar', 'ui.files.count.two', {'count': 2})} / "
       f"{service.translate('ar', 'ui.files.count.many', {'count': 11})}")
-check("三语消息词条均为 517 个",
-      len(zh_msg := service.messages("zh-CN")) == 517
-      and len(service.messages("en")) == 517
-      and len(ar_msg) == 517,
+check("三语消息词条均为 524 个",
+      len(zh_msg := service.messages("zh-CN")) == 524
+      and len(service.messages("en")) == 524
+      and len(ar_msg) == 524,
       f"zh={len(zh_msg)} en={len(service.messages('en'))} ar={len(ar_msg)}")
-check("三语 UI 词条均为 668 个",
-      len(service.ui("zh-CN")) == 668
-      and len(service.ui("en")) == 668
-      and len(ar_ui) == 668,
+check("三语 UI 词条均为 674 个",
+      len(service.ui("zh-CN")) == 674
+      and len(service.ui("en")) == 674
+      and len(ar_ui) == 674,
       f"zh={len(service.ui('zh-CN'))} en={len(service.ui('en'))} "
       f"ar={len(ar_ui)}")
 check("CLI 提示词条三语齐全",
@@ -165,7 +165,7 @@ with tempfile.TemporaryDirectory() as tmp:
     pseudo_info = pseudo_service.get("qps")
     pseudo_audit = pseudo_service.audit("qps")
     check("伪语言写入外部目录并可被注册表加载",
-          result["ui"] == 668 and result["messages"] == 517
+          result["ui"] == 674 and result["messages"] == 524
           and pseudo_info is not None
           and pseudo_info.status == "experimental"
           and pseudo_info.direction == "ltr",

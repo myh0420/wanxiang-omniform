@@ -14,7 +14,7 @@
 
 ## 下载
 
-当前版本 **1.43.6**（升级现场自愈：不再卡在「正在安装」；升级目录统一到可写数据根，回滚条目可用；旧安装包自动清理）。
+当前版本 **1.43.7**（产物位置看得见：任务卡与历史记录都显示绝对路径，并带「打开所在目录」；输出目录可在设置页一键选择；清单验签通过的未签名安装包默认允许自动升级）。
 
 - Windows：[`OmniForm-Setup-1.43.6.exe`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/OmniForm-Setup-1.43.6.exe)，192,747,861 字节，sha256 `6704077f55b6eaa1b30da166e2eef4c632c2cdbc21cc943a74c90d3090398457`，未签名，内置 FFmpeg / UnRAR
 - Linux：[`AppImage`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/OmniForm-1.43.6-linux-x86_64.AppImage) 204,843,512 字节 / [`deb`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/OmniForm-1.43.6-linux-amd64.deb) 179,890,284 字节 / [`tar.gz`](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/OmniForm-1.43.6-linux-x86_64.tar.gz) 219,998,800 字节，均未签名，需自备 FFmpeg / UnRAR（LibreOffice 与 OCR 包可在设置页按需下载）
@@ -22,7 +22,7 @@
 
 更新清单：<https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.43.6/update.json>（Ed25519 签名，key id `CF8A45C1A8EB6FFF`，含 `windows-x64` / `linux-x64` / `macos-arm64` 三个平台）。
 
-安装包没有代码签名，Windows 会提示「未知发布者」，应用内首次升级还要在设置页勾选「允许安装未签名版本（Beta）」。macOS / Linux 包同样未签名，需自备 FFmpeg / UnRAR。macOS 首次要手动装一次（1.43.4 的 mac 客户端还不认识 `macos-arm64`），之后即可在应用内升级。
+安装包没有代码签名，Windows 会提示「未知发布者」。应用内升级不再需要手动开开关：清单 Ed25519 验签通过、且安装包与清单里的 SHA-256 完全一致时，未签名包会被视为可安装（证明的是「谁发的、发的是不是这个包」，缺的只是操作系统的代码签名证书）。只有清单本身也没签名（本地或自建源）时，才需要在设置页勾「允许安装未签名版本（Beta）」。macOS / Linux 包同样未签名，需自备 FFmpeg / UnRAR。macOS 首次要手动装一次（1.43.4 的 mac 客户端还不认识 `macos-arm64`），之后即可在应用内升级。
 
 ## 快速开始（Windows）
 
@@ -36,7 +36,7 @@
      .venv\Scripts\python.exe src\interfaces\cli.py targets 图片.jpg
      ```
 
-输出默认在 `data/output/`，可用 `-o/--output` 指定输出目录；同名文件自动加 `-1`、`-2`，不覆盖原文件。
+输出默认在 `data/output/`，可用 `-o/--output` 指定输出目录；同名文件自动加 `-1`、`-2`，不覆盖原文件。网页版与桌面版里，任务卡和历史记录会直接给出产物的**绝对路径**，旁边的「打开所在目录」会调系统文件管理器定位到目标（Windows `explorer /select,`、macOS `open -R`、Linux `xdg-open`）；只允许打开当前输出目录或内置默认目录下的路径，其余一律拒绝。设置页可点「选择…」弹系统目录框改输出目录（选完自动保存），也可点「打开所在目录」核对正在用的目录。
 
 常用新增示例：
 
@@ -672,12 +672,12 @@ GitHub 的网页/下载域名在部分网络下会超时，但 `api.github.com` 
 
 清单本身用 Ed25519 签名，公钥随程序打包；生产 HTTPS 默认强制验签，未签名或内容被篡改的清单会被拒绝。私钥取 `--signing-key`、`OMNIFORM_UPDATE_SIGNING_KEY` 或 `.secrets/update-signing-key.pem`；公钥在 `src/resources/update-public-key.pem`。本机回环测试可用未签名清单，设置 `OMNIFORM_ALLOW_UNSIGNED_UPDATE=1` 也能临时放行，但不要用于正式发布。
 
-没有代码签名证书时，可以发布未签名安装包，但默认只能手动安装：设置页仍能检查更新和下载，安装接口会以 `NotSigned 0x800B0100` 拒绝自动替换。设置页另有默认关闭的 **允许安装未签名版本（Beta）** 开关；开启后只接受 `NotSigned`，坏签名、证书过期、根证书不受信仍拒绝，并继续强制清单 Ed25519 签名与安装包 SHA-256。安装助手在启动安装器前会重算哈希，把安装包复制到随机临时文件后再校验一次，降低“校验后被替换”的窗口。发布未签名版本用：
+没有代码签名证书时，可以发布未签名安装包，**自动升级默认就能走**：只要清单 Ed25519 验签通过（`info.signed` 为真）且安装包与清单里的 SHA-256 逐字节一致，安装接口就接受 `NotSigned` 包 —— 这两步已经证明了「谁发的、发的是不是这个包」。接口响应里的 `verified_by` 说明放行依据：`code-signature`（系统代码签名有效）、`manifest+sha256`（清单验签 + 哈希一致）、`unsigned-opt-in`（清单也没签名、靠开关豁免）。坏签名、证书过期、根证书不受信仍然拒绝；清单声明了 `publisher` 或 `signer_thumbprint` 却拿不出签名，一律拒绝。安装助手在启动安装器前会重算哈希，把安装包复制到随机临时文件后再校验一次，降低“校验后被替换”的窗口。设置页的 **允许安装未签名版本（Beta）** 开关因此退化为「清单本身也没签名（本地/自建源）」时的额外豁免，默认开启无额外收益。发布未签名版本用：
 
 ```
 .venv\Scripts\python.exe scripts\publish_release.py ^
   --repo myh0420/wanxiang-omniform-releases --version 1.2.3 ^
-  --notes "未签名版本：默认只能手动安装，自动更新需在设置页开启 Beta 通道" ^
+  --notes "未签名版本：清单验签 + SHA-256 一致即可自动升级，清单本身未签名时才需 Beta 开关" ^
   --allow-unsigned
 ```
 

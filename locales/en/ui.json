@@ -142,6 +142,7 @@
   "task.retrying": "Auto-retrying",
   "task.download": "Download",
   "task.outDir": "Output folder",
+  "task.openDir": "Open folder",
   "presets.new": "New preset",
   "presets.name": "Preset name, e.g. Web images",
   "presets.target": "Target format, e.g. webp / mp4 / xlsx",
@@ -171,6 +172,7 @@
   "settings.output": "Output folder",
   "settings.outputHint": "Leave empty to use the default: ",
   "placeholder.output": "e.g. D:\\output",
+  "settings.pickDir": "Choose…",
   "settings.save": "Save",
   "settings.saved": "Saved",
   "settings.language": "Language",
@@ -209,7 +211,7 @@
   "settings.updateLastFailed": "Last automatic update failed: {msg}",
   "settings.updateLastInstalled": "Updated to {version}",
   "settings.allowUnsigned": "Allow unsigned installers (Beta)",
-  "settings.allowUnsignedHint": "Only the signed manifest and SHA-256 are checked; Windows cannot verify the publisher. Enable only if you trust the release source.",
+  "settings.allowUnsignedHint": "Unsigned installers are accepted by default once the manifest passes Ed25519 verification and the SHA-256 matches; turn this on only when the manifest itself is unsigned (local or self-hosted source).",
   "settings.allowUnsignedConfirm": "Unsigned installers will also be installed automatically. Windows cannot verify the publisher. Continue?",
   "settings.allowUnsignedOn": "Unsigned channel enabled; intended for testing or self-hosted releases only.",
   "settings.engines": "Engines",
@@ -666,5 +668,9 @@
   "placeholder.ocrPages": "blank = all, e.g. 1-5,8",
   "option.ocrLangAuto": "Auto (Chinese + English)",
   "option.ocrLangCh": "Chinese",
-  "option.ocrLangEn": "English"
+  "option.ocrLangEn": "English",
+  "task.openDirDone": "Opened",
+  "task.openDirFailed": "Can't open: {detail}",
+  "settings.pickDirTitle": "Choose output folder",
+  "settings.pickDirFailed": "Couldn't open the folder picker, please type the path manually ({detail})"
 }

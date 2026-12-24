@@ -12,6 +12,7 @@
   "http.cancel_requested": "已请求取消",
   "http.invalid_name": "文件名不合法",
   "http.file_not_found": "文件不存在",
+  "http.reveal_target_missing": "缺少要定位的产物或路径",
   "http.expected_multipart": "请求必须是 multipart/form-data",
   "http.missing_boundary": "请求缺少 multipart 分隔符",
   "http.empty_body": "请求体为空",
@@ -515,5 +516,11 @@
   "error_kind.format": "这种格式组合暂不支持：换一个目标格式，或先转成中间格式再转。",
   "error_kind.unknown": "未归类的失败：展开日志或把原文反馈给我们。",
   "error_action.engine": "打开设置检查引擎 →",
-  "error_action.format": "换一个目标格式 →"
+  "error_action.format": "换一个目标格式 →",
+  "http.reveal_no_output": "该任务还没有产物",
+  "http.reveal_missing": "产物已不在磁盘上：{detail}",
+  "http.reveal_forbidden": "该路径不在输出目录下，已拒绝打开",
+  "http.reveal_failed": "无法打开所在目录：{detail}",
+  "http.pick_dir_failed": "无法打开目录选择框：{detail}",
+  "http.pick_dir_timeout": "目录选择框没有响应，请手动填写路径"
 }

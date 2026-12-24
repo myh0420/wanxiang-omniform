@@ -774,7 +774,8 @@ async function pollJob(tid, jid) {
     }
     if (data.status === 'done') {
       updateTaskCard(tid, 'done', data.output, null, data.is_dir,
-                     null, null, null, data.duration, null, data.typical);
+                     null, null, null, data.duration, null, data.typical,
+                     data.output_path);
       return;
     }
     if (data.status === 'failed') {
@@ -1201,7 +1202,8 @@ async function submitJob(tid, entries, target, savedPayload) {
     }
     if (data.status === 'done') {
       updateTaskCard(tid, 'done', data.output, null, data.is_dir,
-                     null, null, null, data.duration, null, data.typical);
+                     null, null, null, data.duration, null, data.typical,
+                     data.output_path);
       return;
     }
     if (data.status === 'failed') {
@@ -1470,8 +1472,39 @@ function resetTaskCard(id) {
   if (cancel) cancel.hidden = true;
 }
 
+/* 「打开所在目录」按钮：payload 传 job_id（任务自己的产物）或 path（输出目录） */
+function revealButton(payload, label) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'ghost-btn task-open-dir';
+  btn.textContent = label || t('task.openDir');
+  btn.addEventListener('click', () => revealPath(payload, btn));
+  return btn;
+}
+
+async function revealPath(payload, btn) {
+  const original = btn.textContent;
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/reveal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || t('common.error'));
+    btn.textContent = t('task.openDirDone');
+  } catch (err) {
+    btn.textContent = t('task.openDirFailed', { detail: err.message });
+  }
+  setTimeout(() => {
+    btn.textContent = original;
+    btn.disabled = false;
+  }, 2600);
+}
+
 function updateTaskCard(id, status, output, error, isDir, kind, kindText, action,
-                        duration, diagnostics, typical) {
+                        duration, diagnostics, typical, outputPath) {
   const s = $(`status-${id}`);
   const card = $(`task-${id}`);
   if (!s || !card) return;
@@ -1486,18 +1519,32 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
     s.className = 'task-status done';
     s.innerHTML = `<span class="dot teal"></span><span>${t('task.done')}</span>`;
     if (output) {
+      // 先说清楚「存哪了」：解压这类按目录输出的任务以前只给一个文件夹名，
+      // 用户根本不知道最终落在磁盘的哪个位置。
+      const where = outputPath || '';
+      if (where) {
+        const pathLine = document.createElement('div');
+        pathLine.className = 'output-path';
+        pathLine.textContent = where;
+        pathLine.title = where;
+        card.appendChild(pathLine);
+      }
+      const actions = document.createElement('div');
+      actions.className = 'task-actions';
       if (isDir) {
         const el = document.createElement('div');
         el.className = 'download-link';
         el.textContent = `${t('task.outDir')}：${output}`;
-        card.appendChild(el);
+        actions.appendChild(el);
       } else {
         const a = document.createElement('a');
         a.className = 'download-link';
         a.href = `/api/download?name=${encodeURIComponent(output)}`;
         a.textContent = `${t('task.download')} ${output}`;
-        card.appendChild(a);
+        actions.appendChild(a);
       }
+      actions.appendChild(revealButton(id ? { job_id: id } : { path: where }));
+      card.appendChild(actions);
     }
     appendDuration(card, duration, typical);
   } else if (error === '已取消' || error === 'Canceled') {
@@ -1590,7 +1637,8 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
               card.dataset.jobId = data.job_id;
               if (data.status === 'done') {
                 updateTaskCard(id, 'done', data.output, null, data.is_dir,
-                               null, null, null, data.duration, null, data.typical);
+                               null, null, null, data.duration, null, data.typical,
+                               data.output_path);
                 return;
               }
               if (data.status === 'failed') {
@@ -1741,6 +1789,21 @@ async function loadHistory() {
         <div class="history-action">${action}</div>
       `;
       const retry = row.querySelector('.history-retry');
+      // 完成的记录要交代「东西存哪了」：目录名只有一层，光看名字找不到盘上位置
+      if (ok && it.output) {
+        const cell = row.querySelector('.history-action');
+        if (cell && it.output_path) {
+          const where = document.createElement('div');
+          where.className = 'output-path';
+          where.textContent = it.output_path;
+          where.title = it.output_path;
+          cell.appendChild(where);
+        }
+        if (cell) {
+          cell.appendChild(revealButton(it.job_id ? { job_id: it.job_id }
+                                                 : { path: it.output_path }));
+        }
+      }
       if (retry) {
         retry.addEventListener('click', async () => {
           retry.disabled = true;
@@ -1908,7 +1971,12 @@ async function loadSettings() {
     state.settings = await res.json();
     const s = state.settings;
     $('outputDir').value = s.output_dir || '';
-    $('outputHint').textContent = `${t('settings.outputHint')}${s.default_output_dir}`;
+    state.outputDir = s.output_dir || s.default_output_dir || '';
+    // 提示写清「当前生效在哪」+「默认在哪」，自定义目录时额外点出来
+    $('outputHint').textContent = [
+      `${t('settings.outputHint')}${s.default_output_dir}`,
+      s.output_dir_custom ? `　${s.output_dir_exists === false ? '⚠ ' : ''}${s.output_dir}` : '',
+    ].join('');
     const activeLanguage = window.OmniI18n?.auto
       ? 'auto'
       : (window.OmniI18n?.code || s.language || s.default_language || 'zh-CN');
@@ -2577,6 +2645,45 @@ $('allowUnsigned').addEventListener('change', async (e) => {
   } finally {
     box.disabled = false;
   }
+});
+
+/* 弹系统目录选择框：网页版拿不到真实路径，只能由本机后端弹窗
+   （Linux 无图形会话或没装 tkinter 时后端会报错，此时退回手填） */
+$('pickOutputBtn').addEventListener('click', async () => {
+  const btn = $('pickOutputBtn');
+  const original = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = t('common.loading');
+  try {
+    const res = await fetch('/api/settings/pick-dir', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || t('common.error'));
+    if (data.path) {
+      $('outputDir').value = data.path;
+      $('outputHint').textContent = `${t('settings.saved')}：${data.path}`;
+      // 选完立刻落盘：用户选了目录却忘了点保存，是最容易再踩一次的坑
+      const saved = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ output_dir: data.path }),
+      });
+      const info = await saved.json();
+      if (saved.ok && info.output_dir) {
+        $('outputDir').value = info.output_dir;
+        $('outputHint').textContent = `${t('settings.saved')}：${info.output_dir}`;
+      }
+    }
+  } catch (err) {
+    $('outputHint').textContent = t('settings.pickDirFailed', { detail: err.message });
+  } finally {
+    btn.disabled = false;
+    btn.textContent = original;
+  }
+});
+
+$('openOutputBtn').addEventListener('click', () => {
+  const path = $('outputDir').value.trim() || state.outputDir || '';
+  revealPath(path ? { path } : {}, $('openOutputBtn'));
 });
 
 $('saveOutputBtn').addEventListener('click', async () => {

@@ -142,6 +142,7 @@
   "task.retrying": "自动重试中",
   "task.download": "下载",
   "task.outDir": "输出文件夹",
+  "task.openDir": "打开所在目录",
   "presets.new": "新建预设",
   "presets.name": "预设名称，如「网页配图」",
   "presets.target": "目标格式，如 webp / mp4 / xlsx",
@@ -171,6 +172,7 @@
   "settings.output": "输出目录",
   "settings.outputHint": "留空则使用默认目录：",
   "placeholder.output": "例如 D:\\output",
+  "settings.pickDir": "选择…",
   "settings.save": "保存",
   "settings.saved": "已保存",
   "settings.language": "界面语言",
@@ -208,7 +210,7 @@
   "settings.updateLastFailed": "上次自动更新失败：{msg}",
   "settings.updateLastInstalled": "已更新到 {version}",
   "settings.allowUnsigned": "允许安装未签名版本（Beta）",
-  "settings.allowUnsignedHint": "仅使用清单签名和 SHA-256 校验；Windows 无法验证发布者，请只在你信任发布来源时开启。",
+  "settings.allowUnsignedHint": "默认按「清单验签通过 + SHA-256 一致」放行未签名安装包；只有清单本身也没签名（本地或自建源）时，才需要打开这个开关。",
   "settings.allowUnsignedConfirm": "开启后，未签名安装包也会被自动安装。Windows 无法验证发布者，确定继续？",
   "settings.allowUnsignedOn": "未签名通道已开启；仅建议用于测试或自托管发布。",
   "settings.engines": "引擎状态",
@@ -666,5 +668,9 @@
   "placeholder.ocrPages": "留空=全部，如 1-5,8",
   "option.ocrLangAuto": "自动（中英混排）",
   "option.ocrLangCh": "中文",
-  "option.ocrLangEn": "英文"
+  "option.ocrLangEn": "英文",
+  "task.openDirDone": "已打开",
+  "task.openDirFailed": "打不开：{detail}",
+  "settings.pickDirTitle": "选择输出目录",
+  "settings.pickDirFailed": "无法弹出目录选择框，请手动填写路径（{detail}）"
 }
