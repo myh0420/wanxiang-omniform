@@ -126,7 +126,7 @@
   "section.quick": "تحويل سريع",
   "task.title": "المهام",
   "task.empty": "لا توجد مهام بعد",
-  "task.emptySub": "ستظهر التحويلات هنا",
+  "task.emptySub": "ستظهر التحويلات هنا، وتبقى في السجل بعد إغلاق البرنامج",
   "task.done": "تم",
   "task.failed": "فشل",
   "task.canceled": "أُلغي",

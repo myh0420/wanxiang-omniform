@@ -126,7 +126,7 @@
   "section.quick": "Quick convert",
   "task.title": "Tasks",
   "task.empty": "No tasks yet",
-  "task.emptySub": "Conversions will appear here",
+  "task.emptySub": "Conversions will appear here — they stay in History after you quit",
   "task.done": "Done",
   "task.failed": "Failed",
   "task.canceled": "Canceled",

@@ -30,6 +30,12 @@ from infrastructure.engines.manager import (
 from infrastructure.storage import OutputStorage
 from launcher import is_cli_command
 
+# 历史落盘隔离：脚本式直跑时也经 bootstrap 建服务，别把冒烟任务写进用户真实历史
+os.environ.setdefault(
+    "OMNIFORM_HISTORY",
+    str(Path(__file__).resolve().parents[1] / ".runtime" / "temp" / "test_smoke" / "history.jsonl"),
+)
+
 
 def test_data_domain_targets():
     svc = build_service()

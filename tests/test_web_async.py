@@ -35,6 +35,8 @@ PREFIX = "web_async_test"
 FFMPEG = ROOT / "tools" / "ffmpeg" / "ffmpeg.exe"
 FFPROBE = ROOT / "tools" / "ffmpeg" / "ffprobe.exe"
 TMP.mkdir(parents=True, exist_ok=True)
+# 转换历史要落盘：测试跑出来的任务不能写进用户真实历史（data/history.jsonl）
+os.environ["OMNIFORM_HISTORY"] = str(TMP / "history.jsonl")
 
 
 def make_dsf_bytes(seconds: float = 0.03) -> bytes:

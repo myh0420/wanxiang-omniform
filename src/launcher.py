@@ -48,7 +48,9 @@ def _run_desktop() -> None:
     try:
         webview.create_window("万象 OmniForm", f"http://127.0.0.1:{port}",
                               width=1180, height=780, min_size=(900, 600))
-        webview.start()
+        # 与 desktop.py 同一条启动路径：图标 + 固定用户数据目录，别各写一套
+        from interfaces.desktop import start_ui, window_icon
+        start_ui(webview, window_icon())
     finally:
         server.shutdown()
         server.server_close()

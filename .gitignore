@@ -18,6 +18,9 @@ data/updates/
 data/watch-state.json
 data/engine_cache.json
 data/engine_cache.json.tmp
+data/history.jsonl
+data/history.jsonl.tmp
+data/cache/
 data/locales/
 .omniform-locks/
 

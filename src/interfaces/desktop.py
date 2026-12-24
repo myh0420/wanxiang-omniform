@@ -105,6 +105,48 @@ def _apply_icon(title: str, ico: Path | None, attempts: int = 6, interval: float
     return False
 
 
+def purge_stale_webview_temp(max_age: float = 3600.0) -> int:
+    """清掉旧版本遗留在临时目录里的 WebView 用户数据（tmp*/EBWebView）。
+
+    旧版 pywebview 隐私模式每次启动都在 %TEMP% 建一个 tmpXXXXXXXX，关闭时删不掉
+    就留在盘上。这里只动「里面有 EBWebView、且一小时没被写过」的目录：正在跑的
+    实例会持续写，mtime 不会这么久不动。返回清掉的目录数。
+    """
+    import shutil
+    import tempfile
+
+    base = Path(tempfile.gettempdir())
+    if not base.is_dir():
+        return 0
+    now = time.time()
+    removed = 0
+    for child in base.glob("tmp*"):
+        try:
+            if not child.is_dir() or not (child / "EBWebView").is_dir():
+                continue
+            if now - child.stat().st_mtime < max_age:
+                continue
+            shutil.rmtree(child, ignore_errors=True)
+            if not child.exists():
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def webview_storage_dir() -> Path:
+    """WebView2/WebKit 的用户数据目录：固定一处，不再每次启动新建临时目录。
+
+    pywebview 默认 private_mode=True：启动时 mkdtemp 建一个临时用户数据目录，
+    关闭时递归删掉。WebView2 的子进程往往还没退干净，删到一半就抛
+    WinError 32 并把栈刷到控制台；目录还会残留在 .runtime\\temp 里越积越多。
+    固定目录既不报错、又能复用缓存，二次启动更快。
+    """
+    from paths import BASE_ROOT
+
+    return BASE_ROOT / "data" / "cache" / "webview"
+
+
 def start_ui(webview, icon: Path | None, title: str = WINDOW_TITLE) -> None:
     """启动 GUI 并装上图标。
 
@@ -113,13 +155,26 @@ def start_ui(webview, icon: Path | None, title: str = WINDOW_TITLE) -> None:
     有图标。更早的 pywebview 没有 icon 参数，先看签名再决定，否则 TypeError 起不来。
     """
     _win32_set_app_id()
+    purge_stale_webview_temp()      # 顺手收掉旧版留在 %TEMP% 的 WebView 目录
 
     def on_started() -> None:
         _apply_icon(title, icon)
 
+    params = inspect.signature(webview.start).parameters
     kwargs = {}
-    if icon is not None and "icon" in inspect.signature(webview.start).parameters:
+    if icon is not None and "icon" in params:
         kwargs["icon"] = str(icon)
+    # 用户数据目录固定 + 非隐私模式：关闭时不再删临时目录（也就没有 WinError 32）
+    if "private_mode" in params:
+        kwargs["private_mode"] = False
+    if "storage_path" in params:
+        storage = webview_storage_dir()
+        try:
+            storage.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass        # 建不出来就让 pywebview 用默认位置，不因此起不来
+        else:
+            kwargs["storage_path"] = str(storage)
     webview.start(on_started, **kwargs)
 
 

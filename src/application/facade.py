@@ -24,14 +24,24 @@ class ConversionService:
     def __init__(self, detector: Detector, registry: ConverterRegistry,
                  bus: EventBus, max_workers: int = 4,
                  max_jobs: int = 0, storage=None, max_hops: int = 3,
-                 job_retries: int = 1, retry_delay: float = 0.5) -> None:
+                 job_retries: int = 1, retry_delay: float = 0.5,
+                 history=None) -> None:
         self.detector = detector
         self.registry = registry
         self.bus = bus
         self.storage = storage          # 输出目录的持有者，设置页改目录时直接改它
+        # 历史落盘者（可选）：有它，转换历史与任务编号才能跨进程接续
+        self.history_store = history
+        start_seq = 0
+        if history is not None:
+            try:
+                start_seq = history.max_sequence()
+            except Exception:
+                start_seq = 0
         self.queue = JobQueue(registry, bus, detector, max_workers, max_jobs,
                               retry_attempts=job_retries,
-                              retry_delay=retry_delay)
+                              retry_delay=retry_delay,
+                              history=history, start_seq=start_seq)
         self.planner = RoutePlanner(registry, max_hops=min(8, max(1, int(max_hops))))
         self._rejected: dict[str, Job] = {}
 
@@ -159,4 +169,31 @@ class ConversionService:
         self.queue.wait_all()
 
     def history(self, limit: int = 50) -> list[tuple[str, Job]]:
-        return self.queue.recent(limit)
+        """转换历史：本次进程里的终态任务 + 从磁盘读回的历史，按时间倒序合并。
+
+        同一 job_id 以内存里的为准（那是正在这次运行里产生的，字段最新）。
+        没有 history_store 时退化为「只看本次运行」。
+        """
+        limit = max(1, int(limit))
+        live = self.queue.recent(limit)
+        if self.history_store is None:
+            return live
+        from infrastructure.job_history import job_from_record
+
+        merged = list(live)
+        seen = {jid for jid, _ in live}
+        try:
+            rows = self.history_store.load(limit)
+        except Exception:
+            rows = []
+        for rec in rows:
+            jid = str(rec.get("job_id") or "")
+            if not jid or jid in seen:
+                continue
+            job = job_from_record(rec)
+            if job is None:
+                continue
+            seen.add(jid)
+            merged.append((jid, job))
+        merged.sort(key=lambda kv: kv[1].created_at, reverse=True)
+        return merged[:limit]

@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from infrastructure.engines.subtitle import SubtitleEngine  # noqa: E402
 from infrastructure.engines.svg import SvgEngine  # noqa: E402
 from infrastructure.engines.tabular import DataEngine  # noqa: E402
 from infrastructure.engines.text import TextEngine  # noqa: E402
+from infrastructure.job_history import HistoryStore  # noqa: E402
 from infrastructure.storage import OutputStorage  # noqa: E402
 from paths import BASE_ROOT  # noqa: E402
 from plugins.archive import ArchiveConverter  # noqa: E402
@@ -111,7 +113,8 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
 
     return ConversionService(detector, registry, bus, max_jobs=max_jobs,
                              storage=storage, max_hops=max_hops,
-                             job_retries=job_retries)
+                             job_retries=job_retries,
+                             history=HistoryStore(_history_path()))
 
 
 def _config_int(cfg: ConfigStore, key: str, default: int,
@@ -126,6 +129,14 @@ def _config_int(cfg: ConfigStore, key: str, default: int,
 
 def build_config() -> ConfigStore:
     return ConfigStore(ROOT / "data" / "config.json")
+
+
+def _history_path() -> Path:
+    """历史落盘位置：默认 data/history.jsonl；OMNIFORM_HISTORY 可改（测试隔离用）。"""
+    override = os.environ.get("OMNIFORM_HISTORY", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return ROOT / "data" / "history.jsonl"
 
 
 def _configured_output_dir() -> Path:

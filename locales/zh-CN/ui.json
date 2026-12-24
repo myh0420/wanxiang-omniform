@@ -126,7 +126,7 @@
   "section.quick": "快捷转换",
   "task.title": "任务队列",
   "task.empty": "还没有任务",
-  "task.emptySub": "转换后会出现在这里",
+  "task.emptySub": "转换后会出现在这里；关掉软件也能在「转换历史」里翻到",
   "task.done": "完成",
   "task.failed": "失败",
   "task.canceled": "已取消",

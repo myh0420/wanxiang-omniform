@@ -5,10 +5,17 @@
 """
 from __future__ import annotations
 
+import os
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
+
+# 转换历史会落盘：pytest 收集前就把落点指到临时目录，别把测试任务写进用户真实历史
+_TMP_HISTORY = Path(__file__).resolve().parents[1] / ".runtime" / "temp" / "pytest"
+_TMP_HISTORY.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("OMNIFORM_HISTORY", str(_TMP_HISTORY / "history.jsonl"))
 
 
 @pytest.fixture

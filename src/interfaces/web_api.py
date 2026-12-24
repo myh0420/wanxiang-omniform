@@ -982,9 +982,57 @@ class _LimitedReader:
         return data
 
 
+_FORBIDDEN_NAME_CHARS = set('<>:"/\\|?*')
+
+
+def _disposition_value(text: str, key: str) -> str | None:
+    """取 Content-Disposition 里某个参数的值：带引号、不带引号都认。
+
+    `key="filename"` 不会误吃 `filename*=`（中间那个 `*` 不在 `\\s*=` 里）；
+    `name` 也不会误吃 `filename=`（词边界已挡住）。
+    """
+    import re
+
+    quoted = re.search(rf'(?<![\w*-]){re.escape(key)}\s*=\s*"([^"]*)"', text)
+    if quoted:
+        return quoted.group(1)
+    plain = re.search(rf'(?<![\w*-]){re.escape(key)}\s*=\s*([^;\r\n]*)', text)
+    if plain:
+        return plain.group(1).strip().strip('"')
+    return None
+
+
+def _sanitize_segment(part: str) -> str:
+    """落盘文件名片段：Windows 不允许的字符换成下划线，首尾空格与点去掉。
+
+    浏览器给的文件名一般干净，但非浏览器客户端会带 `?`、`:` 之类；
+    不改就会在写盘时炸成 Invalid argument（历史上就撞到过）。
+    """
+    cleaned = "".join("_" if (ch in _FORBIDDEN_NAME_CHARS or ord(ch) < 32) else ch
+                      for ch in part).strip(" .")
+    return cleaned or "file"
+
+
+def _decode_rfc2047(text: str) -> str:
+    """把 `=?utf-8?B?...?=` 这类编码词还原成原文；解不开就原样返回。"""
+    import email.header
+
+    try:
+        chunks = email.header.decode_header(text)
+    except Exception:
+        return text
+    out: list[str] = []
+    for body, charset in chunks:
+        if isinstance(body, bytes):
+            out.append(body.decode(charset or "utf-8", "replace"))
+        else:
+            out.append(body)
+    decoded = "".join(out).strip()
+    return decoded or text
+
+
 class _MultipartReader:
     """边读边写的 multipart 解析器。
-
     内存里只保留一个 64KB 的 chunk 加上分隔符长度，不会把整个上传读进来；
     文件内容直接写进目标文件，字段值才留在内存（有 64KB 上限）。
     """
@@ -1480,14 +1528,20 @@ class APIHandler(BaseHTTPRequestHandler):
                                     if job.status == "failed" else None),
                 "error_action": (_kind_action(job.error_code, self.locale)
                                  if job.status == "failed" else None),
-                "retryable": bool(job.status == "failed"
+                # 从磁盘读回的历史项不给重试：preset 没落盘，重跑会丢编码/范围参数，
+                # 与其静默按默认参数再转一遍，不如让人回转换页重新选一次
+                "retryable": bool(not getattr(job, "restored", False)
+                                  and job.status == "failed"
                                   and job.error_code != "common.canceled"
                                   and job.error != "已取消"
                                   and job.sources
                                   and all(Path(p).exists() for p in job.sources)),
+                "restored": bool(getattr(job, "restored", False)),
                 "duration": _duration_of(job),
                 "diagnostics": (_diagnostics(jid, job)
-                                if job.status == "failed" else None),
+                                if job.status == "failed"
+                                and not getattr(job, "restored", False)
+                                else None),
                 "created_at": job.created_at,
                 "finished_at": job.finished_at,
             })
@@ -2537,6 +2591,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 continue
 
             seg = safe_parts(filename) or [f"file-{len(sources)}"]
+            seg = [_sanitize_segment(part) for part in seg]
             dest = self._unique_dest(batch_dir.joinpath(*seg))
             dest.parent.mkdir(parents=True, exist_ok=True)
             reader.stream_to_file(dest)
@@ -2554,15 +2609,28 @@ class APIHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _parse_disposition(header: bytes):
-        """从 Content-Disposition 头里取字段名与文件名。"""
+        """从 Content-Disposition 头里取字段名与文件名。
+
+        真实客户端写出来的形状不止一种：
+        - 浏览器：`name="file"; filename="a.csv"`（带引号）；
+        - PowerShell 的 Invoke-WebRequest：`name=target`（无引号），中文文件名还会
+          按 RFC 2047 编成 `=?utf-8?B?...?=`；
+        - 部分库：`filename*=UTF-8''%E6%A0%B7...`（RFC 5987）。
+        以前只认第一种，于是「缺少字段名」或 Windows 写盘 Invalid argument。
+        """
         text = header.decode("utf-8", "ignore")
-        name = None
-        filename = None
-        for line in text.split("\r\n"):
-            if 'name="' in line:
-                name = line.split('name="', 1)[1].split('"', 1)[0]
-            if 'filename="' in line:
-                filename = line.split('filename="', 1)[1].split('"', 1)[0]
+        name = _disposition_value(text, "name")
+        raw = _disposition_value(text, "filename*")
+        if raw:
+            if "''" in raw:                 # charset 段：UTF-8''%E6...
+                raw = raw.split("''", 1)[1]
+            from urllib.parse import unquote
+
+            filename = unquote(raw)
+        else:
+            filename = _disposition_value(text, "filename")
+        if filename and filename.startswith("=?"):
+            filename = _decode_rfc2047(filename)
         return name, filename
 
     @staticmethod

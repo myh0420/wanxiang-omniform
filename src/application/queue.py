@@ -41,7 +41,8 @@ _TRANSIENT_ERRORS = (
 class JobQueue:
     def __init__(self, registry, bus: EventBus, detector, max_workers: int = 4,
                  max_jobs: int = 0, retry_attempts: int = 1,
-                 retry_delay: float = 0.5, retry_max_delay: float = 4.0) -> None:
+                 retry_delay: float = 0.5, retry_max_delay: float = 4.0,
+                 history=None, start_seq: int = 0) -> None:
         self.registry = registry
         self.bus = bus
         self.detector = detector
@@ -49,6 +50,10 @@ class JobQueue:
         self.retry_attempts = max(0, int(retry_attempts))
         self.retry_delay = max(0.0, float(retry_delay))
         self.retry_max_delay = max(self.retry_delay, float(retry_max_delay))
+        # 历史落盘者：None 表示不记（CLI 一次性进程没必要）
+        self.history = history
+        # 序号接历史最大值往上走：重启后不会再把新任务叫成 job-1 撞上历史里的 job-1
+        self._seq = max(0, int(start_seq))
         self._pools: dict[str, ThreadPoolExecutor] = {
             category: ThreadPoolExecutor(max_workers=size,
                                          thread_name_prefix=category[:4])
@@ -58,7 +63,6 @@ class JobQueue:
         self._futures: dict[str, Future] = {}
         self._jobs: dict[str, Job] = {}
         self._lock = Lock()
-        self._seq = 0
 
     def submit(self, job: Job, converter: Converter) -> str:
         pool = self._pools.get(converter.target_category(), self._default_pool)
@@ -154,9 +158,33 @@ class JobQueue:
             job.error_code = result.error_code
             job.error_params = dict(result.error_params)
             self.bus.emit(Events.FAILED, job_id=jid, job=job, error=result.error)
+        self._record_history(jid, job)
         with self._lock:
             self._prune_locked()      # 结束后再清一次，常驻服务不会拖着一堆旧任务
         return result
+
+    def _record_history(self, jid: str, job: Job) -> None:
+        """终态落盘，重启后历史页还能看到；写失败不影响本次结果。"""
+        if self.history is None:
+            return
+        try:
+            self.history.record({
+                "job_id": jid,
+                "sources": [str(p) for p in job.sources],
+                "target": job.target_format.ext,
+                "category": job.target_format.category,
+                "codec": job.target_format.codec,
+                "status": job.status,
+                "output": str(job.output) if job.output else None,
+                "created_at": job.created_at,
+                "started_at": job.started_at,
+                "finished_at": job.finished_at,
+                "error": job.error,
+                "error_code": job.error_code,
+                "error_params": dict(job.error_params or {}),
+            })
+        except Exception:            # 磁盘满、路径被删……都只丢历史，不改转换结论
+            pass
 
     def recent(self, limit: int = 50) -> list[tuple[str, Job]]:
         """最近的已完成任务（含失败），新的在前，供转换历史页使用。"""
