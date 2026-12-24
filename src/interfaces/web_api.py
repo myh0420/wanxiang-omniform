@@ -117,7 +117,9 @@ LOCALE_SERVICE = LocaleService()
 UPLOAD_ROOT = ROOT / ".runtime" / "temp" / "uploads"
 # 失败任务的上传副本先移到这里，页面刷新后仍可点“重试”；超过 TTL 自动清理
 RETRY_ROOT = ROOT / ".runtime" / "temp" / "retry"
-UPDATE_ROOT = ROOT / "data" / "updates"
+# 下载、状态、回执、回滚必须共用同一个目录：`updater.updates_dir()` 自己解析
+# 可写根（BASE_ROOT），这里再拼一次 ROOT 会和助手写入的位置分裂成两处。
+UPDATE_ROOT = updater_module.updates_dir()
 LOCALE_UPDATE_STATUS = ROOT / "data" / "locale-update-status.json"
 RETRY_TTL_SECONDS = int(os.environ.get("OMNIFORM_RETRY_TTL", "3600"))
 LOGGER = logging.getLogger(__name__)
@@ -2432,6 +2434,13 @@ def _warmup() -> None:
     """
     try:
         start_locale_auto_update()
+    except Exception:
+        pass
+    # 升级现场收尾：读一次状态会顺手把「新版本已在跑、状态却停在 installing」
+    # 补记成 installed，并清掉过期安装包（每版 150–200 MB，不清就一路堆）。
+    try:
+        updater_module.read_update_status()
+        updater_module.prune_update_installers(__version__)
     except Exception:
         pass
     try:

@@ -33,6 +33,7 @@ from infrastructure.update_signing import (
 )
 from infrastructure.win_shell import powershell_env
 from paths import BASE_ROOT
+from version import __version__ as APP_VERSION
 
 MAX_MANIFEST_BYTES = 256 * 1024
 MAX_INSTALLER_BYTES = 2 * 1024 * 1024 * 1024
@@ -397,20 +398,32 @@ def _safe_asset_name(asset: UpdateAsset) -> str:
 
 
 def updates_dir(app_dir: Path | None = None) -> Path:
-    """升级相关工作目录；app_dir 默认是当前 exe 目录或源码根。
+    """升级相关工作目录；默认统一放在可写数据根（BASE_ROOT）下的 `data/updates`。
 
-    macOS `.app` 与 Linux AppImage 的可执行目录在只读位置（应用包内 / 挂载点），
-    状态文件必须跟其它数据一起放到可写根，否则助手写不进去、设置页也读不到。
+    1.43.5 及更早的 Windows 安装版把助手状态写到 exe 目录下的 `data/updates`，
+    而网页端上传下载用的是可写根的 `data/updates`（exe 的上一级），于是
+    「下载的包在 A、回执与回滚在 B」——1.43.5 真机演练里表现为：升级装上了，
+    设置页却一直停在 installing，`update_previous` 永远为空。这里统一到
+    BASE_ROOT，旧位置只在读取时用 `legacy_updates_dirs()` 兜底。
     """
     if app_dir is None:
-        if getattr(sys, "frozen", False):
-            if sys.platform.startswith(("darwin", "linux")):
-                app_dir = BASE_ROOT
-            else:
-                app_dir = Path(sys.executable).resolve().parent
-        else:
-            app_dir = Path(__file__).resolve().parents[2]
+        app_dir = BASE_ROOT
     return Path(app_dir) / "data" / "updates"
+
+
+def legacy_updates_dirs() -> list[Path]:
+    """更早版本可能写过的目录，仅用于读取兜底，不再往里写。"""
+    if not getattr(sys, "frozen", False):
+        return []
+    candidates = [Path(sys.executable).resolve().parent]
+    if sys.platform.startswith("darwin"):
+        candidates.append(BASE_ROOT)
+    dirs: list[Path] = []
+    for root in candidates:
+        path = Path(root) / "data" / "updates"
+        if path not in dirs and path != updates_dir():
+            dirs.append(path)
+    return dirs
 
 
 def status_path(app_dir: Path | None = None) -> Path:
@@ -423,9 +436,12 @@ def ack_path(app_dir: Path | None = None) -> Path:
     return updates_dir(app_dir) / "ack.json"
 
 
-def read_update_status(app_dir: Path | None = None) -> dict:
-    """读取助手结果；文件不存在/损坏时返回空字典，不影响设置页加载。"""
-    path = status_path(app_dir)
+_STATUS_STATES = ("installing", "installed", "failed")
+# 本进程启动的 UTC 秒（字典序即时间序）；用来判断状态文件是「上一代进程」写的。
+_PROCESS_STARTED_UTC = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
+
+
+def _read_status_file(path: Path) -> dict:
     if not path.is_file():
         return {}
     try:
@@ -435,7 +451,7 @@ def read_update_status(app_dir: Path | None = None) -> dict:
     if not isinstance(data, dict):
         return {}
     state = str(data.get("state", "")).strip()
-    if state not in ("installing", "installed", "failed"):
+    if state not in _STATUS_STATES:
         return {}
     try:
         exit_code = int(data.get("exit_code", 0) or 0)
@@ -449,6 +465,142 @@ def read_update_status(app_dir: Path | None = None) -> dict:
         "exit_code": exit_code,
         "updated_at": str(data.get("updated_at", ""))[:64],
     }
+
+
+def _status_candidates(app_dir: Path | None = None) -> list[Path]:
+    """先看统一个位置，再兜底更早版本写在 exe 目录下的旧文件。"""
+    if app_dir is not None:
+        return [Path(app_dir) / "data" / "updates" / "status.json"]
+    return [status_path()] + [d / "status.json" for d in legacy_updates_dirs()]
+
+
+def _write_status_file(status: dict, app_dir: Path | None = None) -> None:
+    path = (Path(app_dir) / "data" / "updates" if app_dir is not None
+            else updates_dir()) / "status.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".tmp")
+    part.write_text(json.dumps(status, ensure_ascii=False), encoding="utf-8")
+    part.replace(path)
+
+
+def _append_update_log(message: str) -> None:
+    log = updates_dir().parent / "logs" / "update.log"
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        line = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {message}\n"
+        with open(log, "a", encoding="utf-8") as handle:
+            handle.write(line)
+    except OSError:
+        pass
+
+
+def _heal_installing(status: dict) -> dict:
+    """把「新版本已经在跑、状态却停在 installing」的现场补成 installed。
+
+    1.43.5 的真机演练暴露了根因：安装助手 PowerShell 的工作目录就在程序目录里，
+    安装器的重启管理器（`CloseApplications=yes`）替换文件前会把它一起关掉，
+    于是安装本身成功、新版本正常启动，但助手的后续步骤全丢——
+    状态永远是 installing、日志截断在「开始静默安装」、安装包不清理。
+
+    判据要同时成立才补记，避免把「正在安装」误判成「已完成」：
+    状态是 installing、记录的目标版本就是当前运行版本、而且这条状态是本进程
+    启动之前写的（同一时代进程写的不碰）。
+    """
+    if status.get("state") != "installing":
+        return status
+    if status.get("version") != APP_VERSION:
+        return status
+    stamp = status.get("updated_at") or ""
+    if stamp[:19] >= _PROCESS_STARTED_UTC:
+        return status
+    if not getattr(sys, "frozen", False):
+        return status
+    healed = dict(status)
+    healed["state"] = "installed"
+    healed["message"] = (f"已升级到 {APP_VERSION}（新版本启动时补记："
+                         "安装助手在替换文件时被安装器关闭）")
+    healed["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
+    try:
+        _write_status_file(healed)
+    except OSError:
+        return status
+    _append_update_log(f"状态自愈：installing -> installed（{APP_VERSION}）")
+    try:
+        prune_update_installers(APP_VERSION)
+    except OSError:
+        pass
+    return healed
+
+
+def read_update_status(app_dir: Path | None = None) -> dict:
+    """读取助手结果；文件不存在/损坏时返回空字典，不影响设置页加载。"""
+    status: dict = {}
+    for path in _status_candidates(app_dir):
+        status = _read_status_file(path)
+        if status:
+            break
+    if not status:
+        return {}
+    if app_dir is None:
+        status = _heal_installing(status)
+    return status
+
+
+def prune_update_installers(current_version: str = "",
+                            dest_dir: Path | None = None,
+                            keep: int = 2) -> list[str]:
+    """清理 data/updates 里过期的安装包，只留最近的两个版本。
+
+    每版安装包约 150–200 MB，旧逻辑从不删除，装几次就吃掉一个 GB。
+    规则：保留最新版本一个、保留「比当前版本旧的最大版本」一个（回滚用），
+    其余删除并返回删掉的文件名。
+    """
+    root = Path(dest_dir) if dest_dir is not None else updates_dir()
+    if not root.is_dir():
+        return []
+    patterns = (
+        re.compile(r"OmniForm-Setup-(\d+(?:\.\d+){0,3})\.exe"),
+        re.compile(r"OmniForm-(\d+(?:\.\d+){0,3})-macos[\w.-]*\.zip"),
+        re.compile(r"OmniForm-(\d+(?:\.\d+){0,3})-linux[\w.-]*\.(?:AppImage|tar\.gz|deb)"),
+    )
+    found: list[tuple[tuple[int, int, int, int], Path]] = []
+    for regex in patterns:
+        for path in root.glob("OmniForm-*"):
+            if not path.is_file() or path.suffix == ".part":
+                continue
+            match = regex.fullmatch(path.name)
+            if not match:
+                continue
+            try:
+                found.append((version_key(match.group(1)), path))
+            except UpdateError:
+                continue
+    if len(found) <= keep:
+        return []
+    try:
+        current_key = version_key(current_version) if current_version else None
+    except UpdateError:
+        current_key = None
+    keep_paths: set[Path] = set()
+    ordered = sorted(found, key=lambda item: (item[0], item[1].stat().st_mtime))
+    if ordered:
+        keep_paths.add(ordered[-1][1])
+    older = [item for item in ordered[:-1]
+             if current_key is None or item[0] < current_key]
+    if older:
+        keep_paths.add(older[-1][1])
+    removed: list[str] = []
+    for _, path in ordered:
+        if path in keep_paths:
+            continue
+        try:
+            path.unlink()
+            removed.append(path.name)
+        except OSError:
+            continue
+    if removed:
+        _append_update_log("清理旧安装包：" + "、".join(removed))
+    return removed
 
 
 def _read_ack(app_dir: Path | None = None) -> str:
@@ -888,8 +1040,9 @@ def spawn_update_helper(installer: Path, app_exe: Path,
         "$runInstaller = $installer",
         "$tempInstaller = ''",
         "$appDir = Split-Path -Parent $app",
-        "$updateDir = Join-Path $appDir 'data\\updates'",
-        "$logDir = Join-Path $appDir 'data\\logs'",
+        f"$base = {_ps_quote(str(BASE_ROOT))}",
+        "$updateDir = Join-Path $base 'data\\updates'",
+        "$logDir = Join-Path $base 'data\\logs'",
         "New-Item -ItemType Directory -Force -Path $updateDir | Out-Null",
         "New-Item -ItemType Directory -Force -Path $logDir | Out-Null",
         "$log = Join-Path $logDir 'update.log'",
@@ -933,6 +1086,7 @@ def spawn_update_helper(installer: Path, app_exe: Path,
         "    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',",
         "    '/CURRENTUSER', '/SP-', '/CLOSEAPPLICATIONS'",
         "  )",
+        "  Write-Log ('installer launched pid=' + $proc.Id)",
         "  if (-not $proc.WaitForExit(300000)) {",
         "    Write-Status 'failed' '安装器超过 300 秒仍未退出' 1",
         "    exit 1",
@@ -979,7 +1133,7 @@ def spawn_update_helper(installer: Path, app_exe: Path,
     powershell = shutil.which("powershell.exe")
     if not powershell:
         raise UpdateError("找不到 Windows PowerShell，无法启动安装助手")
-    log_dir = app_exe.parent / "data" / "logs"
+    log_dir = updates_dir().parent / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     startupinfo = None
     if os.name == "nt":
@@ -989,11 +1143,14 @@ def spawn_update_helper(installer: Path, app_exe: Path,
     # 不要用 DETACHED_PROCESS/CREATE_NO_WINDOW：Windows PowerShell 5.1 在
     # 没有控制台时会直接以 0xFFFD0000 退出，助手永远不会执行。保留
     # -WindowStyle Hidden，并给它有效的标准句柄，父进程退出后它能独立跑完。
+    # 工作目录必须是临时目录：放在程序目录里会让安装器的重启管理器把它
+    # 当成「占用待替换目录的进程」一并关掉（1.43.5 真机演练实测），
+    # 于是助手写完第一行日志就消失，状态永远停在 installing。
     with open(log_dir / "update-host.log", "ab") as host_log:
         subprocess.Popen(
             [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
              "-WindowStyle", "Hidden", "-File", str(path)],
-            cwd=str(app_exe.parent),
+            cwd=tempfile.gettempdir(),
             stdin=subprocess.DEVNULL,
             stdout=host_log,
             stderr=subprocess.STDOUT,

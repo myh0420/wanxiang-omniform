@@ -123,7 +123,13 @@ print("\n=== 7. 文档域：PDF → docx ===")
 doc_svc = build_service()
 pdf_src = TMP / "doc_test.pdf"
 if not pdf_src.exists():
-    pdf_src.write_bytes((ROOT / ".runtime" / "temp" / "test.pdf").read_bytes())
+    # 自己造一页空白 PDF：以前这里读 .runtime/temp/test.pdf，靠别的套件先跑，
+    # 清理过 .runtime 或单跑本文件就直接 FileNotFoundError。
+    from pypdf import PdfWriter  # noqa: E402
+    _writer = PdfWriter()
+    _writer.add_blank_page(width=595, height=842)
+    with open(pdf_src, "wb") as _handle:
+        _writer.write(_handle)
 # 注册表中应有 PDF→docx
 pdf_fmt = Formats.of("pdf", "document")
 docx_fmt = Formats.of("docx", "document")
