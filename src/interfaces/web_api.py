@@ -97,6 +97,20 @@ from paths import EXTERNAL_LOCALES_DIR, LOCALES_DIR, RESOURCE_ROOT  # noqa: E402
 from version import __version__  # noqa: E402
 
 WEB_DIR = RESOURCE_ROOT / "web"        # 打包后前端在 _internal/web
+# 品牌图随包携带（spec 把 src/resources 收进包内）；只按白名单发，不做路径拼接。
+# 源码运行时 RESOURCE_ROOT 是项目根、资源实际在 src/resources，打包后在
+# _MEIPASS/resources，所以两处都查（与 update_signing 找公钥同一思路）。
+BRAND_DIRS = (
+    RESOURCE_ROOT / "resources" / "brand",
+    Path(__file__).resolve().parents[1] / "resources" / "brand",
+)
+BRAND_FILES = {
+    "logo-icon-512.png": "image/png",
+    "logo-icon-light-512.png": "image/png",
+    "logo-symbol-transparent.png": "image/png",
+    "logo-lockup-horizontal.png": "image/png",
+    "logo.ico": "image/x-icon",
+}
 DEFAULT_OUTPUT_DIR = ROOT / "data" / "output"
 LOCALE_SERVICE = LocaleService()
 UPLOAD_ROOT = ROOT / ".runtime" / "temp" / "uploads"
@@ -1112,6 +1126,23 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         self._send(200, path.read_bytes(), content_type)
 
+    def _serve_brand(self, name: str) -> None:
+        """发品牌图：名字必须命中白名单，所以 `../` 与目录枚举天然无效。
+
+        文件缺失时回 204 而不是 404：favicon 是浏览器自动请求的，
+        缺图不该在控制台刷红，也不该让页面的图标链变成错误请求。
+        """
+        content_type = BRAND_FILES.get(name)
+        if content_type is None:
+            self._err(404, "http.not_found")
+            return
+        for root in BRAND_DIRS:
+            path = root / name
+            if path.is_file():
+                self._send(200, path.read_bytes(), content_type)
+                return
+        self._send(204, b"", content_type)
+
     def _serve_locale(self, rel: str) -> None:
         """只开放已注册语言包的 ui.json / messages.json，不接受任意路径。"""
         parts = rel.split("/")
@@ -1140,7 +1171,9 @@ class APIHandler(BaseHTTPRequestHandler):
         if route == "/":
             self._serve_file(WEB_DIR / "index.html", "text/html; charset=utf-8")
         elif route == "/favicon.ico":
-            self._send(204, b"", "image/x-icon")     # 占位图标，避免浏览器反复 404
+            self._serve_brand("logo.ico")      # 缺文件时回 204，浏览器不会反复重试
+        elif route.startswith("/brand/"):
+            self._serve_brand(route.removeprefix("/brand/"))
         elif route == "/app.css":
             self._serve_file(WEB_DIR / "app.css", "text/css; charset=utf-8")
         elif route == "/app.js":

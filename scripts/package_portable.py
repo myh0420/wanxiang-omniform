@@ -32,17 +32,15 @@ APP_NAME = "万象 OmniForm"
 DESKTOP_NAME = "omniform"
 MAINTAINER = "myh0420 <myh0420@users.noreply.github.com>"
 
-APP_ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <rect width="256" height="256" rx="56" fill="#111827"/>
-  <rect x="48" y="48" width="66" height="66" rx="14" fill="#38bdf8"/>
-  <rect x="142" y="48" width="66" height="66" rx="14" fill="#818cf8"/>
-  <rect x="48" y="142" width="66" height="66" rx="14" fill="#34d399"/>
-  <path d="M150 146h44v58h-44z" fill="none" stroke="#f8fafc" stroke-width="10"
-        stroke-linejoin="round"/>
-  <path d="M150 146l44 58M194 146l-44 58" stroke="#f8fafc" stroke-width="10"
-        stroke-linecap="round"/>
-</svg>
-"""
+# Linux 的 .desktop 靠 Icon= 名字去图标主题里找同名文件；这里统一用品牌 512 PNG，
+# 不再维护一套自绘 SVG（两套图标会让不同桌面显示不同图案）。
+BRAND_ICON = ROOT / "src" / "resources" / "brand" / "logo-icon-512.png"
+
+
+def _brand_icon_bytes() -> bytes:
+    if not BRAND_ICON.is_file():
+        raise SystemExit(f"缺少品牌图标：{BRAND_ICON}")
+    return BRAND_ICON.read_bytes()
 
 
 def _sha256(path: Path) -> str:
@@ -150,13 +148,13 @@ def _write_deb_tree(folder: Path, stage: Path) -> None:
     (stage / "DEBIAN").mkdir(parents=True)
     (stage / "usr" / "bin").mkdir(parents=True)
     (stage / "usr" / "share" / "applications").mkdir(parents=True)
-    (stage / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps").mkdir(
+    (stage / "usr" / "share" / "icons" / "hicolor" / "512x512" / "apps").mkdir(
         parents=True)
     (stage / "usr" / "bin" / DESKTOP_NAME).symlink_to("/opt/omniform/OmniForm")
     (stage / "usr" / "share" / "applications" / f"{DESKTOP_NAME}.desktop").write_text(
         _desktop_entry(), encoding="utf-8")
-    (stage / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps"
-     / f"{DESKTOP_NAME}.svg").write_text(APP_ICON_SVG, encoding="utf-8")
+    (stage / "usr" / "share" / "icons" / "hicolor" / "512x512" / "apps"
+     / f"{DESKTOP_NAME}.png").write_bytes(_brand_icon_bytes())
 
     installed_kib = sum(
         p.stat().st_size for p in app_root.rglob("*") if p.is_file()) // 1024
@@ -219,7 +217,9 @@ def package_linux(make_deb: bool = True, appimage_tool: Path | None = None) -> l
                         symlinks=True)
         (appdir / f"{DESKTOP_NAME}.desktop").write_text(
             _desktop_entry(), encoding="utf-8")
-        (appdir / f"{DESKTOP_NAME}.svg").write_text(APP_ICON_SVG, encoding="utf-8")
+        # AppImage 约定：图标放 AppDir 根目录，.DirIcon 是文件管理器/缩略器读的那份
+        (appdir / f"{DESKTOP_NAME}.png").write_bytes(_brand_icon_bytes())
+        (appdir / ".DirIcon").symlink_to(f"{DESKTOP_NAME}.png")
         _write_executable(appdir / "AppRun", _app_run())
         image = DIST / f"OmniForm-{__version__}-linux-{arch}.AppImage"
         if image.exists():

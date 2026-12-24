@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="src/resources/brand/logo-lockup-horizontal.png" alt="OmniForm" width="440">
+</p>
+
 # OmniForm (万象)
 
 *Any format, one click.* — a cross-platform file format converter that runs entirely on

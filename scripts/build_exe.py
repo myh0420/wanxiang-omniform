@@ -84,6 +84,12 @@ def _make_macos_app() -> Path:
             shutil.move(str(child), str(macos / child.name))
     DIST.rmdir()
     _copy_docs(resources)
+    # .app 的图标只能来自 Contents/Resources 里的 .icns；没有就沿用系统默认图标
+    icns = ROOT / "packaging" / "omniform.icns"
+    icon_line = ""
+    if icns.is_file():
+        shutil.copy2(icns, resources / "omniform.icns")
+        icon_line = "\n  <key>CFBundleIconFile</key><string>omniform.icns</string>"
     plist = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" \
 "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -97,7 +103,7 @@ def _make_macos_app() -> Path:
   <key>CFBundleName</key><string>OmniForm</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>{__version__}</string>
-  <key>CFBundleVersion</key><string>{__version__}</string>
+  <key>CFBundleVersion</key><string>{__version__}</string>{icon_line}
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>

@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>万象 OmniForm · 万般格式，一键万象</title>
   <noscript><style>html.i18n-loading body { visibility: visible; }</style></noscript>
+  <link rel="icon" href="/brand/logo.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="512x512" href="/brand/logo-icon-512.png">
+  <link rel="apple-touch-icon" href="/brand/logo-icon-512.png">
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -12,10 +15,7 @@
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 7h16M4 12h16M4 17h10"/>
-            <circle cx="18" cy="17" r="2.5"/>
-          </svg>
+          <img src="/brand/logo-icon-512.png" alt="万象 OmniForm" width="34" height="34">
         </div>
         <div class="brand-text">
           <div class="brand-name">万象</div>
@@ -963,6 +963,17 @@
           <div class="engine-list" id="engineList"></div>
           <p class="hint" data-i18n="settings.installHint">LibreOffice 约 359MB，按需下载并校验 SHA-256。</p>
           <p class="hint" id="limitHint"></p>
+
+          <h2 class="panel-title" data-i18n="settings.about">关于</h2>
+          <div class="about-card">
+            <img class="about-logo" src="/brand/logo-icon-512.png" alt="万象 OmniForm"
+                 width="56" height="56">
+            <div class="about-text">
+              <p class="about-name">万象 OmniForm</p>
+              <p class="about-tagline" data-i18n="settings.aboutTagline">万般格式，一键万象</p>
+              <p class="hint" data-i18n="settings.aboutLocal">所有转换都在本机完成，文件不上传。</p>
+            </div>
+          </div>
         </section>
       </div>
     </main>

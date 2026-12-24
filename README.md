@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="src/resources/brand/logo-lockup-horizontal.png" alt="万象 OmniForm" width="440">
+</p>
+
 # 万象 OmniForm
 
 万般格式，一键万象。

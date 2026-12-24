@@ -14,6 +14,13 @@ from PyInstaller.utils.hooks import collect_dynamic_libs
 
 ROOT = Path(SPECPATH).parent
 
+# 品牌图标：Windows/Linux 给 exe 嵌 .ico；macOS 只认 .icns（Pillow 从同一张
+# 512 PNG 生成，见 packaging/omniform.icns）。缺文件就让 ICON=None，别让打包挂掉。
+_ICO = ROOT / "src" / "resources" / "brand" / "logo.ico"
+_ICNS = ROOT / "packaging" / "omniform.icns"
+_ICON_FILE = _ICNS if sys.platform == "darwin" else _ICO
+ICON = str(_ICON_FILE) if _ICON_FILE.is_file() else None
+
 # 只收集当前平台真正可用的桌面后端；Linux 没装 GTK 时仍可构建 Web/CLI 包。
 _WEBVIEW_PLATFORMS = {
     "win32": ["webview.platforms.winforms", "webview.platforms.edgechromium"],
@@ -206,6 +213,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="OmniForm",
+    icon=ICON,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -220,6 +228,7 @@ exe_cli = EXE(
     [],
     exclude_binaries=True,
     name="OmniForm-cli",
+    icon=ICON,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
