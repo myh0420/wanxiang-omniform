@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+*.egg-info/
 
 # 运行时产物（零 C 盘落地，全部可重建）
 .runtime/
