@@ -32,6 +32,7 @@ from infrastructure.update_signing import (
     verify_manifest,
 )
 from infrastructure.win_shell import powershell_env
+from paths import BASE_ROOT
 
 MAX_MANIFEST_BYTES = 256 * 1024
 MAX_INSTALLER_BYTES = 2 * 1024 * 1024 * 1024
@@ -396,10 +397,17 @@ def _safe_asset_name(asset: UpdateAsset) -> str:
 
 
 def updates_dir(app_dir: Path | None = None) -> Path:
-    """升级相关工作目录；app_dir 默认是当前 exe 目录或源码根。"""
+    """升级相关工作目录；app_dir 默认是当前 exe 目录或源码根。
+
+    macOS `.app` 与 Linux AppImage 的可执行目录在只读位置（应用包内 / 挂载点），
+    状态文件必须跟其它数据一起放到可写根，否则助手写不进去、设置页也读不到。
+    """
     if app_dir is None:
         if getattr(sys, "frozen", False):
-            app_dir = Path(sys.executable).resolve().parent
+            if sys.platform.startswith(("darwin", "linux")):
+                app_dir = BASE_ROOT
+            else:
+                app_dir = Path(sys.executable).resolve().parent
         else:
             app_dir = Path(__file__).resolve().parents[2]
     return Path(app_dir) / "data" / "updates"
@@ -489,25 +497,6 @@ def acknowledge_update_receipt(stamp: str,
                                ensure_ascii=False), encoding="utf-8")
     part.replace(path)
     return {"updated_at": current or stamp}
-
-def find_previous_installer(dest_dir: Path, current_version: str) -> Path | None:
-    """在 data/updates 里找比当前版本旧的安装包，供手动回滚。"""
-    current_key = version_key(current_version)
-    candidates: list[tuple[tuple[int, int, int, int], Path]] = []
-    for path in Path(dest_dir).glob("OmniForm-Setup-*.exe"):
-        match = re.fullmatch(r"OmniForm-Setup-(\d+(?:\.\d+){0,3})\.exe", path.name)
-        if not match or not path.is_file() or path.stat().st_size <= 0:
-            continue
-        try:
-            key = version_key(match.group(1))
-        except UpdateError:
-            continue
-        if key < current_key:
-            candidates.append((key, path))
-    if not candidates:
-        return None
-    candidates.sort(key=lambda item: item[0], reverse=True)
-    return candidates[0][1]
 
 
 def planned_download(info: UpdateInfo, name: str = "") -> tuple[str, int]:
@@ -785,17 +774,68 @@ def build_manifest(version: str, base_url: str,
     return manifest
 
 
+def app_bundle_path(executable: Path | None = None) -> Path | None:
+    """从 `.app/Contents/MacOS/OmniForm` 回到 `OmniForm.app`；不在包里时返回 None。"""
+    exe = Path(executable or sys.executable).resolve()
+    parts = exe.parts
+    for index in range(len(parts) - 1, -1, -1):
+        if parts[index].endswith(".app"):
+            return Path(*parts[: index + 1])
+    return None
+
+
 def is_installed_build(executable: Path | None = None,
                        frozen: bool | None = None) -> bool:
-    """只有安装版才能自动替换自身；便携版/源码运行一律不允许。"""
-    if os.name != "nt":
-        return False
+    """只有安装版才能自动替换自身；便携版/源码运行一律不允许。
+
+    Windows 认 `unins000.exe`（Inno Setup 的卸载器）；macOS 认「可执行文件在
+    `.app/Contents/MacOS` 里」，dmg 拖进「应用程序」后就是这个结构。
+    """
     if frozen is None:
         frozen = bool(getattr(sys, "frozen", False))
     if not frozen:
         return False
     exe = Path(executable or sys.executable)
-    return (exe.parent / "unins000.exe").is_file()
+    if sys.platform == "darwin":
+        return app_bundle_path(exe) is not None
+    if os.name == "nt":
+        return (exe.parent / "unins000.exe").is_file()
+    return False
+
+
+def version_from_installer_name(path: Path) -> str:
+    """从包名里取版本，回滚时显示用。
+
+    覆盖 `OmniForm-Setup-1.43.4.exe`、`OmniForm-1.43.4-macos-arm64.zip`
+    `OmniForm-1.43.4-linux-x86_64.AppImage` 等命名。
+    """
+    match = re.search(r"(\d+(?:\.\d+){0,3})", Path(path).name)
+    return match.group(1) if match else ""
+
+
+def find_previous_installer(dest_dir: Path, current_version: str) -> Path | None:
+    """在 data/updates 里找比当前版本旧的安装包，供手动回滚。"""
+    current_key = version_key(current_version)
+    patterns = (
+        re.compile(r"OmniForm-Setup-(\d+(?:\.\d+){0,3})\.exe"),
+        re.compile(r"OmniForm-(\d+(?:\.\d+){0,3})-macos[\w.-]*\.zip"),
+    )
+    candidates: list[tuple[tuple[int, int, int, int], Path]] = []
+    for regex in patterns:
+        for path in Path(dest_dir).glob("OmniForm-*"):
+            match = regex.fullmatch(path.name)
+            if not match or not path.is_file() or path.stat().st_size <= 0:
+                continue
+            try:
+                key = version_key(match.group(1))
+            except UpdateError:
+                continue
+            if key < current_key:
+                candidates.append((key, path))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates[0][1]
 
 
 def _ps_quote(value: str) -> str:
@@ -818,11 +858,14 @@ def spawn_update_helper(installer: Path, app_exe: Path,
         raise UpdateError(f"安装包不存在：{installer}")
     if not app_exe.is_file():
         raise UpdateError(f"程序不存在：{app_exe}")
-    if os.name != "nt":
-        raise UpdateError("自动安装只支持 Windows")
     expected_sha256 = (expected_sha256 or "").strip().lower()
     if expected_sha256 and not SHA256_RE.fullmatch(expected_sha256):
         raise UpdateError("安装包 SHA-256 必须是 64 位十六进制")
+    if sys.platform == "darwin":
+        return _spawn_macos_helper(installer, app_exe, app_args, parent_pid,
+                                   version, expected_sha256)
+    if os.name != "nt":
+        raise UpdateError("自动安装支持 Windows 安装版与 macOS 应用包")
 
     # 参数要拼成 PowerShell 字面量，不能写成 @('...' | ConvertFrom-Json)：
     # PowerShell 5.1 里 `[string[]]$x = @('[]' | ConvertFrom-Json)` 得到的是
@@ -957,5 +1000,140 @@ def spawn_update_helper(installer: Path, app_exe: Path,
             close_fds=True,
             startupinfo=startupinfo,
             env=powershell_env(),
+        )
+    return path
+
+
+def _sh_quote(value: str) -> str:
+    return "'" + str(value).replace("'", "'\\''") + "'"
+
+
+def _spawn_macos_helper(installer: Path, app_exe: Path, app_args: list[str],
+                        parent_pid: int, version: str,
+                        expected_sha256: str) -> Path:
+    """macOS 升级助手：等旧进程退出→解压 zip→整包替换 `.app`→重新打开。
+
+    为什么不用 dmg：dmg 要先挂载、拷贝、卸载，任何一步失败都会留下挂载点；
+    zip 用 `ditto -x -k` 直接解出 `.app`，替换是「先复制到同目录的暂存名、
+    再把旧的改名、最后把暂存名改成正式名」，任一步失败都能把旧包改回来。
+
+    为什么写 bash 而不是复用 PowerShell：macOS 上没有 PowerShell，
+    这个脚本只依赖系统自带的 `ditto`、`shasum`、`xattr`、`open`、`pgrep`。
+    """
+    bundle = app_bundle_path(app_exe)
+    if bundle is None:
+        raise UpdateError(f"当前程序不在 .app 包里，无法自动升级：{app_exe}")
+    work_root = updates_dir().parent.parent
+    log_dir = work_root / "data" / "logs"
+    status = status_path()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    status.parent.mkdir(parents=True, exist_ok=True)
+
+    args_array = " ".join(_sh_quote(a) for a in app_args if str(a).strip())
+    if args_array:
+        args_line = f"ARGS=({args_array})"
+    else:
+        args_line = "ARGS=()"
+
+    script = "\n".join([
+        "#!/bin/bash",
+        "# 万象 OmniForm macOS 升级助手（由主程序生成，运行一次后自删）",
+        "set -u",
+        f"PARENT_PID={int(parent_pid)}",
+        f"ZIP={_sh_quote(str(installer))}",
+        f"APP={_sh_quote(str(bundle))}",
+        f"EXE={_sh_quote(str(app_exe))}",
+        f"VERSION={_sh_quote(version)}",
+        f"EXPECTED={_sh_quote(expected_sha256)}",
+        f"STATUS={_sh_quote(str(status))}",
+        f"LOG={_sh_quote(str(log_dir / 'update.log'))}",
+        args_line,
+        "",
+        "log() { printf '%s %s\\n' \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" \"$1\" >> \"$LOG\"; }",
+        "write_status() {",
+        "  printf '{\"state\":\"%s\",\"version\":\"%s\",\"message\":\"%s\","
+        "\"installer\":\"%s\",\"exit_code\":%s,\"updated_at\":\"%s\"}\\n' \\",
+        "    \"$1\" \"$VERSION\" \"$2\" \"$ZIP\" \"$3\" "
+        "\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" > \"$STATUS\"",
+        "}",
+        "fail() {",
+        "  log \"ERROR: $1\"",
+        "  write_status failed \"$1\" 1",
+        "  open -R \"$ZIP\" >/dev/null 2>&1 || true",
+        "  exit 1",
+        "}",
+        "",
+        "write_status installing '安装助手已启动，等待旧进程退出' 0",
+        "while kill -0 \"$PARENT_PID\" 2>/dev/null; do sleep 0.5; done",
+        "log '旧进程已退出，开始解压新版本'",
+        "",
+        "if [ -n \"$EXPECTED\" ]; then",
+        "  ACTUAL=$(shasum -a 256 \"$ZIP\" | awk '{print $1}' | tr 'A-Z' 'a-z')",
+        "  [ \"$ACTUAL\" = \"$EXPECTED\" ] || fail \"安装包哈希不符：$ACTUAL\"",
+        "fi",
+        "",
+        "WORK=$(mktemp -d \"${TMPDIR:-/tmp}/omniform-update.XXXXXX\") || fail '无法创建临时目录'",
+        "ditto -x -k \"$ZIP\" \"$WORK\" || { rm -rf \"$WORK\"; fail '解压安装包失败'; }",
+        "NEW=$(find \"$WORK\" -maxdepth 3 -name '*.app' -type d | head -n 1)",
+        "[ -n \"$NEW\" ] || { rm -rf \"$WORK\"; fail '压缩包里没有 .app'; }",
+        "log \"解出 $NEW\"",
+        "",
+        "BUNDLED=$(\"$NEW/Contents/MacOS/$(basename \"$EXE\")\" --version 2>/dev/null | tr -d '[:space:]')",
+        "if [ -n \"$VERSION\" ] && [ -n \"$BUNDLED\" ] && [ \"$BUNDLED\" != \"$VERSION\" ]; then",
+        "  rm -rf \"$WORK\"",
+        "  fail \"新包版本是 $BUNDLED，与清单声明的 $VERSION 不符\"",
+        "fi",
+        "xattr -dr com.apple.quarantine \"$NEW\" >/dev/null 2>&1 || true",
+        "",
+        "STAGE=\"$APP.omniform-new\"",
+        "BACKUP=\"$APP.omniform-old\"",
+        "rm -rf \"$STAGE\" \"$BACKUP\"",
+        "ditto \"$NEW\" \"$STAGE\" || { rm -rf \"$WORK\" \"$STAGE\"; "
+        "fail '无法写入应用目录（把 OmniForm 拖到「应用程序」后再试，或手动安装）'; }",
+        "if [ -e \"$APP\" ]; then",
+        "  mv \"$APP\" \"$BACKUP\" || { rm -rf \"$WORK\" \"$STAGE\"; fail '无法移走旧版本'; }",
+        "fi",
+        "if ! mv \"$STAGE\" \"$APP\"; then",
+        "  [ -e \"$BACKUP\" ] && mv \"$BACKUP\" \"$APP\"",
+        "  rm -rf \"$WORK\" \"$STAGE\"",
+        "  fail '替换应用包失败，已回滚到旧版本'",
+        "fi",
+        "xattr -dr com.apple.quarantine \"$APP\" >/dev/null 2>&1 || true",
+        "log '应用包已替换，准备重启'",
+        "",
+        "if [ ${#ARGS[@]} -gt 0 ]; then",
+        "  open -n \"$APP\" --args \"${ARGS[@]}\" || fail '无法启动新版本'",
+        "else",
+        "  open -n \"$APP\" || fail '无法启动新版本'",
+        "fi",
+        "sleep 8",
+        "if pgrep -f \"$APP/Contents/MacOS/\" >/dev/null 2>&1; then",
+        "  rm -rf \"$WORK\" \"$BACKUP\"",
+        "  log '新版本已启动'",
+        "  write_status installed '升级完成，新版本已稳定启动' 0",
+        "else",
+        "  if [ -e \"$BACKUP\" ]; then",
+        "    rm -rf \"$APP\"",
+        "    mv \"$BACKUP\" \"$APP\"",
+        "    open -n \"$APP\" >/dev/null 2>&1 || true",
+        "  fi",
+        "  rm -rf \"$WORK\"",
+        "  fail '新版本启动后立即退出，已回滚到旧版本'",
+        "fi",
+        "rm -f \"$0\"",
+        "",
+    ])
+
+    path = Path(tempfile.gettempdir()) / f"omniform-update-{uuid.uuid4().hex}.sh"
+    path.write_text(script, encoding="utf-8", newline="\n")
+    path.chmod(0o755)
+    with open(log_dir / "update-host.log", "ab") as host_log:
+        subprocess.Popen(
+            ["/bin/bash", str(path)],
+            stdin=subprocess.DEVNULL,
+            stdout=host_log,
+            stderr=subprocess.STDOUT,
+            close_fds=True,
+            start_new_session=True,
         )
     return path

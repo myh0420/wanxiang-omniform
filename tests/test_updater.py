@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -523,3 +525,98 @@ def test_asset_name_with_path_separator_is_rejected(update_server):
     with pytest.raises(UpdateError) as exc:
         check_update(base + "update.json", "1.0.0", platform="linux-x64")
     assert "不安全" in str(exc.value)
+
+
+def _make_bundle(tmp_path):
+    """造一个 .app 结构：OmniForm.app/Contents/MacOS/OmniForm。"""
+    macos = tmp_path / "OmniForm.app" / "Contents" / "MacOS"
+    macos.mkdir(parents=True)
+    exe = macos / "OmniForm"
+    exe.write_bytes(b"exe")
+    return exe
+
+
+def test_macos_bundle_counts_as_installed_build(tmp_path, monkeypatch):
+    exe = _make_bundle(tmp_path)
+    assert updater.app_bundle_path(exe) == tmp_path / "OmniForm.app"
+    loose = tmp_path / "OmniForm"
+    loose.write_bytes(b"exe")
+    assert updater.app_bundle_path(loose) is None
+    monkeypatch.setattr(updater.sys, "platform", "darwin")
+    assert is_installed_build(exe, frozen=True)
+    assert not is_installed_build(exe, frozen=False)
+    assert not is_installed_build(loose, frozen=True)
+
+
+def test_macos_helper_script_uses_only_system_tools(tmp_path, monkeypatch):
+    """macOS 没有 PowerShell，助手必须只依赖 ditto / shasum / xattr / open。"""
+    exe = _make_bundle(tmp_path)
+    installer = tmp_path / "OmniForm-1.44.0-macos-arm64.zip"
+    installer.write_bytes(b"zip")
+    monkeypatch.setattr(updater.sys, "platform", "darwin")
+    monkeypatch.setattr(updater, "updates_dir", lambda *a: tmp_path / "data" / "updates")
+    calls = []
+    monkeypatch.setattr(updater.subprocess, "Popen", lambda *a, **k: calls.append((a, k)))
+
+    script = spawn_update_helper(installer, exe, ["--port", "8766"], 42,
+                                 version="1.44.0", expected_sha256="B" * 64)
+    try:
+        text = script.read_text(encoding="utf-8")
+        assert text.startswith("#!/bin/bash")
+        assert "while kill -0 \"$PARENT_PID\" 2>/dev/null" in text
+        assert "ditto -x -k \"$ZIP\"" in text
+        assert "shasum -a 256" in text
+        assert "EXPECTED='bbbb" in text
+        assert "xattr -dr com.apple.quarantine" in text
+        assert "ARGS=('--port' '8766')" in text
+        assert "open -n \"$APP\"" in text
+        assert "omniform-new" in text and "omniform-old" in text
+        assert "write_status installed" in text
+        assert "data/logs" in text.replace("\\", "/")
+        # 不能混进 PowerShell 的东西
+        assert "Get-FileHash" not in text
+        assert calls and calls[0][0][0][0] == "/bin/bash"
+        assert calls[0][1]["start_new_session"] is True
+    finally:
+        script.unlink(missing_ok=True)
+
+
+def test_macos_helper_rejects_non_bundle_target(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater.sys, "platform", "darwin")
+    installer = tmp_path / "OmniForm-1.44.0-macos-arm64.zip"
+    installer.write_bytes(b"zip")
+    loose = tmp_path / "OmniForm"
+    loose.write_bytes(b"exe")
+    with pytest.raises(UpdateError) as exc:
+        spawn_update_helper(installer, loose, [], 1)
+    assert ".app" in str(exc.value)
+
+
+def test_previous_installer_accepts_macos_zip(tmp_path):
+    (tmp_path / "OmniForm-1.43.4-macos-arm64.zip").write_bytes(b"zip")
+    (tmp_path / "OmniForm-1.44.0-macos-arm64.zip").write_bytes(b"zip")
+    (tmp_path / "OmniForm-Setup-1.43.0.exe").write_bytes(b"exe")
+    assert find_previous_installer(tmp_path, "1.45.0").name == \
+        "OmniForm-1.44.0-macos-arm64.zip"
+    assert find_previous_installer(tmp_path, "1.44.0").name == \
+        "OmniForm-1.43.4-macos-arm64.zip"
+
+
+def test_version_from_installer_name_covers_all_platforms():
+    assert updater.version_from_installer_name(
+        Path("OmniForm-Setup-1.43.4.exe")) == "1.43.4"
+    assert updater.version_from_installer_name(
+        Path("OmniForm-1.43.4-macos-arm64.zip")) == "1.43.4"
+    assert updater.version_from_installer_name(
+        Path("OmniForm-1.43.4-linux-x86_64.AppImage")) == "1.43.4"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows 走 Authenticode")
+def test_describe_code_signature_is_not_applicable_off_windows(tmp_path):
+    from infrastructure.signature import describe_code_signature
+
+    target = tmp_path / "OmniForm-1.44.0-macos-arm64.zip"
+    target.write_bytes(b"zip")
+    info = describe_code_signature(target)
+    assert info.status == "NotApplicable"
+    assert not info.valid

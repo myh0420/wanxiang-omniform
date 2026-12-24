@@ -240,3 +240,16 @@ def verify_authenticode(path: Path) -> SignatureInfo:
     code = result & 0xFFFFFFFF
     return SignatureInfo(_STATUS.get(code, "Unknown"),
                          f"0x{code:08X}")
+
+
+def describe_code_signature(path: Path) -> SignatureInfo:
+    """按平台给安装包的代码签名状态。
+
+    只有 Windows 有 Authenticode；macOS 的包未签名也未公证（`.codesign` 校验需要
+    额外工具，且未签名时必然失败），这里返回 `NotApplicable`。调用方用
+    `status == "NotSigned"` 判断「拒绝未签名包」，别用 `not valid`，
+    否则 macOS 会被当成未签名而永远装不上。
+    """
+    if os.name != "nt":
+        return SignatureInfo("NotApplicable", "当前平台不做 Authenticode 校验")
+    return verify_authenticode(path)

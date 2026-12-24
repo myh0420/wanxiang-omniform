@@ -1240,14 +1240,14 @@ def _install_target(args) -> Path:
 
 
 def _install_package(args, info, path: Path, digest: str) -> None:
-    """校验安装包并启动脱离进程的安装助手（Windows 安装版专用）。
+    """校验安装包并启动脱离进程的安装助手（Windows 安装版 / macOS .app）。
 
-    退出码：4 环境不允许（非 Windows / 非安装版 / 找不到主程序），
+    退出码：4 环境不允许（不支持的平台 / 非安装版 / 找不到主程序），
     5 安装包问题（不存在 / 无法确认哈希 / 哈希不符），6 助手启动失败。
     """
-    if os.name != "nt":
-        print("自动安装只支持 Windows；macOS / Linux 请手动运行下载到的安装包。",
-              file=sys.stderr)
+    if os.name != "nt" and sys.platform != "darwin":
+        print("自动安装只支持 Windows 安装版与 macOS 应用包；"
+              "Linux 请手动替换 AppImage / 安装 deb。", file=sys.stderr)
         raise SystemExit(4)
     if not is_installed_build():
         print("当前不是安装版（便携版或源码运行），替换自身没有意义；"

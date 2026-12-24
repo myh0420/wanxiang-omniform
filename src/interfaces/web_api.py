@@ -73,9 +73,9 @@ from infrastructure.locale_store import (  # noqa: E402
 from infrastructure.locales import CODE_RE, LocaleService  # noqa: E402
 from infrastructure.signature import (  # noqa: E402
     SignatureError,
+    describe_code_signature,
     inspect_signer,
     require_expected_signer,
-    verify_authenticode,
 )
 from infrastructure.updater import (  # noqa: E402
     UpdateError,
@@ -92,6 +92,7 @@ from infrastructure.updater import (  # noqa: E402
     read_update_status,
     sha256_file,
     spawn_update_helper,
+    version_from_installer_name,
 )
 from paths import EXTERNAL_LOCALES_DIR, LOCALES_DIR, RESOURCE_ROOT  # noqa: E402
 from version import __version__  # noqa: E402
@@ -461,7 +462,7 @@ def settings_view() -> dict:
         "locale_update_status": read_locale_update_status(),
         "version": __version__,
         "update_configured": bool(manifest_url(cfg)),
-        "auto_install_supported": os.name == "nt" and is_installed_build(),
+        "auto_install_supported": is_installed_build(),
         "allow_unsigned_updates": unsigned_updates_allowed(cfg),
         "update_status": read_update_status(),
         "update_receipt": read_update_receipt(),
@@ -1650,7 +1651,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 return
             with _update_lock:
                 installer = download_update(info, UPDATE_ROOT)
-            signature = verify_authenticode(installer)
+            signature = describe_code_signature(installer)
         except (UpdateError, SignatureError, OSError) as exc:
             self._json(400, {
                 "error": self._t("http.update_failed", {"detail": exc},
@@ -1659,10 +1660,18 @@ class APIHandler(BaseHTTPRequestHandler):
                 "error_params": {"detail": str(exc)},
             })
             return
-        unsigned = not signature.valid
-        if unsigned:
-            if not (unsigned_updates_allowed() and signature.status == "NotSigned"):
-                detail = (f"（{signature.status} {signature.detail}）"
+        status = signature.status
+        # 「明确无效」（BadDigest / Unknown 之类）必须直接拒绝；只有 NotSigned
+        # 才能在用户显式允许未签名更新时放行，NotApplicable 是 macOS 上不适用。
+        if status not in ("Valid", "NotApplicable", "NotSigned"):
+            detail = (f"（{status} {signature.detail}）" if signature.detail
+                      else f"（{status}）")
+            self._err(400, "http.signature_verify_failed", {"detail": detail},
+                      fallback=f"安装包未通过签名校验，已拒绝自动安装{detail}")
+            return
+        if status == "NotSigned":
+            if not unsigned_updates_allowed():
+                detail = (f"（{status} {signature.detail}）"
                           if signature.detail else "")
                 self._err(400, "http.signature_verify_failed",
                           {"detail": detail},
@@ -1671,7 +1680,7 @@ class APIHandler(BaseHTTPRequestHandler):
             if info.publisher or info.signer_thumbprint:
                 self._err(400, "http.publisher_unsigned")
                 return
-        elif info.publisher or info.signer_thumbprint:
+        elif status == "Valid" and (info.publisher or info.signer_thumbprint):
             try:
                 identity = inspect_signer(installer)
                 require_expected_signer(identity, info.publisher,
@@ -1693,7 +1702,8 @@ class APIHandler(BaseHTTPRequestHandler):
                       fallback=f"启动安装助手失败：{exc}")
             return
         self._json(202, {"ok": True, "restarting": True,
-                         "version": info.latest_version, "unsigned": unsigned})
+                         "version": info.latest_version,
+                         "unsigned": status == "NotSigned"})
         self.wfile.flush()
         threading.Timer(2.0, _exit_process).start()
 
@@ -1848,25 +1858,32 @@ class APIHandler(BaseHTTPRequestHandler):
             self._err(409, "http.no_previous_installer")
             return
         try:
-            signature = verify_authenticode(previous)
+            signature = describe_code_signature(previous)
         except SignatureError as exc:
             self._err(400, "http.old_signature_verify_failed",
                       {"detail": exc},
                       fallback=f"旧版安装包签名校验失败：{exc}")
             return
-        if not signature.valid:
-            if not (unsigned_updates_allowed() and signature.status == "NotSigned"):
-                detail = (f"（{signature.status} {signature.detail}）"
-                          if signature.detail else "")
-                self._err(400, "http.old_signature_rejected",
-                          {"detail": detail},
-                          fallback=f"旧版安装包未通过签名校验，已拒绝回滚{detail}")
-                return
+        old_status = signature.status
+        if old_status not in ("Valid", "NotApplicable", "NotSigned"):
+            detail = (f"（{old_status} {signature.detail}）" if signature.detail
+                      else f"（{old_status}）")
+            self._err(400, "http.old_signature_rejected", {"detail": detail},
+                      fallback=f"旧版安装包未通过签名校验，已拒绝回滚{detail}")
+            return
+        if old_status == "NotSigned" and not unsigned_updates_allowed():
+            detail = (f"（{old_status} {signature.detail}）"
+                      if signature.detail else "")
+            self._err(400, "http.old_signature_rejected",
+                      {"detail": detail},
+                      fallback=f"旧版安装包未通过签名校验，已拒绝回滚{detail}")
+            return
+        previous_version = version_from_installer_name(previous)
         _installing = True
         try:
             spawn_update_helper(previous, Path(sys.executable),
                                 list(sys.argv[1:]), os.getpid(),
-                                version=previous.stem.removeprefix("OmniForm-Setup-"),
+                                version=previous_version,
                                 expected_sha256=sha256_file(previous))
         except (UpdateError, OSError) as exc:
             _installing = False
@@ -1874,8 +1891,8 @@ class APIHandler(BaseHTTPRequestHandler):
                       fallback=f"启动回滚助手失败：{exc}")
             return
         self._json(202, {"ok": True, "restarting": True,
-                         "version": previous.stem.removeprefix("OmniForm-Setup-"),
-                         "unsigned": not signature.valid})
+                         "version": previous_version,
+                         "unsigned": signature.status == "NotSigned"})
         self.wfile.flush()
         threading.Timer(2.0, _exit_process).start()
 

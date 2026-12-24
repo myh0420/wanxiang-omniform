@@ -13,6 +13,7 @@ data/config.json
 data/presets.json
 data/temp/
 data/downloads/
+data/logs/
 data/updates/
 data/watch-state.json
 data/engine_cache.json

@@ -125,7 +125,7 @@ def test_update_install_requires_confirmation_and_signature(tmp_path, monkeypatc
     monkeypatch.setattr(wa, "spawn_update_helper",
                         lambda *a, **k: calls.append((a, k)))
     monkeypatch.setattr(wa, "_exit_process", lambda: None)
-    monkeypatch.setattr(wa, "verify_authenticode",
+    monkeypatch.setattr(wa, "describe_code_signature",
                         lambda path: SignatureInfo("NotSigned", "0x800B0100"))
     wa._installing = False
 
@@ -146,7 +146,7 @@ def test_update_install_requires_confirmation_and_signature(tmp_path, monkeypatc
         resp = conn.getresponse()
         assert resp.status == 400 and "确认" in json.loads(resp.read())["error"]
 
-        monkeypatch.setattr(wa, "verify_authenticode",
+        monkeypatch.setattr(wa, "describe_code_signature",
                             lambda path: SignatureInfo("Valid"))
         conn.request("POST", "/api/update/install", body=body,
                      headers={"Content-Type": "application/json"})
@@ -173,7 +173,7 @@ def test_update_install_unsigned_allowed_only_when_opted_in(tmp_path, monkeypatc
     monkeypatch.setattr(wa, "spawn_update_helper",
                         lambda *a, **k: calls.append((a, k)))
     monkeypatch.setattr(wa, "_exit_process", lambda: None)
-    monkeypatch.setattr(wa, "verify_authenticode",
+    monkeypatch.setattr(wa, "describe_code_signature",
                         lambda path: SignatureInfo("NotSigned", "0x800B0100"))
     wa._installing = False
 
@@ -215,14 +215,14 @@ def test_update_install_unsigned_rejects_bad_signature_and_publisher(tmp_path, m
     conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
     try:
         body = json.dumps({"confirm": True, "version": "1.2.0"}).encode()
-        monkeypatch.setattr(wa, "verify_authenticode",
+        monkeypatch.setattr(wa, "describe_code_signature",
                             lambda path: SignatureInfo("BadDigest", "0x80096010"))
         conn.request("POST", "/api/update/install", body=body,
                      headers={"Content-Type": "application/json"})
         resp = conn.getresponse()
         assert resp.status == 400 and not calls
 
-        monkeypatch.setattr(wa, "verify_authenticode",
+        monkeypatch.setattr(wa, "describe_code_signature",
                             lambda path: SignatureInfo("NotSigned", "0x800B0100"))
         claimed = type(info)(**{**info.__dict__, "publisher": "CN=Claimed"})
         monkeypatch.setattr(wa, "check_update", lambda *a, **k: claimed)
@@ -297,7 +297,7 @@ def test_update_install_rejects_publisher_mismatch(tmp_path, monkeypatch):
     monkeypatch.setattr(wa, "check_update", lambda *a, **k: info)
     monkeypatch.setattr(wa, "download_update", lambda inf, dest: installer)
     monkeypatch.setattr(wa, "is_installed_build", lambda: True)
-    monkeypatch.setattr(wa, "verify_authenticode", lambda path: SignatureInfo("Valid"))
+    monkeypatch.setattr(wa, "describe_code_signature", lambda path: SignatureInfo("Valid"))
     monkeypatch.setattr(wa, "inspect_signer", lambda path: SignerIdentity(
         subject="CN=Other Publisher", thumbprint="A" * 40))
     monkeypatch.setattr(wa, "_exit_process", lambda: None)
@@ -328,7 +328,7 @@ def test_update_rollback_uses_previous_installer(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(wa, "UPDATE_ROOT", updates)
     monkeypatch.setattr(wa, "is_installed_build", lambda: True)
-    monkeypatch.setattr(wa, "verify_authenticode", lambda path: SignatureInfo("Valid"))
+    monkeypatch.setattr(wa, "describe_code_signature", lambda path: SignatureInfo("Valid"))
     monkeypatch.setattr(wa, "spawn_update_helper",
                         lambda *a, **k: calls.append((a, k)))
     monkeypatch.setattr(wa, "_exit_process", lambda: None)
