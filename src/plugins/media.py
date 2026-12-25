@@ -69,6 +69,14 @@ class MediaConverter(BaseConverter):
                 out.append(Format(x, MEDIA))
         return out
 
+    def precheck(self, job: Job) -> Result | None:
+        """音视频参数（分辨率/帧率/码率/淡入淡出…）不依赖 ffmpeg 在位。"""
+        plan_error = getattr(self.engine, "plan_error", None)
+        if plan_error is None:
+            return None
+        error = plan_error(job)
+        return Result.failure(error) if error else None
+
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
         if job.target_format.ext == "frame":
             # 抽帧产物固定 PNG，用 -帧 与普通图片转换区分开

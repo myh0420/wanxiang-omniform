@@ -838,6 +838,25 @@ def test_media_param_error_code_end_to_end():
     assert "Audio targets have no picture" in text, text
 
 
+def test_media_plan_error_without_ffmpeg():
+    """没装 ffmpeg 也要先报参数错：plan_error 是纯计算，不依赖引擎二进制。"""
+    from types import SimpleNamespace
+
+    from domain.model import MEDIA, Format
+    from infrastructure.engines.ffmpeg import MediaEngine
+
+    engine = MediaEngine()
+    engine.ffmpeg = None          # 模拟未安装
+    engine.ffprobe = None
+    job = SimpleNamespace(
+        preset={"media_size": "1280x720"},
+        target_format=Format("mp3", MEDIA),
+    )
+    assert engine.plan_error(job) == "音频目标没有画面，不能用「分辨率」。"
+    ok_job = SimpleNamespace(preset={}, target_format=Format("mp3", MEDIA))
+    assert engine.plan_error(ok_job) is None
+
+
 def test_target_size_code_end_to_end():
     """非图片目标带目标体积：必须报码，英文界面不能落回中文。"""
     from infrastructure.locales import LocaleService

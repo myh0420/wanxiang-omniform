@@ -29,8 +29,21 @@ class BaseConverter:
     def supports(self, src: Format, dst: Format) -> bool:
         return dst.category == self.target_category() and dst in self.supported_targets(src)
 
+    def precheck(self, job: Job) -> Result | None:
+        """不需要引擎在位就能判定的参数校验；返回 None 表示放行。
+
+        引擎缺失时不先跑这一层，用户只会看到「转换引擎未就绪」，
+        真正可操作的「音频目标不能设分辨率」被盖住（CI 无 ffmpeg 时暴露）。
+        """
+        return None
+
     def convert(self, job: Job, engine: Engine | None = None) -> Result:
         eng = engine or self.engine
+
+        # 0. 参数预检：纯计算，必须早于引擎检查
+        pre = self.precheck(job)
+        if pre is not None:
+            return pre
 
         # 1. 引擎可用性检查
         if not eng.available():

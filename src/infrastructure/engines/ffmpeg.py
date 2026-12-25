@@ -80,6 +80,14 @@ class MediaEngine:
     def available(self) -> bool:
         return bool(self.ffmpeg)
 
+    def plan_error(self, job: Job) -> str | None:
+        """只跑参数校验（_media_plan），不碰 ffmpeg 可执行文件。"""
+        preset = dict(job.preset or {})
+        target = job.target_format.ext.lower()
+        profile = (preset.get("profile") or "compat").lower()
+        _, error = self._media_plan(preset, target, profile)
+        return error
+
     # ---------------------------------------------------------------- 入口
     def run(self, job: Job, preset: dict, output: Path) -> Result:
         if not self.ffmpeg:
