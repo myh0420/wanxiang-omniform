@@ -9,11 +9,11 @@
   python scripts/fetch_tools.py --force    # 强制重下
   python scripts/fetch_tools.py --check    # 只报告状态，缺则退出码 1
 
-只处理 Windows：macOS / Linux 的分发包按 README 约定「引擎自备」，
-官方也不发静态二进制，硬塞进去反而要处理一堆动态库。
-
-UnRAR 已经直接入库（550 KB），正常情况下这里只会真正下载 FFmpeg；
-保留 UnRAR 的下载分支只是为了仓库被裁掉该文件时还能自愈。
+平台口径：
+- Windows：FFmpeg 取 gyan.dev essentials，UnRAR 取 rarlab 自解压包（需 7-Zip）；
+- Linux：FFmpeg 取 johnvansickle 静态构建，UnRAR 取 rarlab 官方便携包；
+- macOS：官方没有可信的 arm64 静态 FFmpeg，分发包不自带，用户在终端
+  `brew install ffmpeg` 后由 PATH 回退生效（README 有说明）。这里只做探测。
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 import zipfile
@@ -32,15 +33,27 @@ TOOLS = ROOT / "tools"
 
 # 官方渠道，见 tools/README.md。URL 变了就改这里，别在 workflow 里散着写。
 FFMPEG_WIN = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+FFMPEG_LINUX = ("https://johnvansickle.com/ffmpeg/releases/"
+                "ffmpeg-release-amd64-static.tar.xz")
 UNRAR_WIN = "https://www.rarlab.com/rar/unrarw64.exe"
+UNRAR_LINUX = "https://www.rarlab.com/rar/rarlinux-x64-712.tar.gz"
 
 UA = "OmniForm-Tools/1.0"
+
+
+def _exe(name: str) -> str:
+    return f"{name}.exe" if sys.platform.startswith("win") else name
+
+
+def _unrar_name() -> str:
+    """rarlab 的 Windows 包叫 UnRAR.exe，Linux 包里是小写 unrar。"""
+    return "UnRAR.exe" if sys.platform.startswith("win") else "unrar"
 
 
 def _download(url: str, dest: Path) -> None:
     print(f"下载 {url}")
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=600) as resp, dest.open("wb") as out:
+    with urllib.request.urlopen(req, timeout=900) as resp, dest.open("wb") as out:
         shutil.copyfileobj(resp, out, 1024 * 256)
     size = dest.stat().st_size / 1024 / 1024
     print(f"  已保存 {dest.name}（{size:.1f} MB）")
@@ -59,14 +72,73 @@ def _runs(exe: Path, flag: str = "-version") -> bool:
     return proc.returncode == 0
 
 
+def _ffmpeg_ready(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    if not sys.platform.startswith("win") and not os.access(path, os.X_OK):
+        return False
+    return _runs(path)
+
+
 def status() -> dict[str, bool]:
-    ffmpeg = TOOLS / "ffmpeg" / "ffmpeg.exe"
-    ffprobe = TOOLS / "ffmpeg" / "ffprobe.exe"
-    unrar = TOOLS / "unrar" / "UnRAR.exe"
-    return {
-        "ffmpeg": ffmpeg.is_file() and ffprobe.is_file() and _runs(ffmpeg),
-        "unrar": unrar.is_file() and _runs(unrar, "-?"),
-    }
+    ffmpeg = TOOLS / "ffmpeg" / _exe("ffmpeg")
+    ffprobe = TOOLS / "ffmpeg" / _exe("ffprobe")
+    unrar = TOOLS / "unrar" / _unrar_name()
+    ffmpeg_ok = _ffmpeg_ready(ffmpeg) and ffprobe.is_file()
+    if not ffmpeg_ok and sys.platform == "darwin":
+        # macOS 分发包不带引擎，认 PATH 里的 brew 版
+        found = shutil.which("ffmpeg")
+        ffmpeg_ok = bool(found) and _runs(Path(found))
+    unrar_ok = unrar.is_file() and _runs(unrar, "-?")
+    if not unrar_ok and sys.platform == "darwin":
+        found = shutil.which("unrar")
+        unrar_ok = bool(found)
+    return {"ffmpeg": ffmpeg_ok, "unrar": unrar_ok}
+
+
+def _tar_pick(archive: Path, wanted: set[str]) -> dict[str, tarfile.TarInfo]:
+    """从 tar(.xz/.gz) 里挑出顶层目录下的一层文件，跳过 manpages 等同名项。"""
+    picked: dict[str, tarfile.TarInfo] = {}
+    with tarfile.open(archive) as tar:
+        for member in tar.getmembers():
+            if not member.isfile():
+                continue
+            parts = Path(member.name).parts
+            if len(parts) != 2 or parts[1] not in wanted:
+                continue
+            picked.setdefault(parts[1], member)
+    return picked
+
+
+def _extract_tar(archive: Path, wanted: set[str], target: Path,
+                 executable: set[str], licenses: tuple[str, ...]) -> None:
+    # 许可证也要一起挑：只按 wanted 选的话，tar 里明明有 GPLv3.txt 也取不到，
+    # 打出来的包就是「分发但没带许可证」——测试 test_fetch_tools 抓过这个洞。
+    picked = _tar_pick(archive, wanted | set(licenses))
+    missing = wanted - set(picked)
+    if missing:
+        raise SystemExit(f"{archive.name} 里缺少 {sorted(missing)}")
+    target.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive) as tar:
+        for name, member in picked.items():
+            source = tar.extractfile(member)
+            if source is None:
+                raise SystemExit(f"{archive.name} 里 {member.name} 无法读取")
+            dest = target / name
+            with source, dest.open("wb") as out:
+                shutil.copyfileobj(source, out)
+            if name in executable:
+                os.chmod(dest, 0o755)
+        # 许可证必须随包走，缺了就等于违规分发
+        for name in licenses:
+            member = picked.get(name)
+            if member is None:
+                continue
+            source = tar.extractfile(member)
+            if source is None:
+                continue
+            with source, (target / name).open("wb") as out:
+                shutil.copyfileobj(source, out)
 
 
 def fetch_ffmpeg(force: bool) -> None:
@@ -76,25 +148,30 @@ def fetch_ffmpeg(force: bool) -> None:
         return
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
-        archive = tmp_dir / "ffmpeg.zip"
-        _download(FFMPEG_WIN, archive)
-        with zipfile.ZipFile(archive) as zf:
-            zf.extractall(tmp_dir / "x")
-        exe = _find(tmp_dir / "x", "ffmpeg.exe")
-        if exe is None:
-            raise SystemExit("FFmpeg 压缩包里没找到 ffmpeg.exe")
-        bin_dir = exe.parent
-        target.mkdir(parents=True, exist_ok=True)
-        for name in ("ffmpeg.exe", "ffprobe.exe"):
-            src = bin_dir / name
-            if not src.is_file():
-                raise SystemExit(f"FFmpeg 压缩包里缺 {name}")
-            shutil.copy2(src, target / name)
-        # 许可证必须随包走：GPLv3 全文，缺了就等于违规分发
-        license_src = _find(tmp_dir / "x", "LICENSE")
-        if license_src is None:
-            raise SystemExit("FFmpeg 压缩包里没找到 LICENSE")
-        shutil.copy2(license_src, target / "LICENSE")
+        if sys.platform.startswith("win"):
+            archive = tmp_dir / "ffmpeg.zip"
+            _download(FFMPEG_WIN, archive)
+            with zipfile.ZipFile(archive) as zf:
+                zf.extractall(tmp_dir / "x")
+            exe = _find(tmp_dir / "x", "ffmpeg.exe")
+            if exe is None:
+                raise SystemExit("FFmpeg 压缩包里没找到 ffmpeg.exe")
+            target.mkdir(parents=True, exist_ok=True)
+            for name in ("ffmpeg.exe", "ffprobe.exe"):
+                src = exe.parent / name
+                if not src.is_file():
+                    raise SystemExit(f"FFmpeg 压缩包里缺 {name}")
+                shutil.copy2(src, target / name)
+            license_src = _find(tmp_dir / "x", "LICENSE")
+            if license_src is None:
+                raise SystemExit("FFmpeg 压缩包里没找到 LICENSE")
+            shutil.copy2(license_src, target / "LICENSE")
+        else:
+            archive = tmp_dir / "ffmpeg.tar.xz"
+            _download(FFMPEG_LINUX, archive)
+            _extract_tar(archive, {"ffmpeg", "ffprobe"},
+                         target, {"ffmpeg", "ffprobe"},
+                         ("GPLv3.txt", "LICENSE", "README.txt"))
     if not status()["ffmpeg"]:
         raise SystemExit("FFmpeg 放进 tools/ffmpeg 后仍无法运行")
     print("FFmpeg 就绪：", target)
@@ -122,21 +199,29 @@ def fetch_unrar(force: bool) -> None:
         return
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
-        archive = tmp_dir / "unrarw64.exe"
-        _download(UNRAR_WIN, archive)
-        if not _extract_with_7z(archive, tmp_dir / "x"):
-            raise SystemExit("解 UnRAR 自解压包失败（需要 7-Zip）")
-        exe = _find(tmp_dir / "x", "UnRAR.exe")
-        if exe is None:
-            raise SystemExit("UnRAR 包里没找到 UnRAR.exe")
-        target.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(exe, target / "UnRAR.exe")
-        for name in ("license.txt", "readme.txt", "rar.txt"):
-            src = exe.parent / name
-            if src.is_file():
-                shutil.copy2(src, target / name)
+        if sys.platform.startswith("win"):
+            archive = tmp_dir / "unrarw64.exe"
+            _download(UNRAR_WIN, archive)
+            if not _extract_with_7z(archive, tmp_dir / "x"):
+                raise SystemExit("解 UnRAR 自解压包失败（需要 7-Zip）")
+            exe = _find(tmp_dir / "x", "UnRAR.exe")
+            if exe is None:
+                raise SystemExit("UnRAR 包里没找到 UnRAR.exe")
+            target.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(exe, target / "UnRAR.exe")
+            for name in ("license.txt", "readme.txt", "rar.txt"):
+                src = exe.parent / name
+                if src.is_file():
+                    shutil.copy2(src, target / name)
+        else:
+            archive = tmp_dir / "unrar.tar.gz"
+            _download(UNRAR_LINUX, archive)
+            _extract_tar(archive,
+                         {"unrar", "license.txt", "readme.txt", "rar.txt"},
+                         target, {"unrar"},
+                         ("license.txt", "readme.txt", "rar.txt"))
     if not status()["unrar"]:
-        raise SystemExit("UnRAR.exe 放进 tools/unrar 后仍无法运行")
+        raise SystemExit("UnRAR 放进 tools/unrar 后仍无法运行")
     print("UnRAR 就绪：", target)
 
 
@@ -146,15 +231,17 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="只检查状态")
     args = parser.parse_args()
 
-    if not sys.platform.startswith("win"):
-        print("当前平台分发包按 README 约定自备引擎，本脚本只处理 Windows。")
-        return 0
-
     state = status()
     print("当前状态：FFmpeg", "就绪" if state["ffmpeg"] else "缺失",
           "| UnRAR", "就绪" if state["unrar"] else "缺失")
     if args.check:
         return 0 if all(state.values()) else 1
+
+    if sys.platform == "darwin":
+        print("macOS 分发包不带 FFmpeg / UnRAR：终端执行 "
+              "`brew install ffmpeg unrar` 后走 PATH 回退；仅打包时跳过。")
+        return 0
+
     fetch_ffmpeg(args.force)
     fetch_unrar(args.force)
     final = status()

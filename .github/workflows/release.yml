@@ -136,6 +136,13 @@ jobs:
             "import gi; print('PyGObject', gi.__version__)" \
             || echo "::warning::系统 PyGObject 与当前解释器 ABI 不匹配，本次只打 Web/CLI 包"
 
+      - name: Prepare engines (FFmpeg / UnRAR)
+        # Linux 包以前让用户自备 FFmpeg，装完转视频就报引擎缺失。这里取
+        # johnvansickle 静态构建与 rarlab 官方便携包，打进 tools/ 一起分发。
+        run: |
+          python scripts/fetch_tools.py
+          python scripts/fetch_tools.py --check
+
       - name: Build onedir
         env:
           PYTHONPATH: /usr/lib/python3/dist-packages

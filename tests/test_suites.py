@@ -53,6 +53,7 @@ SUITES = [
     "test_i18n.py",
     "test_capabilities_doc.py",
     "test_release_workflow.py",
+    "test_fetch_tools.py",
 ]
 
 
