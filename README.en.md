@@ -194,6 +194,11 @@ dmg/zip), then one Windows runner publishes every asset plus the signed three-pl
 `update.json` to `myh0420/wanxiang-omniform-releases`. Repo secrets: `RELEASE_TOKEN` (PAT with
 access to the releases repo) and `UPDATE_SIGNING_KEY_PEM`. Untick `publish` to only build.
 
+FFmpeg is not committed (`tools/ffmpeg/` is ignored). Put it there before packaging by hand;
+CI runs `python scripts/fetch_tools.py` before building and fails loudly if an engine is still
+missing — a package that installs but cannot convert audio/video is the worst outcome. UnRAR is
+only 550 KB and is committed, so neither path needs extra work.
+
 Packaging (Windows): `python scripts/build_exe.py` then `python scripts/build_installer.py`;
 the installer is built with Inno Setup under `.tools/InnoSetup/`. Publishing by hand still works:
 `scripts/publish_release.py` generates and signs `update.json` itself (do **not** also pass it as

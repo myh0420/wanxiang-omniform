@@ -621,6 +621,8 @@ JSON 作为中间格式，可与常见配置文件互转：
 
 三平台发版已经进 CI：仓库 → **Actions → Release → Run workflow**，填版本号即可。`release.yml` 并行构建 Windows（Inno Setup 安装包）、Linux（AppImage / deb / tar.gz）、macOS（dmg / zip），再由 Windows runner 汇总上传到发布仓库，并生成三平台签名清单 `update.json`。仓库 Secrets 需要两项：`RELEASE_TOKEN`（PAT，往发布仓库推资产）与 `UPDATE_SIGNING_KEY_PEM`（清单签名私钥全文）；取消勾选 `publish` 就只出包不发布，产物在运行页 Artifacts 留 7 天。下面是本机手动打包与手工发布的老路径，仍然可用。
 
+Windows 包里的 FFmpeg 不随仓库走（`tools/ffmpeg/` 被忽略）。手动打包前先在本地放好引擎，CI 则在打包前自动跑 `python scripts/fetch_tools.py` 现抓 FFmpeg 并复验，缺引擎当场失败——**别让包装得上却用不了**。UnRAR 只有 550 KB，已直接入库，两条路径都不用单独处理。
+
 ```
 .venv\Scripts\python.exe scripts\build_exe.py
 .venv\Scripts\python.exe scripts\build_installer.py
