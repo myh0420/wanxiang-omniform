@@ -6,7 +6,6 @@ pywebview 默认 private_mode=True：每次启动 mkdtemp，关闭时 rmtree。W
 """
 from __future__ import annotations
 
-import inspect
 import os
 import sys
 import time

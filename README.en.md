@@ -188,10 +188,16 @@ python -m pytest                      # smoke + 33 real-engine suites
 python -m pytest tests/test_smoke.py  # fast subset
 ```
 
+Releases are automated: run the **Release** workflow (`workflow_dispatch`) and it builds all
+three platforms in parallel (Windows installer via Inno Setup, Linux AppImage/deb/tar.gz, macOS
+dmg/zip), then one Windows runner publishes every asset plus the signed three-platform
+`update.json` to `myh0420/wanxiang-omniform-releases`. Repo secrets: `RELEASE_TOKEN` (PAT with
+access to the releases repo) and `UPDATE_SIGNING_KEY_PEM`. Untick `publish` to only build.
+
 Packaging (Windows): `python scripts/build_exe.py` then `python scripts/build_installer.py`;
-the installer is built with Inno Setup under `.tools/InnoSetup/`. Releases go to
-`myh0420/wanxiang-omniform-releases` with `scripts/publish_release.py`, which generates and
-signs `update.json` itself (do **not** also pass it as `--extra-asset`).
+the installer is built with Inno Setup under `.tools/InnoSetup/`. Publishing by hand still works:
+`scripts/publish_release.py` generates and signs `update.json` itself (do **not** also pass it as
+`--extra-asset`).
 
 ## Docs language policy
 

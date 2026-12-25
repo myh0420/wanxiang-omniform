@@ -1,0 +1,302 @@
+name: Release
+
+# 三平台打包 + 一次性发布到发布仓库。
+#
+# 以前 Windows / Linux 是本机手动打包，只有 macOS 走 Actions：一次发版要在
+# 三台机器之间搬文件、手抄哈希、再手工跑 publish_release.py。这里把整条链
+# 放进 CI：三个矩阵 job 并行出包，最后一个 windows runner 汇总上传 Release，
+# 并生成三平台签名清单 update.json。
+#
+# 需要两个仓库 Secret：
+#   RELEASE_TOKEN            PAT（classic 需 repo；fine-grained 需目标仓库
+#                            Contents: Read and write），用于往发布仓库推资产
+#   UPDATE_SIGNING_KEY_PEM   清单签名私钥全文（.secrets/update-signing-key.pem）
+#
+# 安装包未做代码签名（已明确放弃），发布时用 --allow-unsigned：清单仍然签名，
+# 客户端按「清单验签 + 安装包 SHA-256」放行（1.43.7 起的行为）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版本号；留空取 pyproject.toml
+        required: false
+        default: ""
+      notes:
+        description: 发版说明（Markdown 单行或 \n 分隔）；留空用默认文案
+        required: false
+        default: ""
+      publish:
+        description: 直接发布到 Release 仓库（取消勾选只出包不发布）
+        type: boolean
+        default: true
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  # ── Windows：onedir + Inno Setup 安装包 ────────────────────────────────
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install build deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Build onedir
+        env:
+          PYINSTALLER_CONFIG_DIR: ${{ runner.temp }}\pyinstaller
+        run: python scripts/build_exe.py
+
+      - name: Install Inno Setup
+        run: |
+          choco install innosetup --no-progress -y
+          if (!(Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            throw "ISCC.exe 未安装"
+          }
+
+      - name: Build installer
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $v = $env:VERSION
+          if (-not $v) {
+            $v = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          }
+          python scripts/build_installer.py --version $v
+
+      - name: Checksum installer
+        shell: pwsh
+        run: |
+          $file = Get-ChildItem dist\OmniForm-Setup-*.exe |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToUpper()
+          # 与既有发布保持一致：大写哈希 + 两个空格 + 文件名 + CRLF
+          [IO.File]::WriteAllText("$($file.FullName).sha256",
+            "$hash  $($file.Name)`r`n", (New-Object System.Text.UTF8Encoding($false)))
+          Get-Content "$($file.FullName).sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/OmniForm-Setup-*.exe
+            dist/OmniForm-Setup-*.exe.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # ── Linux：AppImage / deb / tar.gz ────────────────────────────────────
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install build deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Install GTK backend
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0t64 libwebkit2gtk-4.1-0 \
+            gir1.2-gtk-3.0 gir1.2-webkit2-4.1 python3-gi || \
+          sudo apt-get install -y libgtk-3-0 libwebkit2gtk-4.1-0 \
+            gir1.2-gtk-3.0 gir1.2-webkit2-4.1 python3-gi
+          # ABI 不匹配时不判死：omniform.spec 里 import gi 失败会退化成 Web/CLI 包
+          PYTHONPATH=/usr/lib/python3/dist-packages python -c \
+            "import gi; print('PyGObject', gi.__version__)" \
+            || echo "::warning::系统 PyGObject 与当前解释器 ABI 不匹配，本次只打 Web/CLI 包"
+
+      - name: Build onedir
+        env:
+          PYTHONPATH: /usr/lib/python3/dist-packages
+        run: python scripts/build_exe.py
+
+      - name: Smoke check engines
+        run: ./dist/OmniForm/OmniForm --check-engines
+
+      - name: Download appimagetool
+        run: |
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/runtime-x86_64 \
+            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          chmod +x /tmp/appimagetool /tmp/runtime-x86_64
+
+      - name: Package portable
+        run: |
+          python scripts/package_portable.py \
+            --appimage-tool /tmp/appimagetool \
+            --appimage-runtime /tmp/runtime-x86_64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/OmniForm-*-linux-*.AppImage
+            dist/OmniForm-*-linux-*.AppImage.sha256
+            dist/OmniForm-*-linux-*.deb
+            dist/OmniForm-*-linux-*.deb.sha256
+            dist/OmniForm-*-linux-*.tar.gz
+            dist/OmniForm-*-linux-*.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # ── macOS：arm64 .app → zip + dmg ────────────────────────────────────
+  macos:
+    name: macOS arm64
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install build deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Build onedir
+        run: python scripts/build_exe.py
+
+      - name: Smoke check engines
+        run: ./dist/OmniForm.app/Contents/MacOS/OmniForm --check-engines
+
+      - name: Package portable
+        run: python scripts/package_portable.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: |
+            dist/OmniForm-*-macos-*.dmg
+            dist/OmniForm-*-macos-*.dmg.sha256
+            dist/OmniForm-*-macos-*.zip
+            dist/OmniForm-*-macos-*.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # ── 汇总发布：三平台资产 + 三平台签名清单 ─────────────────────────────
+  publish:
+    name: Publish release
+    needs: [windows, linux, macos]
+    if: ${{ inputs.publish }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install runtime deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List assets
+        shell: pwsh
+        run: Get-ChildItem dist | Select-Object Name,Length | Format-Table -AutoSize
+
+      - name: Restore signing key
+        shell: pwsh
+        env:
+          PEM: ${{ secrets.UPDATE_SIGNING_KEY_PEM }}
+        run: |
+          if (-not $env:PEM) { throw "缺少 Secret UPDATE_SIGNING_KEY_PEM" }
+          $path = Join-Path $env:RUNNER_TEMP "update-signing-key.pem"
+          [IO.File]::WriteAllText($path, $env:PEM, (New-Object System.Text.UTF8Encoding($false)))
+          "OMNIFORM_UPDATE_SIGNING_KEY=$path" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Publish
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          $v = $env:VERSION
+          if (-not $v) {
+            $v = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          }
+          $args = @(
+            "scripts/publish_release.py",
+            "--version", $v,
+            "--allow-unsigned"
+          )
+          if ($env:NOTES) {
+            $notesFile = Join-Path $env:RUNNER_TEMP "notes.md"
+            [IO.File]::WriteAllText($notesFile, $env:NOTES, (New-Object System.Text.UTF8Encoding($false)))
+            $args += @("--notes-file", $notesFile)
+          }
+          # 平台条目按 1.43.x 的既有顺序登记：同一平台第一个是主下载，
+          # 其余同平台资产也一并进清单（客户端只取第一项，但清单要完整）。
+          $plan = [ordered]@{
+            "windows-x64" = @("dist/OmniForm-Setup-$v.exe")
+            "linux-x64"   = @("dist/OmniForm-$v-linux-*.AppImage",
+                              "dist/OmniForm-$v-linux-*.deb",
+                              "dist/OmniForm-$v-linux-*.tar.gz")
+            "macos-arm64" = @("dist/OmniForm-$v-macos-*.dmg",
+                              "dist/OmniForm-$v-macos-*.zip")
+          }
+          foreach ($platform in $plan.Keys) {
+            foreach ($pattern in $plan[$platform]) {
+              $hit = Get-ChildItem $pattern -ErrorAction SilentlyContinue
+              if (-not $hit) { throw "缺少资产：$pattern" }
+              foreach ($file in $hit) {
+                $args += @("--platform-asset", "$platform=$($file.FullName)")
+              }
+            }
+          }
+
+          Write-Output "执行：python $($args -join ' ')"
+          python @args
+          if ($LASTEXITCODE -ne 0) { throw "发布失败（exit=$LASTEXITCODE）" }
+
+      - name: Summary
+        shell: pwsh
+        run: |
+          $v = "${{ inputs.version }}"
+          if (-not $v) {
+            $v = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          }
+          @"
+          ## 发布完成 v$v
+
+          清单：https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json
+          Release：https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v$v
+          "@ | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY

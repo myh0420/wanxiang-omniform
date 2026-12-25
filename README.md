@@ -619,6 +619,8 @@ JSON 作为中间格式，可与常见配置文件互转：
 
 ## 打包
 
+三平台发版已经进 CI：仓库 → **Actions → Release → Run workflow**，填版本号即可。`release.yml` 并行构建 Windows（Inno Setup 安装包）、Linux（AppImage / deb / tar.gz）、macOS（dmg / zip），再由 Windows runner 汇总上传到发布仓库，并生成三平台签名清单 `update.json`。仓库 Secrets 需要两项：`RELEASE_TOKEN`（PAT，往发布仓库推资产）与 `UPDATE_SIGNING_KEY_PEM`（清单签名私钥全文）；取消勾选 `publish` 就只出包不发布，产物在运行页 Artifacts 留 7 天。下面是本机手动打包与手工发布的老路径，仍然可用。
+
 ```
 .venv\Scripts\python.exe scripts\build_exe.py
 .venv\Scripts\python.exe scripts\build_installer.py
