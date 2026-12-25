@@ -237,10 +237,18 @@ def engine_status() -> list[dict]:
                 "ready": False, "source": "missing"}
 
     roots = tool_roots()
-    ffmpeg = [root / "tools" / "ffmpeg" / "ffmpeg.exe" for root in roots]
-    ffmpeg += [root / "tools" / "ffmpeg" / "ffmpeg" for root in roots]
-    unrar = [root / "tools" / "unrar" / "UnRAR.exe" for root in roots]
-    unrar += [root / "tools" / "unrar" / "unrar" for root in roots]
+    # 候选顺序按平台来：Linux 包里没有 .exe，先查 .exe 会命中构建机上遗留的
+    # Windows 二进制，设置页显示「就绪」但实际执行不了（1.43.11 真踩过）。
+    if os.name == "nt":
+        ffmpeg_names = ("ffmpeg.exe", "ffmpeg")
+        unrar_names = ("UnRAR.exe", "unrar")
+    else:
+        ffmpeg_names = ("ffmpeg",)
+        unrar_names = ("unrar", "UnRAR")
+    ffmpeg = [root / "tools" / "ffmpeg" / name
+              for root in roots for name in ffmpeg_names]
+    unrar = [root / "tools" / "unrar" / name
+             for root in roots for name in unrar_names]
     return [
         probe("FFMPEG_PATH", *ffmpeg, label="FFmpeg", engine_id="ffmpeg",
               commands=("ffmpeg",)),

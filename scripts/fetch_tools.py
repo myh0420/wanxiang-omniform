@@ -192,6 +192,21 @@ def _extract_with_7z(archive: Path, dest: Path) -> bool:
     return proc.returncode == 0
 
 
+def _purge_windows_unrar(target: Path) -> None:
+    """非 Windows 构建机上清掉仓库自带的 UnRAR.exe。
+
+    仓库为了 Windows 免依赖 7-Zip 收录了 `tools/unrar/UnRAR.exe`，CI 的
+    Linux runner checkout 后它就在那儿。不删就会被打进 Linux 包：多 550 KB
+    无用 PE 文件，设置页还会把它报成「UnRAR 就绪」（1.43.11 真踩过）。
+    """
+    if sys.platform.startswith("win"):
+        return
+    stale = target / "UnRAR.exe"
+    if stale.is_file():
+        stale.unlink()
+        print("  已移除仓库自带的 UnRAR.exe（Windows 二进制，不进 Linux 包）")
+
+
 def fetch_unrar(force: bool) -> None:
     target = TOOLS / "unrar"
     if status()["unrar"] and not force:
@@ -243,6 +258,7 @@ def main() -> int:
         return 0
 
     fetch_ffmpeg(args.force)
+    _purge_windows_unrar(TOOLS / "unrar")
     fetch_unrar(args.force)
     final = status()
     print("完成：FFmpeg", "就绪" if final["ffmpeg"] else "缺失",

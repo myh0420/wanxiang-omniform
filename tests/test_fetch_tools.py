@@ -94,6 +94,26 @@ def main() -> int:
         else:
             check("缺文件时明确报错", False, "没有抛 SystemExit")
 
+        # 仓库为 Windows 收录了 tools/unrar/UnRAR.exe，Linux 构建机 checkout
+        # 后会把它一起打进包：多一个无用 PE，设置页还报「UnRAR 就绪」。
+        # 1.43.11 的 Linux 包就这样混进过 UnRAR.exe，这里把清理行为钉住。
+        fake_dir = tmp_dir / "unrar_purge"
+        fake_dir.mkdir()
+        fake_exe = fake_dir / "UnRAR.exe"
+        fake_exe.write_bytes(b"PE")
+        ft._purge_windows_unrar(fake_dir)
+        if sys.platform.startswith("win"):
+            check("Windows 上保留 UnRAR.exe", fake_exe.is_file())
+            real_platform = ft.sys.platform
+            try:
+                ft.sys.platform = "linux"
+                ft._purge_windows_unrar(fake_dir)
+                check("Linux 上清掉 UnRAR.exe", not fake_exe.is_file())
+            finally:
+                ft.sys.platform = real_platform
+        else:
+            check("Linux 上清掉 UnRAR.exe", not fake_exe.is_file())
+
     # 与发版工作流对齐：两个平台都要在打包前补引擎
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     for job, anchor in (("windows", "Build onedir"), ("linux", "Build onedir")):
