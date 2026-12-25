@@ -1,12 +1,20 @@
 """可选引擎管理：按需下载并安装 LibreOffice。
 
 打包版不再内置 1.6GB 的 LibreOffice，只在用户第一次使用 docx → PDF 时
-提示安装。安装包固定为官方 MSI，下载后校验 SHA-256，再用 Windows 的
-administrative install 解包到 tools/libreoffice/，不需要管理员权限。
+提示安装。安装包固定为官方原件，下载后校验 SHA-256：
+
+- Windows x86-64：官方 MSI，用 msiexec /a 解包到 tools/libreoffice/；
+- Linux x86-64：官方 deb 打包（42 个 .deb），用 dpkg-deb -x 逐个解开
+  拼成同一棵树，同样落在 tools/libreoffice/，不需要 root。
+
+两者都不需要管理员/root 权限。macOS 不做自动安装：LibreOffice 的 .app
+带签名与公证，从 dmg 里拷进项目目录会被 Gatekeeper 隔离，正确做法是
+``brew install --cask libreoffice``，所以只在状态里给这条提示。
 
 设计边界：
-- 只支持 Windows x86-64 的自动安装；其它平台提示用系统包管理器。
-- 不执行用户提供的任意 URL/MSI，下载地址和校验值写在代码里。
+- 自动安装只覆盖 Windows x86-64 与 Linux x86-64；其它平台提示系统包管理器。
+- 不执行用户提供的任意 URL/安装包，下载地址和校验值写在代码里。
+- 装完必须真跑一次 ``soffice --version``，跑不起来就算失败。
 - 失败不覆盖已有可用引擎；半成品放 tools/.libreoffice-staging-*，结束清理。
 """
 from __future__ import annotations
@@ -18,6 +26,8 @@ import platform
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 import threading
 import time
 import uuid
@@ -25,8 +35,12 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
+from infrastructure.engines.downloader import (
+    DownloadError,
+    describe_partial,
+)
+from infrastructure.engines.downloader import download as download_file
 from paths import BASE_ROOT
 
 
@@ -80,7 +94,32 @@ JXL = EngineSpec(
     download_mb=5,
 )
 
+# Linux 官方只发 deb 打包（42 个 .deb 压成一个 tar.gz），没有便携 tar。
+# 用 dpkg-deb -x 免 root 解到 tools/libreoffice，拼出的树和装好的系统包等价。
+LIBREOFFICE_LINUX = EngineSpec(
+    key="libreoffice",
+    name="LibreOffice",
+    version="26.8.3",
+    url=("https://download.documentfoundation.org/libreoffice/stable/26.8.3/"
+         "deb/x86_64/LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz"),
+    sha256="e7cd3538e85818ff9dd9bb65386769fde927011242aace5a144989f4000dcabf",
+    filename="LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz",
+    download_mb=211,
+)
+
+MACOS_INSTALL_HINT = "macOS 请用 Homebrew 安装：brew install --cask libreoffice"
+
+# MSI 解包约 1.6GB、deb 打包解出约 1.4GB，留 3GB 才够周转。
+_NEED_FREE_BYTES = 3_000_000_000
+
 _ACTIVE = {"downloading", "verifying", "extracting"}
+
+
+def default_engine_spec() -> EngineSpec:
+    """按平台挑 LibreOffice 安装包：Windows 用 MSI，Linux 用 deb 打包。"""
+    if sys.platform.startswith("linux"):
+        return LIBREOFFICE_LINUX
+    return LIBREOFFICE
 
 
 def find_soffice(root: Path | None = None) -> Path | None:
@@ -128,6 +167,107 @@ def find_soffice(root: Path | None = None) -> Path | None:
     return next((c for c in candidates if c.is_file()), None)
 
 
+def _soffice_in(lo_root: Path) -> Path | None:
+    """在一个"已经解出来"的 LibreOffice 根里找可执行文件。"""
+    names = (("soffice.com", "soffice.exe") if os.name == "nt"
+             else ("soffice", "libreoffice"))
+    for name in names:
+        for candidate in (lo_root / "program" / name, lo_root / name):
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def verify_soffice(exe: Path, timeout: int = 240) -> str:
+    """真跑一次 --version，返回版本串；跑不起来就抛错。
+
+    只查"文件在不在"不算装好：缺共享库、解包少了一个包、macOS 被隔离
+    属性挡住，都会让 soffice 起不来。这种"装好了"等于没装，必须当场发现。
+    """
+    profile = Path(tempfile.gettempdir()) / f"omniform-lo-probe-{uuid.uuid4().hex[:8]}"
+    profile.mkdir(parents=True, exist_ok=True)
+    cmd = [str(exe), "--headless", "--norestore",
+           f"-env:UserInstallation={profile.as_uri()}", "--version"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"soffice --version 超时（{timeout}s），安装包可能不完整") from exc
+    except OSError as exc:
+        raise RuntimeError(f"soffice 无法启动：{exc}") from exc
+    finally:
+        shutil.rmtree(profile, ignore_errors=True)
+    out = "\n".join(x for x in ((proc.stdout or ""), (proc.stderr or "")) if x).strip()
+    line = next((ln.strip() for ln in out.splitlines() if "LibreOffice" in ln), "")
+    if proc.returncode != 0 or not line:
+        tail = out.splitlines()[-1].strip() if out else "无输出"
+        raise RuntimeError(f"soffice 自检失败（退出码 {proc.returncode}）：{tail}")
+    return line
+
+
+def _safe_extract(tar: tarfile.TarFile, member: tarfile.TarInfo, dest: Path) -> None:
+    try:
+        tar.extract(member, dest, filter="data")
+    except TypeError:                    # Python < 3.12 没有 filter 参数
+        tar.extract(member, dest)
+
+
+def _run_dpkg(args: list[str], timeout: int = 900) -> None:
+    proc = subprocess.run(args, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=timeout)
+    if proc.returncode != 0:
+        lines = (proc.stderr or proc.stdout or "").strip().splitlines() or ["无输出"]
+        raise RuntimeError(f"dpkg-deb 解包失败（{Path(args[2]).name}）：{lines[-1].strip()}")
+
+
+def _soffice_in_root(root: Path) -> Path | None:
+    for pattern in ("opt/*/program/soffice", "*/program/soffice", "opt/*/soffice"):
+        for found in root.glob(pattern):
+            if found.is_file():
+                return found
+    for found in root.rglob("soffice"):
+        if found.is_file() and found.parent.name == "program":
+            return found
+    return None
+
+
+def extract_deb_bundle(archive: Path, target: Path, *, runner=None,
+                       timeout: int = 900) -> Path:
+    """解开官方 Linux deb 打包，返回 LibreOffice 根目录（含 program/soffice）。
+
+    官方 Linux 只把 42 个 .deb 压成 tar.gz 发出来，不是便携 tar：
+    ``program/`` 在 core 包里，``share/`` 分散在别的包里，必须全部
+    ``dpkg-deb -x`` 到同一个 root 才拼得出完整安装树。
+    """
+    dpkg = shutil.which("dpkg-deb")
+    if runner is None and not dpkg:
+        raise RuntimeError("找不到 dpkg-deb，无法解开官方 Linux 安装包")
+    run = runner or (lambda args: _run_dpkg(args, timeout=timeout))
+
+    work = target / "debs"
+    work.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive, "r:gz") as tar:
+        members = [m for m in tar.getmembers()
+                   if m.isfile() and m.name.endswith(".deb")]
+        if not members:
+            raise RuntimeError("官方安装包里没有找到 .deb，包结构可能变了")
+        for member in members:
+            member.name = Path(member.name).name        # 压成单层，顺带挡掉路径穿越
+            if member.name in ("", ".", ".."):
+                continue
+            _safe_extract(tar, member, work)
+
+    debs = sorted(work.glob("*.deb"))
+    root = target / "root"
+    root.mkdir(parents=True, exist_ok=True)
+    for deb in debs:
+        run([str(dpkg or "dpkg-deb"), "-x", str(deb), str(root)])
+    found = _soffice_in_root(root)
+    if found is None:
+        raise RuntimeError("deb 全部解开后仍没找到 program/soffice，安装包可能不完整")
+    return found.parent.parent if found.parent.name == "program" else found.parent
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -165,9 +305,10 @@ def admin_extract_msi(msi: Path, target: Path, timeout: int = 900) -> Path:
 class EngineManager:
     """单引擎安装管理器；Web 进程内共用一个实例。"""
 
-    def __init__(self, root: Path | None = None, spec: EngineSpec = LIBREOFFICE) -> None:
+    def __init__(self, root: Path | None = None,
+                 spec: EngineSpec | None = None) -> None:
         self.root = Path(root) if root is not None else BASE_ROOT
-        self.spec = spec
+        self.spec = spec or default_engine_spec()
         self._lock = threading.Lock()
         self._state = "idle"
         self._progress = 0
@@ -175,8 +316,30 @@ class EngineManager:
         self._started_at = 0.0
 
     def _installable(self) -> bool:
-        return (sys.platform == "win32"
-                and platform.machine().lower() in ("amd64", "x86_64"))
+        machine = platform.machine().lower()
+        if sys.platform == "win32":
+            return machine in ("amd64", "x86_64")
+        if sys.platform.startswith("linux"):
+            # 官方 Linux 包就是一摞 .deb，靠 dpkg-deb 免 root 解开；
+            # Fedora/Arch 上没有 dpkg-deb，只能走系统包管理器。
+            return (machine in ("x86_64", "amd64")
+                    and shutil.which("dpkg-deb") is not None)
+        return False
+
+    def _missing_hint(self) -> str:
+        if self._installable():
+            if sys.platform.startswith("linux"):
+                return (f"未安装，可下载官方 deb 包（约 {self.spec.download_mb}MB，"
+                        "免 root 解到 tools/libreoffice）")
+            return "未安装，可下载官方安装包"
+        if sys.platform == "darwin":
+            return MACOS_INSTALL_HINT
+        if sys.platform.startswith("linux"):
+            if platform.machine().lower() not in ("x86_64", "amd64"):
+                return "自动安装只带 x86-64 包，请用系统包管理器安装 LibreOffice"
+            return ("本机没有 dpkg-deb，请用系统包管理器安装 LibreOffice"
+                    "（Debian/Ubuntu 用 apt，Fedora 用 dnf）")
+        return "自动安装只支持 Windows x86-64 与 Linux x86-64，请用系统包管理器安装 LibreOffice"
 
     def _set(self, state: str, progress: int, message: str) -> None:
         with self._lock:
@@ -200,8 +363,7 @@ class EngineManager:
             elif not message:
                 message = "已就位"
         elif not ready and state == "idle":
-            message = ("未安装，可下载官方安装包" if self._installable()
-                       else "请用系统包管理器安装 LibreOffice")
+            message = self._missing_hint()
         if not ready and state == "done":
             state, message = "failed", "安装结束但未找到 soffice.exe，请重试"
         return {
@@ -224,7 +386,7 @@ class EngineManager:
         if find_soffice(self.root) is not None:
             return self.status()
         if not self._installable():
-            self._set("failed", 0, "自动安装仅支持 Windows x86-64，请用系统包管理器安装 LibreOffice")
+            self._set("failed", 0, self._missing_hint())
             return self.status()
         with self._lock:
             active = self._state in _ACTIVE
@@ -238,29 +400,41 @@ class EngineManager:
         threading.Thread(target=self._worker, name="lo-installer", daemon=True).start()
         return self.status()
 
+    def _extract(self, package: Path, staging: Path) -> Path:
+        if sys.platform == "win32":
+            return admin_extract_msi(package, staging)
+        return extract_deb_bundle(package, staging)
+
     def _worker(self) -> None:
         downloads = self.root / "data" / "downloads" / "libreoffice"
         staging = self.root / "tools" / f".libreoffice-staging-{uuid.uuid4().hex[:8]}"
-        msi = downloads / self.spec.filename
+        package = downloads / self.spec.filename
         part = downloads / f"{self.spec.filename}.part"
         verified = False
         try:
             downloads.mkdir(parents=True, exist_ok=True)
             free = shutil.disk_usage(self.root).free
-            if free < 2_600_000_000:
-                raise RuntimeError("磁盘剩余空间不足 2.6GB，无法下载并解压 LibreOffice")
-            if msi.is_file() and sha256_file(msi) == self.spec.sha256:
+            if free < _NEED_FREE_BYTES:
+                raise RuntimeError(
+                    f"磁盘剩余空间不足 {_NEED_FREE_BYTES // 1_000_000_000}GB，"
+                    "无法下载并解压 LibreOffice")
+            if package.is_file() and sha256_file(package) == self.spec.sha256:
                 verified = True
                 self._set("verifying", 72, "安装包已存在，校验通过")
             else:
-                self._download(msi, part)
+                self._download(package, part)
                 self._set("verifying", 72, "正在校验安装包")
-                if sha256_file(msi) != self.spec.sha256:
-                    msi.unlink(missing_ok=True)
+                if sha256_file(package) != self.spec.sha256:
+                    package.unlink(missing_ok=True)
                     raise RuntimeError("安装包 SHA-256 校验失败，已删除，请重试")
                 verified = True
             self._set("extracting", 80, "正在解压安装包")
-            lo_root = admin_extract_msi(msi, staging)
+            lo_root = self._extract(package, staging)
+            exe = _soffice_in(lo_root)
+            if exe is None:
+                raise RuntimeError("安装包解包后没找到 soffice 可执行文件")
+            self._set("extracting", 90, "正在试跑一次 LibreOffice 自检")
+            version = verify_soffice(exe)
             target = self.root / "tools" / "libreoffice"
             backup = None
             if target.exists():
@@ -275,8 +449,13 @@ class EngineManager:
             if backup is not None:
                 shutil.rmtree(backup, ignore_errors=True)
             if find_soffice(self.root) is None:
-                raise RuntimeError("安装完成但未找到 tools/libreoffice/program/soffice.exe")
-            self._set("done", 100, "LibreOffice 安装完成")
+                raise RuntimeError("安装完成但未找到 tools/libreoffice/program 下的 soffice")
+            self._set("done", 100, f"LibreOffice 安装完成（{version}）")
+        except DownloadError as exc:
+            hint = describe_partial(package)
+            tail = f"（{hint}，下次点安装会接着下）" if hint else ""
+            self._set("failed", self._snapshot()[1], f"下载失败：{exc}{tail}")
+            # 半成品故意留着：它是续传的依据
         except (HTTPError, URLError, TimeoutError, OSError, RuntimeError,
                 subprocess.SubprocessError) as exc:
             detail = str(exc).strip() or type(exc).__name__
@@ -288,33 +467,17 @@ class EngineManager:
             part.unlink(missing_ok=True)
         finally:
             if verified and self._snapshot()[0] == "done":
-                msi.unlink(missing_ok=True)
+                package.unlink(missing_ok=True)
             shutil.rmtree(staging, ignore_errors=True)
 
-    def _download(self, msi: Path, part: Path) -> None:
-        self._set("downloading", 1, "正在连接官方下载站")
-        req = Request(self.spec.url, headers={
-            "User-Agent": "OmniForm/1.0 (+https://github.com/)",
-            "Accept": "application/octet-stream",
-        })
-        with urlopen(req, timeout=60) as resp, open(part, "wb") as out:
-            total = int(resp.headers.get("Content-Length") or 0)
-            done = 0
-            last = 0.0
-            while True:
-                chunk = resp.read(1 << 20)
-                if not chunk:
-                    break
-                out.write(chunk)
-                done += len(chunk)
-                pct = 5 + int(65 * done / total) if total else min(70, 5 + done // (4 << 20))
-                now = time.time()
-                if now - last >= 0.5:
-                    last = now
-                    got = f"{done / (1 << 20):.0f}MB"
-                    size = f"/{total / (1 << 20):.0f}MB" if total else ""
-                    self._set("downloading", pct, f"正在下载 {got}{size}")
-        part.replace(msi)
+    def _download(self, package: Path, part: Path) -> None:
+        """221MB/359MB 的安装包走断点续传：断一次不用从头再来。"""
+        self._set("downloading", 5, "正在连接官方下载站")
+        download_file(
+            self.spec.url, package, part=part,
+            report=lambda pct, msg: self._set(
+                "downloading", 5 + int(65 * pct / 100), msg),
+        )
 
 
 class PyArrowManager:
@@ -475,6 +638,10 @@ class PyArrowManager:
                 shutil.rmtree(target, ignore_errors=True)
                 raise RuntimeError(f"安装包已解压但无法导入：{type(exc).__name__}") from exc
             self._set("done", 100, f"{self.label} 安装完成")
+        except DownloadError as exc:
+            hint = self._partial_hint()
+            tail = f"（{hint}，下次点安装会接着下）" if hint else ""
+            self._set("failed", self._snapshot()[1], f"下载失败：{exc}{tail}")
         except (HTTPError, URLError, TimeoutError, OSError, RuntimeError,
                 zipfile.BadZipFile) as exc:
             detail = str(exc).strip() or type(exc).__name__
@@ -489,30 +656,24 @@ class PyArrowManager:
                 wheel.unlink(missing_ok=True)
             shutil.rmtree(staging, ignore_errors=True)
 
+    def _partial_hint(self) -> str:
+        """失败提示里告诉用户「哪个包还差多少」——OCR 是多包，取第一个半成品。"""
+        downloads = self.root / "data" / "downloads" / self.target_name
+        specs = getattr(self, "specs", None) or (self.spec,)
+        for spec in specs:
+            hint = describe_partial(downloads / spec.filename)
+            if hint:
+                return f"{spec.name} {hint}"
+        return ""
+
     def _download(self, wheel: Path, part: Path) -> None:
-        self._set("downloading", 1, "正在连接 PyPI 官方文件站")
-        req = Request(self.spec.url, headers={
-            "User-Agent": "OmniForm/1.0 (+https://github.com/)",
-            "Accept": "application/octet-stream",
-        })
-        with urlopen(req, timeout=60) as resp, open(part, "wb") as out:
-            total = int(resp.headers.get("Content-Length") or 0)
-            done = 0
-            last = 0.0
-            while True:
-                chunk = resp.read(1 << 20)
-                if not chunk:
-                    break
-                out.write(chunk)
-                done += len(chunk)
-                pct = 5 + int(65 * done / total) if total else min(70, 5 + done // (1 << 20))
-                now = time.time()
-                if now - last >= 0.5:
-                    last = now
-                    got = f"{done / (1 << 20):.0f}MB"
-                    size = f"/{total / (1 << 20):.0f}MB" if total else ""
-                    self._set("downloading", pct, f"正在下载 {got}{size}")
-        part.replace(wheel)
+        """wheel 引擎同样走断点续传（共用 downloader）。"""
+        self._set("downloading", 5, "正在连接 PyPI 官方文件站")
+        download_file(
+            self.spec.url, wheel, part=part,
+            report=lambda pct, msg: self._set(
+                "downloading", 5 + int(65 * pct / 100), msg),
+        )
 
 
 class JxlManager(PyArrowManager):
@@ -709,6 +870,10 @@ class OcrPackManager(PyArrowManager):
                 shutil.rmtree(target, ignore_errors=True)
                 raise RuntimeError(f"附加包已解压但无法导入：{type(exc).__name__}") from exc
             self._set("done", 100, f"{self.label} 安装完成")
+        except DownloadError as exc:
+            hint = self._partial_hint()
+            tail = f"（{hint}，下次点安装会接着下）" if hint else ""
+            self._set("failed", self._snapshot()[1], f"下载失败：{exc}{tail}")
         except (HTTPError, URLError, TimeoutError, OSError, RuntimeError,
                 zipfile.BadZipFile) as exc:
             detail = str(exc).strip() or type(exc).__name__
@@ -727,29 +892,13 @@ class OcrPackManager(PyArrowManager):
     def _download(self, wheel: Path, part: Path,
                   spec: EngineSpec | None = None,
                   base_pct: int = 1, span_pct: int = 60) -> None:
+        """OCR 附加包是多个 wheel 顺序下：每个都单独续传，失败不影响已下完的。"""
         spec = spec or self.spec
         self._set("downloading", base_pct, f"正在下载 {spec.name}")
-        req = Request(spec.url, headers={
-            "User-Agent": "OmniForm/1.0 (+https://github.com/)",
-            "Accept": "application/octet-stream",
-        })
-        with urlopen(req, timeout=60) as resp, open(part, "wb") as out:
-            total = int(resp.headers.get("Content-Length") or 0)
-            done = 0
-            last = 0.0
-            while True:
-                chunk = resp.read(1 << 20)
-                if not chunk:
-                    break
-                out.write(chunk)
-                done += len(chunk)
-                ratio = (done / total) if total else 0
-                pct = base_pct + int(span_pct * min(1.0, ratio))
-                now = time.time()
-                if now - last >= 0.5:
-                    last = now
-                    got = f"{done / (1 << 20):.0f}MB"
-                    size = f"/{total / (1 << 20):.0f}MB" if total else ""
-                    self._set("downloading", pct, f"正在下载 {spec.name} {got}{size}")
-        part.replace(wheel)
+        download_file(
+            spec.url, wheel, part=part,
+            report=lambda pct, msg: self._set(
+                "downloading", base_pct + int(span_pct * pct / 100),
+                f"{spec.name} {msg}"),
+        )
 

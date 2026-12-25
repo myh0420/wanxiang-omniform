@@ -22,7 +22,8 @@
 ## LibreOffice
 
 - 组件：`tools/libreoffice/`（默认不随包分发，由设置页按需下载）
-- 版本：26.8.3（Windows x86-64）
+- 版本：26.8.3（Windows x86-64 用官方 MSI；Linux x86-64 用官方 deb 打包，由 `dpkg-deb -x` 解包，未修改任何文件）
+- 说明：解包相当于把官方安装内容原样放到项目目录，再分发时仍需遵守 MPL-2.0 （保留许可证与版权声明，修改过的文件须同样以 MPL-2.0 提供）；本项目不对其做改动
 - 许可证：Mozilla Public License 2.0（MPL-2.0），全文见 `tools/libreoffice/LICENSE.html`
 - 项目主页：<https://www.libreoffice.org/>
 
