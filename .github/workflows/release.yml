@@ -56,6 +56,13 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
 
+      - name: Prepare engines (FFmpeg / UnRAR)
+        # tools/ 里的二进制不入库：FFmpeg 现抓，UnRAR 仓库自带则直接复用。
+        # 抓完再 --check 一遍，缺引擎就当场红，别等用户装完发现音视频不能用。
+        run: |
+          python scripts/fetch_tools.py
+          python scripts/fetch_tools.py --check
+
       - name: Build onedir
         env:
           PYINSTALLER_CONFIG_DIR: ${{ runner.temp }}\pyinstaller

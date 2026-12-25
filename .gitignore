@@ -27,7 +27,11 @@ data/locales/
 # 内置二进制引擎：体积大、可按需获取，不入库
 tools/ffmpeg/
 tools/libreoffice/
-tools/unrar/
+# UnRAR 只有 550 KB，且官方只发自解压包（CI 解它要额外依赖 7-Zip），
+# 直接入库最稳；FFmpeg 仍由 scripts/fetch_tools.py 在构建前抓。
+tools/unrar/*
+!tools/unrar/UnRAR.exe
+!tools/unrar/license.txt
 !tools/README.md
 
 # 打包产物

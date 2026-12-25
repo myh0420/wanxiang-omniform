@@ -63,6 +63,20 @@ def main() -> int:
     for job in ("windows", "linux", "macos"):
         check(f"{job} 上传 artifact", "upload-artifact" in steps_text(jobs[job]))
 
+    # 引擎：tools/ 的二进制不入库，CI checkout 后是空的。构建前不补，包能装
+    # 但音视频/ RAR 两条链会当场报 engine missing——装完才发现的那种残缺。
+    win_steps = jobs["windows"].get("steps", [])
+    names = [str(step.get("name", "")) for step in win_steps]
+    engine_idx = next((i for i, n in enumerate(names) if "Prepare engines" in n), -1)
+    build_idx = next((i for i, n in enumerate(names) if "onedir" in n.lower()), -1)
+    check("windows 先补引擎再打包",
+          engine_idx != -1 and build_idx != -1 and engine_idx < build_idx,
+          f"engines={engine_idx} build={build_idx}")
+    check("windows 用 fetch_tools.py 补引擎",
+          "fetch_tools.py" in steps_text(jobs["windows"]))
+    check("fetch_tools.py 存在", (ROOT / "scripts" / "fetch_tools.py").is_file())
+    check("UnRAR 入库供 CI 复用", (ROOT / "tools" / "unrar" / "UnRAR.exe").is_file())
+
     # 汇总 job
     publish = jobs["publish"]
     check("publish 依赖三个构建 job",
