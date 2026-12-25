@@ -139,8 +139,9 @@ def test_engine_status_entries_all_have_id():
     engines = web_api.engine_status()
     ids = [item.get("id") for item in engines]
     assert all(ids), f"有引擎缺 id：{engines}"
-    assert len(ids) == len(set(ids)) == 6
-    assert {"ffmpeg", "unrar", "libreoffice", "pyarrow", "jxl", "ocr"} == set(ids)
+    assert len(ids) == len(set(ids)) == 7
+    assert {"ffmpeg", "unrar", "libreoffice", "ghostscript",
+            "pyarrow", "jxl", "ocr"} == set(ids)
 
 
 def test_launcher_version_flag():
@@ -553,7 +554,8 @@ def test_check_engines_json_output():
     data = json.loads(out.stdout)
     assert data["app"] == "OmniForm" and data["version"]
     ids = [item["id"] for item in data["engines"]]
-    assert ids == ["ffmpeg", "unrar", "libreoffice", "pyarrow", "jxl", "ocr"]
+    assert ids == ["ffmpeg", "unrar", "libreoffice", "ghostscript",
+                   "pyarrow", "jxl", "ocr"]
     for item in data["engines"]:
         assert set(item) == {"id", "name", "ready", "path", "source"}
         if not item["ready"]:
@@ -855,6 +857,93 @@ def test_media_plan_error_without_ffmpeg():
     assert engine.plan_error(job) == "音频目标没有画面，不能用「分辨率」。"
     ok_job = SimpleNamespace(preset={}, target_format=Format("mp3", MEDIA))
     assert engine.plan_error(ok_job) is None
+
+
+def test_pdfa_missing_ghostscript_reports_code(monkeypatch):
+    """没有 Ghostscript 时必须给 engine.ghostscript_missing，不能假装归档成功。"""
+    from domain.model import DOCUMENT, Format, Job
+    from infrastructure.engines import pdfa as pdfa_engine
+    from infrastructure.engines.document import DocumentEngine
+
+    monkeypatch.setattr(pdfa_engine, "find_ghostscript", lambda root=None: None)
+    root = Path(__file__).resolve().parents[1] / ".runtime" / "temp" / "pdfa"
+    root.mkdir(parents=True, exist_ok=True)
+    src = root / "plain.pdf"
+    import pymupdf as fitz
+
+    doc = fitz.open()
+    doc.new_page().insert_text((72, 72), "hello pdfa")
+    doc.save(str(src))
+    doc.close()
+
+    engine = DocumentEngine()
+    job = Job(sources=[src], target_format=Format("pdf-a", DOCUMENT), preset={})
+    result = engine.run(job, {}, root / "out.pdf")
+    assert not result.ok
+    assert result.error_code == "engine.ghostscript_missing"
+    assert result.error_params.get("cmd"), result.error_params
+    assert "Ghostscript" in (result.error or "")
+
+
+def test_pdfa_part_must_be_supported(monkeypatch):
+    """part 只认 1/2/3；乱填要报码，且不去调 Ghostscript。"""
+    from domain.model import DOCUMENT, Format, Job
+    from infrastructure.engines import pdfa as pdfa_engine
+    from infrastructure.engines.document import DocumentEngine
+
+    called = []
+    monkeypatch.setattr(pdfa_engine, "convert",
+                        lambda *a, **kw: called.append(1) or (False, "missing"))
+    root = Path(__file__).resolve().parents[1] / ".runtime" / "temp" / "pdfa"
+    root.mkdir(parents=True, exist_ok=True)
+    src = root / "plain.pdf"
+    if not src.exists():
+        import pymupdf as fitz
+
+        doc = fitz.open()
+        doc.new_page()
+        doc.save(str(src))
+        doc.close()
+    job = Job(sources=[src], target_format=Format("pdf-a", DOCUMENT),
+              preset={"pdfa_part": "4"})
+    result = DocumentEngine().run(job, {"pdfa_part": "4"}, root / "out4.pdf")
+    assert result.error_code == "pdfa.part_unsupported"
+    assert result.error_params["value"] == "4"
+    assert called == [], "非法分部不该启动引擎"
+
+
+def test_pdfa_inspect_flags_plain_pdf():
+    """普通 PDF 自检必须指出缺 XMP 声明与缺 OutputIntent，不能一律报合格。"""
+    import pymupdf as fitz
+
+    from infrastructure.engines.pdfa import inspect
+
+    root = Path(__file__).resolve().parents[1] / ".runtime" / "temp" / "pdfa"
+    root.mkdir(parents=True, exist_ok=True)
+    plain = root / "inspect-plain.pdf"
+    doc = fitz.open()
+    doc.new_page().insert_text((72, 72), "no pdfa here")
+    doc.save(str(plain))
+    doc.close()
+
+    report = inspect(plain)
+    assert report["part"] is None
+    assert report["output_intent"] is False
+    keys = [check["key"] for check in report["checks"]]
+    assert keys == ["pdfa.xmp_part", "pdfa.output_intent", "pdfa.fonts_embedded"]
+    assert report["checks"][0]["ok"] is False
+    assert report["checks"][1]["ok"] is False
+
+
+def test_pdfa_target_is_registered():
+    """pdf-a 要在插件支持表、探测伪目标、CLI 类别映射三处都注册。"""
+    root = Path(__file__).resolve().parents[1] / "src"
+    plug = (root / "plugins" / "document.py").read_text(encoding="utf-8")
+    detect = (root / "infrastructure" / "detector.py").read_text(encoding="utf-8")
+    cli = (root / "interfaces" / "cli.py").read_text(encoding="utf-8")
+    assert 'Format("pdf-a", DOCUMENT)' in plug
+    assert '"pdf-a"' in detect
+    assert '"pdf-a": "document"' in cli
 
 
 def test_target_size_code_end_to_end():
@@ -1687,3 +1776,69 @@ def test_elapsed_text_never_reports_zero_seconds():
 
     job.finished_at = 101.8
     assert "1.8" in cli._elapsed_text("zh-CN", job)
+
+
+def test_pdfa_xmp_value_accepts_single_quotes():
+    """Ghostscript 写单引号属性；自检只认双引号就会把真合规的产物判成不合格。"""
+    from infrastructure.engines.pdfa import _xmp_value
+
+    gs_style = (
+        "<rdf:Description rdf:about=\"\" "
+        "xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/' "
+        "pdfaid:part='2' pdfaid:conformance='B'/>"
+    )
+    assert _xmp_value(gs_style, "pdfaid:part") == "2"
+    assert _xmp_value(gs_style, "pdfaid:conformance") == "B"
+
+    double = '<x pdfaid:part="1" pdfaid:conformance="A"/>'
+    assert _xmp_value(double, "pdfaid:part") == "1"
+    assert _xmp_value("<pdfaid:part>3</pdfaid:part>", "pdfaid:part") == "3"
+    assert _xmp_value("", "pdfaid:part") is None
+
+
+def test_pdfa_convert_rejects_silent_failure(monkeypatch, tmp_path):
+    """gs 退出码 0 但没写出产物（SAFER 拒绝读 ICC 时的老毛病）不能算成功。"""
+    from infrastructure.engines import pdfa as pdfa_engine
+
+    fake_gs = tmp_path / "gs"
+    fake_gs.write_bytes(b"")
+    monkeypatch.setattr(pdfa_engine, "find_ghostscript", lambda root=None: fake_gs)
+    monkeypatch.setattr(pdfa_engine, "find_icc", lambda gs: None)
+
+    class Proc:
+        returncode = 0
+        stdout = ""
+        stderr = "Error: /invalidfileaccess in --file--"
+
+    monkeypatch.setattr(pdfa_engine.subprocess, "run", lambda *a, **kw: Proc())
+    src = tmp_path / "in.pdf"
+    src.write_bytes(b"%PDF-1.4\n")
+
+    ok, detail = pdfa_engine.convert(src, tmp_path / "out.pdf")
+    assert not ok
+    assert "invalidfileaccess" in detail
+
+
+def test_pdfa_find_icc_uses_system_path_and_skips_packages(monkeypatch, tmp_path):
+    """Debian/Ubuntu 的 ICC 在 share/color/icc/ghostscript；兜底不能捡 pip 包的 profile。"""
+    from infrastructure.engines import pdfa as pdfa_engine
+
+    usr = tmp_path / "usr"
+    gs = usr / "bin" / "gs"
+    gs.parent.mkdir(parents=True)
+    gs.write_bytes(b"")
+
+    icc_dir = usr / "share" / "color" / "icc" / "ghostscript"
+    icc_dir.mkdir(parents=True)
+    real = icc_dir / "default_rgb.icc"
+    real.write_bytes(b"icc")
+
+    decoy = (usr / "lib" / "python3" / "dist-packages" / "weasyprint"
+             / "pdf" / "sRGB2014.icc")
+    decoy.parent.mkdir(parents=True)
+    decoy.write_bytes(b"decoy")
+
+    assert pdfa_engine.find_icc(gs) == real
+    real.unlink()
+    # 只剩第三方包里的 profile 时必须如实返回 None，而不是抓到不相关的 ICC
+    assert pdfa_engine.find_icc(gs) is None

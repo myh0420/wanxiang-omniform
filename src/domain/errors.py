@@ -190,6 +190,15 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^文档转换出错：(?P<detail>.+)$", re.S), "convert.failed"),
     (re.compile(r"^docx 转 HTML 失败：(?P<detail>.*)$", re.S),
      "document.docx_to_html_failed"),
+    # ---- 批次 82：PDF/A 归档 ----
+    (re.compile(r"^PDF/A 分部只支持 1 / 2 / 3，当前：(?P<value>.*)$"),
+     "pdfa.part_unsupported"),
+    (re.compile(r"^Ghostscript 归档超时（超过 (?P<seconds>\d+) 秒）"),
+     "pdfa.timeout"),
+    (re.compile(r"^Ghostscript 归档失败：(?P<detail>.*)$", re.S), "pdfa.failed"),
+    (re.compile(r"^已生成 PDF，但自检未通过：(?P<items>.+?)。"), "pdfa.selfcheck_failed"),
+    (re.compile(r"^PDF 已生成，但自检读不了它：(?P<detail>.*)$", re.S),
+     "pdfa.inspect_failed"),
     # ---- 批次 80：归档上限、分卷、未实现组合、位置/权限/元数据 ----
     # 与引擎层 archive._CODE_RULES 对齐：同一条文案只认一个码。
     (re.compile(r"^解压体积超过上限 (?P<limit>\d+) MB"), "archive.too_large"),
@@ -650,6 +659,11 @@ _KIND_EXACT: dict[str, str] = {
     "document.libreoffice_timeout": KIND_ENGINE,
     "document.docx_to_html_failed": KIND_ENGINE,
     "convert.failed": KIND_ENGINE,
+    "pdfa.part_unsupported": KIND_INPUT,
+    "pdfa.timeout": KIND_ENGINE,
+    "pdfa.failed": KIND_ENGINE,
+    "pdfa.selfcheck_failed": KIND_FORMAT,
+    "pdfa.inspect_failed": KIND_IO,
     "engine.soffice_convert_failed": KIND_ENGINE,
     "engine.soffice_busy": KIND_ENGINE,
     "convert.unsupported_pair": KIND_FORMAT,

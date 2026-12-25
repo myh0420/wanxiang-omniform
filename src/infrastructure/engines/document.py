@@ -302,6 +302,9 @@ class DocumentEngine:
             if target_ext == "pdf-ocr-text":
                 return self._ocr_pdf(job, Path(src), Path(output), preset,
                                      text_only=True)
+            if target_ext == "pdf-a":
+                return self._pdfa_archive(job, Path(src), Path(output),
+                                          preset.get("pdfa_part"))
             if target_ext == "pdf-shrink":
                 if preset.get("target_kb") not in (None, ""):
                     return self._shrink_pdf_target(
@@ -2352,6 +2355,67 @@ class DocumentEngine:
             f"压到 {target} KB 做不到：最小只能到 {best_kb:.0f} KB"
             f"（{best_plan}）。可先删空白页/拆卷，或把目标体积调大。"
         )
+
+    def _pdfa_archive(self, job: Job, src: Path, output: Path,
+                      part) -> Result:
+        """PDF/A 归档：Ghostscript 真转，转完做自检。
+
+        自检不过时不谎报成功：产物仍然登记在 job 上（用户能直接取用），
+        但任务判失败并说明缺哪一项——「以为归档合规」比「明确不合格」危险。
+        """
+        from . import pdfa as pdfa_engine
+
+        version = str(part or "2").strip()
+        if version not in ("1", "2", "3"):
+            return Result.failure(
+                f"PDF/A 分部只支持 1 / 2 / 3，当前：{version}",
+                code="pdfa.part_unsupported", params={"value": version})
+
+        job.progress = 0.2
+        ok, detail = pdfa_engine.convert(src, output, part=version)
+        if not ok:
+            if detail == "missing":
+                return Result.failure(
+                    "PDF/A 归档需要 Ghostscript：装上它，或用 GS_PATH 指向可执行文件，"
+                    "或把便携版放到 tools/ghostscript/。",
+                    code="engine.ghostscript_missing",
+                    params={"cmd": pdfa_engine.platform_hint()})
+            kind, _, rest = detail.partition(":")
+            if kind == "timeout":
+                return Result.failure(
+                    f"Ghostscript 归档超时（超过 {rest} 秒），"
+                    "请检查文档页数或图片是否过大。",
+                    code="pdfa.timeout", params={"seconds": rest})
+            if kind == "spawn":
+                return Result.failure(
+                    f"无法启动 Ghostscript：{rest}",
+                    code="io.engine_start_failed",
+                    params={"engine": "Ghostscript", "error": rest})
+            return Result.failure(
+                f"Ghostscript 归档失败：{rest}",
+                code="pdfa.failed", params={"detail": rest})
+
+        job.progress = 0.8
+        try:
+            report = pdfa_engine.inspect(output)
+        except Exception as exc:            # 自检自己崩了也不能说产物合格
+            return Result(
+                output=output, ok=False,
+                error=f"PDF 已生成，但自检读不了它：{exc}",
+                error_code="pdfa.inspect_failed",
+                error_params={"detail": str(exc)},
+            )
+
+        failed = [check["key"] for check in report["checks"] if not check["ok"]]
+        if failed:
+            items = "、".join(failed)
+            return Result(
+                output=output, ok=False,
+                error=f"已生成 PDF，但自检未通过：{items}。文件在输出目录，可直接取用。",
+                error_code="pdfa.selfcheck_failed",
+                error_params={"items": items},
+            )
+        return Result.success(output)
 
     def _shrink_pdf(self, job: Job, src: Path, output: Path,
                     dpi, quality) -> Result:

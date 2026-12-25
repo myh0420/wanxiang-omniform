@@ -103,6 +103,7 @@ _PSEUDO_CATEGORY = {
     "pdf-split-toc": "document",
     "pdf-flatten": "document",
     "pdf-shrink": "document",
+    "pdf-a": "document",
     "pdf-split-parts": "document",
     "pdf-resize": "document",
     "pdf-autocrop": "document",

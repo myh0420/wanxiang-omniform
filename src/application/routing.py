@@ -40,6 +40,7 @@ _PSEUDO_LABELS = {
     "pdf-rotate": "旋转 PDF",
     "pdf-images": "提取内嵌图片",
     "pdf-compress": "压缩 PDF",
+    "pdf-a": "PDF/A 归档",
     "pdf-fields": "列出 PDF 表单字段",
     "pdf-forms": "填写 PDF 表单",
     "zip-split": "ZIP 分卷压缩",

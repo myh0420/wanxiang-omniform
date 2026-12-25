@@ -249,12 +249,22 @@ def engine_status() -> list[dict]:
               for root in roots for name in ffmpeg_names]
     unrar = [root / "tools" / "unrar" / name
              for root in roots for name in unrar_names]
+    gs_names = (("gswin64c.exe", "gswin32c.exe", "gs.exe") if os.name == "nt"
+                else ("gs", "gswin64c"))
+    ghostscript = [root / "tools" / "ghostscript" / "bin" / name
+                   for root in roots for name in gs_names]
+    ghostscript += [root / "tools" / "ghostscript" / name
+                    for root in roots for name in gs_names]
     return [
         probe("FFMPEG_PATH", *ffmpeg, label="FFmpeg", engine_id="ffmpeg",
               commands=("ffmpeg",)),
         probe("UNRAR_PATH", *unrar, label="UnRAR", engine_id="unrar",
               commands=("unrar", "UnRAR")),
         ENGINE_MANAGER.status(),
+        # Ghostscript 紧跟 LibreOffice：两者都是文档引擎，设置页里挨着
+        # 显示，用户一眼能看出「文档转换」这一组缺什么。
+        probe("GS_PATH", *ghostscript, label="Ghostscript",
+              engine_id="ghostscript", commands=("gswin64c", "gs", "gswin32c")),
         PYARROW_MANAGER.status(),
         JXL_MANAGER.status(),
         OCR_MANAGER.status(),

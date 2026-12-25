@@ -53,6 +53,7 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-split-toc", DOCUMENT), # 按书签拆分（输出目录）
                     Format("pdf-flatten", DOCUMENT), # 压平批注与表单
                     Format("pdf-shrink", DOCUMENT),  # 图片降采样瘦身
+                    Format("pdf-a", DOCUMENT),       # PDF/A 归档（需 Ghostscript）
                     Format("pdf-split-parts", DOCUMENT), # 按份数/每份页数分卷
                     Format("pdf-resize", DOCUMENT),  # 统一纸张尺寸
                     Format("pdf-autocrop", DOCUMENT), # 自动裁白边

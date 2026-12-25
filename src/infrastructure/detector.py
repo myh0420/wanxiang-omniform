@@ -140,6 +140,7 @@ class HeaderDetector:
         "pdf-split-toc": Format("pdf-split-toc", "document"), # 伪目标：按书签拆分
         "pdf-flatten": Format("pdf-flatten", "document"),   # 伪目标：压平批注/表单
         "pdf-shrink": Format("pdf-shrink", "document"),     # 伪目标：图片降采样瘦身
+        "pdf-a": Format("pdf-a", "document"),               # 伪目标：PDF/A 归档
         "pdf-split-parts": Format("pdf-split-parts", "document"), # 伪目标：按份数/页数分卷
         "pdf-resize": Format("pdf-resize", "document"),     # 伪目标：统一纸张尺寸
         "pdf-autocrop": Format("pdf-autocrop", "document"), # 伪目标：自动裁白边
