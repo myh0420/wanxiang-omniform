@@ -196,9 +196,11 @@ signs `update.json` itself (do **not** also pass it as `--extra-asset`).
 ## Docs language policy
 
 - `README.md` (Chinese, exhaustive) and this file (English entry) are both maintained.
-- `docs/架构设计.md` and `docs/格式转换缺口与路线图.md` are engineering documents and stay
-  Chinese: they track internal trade-offs, rule tables and batch history that only the
-  maintainer consumes, and they change with every batch — translating them would rot fast.
+- `docs/架构设计.md`, `docs/格式转换缺口与路线图.md` and the generated `docs/能力矩阵.md`
+  (capability matrix) are engineering documents and stay Chinese: they track internal
+  trade-offs, rule tables and batch history that only the maintainer consumes, and they change
+  with every batch — translating them would rot fast. The matrix is generated from code by
+  `scripts/gen_capabilities.py`; run it with `--check` to prove docs and code still agree.
 - `docs/private/` is never published.
 - Anything user-visible inside the product (UI labels, messages, error codes, CLI prompts,
   output names) is localised through `locales/`, which is the part that actually needs i18n.

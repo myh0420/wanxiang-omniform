@@ -51,6 +51,7 @@ SUITES = [
     "test_rar_password.py",
     "test_web_async.py",
     "test_i18n.py",
+    "test_capabilities_doc.py",
 ]
 
 
