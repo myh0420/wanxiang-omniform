@@ -28,15 +28,15 @@ language packs can be installed from a signed online catalog.
 
 ## Download
 
-Current source version: **1.43.9**. History now survives restarts: terminal jobs are appended to `data/history.jsonl`, the history page merges disk and in-memory records, and job numbering continues from the highest stored id. The desktop shell uses a fixed WebView cache directory instead of a private temp folder, so closing the window no longer prints `Failed to delete user data folder`. Uploads from non-browser clients with unquoted `name=` and RFC 2047 filenames are accepted again.
+Current source version: **1.43.10**. Releases now run entirely in CI: one dispatch builds Windows, Linux and macOS in parallel and a single Windows runner uploads every asset plus the signed three-platform manifest. The Windows package ships FFmpeg and UnRAR again — the previous CI build silently lost both engines, so audio/video conversion and RAR extraction failed right after install. macOS artifacts come from CI for the first time; everything from 1.43.9 (durable history, fixed WebView cache, RFC 2047 filenames) is unchanged.
 
 | Platform | Artifact | Notes |
 | --- | --- | --- |
-| Windows | `OmniForm-Setup-1.43.9.exe` (192,787,708 B, sha256 `34ee2d98dfd4e18b02d2e532ca21cb276552caf3ab99d6a196a9410efba086d7`) | Bundles FFmpeg + UnRAR; LibreOffice and OCR packs download on demand; **unsigned** |
-| Linux | `OmniForm-1.43.9-linux-x86_64.AppImage` (204,880,376 B), `...-linux-amd64.deb` (179,850,108 B), `...-linux-x86_64.tar.gz` (220,025,447 B) | **unsigned**; bring your own FFmpeg / UnRAR (LibreOffice and OCR packs download on demand) |
-| macOS (arm64) | `OmniForm-1.43.9-macos-arm64.dmg` (163,025,304 B, sha256 `03f5946da87d95591033f10e309c9959c84e8acc8e05f8d07279c03a891ad65f`), `...-macos-arm64.zip` (152,959,918 B) | **unsigned and unnotarized**; right-click → Open on first launch to get past Gatekeeper |
+| Windows | `OmniForm-Setup-1.43.10.exe` (207,647,225 B, sha256 `a0d3f0181eac9d71a334619a2a8c72449f76073db27d93d909c94f8bc5d97779`) | Bundles FFmpeg + UnRAR; LibreOffice and OCR packs download on demand; **unsigned** |
+| Linux | `OmniForm-1.43.10-linux-x86_64.AppImage` (234,428,920 B), `...-linux-amd64.deb` (203,918,690 B), `...-linux-x86_64.tar.gz` (253,054,348 B) | **unsigned**; bring your own FFmpeg / UnRAR (LibreOffice and OCR packs download on demand) |
+| macOS (arm64) | `OmniForm-1.43.10-macos-arm64.dmg` (167,139,396 B, sha256 `7da6dfa4bf2b990871e6126bf586f73028c1365736f57d25431168a5eb9936f4`), `...-macos-arm64.zip` (156,730,430 B) | **unsigned and unnotarized**; right-click → Open on first launch to get past Gatekeeper |
 
-- Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.43.9>
+- Release page: <https://github.com/myh0420/wanxiang-omniform-releases/releases/tag/v1.43.10>
 - Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases/latest/download/update.json> (platforms: `windows-x64`, `linux-x64`, `macos-arm64`)
 
 Because the installer is **not code-signed**, Windows may warn about an unknown publisher. In-app upgrades no longer need the switch: if the manifest passes Ed25519 verification and the downloaded installer matches the manifest's SHA-256 byte for byte, an unsigned installer is accepted — those two checks prove who published it and that it is that exact file; only the OS code-signing certificate is missing. "allow unsigned builds (Beta)" now only matters when the manifest itself is unsigned (local or self-hosted source). Bad signatures, expired certificates and untrusted roots are still rejected, and a manifest that claims a `publisher` / `signer_thumbprint` without a signature is always refused.
