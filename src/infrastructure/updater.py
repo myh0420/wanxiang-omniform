@@ -936,20 +936,53 @@ def app_bundle_path(executable: Path | None = None) -> Path | None:
     return None
 
 
+def appimage_path(executable: Path | None = None) -> Path | None:
+    """当前进程如果是 AppImage 跑起来的，返回那个 `.AppImage` 文件本身。
+
+    AppImage 运行时会把镜像挂到 `/tmp/.mount_XXXXXX`，`sys.executable`
+    指向挂载点里的二进制，跟"要替换的那个文件"完全不是一回事；镜像的
+    真实路径只由 AppImage runtime 写在环境变量 `APPIMAGE` 里。
+
+    `--appimage-extract-and-run` 会先解包再执行，这种情况没有可替换的镜像，
+    返回 None 让调用方明确报错，而不是去猜一个可能误删的路径。
+    """
+    raw = (os.environ.get("APPIMAGE") or "").strip()
+    if raw:
+        candidate = Path(raw)
+        try:
+            if candidate.is_file():
+                return candidate.resolve()
+        except OSError:
+            pass
+    exe = Path(executable or sys.executable)
+    if exe.name.lower().endswith(".appimage"):
+        try:
+            return exe.resolve()
+        except OSError:
+            return exe
+    return None
+
+
 def is_installed_build(executable: Path | None = None,
                        frozen: bool | None = None) -> bool:
     """只有安装版才能自动替换自身；便携版/源码运行一律不允许。
 
     Windows 认 `unins000.exe`（Inno Setup 的卸载器）；macOS 认「可执行文件在
-    `.app/Contents/MacOS` 里」，dmg 拖进「应用程序」后就是这个结构。
+    `.app/Contents/MacOS` 里」，dmg 拖进「应用程序」后就是这个结构；
+    Linux 认「由 AppImage runtime 启动」——deb 装到 `/opt` 要 root 才能动，
+    不在自动升级的范围里。
     """
     if frozen is None:
         frozen = bool(getattr(sys, "frozen", False))
     if not frozen:
         return False
     exe = Path(executable or sys.executable)
+    # 先判平台再看 os.name：两者顺序颠倒时，任何「模拟另一个平台」的调用
+    # （测试、CI 里的跨平台自检）都会先落进 Windows 分支。
     if sys.platform == "darwin":
         return app_bundle_path(exe) is not None
+    if sys.platform.startswith("linux"):
+        return appimage_path(exe) is not None
     if os.name == "nt":
         return (exe.parent / "unins000.exe").is_file()
     return False
@@ -971,6 +1004,8 @@ def find_previous_installer(dest_dir: Path, current_version: str) -> Path | None
     patterns = (
         re.compile(r"OmniForm-Setup-(\d+(?:\.\d+){0,3})\.exe"),
         re.compile(r"OmniForm-(\d+(?:\.\d+){0,3})-macos[\w.-]*\.zip"),
+        # AppImage 也能自替换，回滚清单里自然要算上它
+        re.compile(r"OmniForm-(\d+(?:\.\d+){0,3})-linux[\w.-]*\.AppImage"),
     )
     candidates: list[tuple[tuple[int, int, int, int], Path]] = []
     for regex in patterns:
@@ -1016,8 +1051,11 @@ def spawn_update_helper(installer: Path, app_exe: Path,
     if sys.platform == "darwin":
         return _spawn_macos_helper(installer, app_exe, app_args, parent_pid,
                                    version, expected_sha256)
+    if sys.platform.startswith("linux"):
+        return _spawn_linux_helper(installer, app_exe, app_args, parent_pid,
+                                   version, expected_sha256)
     if os.name != "nt":
-        raise UpdateError("自动安装支持 Windows 安装版与 macOS 应用包")
+        raise UpdateError("自动安装支持 Windows 安装版、macOS 应用包与 Linux AppImage")
 
     # 参数要拼成 PowerShell 字面量，不能写成 @('...' | ConvertFrom-Json)：
     # PowerShell 5.1 里 `[string[]]$x = @('[]' | ConvertFrom-Json)` 得到的是
@@ -1275,6 +1313,154 @@ def _spawn_macos_helper(installer: Path, app_exe: Path, app_args: list[str],
         "    open -n \"$APP\" >/dev/null 2>&1 || true",
         "  fi",
         "  rm -rf \"$WORK\"",
+        "  fail '新版本启动后立即退出，已回滚到旧版本'",
+        "fi",
+        "rm -f \"$0\"",
+        "",
+    ])
+
+    path = Path(tempfile.gettempdir()) / f"omniform-update-{uuid.uuid4().hex}.sh"
+    path.write_text(script, encoding="utf-8", newline="\n")
+    path.chmod(0o755)
+    with open(log_dir / "update-host.log", "ab") as host_log:
+        subprocess.Popen(
+            ["/bin/bash", str(path)],
+            stdin=subprocess.DEVNULL,
+            stdout=host_log,
+            stderr=subprocess.STDOUT,
+            close_fds=True,
+            start_new_session=True,
+        )
+    return path
+
+
+def _spawn_linux_helper(installer: Path, app_exe: Path, app_args: list[str],
+                        parent_pid: int, version: str,
+                        expected_sha256: str) -> Path:
+    """Linux 升级助手：等旧进程退出→校验→同目录暂存→替换 AppImage→重启。
+
+    三条硬约束决定了这个脚本的形状：
+
+    1. **不能原地覆盖**：运行中的 AppImage 把 squashfs 挂在
+       `/tmp/.mount_XXXXXX` 上，父进程没退出时写镜像会 EBUSY。所以先
+       `kill -0` 等父进程消失，再等 `mountpoint` 报挂载点已卸载。
+    2. **暂存必须同目录**：`mv` 只有在同一文件系统内才是原子的，跨盘复制会
+       留下「半个 AppImage」这种既跑不了也回不去的中间态；`/tmp` 还常常是
+       `noexec`，放那儿连自检都跑不起来。
+    3. **必须能回滚**：旧镜像先改名成 `.omniform-old` 保留，新镜像替换失败、
+       或者启动后立刻退出，都把旧名字改回来，用户至少还在能用的版本上。
+
+    与 macOS 助手一样只依赖系统自带工具：`sha256sum` / `mountpoint` / `nohup`。
+    """
+    target = appimage_path(app_exe)
+    if target is None:
+        raise UpdateError(
+            "当前不是 AppImage 运行（可能用了 --appimage-extract-and-run），"
+            "没有可替换的镜像文件；请手动下载新版本替换")
+    parent_dir = target.parent
+    if not os.access(parent_dir, os.W_OK):
+        raise UpdateError(
+            f"AppImage 所在目录不可写：{parent_dir}；把它移到自己的目录"
+            "（例如 ~/Applications）后再升级，或手动替换")
+    work_root = updates_dir().parent.parent
+    log_dir = work_root / "data" / "logs"
+    status = status_path()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    status.parent.mkdir(parents=True, exist_ok=True)
+
+    args_array = " ".join(_sh_quote(a) for a in app_args if str(a).strip())
+    if args_array:
+        args_line = f"ARGS=({args_array})"
+    else:
+        args_line = "ARGS=()"
+    appdir = (os.environ.get("APPDIR") or "").strip()
+
+    script = "\n".join([
+        "#!/bin/bash",
+        "# 万象 OmniForm Linux（AppImage）升级助手（由主程序生成，运行一次后自删）",
+        "set -u",
+        f"PARENT_PID={int(parent_pid)}",
+        f"ZIP={_sh_quote(str(installer))}",
+        f"TARGET={_sh_quote(str(target))}",
+        f"APPDIR={_sh_quote(appdir)}",
+        f"VERSION={_sh_quote(version)}",
+        f"EXPECTED={_sh_quote(expected_sha256)}",
+        f"STATUS={_sh_quote(str(status))}",
+        f"LOG={_sh_quote(str(log_dir / 'update.log'))}",
+        args_line,
+        "",
+        "NEW=\"$TARGET.omniform-new\"",
+        "BACKUP=\"$TARGET.omniform-old\"",
+        "log() { printf '%s %s\\n' \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" \"$1\" >> \"$LOG\"; }",
+        "write_status() {",
+        "  printf '{\"state\":\"%s\",\"version\":\"%s\",\"message\":\"%s\","
+        "\"installer\":\"%s\",\"exit_code\":%s,\"updated_at\":\"%s\"}\\n' \\",
+        "    \"$1\" \"$VERSION\" \"$2\" \"$ZIP\" \"$3\" "
+        "\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" > \"$STATUS\"",
+        "}",
+        "fail() {",
+        "  log \"ERROR: $1\"",
+        "  write_status failed \"$1\" 1",
+        "  exit 1",
+        "}",
+        "",
+        "write_status installing '安装助手已启动，等待旧进程退出' 0",
+        "while kill -0 \"$PARENT_PID\" 2>/dev/null; do sleep 0.5; done",
+        "",
+        "# 父进程消失不等于镜像已卸载，AppRun 的退出钩子可能还在收尾",
+        "if [ -n \"$APPDIR\" ]; then",
+        "  for _ in $(seq 1 40); do",
+        "    mountpoint -q \"$APPDIR\" 2>/dev/null || break",
+        "    sleep 0.5",
+        "  done",
+        "fi",
+        "",
+        "if [ -n \"$EXPECTED\" ]; then",
+        "  ACTUAL=$(sha256sum \"$ZIP\" | awk '{print $1}' | tr 'A-Z' 'a-z')",
+        "  [ \"$ACTUAL\" = \"$EXPECTED\" ] || fail \"安装包哈希不符：$ACTUAL\"",
+        "fi",
+        "",
+        "rm -f \"$NEW\"",
+        "cp -- \"$ZIP\" \"$NEW\" || fail '无法复制新版本（磁盘空间不足或目录只读）'",
+        "chmod 755 \"$NEW\"",
+        "",
+        "# 让新镜像自己报版本：下错平台、下到旧包都能在这里拦住",
+        "BUNDLED=$(APPIMAGE=\"$NEW\" \"$NEW\" --version 2>/dev/null | tr -d '[:space:]')",
+        "if [ -n \"$VERSION\" ] && [ -n \"$BUNDLED\" ] && [ \"$BUNDLED\" != \"$VERSION\" ]; then",
+        "  rm -f \"$NEW\"",
+        "  fail \"新包版本是 $BUNDLED，与清单声明的 $VERSION 不符\"",
+        "fi",
+        "log \"新版本已就位：${BUNDLED:-未取到版本}\"",
+        "",
+        "rm -f \"$BACKUP\"",
+        "mv -f \"$TARGET\" \"$BACKUP\" || { rm -f \"$NEW\"; fail '无法移走旧版本'; }",
+        "if ! mv -f \"$NEW\" \"$TARGET\"; then",
+        "  mv -f \"$BACKUP\" \"$TARGET\"",
+        "  rm -f \"$NEW\"",
+        "  fail '替换 AppImage 失败，已回滚到旧版本'",
+        "fi",
+        "chmod 755 \"$TARGET\"",
+        "log 'AppImage 已替换，准备重启'",
+        "",
+        "if [ ${#ARGS[@]} -gt 0 ]; then",
+        "  nohup \"$TARGET\" \"${ARGS[@]}\" >/dev/null 2>&1 &",
+        "else",
+        "  nohup \"$TARGET\" >/dev/null 2>&1 &",
+        "fi",
+        "NEW_PID=$!",
+        "sleep 10",
+        "if kill -0 \"$NEW_PID\" 2>/dev/null; then",
+        "  rm -f \"$BACKUP\"",
+        "  log '新版本已启动'",
+        "  write_status installed '升级完成，新版本已稳定启动' 0",
+        "else",
+        "  log '新版本启动后立即退出，开始回滚'",
+        "  if [ -e \"$BACKUP\" ]; then",
+        "    rm -f \"$TARGET\"",
+        "    mv -f \"$BACKUP\" \"$TARGET\"",
+        "    chmod 755 \"$TARGET\"",
+        "    nohup \"$TARGET\" >/dev/null 2>&1 || true",
+        "  fi",
         "  fail '新版本启动后立即退出，已回滚到旧版本'",
         "fi",
         "rm -f \"$0\"",

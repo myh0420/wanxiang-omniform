@@ -620,3 +620,92 @@ def test_describe_code_signature_is_not_applicable_off_windows(tmp_path):
     info = describe_code_signature(target)
     assert info.status == "NotApplicable"
     assert not info.valid
+
+
+def test_linux_helper_replaces_appimage_in_place(tmp_path, monkeypatch):
+    """Linux 上没有「安装器」，改的是 AppImage 文件本身，脚本必须能回滚。"""
+    appimage = tmp_path / "OmniForm-1.44.0-linux-x86_64.AppImage"
+    appimage.write_bytes(b"\x7fELF-appimage")
+    appimage.chmod(0o755)
+    installer = tmp_path / "data" / "updates" / \
+        "OmniForm-1.45.0-linux-x86_64.AppImage"
+    installer.parent.mkdir(parents=True)
+    installer.write_bytes(b"\x7fELF-new")
+
+    monkeypatch.setattr(updater.sys, "platform", "linux")
+    monkeypatch.setenv("APPIMAGE", str(appimage))
+    monkeypatch.setenv("APPDIR", "/tmp/.mount_OmniFormXXXX")
+    monkeypatch.setattr(updater, "updates_dir", lambda *a: tmp_path / "data" / "updates")
+    calls = []
+    monkeypatch.setattr(updater.subprocess, "Popen", lambda *a, **k: calls.append((a, k)))
+
+    script = spawn_update_helper(installer, appimage, ["--port", "8766"], 7,
+                                 version="1.45.0", expected_sha256="C" * 64)
+    try:
+        text = script.read_text(encoding="utf-8")
+        assert text.startswith("#!/bin/bash")
+        # 要等父进程退出、还要等 squashfs 卸载，否则写镜像会 EBUSY
+        assert "while kill -0 \"$PARENT_PID\" 2>/dev/null" in text
+        assert "mountpoint -q \"$APPDIR\"" in text
+        # 暂存与备份都必须在目标同目录，才能原子 rename
+        assert "NEW=\"$TARGET.omniform-new\"" in text
+        assert "BACKUP=\"$TARGET.omniform-old\"" in text
+        assert "sha256sum \"$ZIP\"" in text
+        assert "EXPECTED='cccc" in text
+        assert "ARGS=('--port' '8766')" in text
+        assert "nohup \"$TARGET\"" in text
+        assert "write_status installed" in text
+        # macOS / Windows 的东西不能混进来
+        assert "ditto" not in text
+        assert "Get-FileHash" not in text
+        assert calls and calls[0][0][0][0] == "/bin/bash"
+        assert calls[0][1]["start_new_session"] is True
+    finally:
+        script.unlink(missing_ok=True)
+
+
+def test_linux_helper_rejects_non_appimage(tmp_path, monkeypatch):
+    """deb / 源码运行时没有可替换的镜像，必须明确拒绝而不是猜路径。"""
+    monkeypatch.setattr(updater.sys, "platform", "linux")
+    monkeypatch.delenv("APPIMAGE", raising=False)
+    installer = tmp_path / "OmniForm-1.45.0-linux-x86_64.AppImage"
+    installer.write_bytes(b"\x7fELF")
+    loose = tmp_path / "OmniForm"
+    loose.write_bytes(b"\x7fELF")
+    with pytest.raises(UpdateError) as exc:
+        spawn_update_helper(installer, loose, [], 1)
+    assert "AppImage" in str(exc.value)
+
+
+def test_appimage_path_prefers_runtime_env(tmp_path, monkeypatch):
+    appimage = tmp_path / "OmniForm-1.44.0-linux-x86_64.AppImage"
+    appimage.write_bytes(b"\x7fELF")
+    mounted = tmp_path / ".mount_OmniFormABC" / "usr" / "bin" / "OmniForm"
+    mounted.parent.mkdir(parents=True)
+    mounted.write_bytes(b"\x7fELF")
+
+    monkeypatch.setenv("APPIMAGE", str(appimage))
+    assert updater.appimage_path(mounted) == appimage.resolve()
+
+
+def test_is_installed_build_accepts_linux_appimage(tmp_path, monkeypatch):
+    appimage = tmp_path / "OmniForm-1.44.0-linux-x86_64.AppImage"
+    appimage.write_bytes(b"\x7fELF")
+    loose = tmp_path / "OmniForm"
+    loose.write_bytes(b"\x7fELF")
+
+    monkeypatch.setattr(updater.sys, "platform", "linux")
+    monkeypatch.setenv("APPIMAGE", str(appimage))
+    assert is_installed_build(appimage, frozen=True)
+    monkeypatch.delenv("APPIMAGE", raising=False)
+    assert not is_installed_build(loose, frozen=True)
+    assert not is_installed_build(appimage, frozen=False)
+
+
+def test_previous_installer_accepts_appimage(tmp_path):
+    (tmp_path / "OmniForm-1.43.0-linux-x86_64.AppImage").write_bytes(b"\x7fELF")
+    (tmp_path / "OmniForm-1.44.0-linux-x86_64.AppImage").write_bytes(b"\x7fELF")
+    assert find_previous_installer(tmp_path, "1.45.0").name == \
+        "OmniForm-1.44.0-linux-x86_64.AppImage"
+    assert find_previous_installer(tmp_path, "1.44.0").name == \
+        "OmniForm-1.43.0-linux-x86_64.AppImage"

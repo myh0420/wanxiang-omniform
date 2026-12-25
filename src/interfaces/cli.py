@@ -1240,14 +1240,15 @@ def _install_target(args) -> Path:
 
 
 def _install_package(args, info, path: Path, digest: str) -> None:
-    """校验安装包并启动脱离进程的安装助手（Windows 安装版 / macOS .app）。
+    """校验安装包并启动脱离进程的安装助手（Win 安装版 / macOS .app / Linux AppImage）。
 
     退出码：4 环境不允许（不支持的平台 / 非安装版 / 找不到主程序），
     5 安装包问题（不存在 / 无法确认哈希 / 哈希不符），6 助手启动失败。
     """
-    if os.name != "nt" and sys.platform != "darwin":
-        print("自动安装只支持 Windows 安装版与 macOS 应用包；"
-              "Linux 请手动替换 AppImage / 安装 deb。", file=sys.stderr)
+    if os.name != "nt" and sys.platform != "darwin" \
+            and not sys.platform.startswith("linux"):
+        print("自动安装支持 Windows 安装版、macOS 应用包与 Linux AppImage。",
+              file=sys.stderr)
         raise SystemExit(4)
     if not is_installed_build():
         print("当前不是安装版（便携版或源码运行），替换自身没有意义；"
@@ -2196,11 +2197,11 @@ def main() -> None:
     p_up_dl.add_argument("--json", action="store_true",
                          help="以 JSON 输出，便于脚本消费")
     p_up_dl.add_argument("--install", action="store_true",
-                         help="下载完成后直接校验并静默安装（Windows 安装版）")
+                         help="下载完成后直接校验并静默安装（Windows / macOS / Linux AppImage）")
     p_up_dl.set_defaults(func=cmd_update_download)
 
     p_up_install = update_sub.add_parser(
-        "install", help="校验并静默安装已下载的安装包（Windows 安装版）")
+        "install", help="校验并静默安装已下载的安装包（Windows / macOS / Linux AppImage）")
     p_up_install.add_argument("--manifest", default="",
                               help="清单地址；默认读 data/config.json 或环境变量")
     p_up_install.add_argument("--current", default="",
