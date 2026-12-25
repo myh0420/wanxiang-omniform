@@ -20,6 +20,9 @@ import re
 
 # ---------------------------------------------------------------- 1. 整句等值
 _EXACT: dict[str, str] = {
+    # LibreOffice 互斥锁 / 占用：不带变量，整句等值就够
+    "等待 LibreOffice 空闲超时": "engine.soffice_busy",
+    "LibreOffice 正被其他任务占用，等待超时，请稍后重试。": "engine.soffice_busy",
     # 音视频重编码参数（_media_plan）
     "抽帧目标不重编码整段视频，不能用画面或音轨参数。": "media.param.frame_target",
     "「极速换容器」不重新编码，改不了分辨率、帧率、码率、采样率、声道或音量；"
@@ -180,6 +183,13 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
      "document.form_field_options_too_many"),
     (re.compile(r"^字段「(?P<name>[^」]*)」的值 (?P<value>.*?) 不在 options 里。$"),
      "document.form_field_value_not_in_options"),
+    # ---- 批次 81：LibreOffice 引擎族、文档转换失败族 ----
+    (re.compile(r"^(?P<label>[^：]{1,24} → [^：]{1,24}) 转换失败：(?P<detail>.*)$",
+                re.S), "engine.soffice_convert_failed"),
+    (re.compile(r"^LibreOffice 正被其他任务占用"), "engine.soffice_busy"),
+    (re.compile(r"^文档转换出错：(?P<detail>.+)$", re.S), "convert.failed"),
+    (re.compile(r"^docx 转 HTML 失败：(?P<detail>.*)$", re.S),
+     "document.docx_to_html_failed"),
     # ---- 批次 80：归档上限、分卷、未实现组合、位置/权限/元数据 ----
     # 与引擎层 archive._CODE_RULES 对齐：同一条文案只认一个码。
     (re.compile(r"^解压体积超过上限 (?P<limit>\d+) MB"), "archive.too_large"),
@@ -638,6 +648,10 @@ _KIND_EXACT: dict[str, str] = {
     "io.engine_start_failed": KIND_ENGINE,
     "document.libreoffice_missing": KIND_ENGINE,
     "document.libreoffice_timeout": KIND_ENGINE,
+    "document.docx_to_html_failed": KIND_ENGINE,
+    "convert.failed": KIND_ENGINE,
+    "engine.soffice_convert_failed": KIND_ENGINE,
+    "engine.soffice_busy": KIND_ENGINE,
     "convert.unsupported_pair": KIND_FORMAT,
     "convert.text_extract_unsupported": KIND_FORMAT,
     "convert.page_export_unsupported": KIND_FORMAT,

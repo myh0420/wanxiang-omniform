@@ -702,6 +702,61 @@ def test_failure_message_classification():
         assert classify_failure(message) == (code, params), message
 
 
+def test_document_engine_failure_codes():
+    """LibreOffice 引擎族：启动失败 / 转换失败 / 超时 / 占用，各有专属码。"""
+    from domain.errors import classify_failure, failure_kind
+
+    cases = [
+        ("无法启动 LibreOffice：soffice 退出码 1",
+         "io.engine_start_failed",
+         {"engine": "LibreOffice", "error": "soffice 退出码 1"}),
+        ("docx → pdf 转换失败：source file could not be loaded",
+         "engine.soffice_convert_failed",
+         {"label": "docx → pdf", "detail": "source file could not be loaded"}),
+        ("LibreOffice 转换超时（docx → pdf 超过 180 秒），请检查文档是否过大或损坏。",
+         "document.libreoffice_timeout", {"source": "docx → pdf",
+                                         "seconds": "180"}),
+        ("LibreOffice 正被其他任务占用，等待超时，请稍后重试。",
+         "engine.soffice_busy", {}),
+        ("等待 LibreOffice 空闲超时", "engine.soffice_busy", {}),
+        ("文档转换出错：找不到文件", "convert.failed", {"detail": "找不到文件"}),
+        ("docx 转 HTML 失败：pandoc 未安装",
+         "document.docx_to_html_failed", {"detail": "pandoc 未安装"}),
+    ]
+    for message, code, params in cases:
+        assert classify_failure(message) == (code, params), message
+        assert failure_kind(code) == "engine", message
+    # 「未实现组合」不能被新的宽匹配吞掉：它属于格式限制，不是引擎故障。
+    assert classify_failure("文档转换 txt → pdf 暂未实现")[0] == (
+        "convert.unsupported_pair")
+
+
+def test_document_engine_failure_codes_localized():
+    """新增的引擎族错误码三语齐全，占位符能替换。"""
+    from infrastructure.locales import LocaleService
+
+    service = LocaleService()
+    params = {"label": "docx → pdf", "detail": "boom", "limit": 180,
+              "source": "docx → pdf", "seconds": 180,
+              "engine": "LibreOffice", "error": "boom"}
+    for code in (
+        "io.engine_start_failed",
+        "engine.soffice_convert_failed",
+        "document.libreoffice_timeout",
+        "engine.soffice_busy",
+        "convert.failed",
+        "document.docx_to_html_failed",
+    ):
+        texts = [service.translate(loc, code, params)
+                 for loc in ("zh-CN", "en", "ar")]
+        for text in texts:
+            assert text and text != code, (code, text)
+        assert len(set(texts)) == 3, code
+    assert "docx → pdf" in service.translate(
+        "zh-CN", "engine.soffice_convert_failed", params)
+    assert "180" in service.translate("en", "document.libreoffice_timeout", params)
+
+
 def test_result_failure_adds_code_when_missing():
     """Result.failure 只在没显式给码时归纳，显式码优先。"""
     inferred = Result.failure("PDF 已加密，请先解密。")

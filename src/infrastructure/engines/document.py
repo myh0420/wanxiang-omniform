@@ -518,7 +518,9 @@ class DocumentEngine:
                 f"文档转换 {src.suffix.lstrip('.') or '未知'} → {target_ext} 暂未实现"
             )
         except Exception as exc:
-            return Result.failure(f"文档转换出错：{exc}")
+            return Result.failure(
+                f"文档转换出错：{exc}", code="convert.failed",
+                params={"detail": _clean_detail(str(exc))})
 
     def _split_pdf(self, job: Job, src: Path, output: Path,
                    mode: str) -> Result:
@@ -7715,7 +7717,10 @@ class DocumentEngine:
                 detail = _clean_detail(
                     proc.stderr or proc.stdout, default="未生成 HTML 文件"
                 )
-                return Result.failure(f"docx 转 HTML 失败：{detail}")
+                return Result.failure(
+                    f"docx 转 HTML 失败：{detail}",
+                    code="document.docx_to_html_failed",
+                    params={"detail": detail})
 
             soup = BeautifulSoup(
                 produced.read_text(encoding="utf-8", errors="replace"),
@@ -7756,7 +7761,11 @@ class DocumentEngine:
                 "LibreOffice 转换超时（docx → HTML 超过 180 秒），请检查文档是否过大或损坏。"
             )
         except OSError as exc:
-            return Result.failure(f"无法启动 LibreOffice：{exc}")
+            return Result.failure(
+                f"无法启动 LibreOffice：{exc}",
+                code="io.engine_start_failed",
+                params={"engine": "LibreOffice",
+                        "error": _clean_detail(str(exc))})
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
@@ -8595,18 +8604,28 @@ section.epub-chapter + section.epub-chapter {
             )
             if produced is None or produced.stat().st_size == 0:
                 detail = _clean_detail(proc.stderr or proc.stdout)
-                return Result.failure(f"{label} 转换失败：{detail}")
+                return Result.failure(
+                    f"{label} 转换失败：{detail}",
+                    code="engine.soffice_convert_failed",
+                    params={"label": label, "detail": detail})
 
             output.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(produced), str(output))
             return Result.success(output)
         except TimeoutError:
-            return Result.failure("LibreOffice 正被其他任务占用，等待超时，请稍后重试。")
+            return Result.failure(
+                "LibreOffice 正被其他任务占用，等待超时，请稍后重试。",
+                code="engine.soffice_busy")
         except subprocess.TimeoutExpired:
             return Result.failure(
-                f"LibreOffice 转换超时（{label} 超过 180 秒），请检查文档是否过大或损坏。"
-            )
+                f"LibreOffice 转换超时（{label} 超过 180 秒），请检查文档是否过大或损坏。",
+                code="document.libreoffice_timeout",
+                params={"source": label, "seconds": 180})
         except OSError as exc:
-            return Result.failure(f"无法启动 LibreOffice：{exc}")
+            return Result.failure(
+                f"无法启动 LibreOffice：{exc}",
+                code="io.engine_start_failed",
+                params={"engine": "LibreOffice",
+                        "error": _clean_detail(str(exc))})
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
