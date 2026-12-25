@@ -24,6 +24,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -35,10 +37,26 @@ TOOLS = ROOT / "tools"
 FFMPEG_WIN = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
 FFMPEG_LINUX = ("https://johnvansickle.com/ffmpeg/releases/"
                 "ffmpeg-release-amd64-static.tar.xz")
+# johnvansickle 是主源，但它会整站回 0 字节（2026-12-25 撞过一次：Linux 打包
+# 步骤拿到 0 字节文件，tarfile 报「不是 gzip 文件」，整单发布卡住）。备用源
+# 取 BtbN/FFmpeg-Builds 的 GPL 静态包：同样是 GPLv3、同样带 ffmpeg + ffprobe，
+# 只是目录是 <root>/bin/。它 release tag 固定叫 latest、版本号会漂，名字对不上
+# 就是 404，跳过继续找下一个，不影响主源。
+FFMPEG_LINUX_FALLBACKS = (
+    ("BtbN n9.1",
+     "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
+     "ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz"),
+    ("BtbN n8.1",
+     "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
+     "ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz"),
+)
 UNRAR_WIN = "https://www.rarlab.com/rar/unrarw64.exe"
 UNRAR_LINUX = "https://www.rarlab.com/rar/rarlinux-x64-712.tar.gz"
 
 UA = "OmniForm-Tools/1.0"
+
+# 服务器把错误页当文件发是常见故障：这些开头说明拿到的不是压缩包。
+_NOT_ARCHIVE_PREFIXES = (b"<!doctype", b"<html", b"<?xml", b'{"')
 
 
 def _exe(name: str) -> str:
@@ -50,13 +68,72 @@ def _unrar_name() -> str:
     return "UnRAR.exe" if sys.platform.startswith("win") else "unrar"
 
 
-def _download(url: str, dest: Path) -> None:
-    print(f"下载 {url}")
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=900) as resp, dest.open("wb") as out:
-        shutil.copyfileobj(resp, out, 1024 * 256)
-    size = dest.stat().st_size / 1024 / 1024
-    print(f"  已保存 {dest.name}（{size:.1f} MB）")
+class DownloadRejected(RuntimeError):
+    """下到的东西不是可用文件：空响应、错误页、被截断，或几次重试都失败。"""
+
+
+def _check_payload(dest: Path, expected: int | None = None) -> int:
+    """确认落盘的是个像样的文件，返回字节数。"""
+    size = dest.stat().st_size
+    if size == 0:
+        raise DownloadRejected("服务器返回 0 字节")
+    if expected is not None and size != expected:
+        raise DownloadRejected(f"下载不完整：拿到 {size} 字节，应为 {expected} 字节")
+    with dest.open("rb") as handle:
+        head = handle.read(512).lower().lstrip()
+    for prefix in _NOT_ARCHIVE_PREFIXES:
+        if head.startswith(prefix):
+            raise DownloadRejected(f"服务器返回的不是文件（开头 {head[:32]!r}）")
+    return size
+
+
+def _download(url: str, dest: Path, *, attempts: int = 3) -> None:
+    """下载到 dest；空响应 / 错误页 / 截断都算失败，默认退避重试 3 次。
+
+    旧实现只把响应抄进文件就往下走：源站回 0 字节就留下一个空文件，
+    报错点被推到 `tarfile.open()` 那层（「不是 gzip/bzip2/lzma 文件」），
+    真正的原因（下到的是空的）已经看不见了。现在当场报出来并重试。
+    """
+    last: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        if attempt > 1:
+            print(f"  重试第 {attempt} 次（{2 * (attempt - 1)} 秒后）")
+            time.sleep(2 * (attempt - 1))
+        print(f"下载 {url}")
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=900) as resp:
+                declared = resp.headers.get("Content-Length", "")
+                with dest.open("wb") as out:
+                    shutil.copyfileobj(resp, out, 1024 * 256)
+            expected = int(declared) if declared.isdigit() else None
+            size = _check_payload(dest, expected) / 1024 / 1024
+            print(f"  已保存 {dest.name}（{size:.1f} MB）")
+            return
+        except DownloadRejected as exc:
+            last = exc
+            print(f"  失败：{exc}")
+        except (urllib.error.URLError, OSError) as exc:
+            last = exc
+            print(f"  失败：{exc}")
+        dest.unlink(missing_ok=True)
+    raise DownloadRejected(f"{last}")
+
+
+def _download_any(sources: tuple[tuple[str, str], ...] | list[tuple[str, str]],
+                  dest: Path, what: str = "文件") -> str:
+    """按顺序试多个源，返回成功的那个源名；全失败时把所有原因一起报出来。"""
+    errors: list[str] = []
+    for label, url in sources:
+        try:
+            _download(url, dest)
+            if errors:
+                print(f"  已切到备用源：{label}")
+            return label
+        except DownloadRejected as exc:
+            errors.append(f"{label}：{exc}")
+    raise SystemExit(f"{what}所有下载源都失败：\n  " + "\n  ".join(errors))
+
 
 
 def _find(root: Path, name: str) -> Path | None:
@@ -96,18 +173,31 @@ def status() -> dict[str, bool]:
     return {"ffmpeg": ffmpeg_ok, "unrar": unrar_ok}
 
 
+_SKIP_DIR_PARTS = {"man", "man1", "docs", "doc", "include", "share"}
+
+
 def _tar_pick(archive: Path, wanted: set[str]) -> dict[str, tarfile.TarInfo]:
-    """从 tar(.xz/.gz) 里挑出顶层目录下的一层文件，跳过 manpages 等同名项。"""
-    picked: dict[str, tarfile.TarInfo] = {}
+    """按文件名挑归档里的文件，同名取路径最浅的那份。
+
+    不写死目录层数：johnvansickle 的静态包是 `<root>/ffmpeg`（两层），BtbN
+    的备用包是 `<root>/bin/ffmpeg`（三层），而两家的许可证都在 `<root>/` 下。
+    写死层数会让备用源「明明下到了却挑不出来」，等于白加了兜底。
+    文档/manpage 目录里的同名项跳过，别把 `ffmpeg.1` 之类当二进制。
+    """
+    found: dict[str, list[tarfile.TarInfo]] = {}
     with tarfile.open(archive) as tar:
         for member in tar.getmembers():
             if not member.isfile():
                 continue
             parts = Path(member.name).parts
-            if len(parts) != 2 or parts[1] not in wanted:
+            if len(parts) < 2 or parts[-1] not in wanted:
                 continue
-            picked.setdefault(parts[1], member)
-    return picked
+            if _SKIP_DIR_PARTS & {part.lower() for part in parts[:-1]}:
+                continue
+            found.setdefault(parts[-1], []).append(member)
+    return {name: min(items, key=lambda m: (len(Path(m.name).parts), m.name))
+            for name, items in found.items()}
+
 
 
 def _extract_tar(archive: Path, wanted: set[str], target: Path,
@@ -168,10 +258,11 @@ def fetch_ffmpeg(force: bool) -> None:
             shutil.copy2(license_src, target / "LICENSE")
         else:
             archive = tmp_dir / "ffmpeg.tar.xz"
-            _download(FFMPEG_LINUX, archive)
+            sources = [("johnvansickle", FFMPEG_LINUX), *FFMPEG_LINUX_FALLBACKS]
+            _download_any(sources, archive, "Linux FFmpeg 静态包")
             _extract_tar(archive, {"ffmpeg", "ffprobe"},
                          target, {"ffmpeg", "ffprobe"},
-                         ("GPLv3.txt", "LICENSE", "README.txt"))
+                         ("GPLv3.txt", "LICENSE", "LICENSE.txt", "README.txt"))
     if not status()["ffmpeg"]:
         raise SystemExit("FFmpeg 放进 tools/ffmpeg 后仍无法运行")
     print("FFmpeg 就绪：", target)

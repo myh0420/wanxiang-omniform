@@ -83,10 +83,22 @@ def main() -> int:
           set(publish.get("needs", [])) == {"windows", "linux", "macos"},
           str(publish.get("needs")))
     check("publish 可被 publish=false 跳过", "inputs.publish" in str(publish.get("if", "")))
+    # 一个平台被打包机抢占或外部源抖动，不该让整单作废（1.47.0 就因 Linux
+    # 的 FFmpeg 源回 0 字节白等一轮）。publish 必须能在其余平台成功时继续跑。
+    check("publish 用 always() 容忍单平台失败",
+          "always()" in str(publish.get("if", "")), str(publish.get("if")))
+    check("publish 不会在 workflow 取消时硬跑",
+          "!cancelled()" in str(publish.get("if", "")), str(publish.get("if")))
     body = steps_text(publish)
     check("publish 合并下载全部 artifact", "merge-multiple" in body)
     check("publish 调用 publish_release.py", "publish_release.py" in body)
     check("未签名安装包走 --allow-unsigned", "--allow-unsigned" in body)
+    check("缺某平台资产只告警不 throw",
+          "::warning::缺少资产" in body and 'throw "缺少资产' not in body)
+    pr_script = (ROOT / "scripts" / "publish_release.py").read_text(encoding="utf-8")
+    check("发布脚本允许缺 Windows 包继续发",
+          "本次不登记 windows-x64" in pr_script)
+    check("发布脚本拒绝空清单", "没有任何平台资产" in pr_script)
     check("注入发布 token", "secrets.RELEASE_TOKEN" in body)
     check("注入清单签名私钥", "secrets.UPDATE_SIGNING_KEY_PEM" in body)
     check("私钥落到临时目录而不是仓库", 'RUNNER_TEMP' in body)

@@ -221,7 +221,10 @@ jobs:
   publish:
     name: Publish release
     needs: [windows, linux, macos]
-    if: ${{ inputs.publish }}
+    # 任一平台被打包机抢占（runner 被 cancel）或外部源临时故障，都不该让整单
+    # 作废：只要还有平台出得来包，就先发出去，清单里只写成功的平台键。
+    # 老客户端遇到缺键会明确提示「当前平台暂未提供自动更新包，请到发布页手动下载」。
+    if: ${{ always() && inputs.publish && !cancelled() }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -287,14 +290,27 @@ jobs:
             "macos-arm64" = @("dist/OmniForm-$v-macos-*.dmg",
                               "dist/OmniForm-$v-macos-*.zip")
           }
+          $missing = @()
           foreach ($platform in $plan.Keys) {
             foreach ($pattern in $plan[$platform]) {
               $hit = Get-ChildItem $pattern -ErrorAction SilentlyContinue
-              if (-not $hit) { throw "缺少资产：$pattern" }
+              if (-not $hit) {
+                # 不是 throw：缺一个平台就把整单作废，等于让一次 runner 抢占
+                # 或源站抖动白等一整轮三平台构建。记下来，清单里不写这一格。
+                Write-Host "::warning::缺少资产：$pattern（$platform 不进本次清单）"
+                $missing += "$platform=$pattern"
+                continue
+              }
               foreach ($file in $hit) {
                 $args += @("--platform-asset", "$platform=$($file.FullName)")
               }
             }
+          }
+          if ($missing.Count -gt 0) {
+            Write-Host "::warning::本次发布缺少 $($missing.Count) 项资产：$($missing -join '；')"
+            "## 本次发布缺少的资产`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+            $missing | ForEach-Object { "- ``$_``" } |
+              Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
           }
 
           Write-Output "执行：python $($args -join ' ')"

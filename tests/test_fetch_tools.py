@@ -114,6 +114,100 @@ def main() -> int:
         else:
             check("Linux 上清掉 UnRAR.exe", not fake_exe.is_file())
 
+    # 下载兜底：源站回 0 字节 / 回错误页 / 少传字节，都必须在落盘当场被判失败。
+    # 1.47.0 的 Linux 打包就是被 johnvansickle 的 0 字节响应卡的，报错点却落在
+    # tarfile 那层，看不出真正原因。
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        empty = tmp_dir / "empty.bin"
+        empty.write_bytes(b"")
+        try:
+            ft._check_payload(empty)
+        except ft.DownloadRejected as exc:
+            check("0 字节响应被判失败", "0 字节" in str(exc), str(exc))
+        else:
+            check("0 字节响应被判失败", False, "没有抛 DownloadRejected")
+
+        short = tmp_dir / "short.bin"
+        short.write_bytes(b"P" * 100)
+        try:
+            ft._check_payload(short, 4096)
+        except ft.DownloadRejected as exc:
+            check("字节数与 Content-Length 不符被判失败", "不完整" in str(exc), str(exc))
+        else:
+            check("字节数与 Content-Length 不符被判失败", False, "没有抛 DownloadRejected")
+
+        html = tmp_dir / "err.bin"
+        html.write_bytes(b"<!DOCTYPE html><html><body>403 Forbidden</body></html>")
+        try:
+            ft._check_payload(html)
+        except ft.DownloadRejected as exc:
+            check("错误页被判失败", "不是文件" in str(exc), str(exc))
+        else:
+            check("错误页被判失败", False, "没有抛 DownloadRejected")
+
+        ok = tmp_dir / "ok.zip"
+        ok.write_bytes(b"PK\x03\x04" + b"\x00" * 60)
+        check("正常压缩包放行", ft._check_payload(ok, 64) == 64)
+
+    # 备用源：主源挂了要能自动切过去，全挂时把每个源的原因都报出来
+    check("Linux FFmpeg 配了备用源", bool(ft.FFMPEG_LINUX_FALLBACKS),
+          str(ft.FFMPEG_LINUX_FALLBACKS))
+    check("备用源都是 https 的静态 tar.xz",
+          all(url.startswith("https://") and url.endswith(".tar.xz")
+              for _label, url in ft.FFMPEG_LINUX_FALLBACKS),
+          str([url for _label, url in ft.FFMPEG_LINUX_FALLBACKS]))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        archive = tmp_dir / "fb.tar.xz"
+        real_download = ft._download
+        tried: list[str] = []
+
+        def fake_download(url: str, dest: Path, **_kw: object) -> None:
+            tried.append(url)
+            if len(tried) == 1:
+                raise ft.DownloadRejected("模拟 0 字节")
+            dest.write_bytes(b"xx")
+
+        ft._download = fake_download
+        try:
+            used = ft._download_any([("主源", "https://a/x.tar.xz"),
+                                     ("备用", "https://b/x.tar.xz")], archive)
+            check("主源失败自动切备用源", used == "备用" and len(tried) == 2, str(tried))
+
+            tried.clear()
+
+            def always_fail(url: str, dest: Path, **_kw: object) -> None:
+                tried.append(url)
+                raise ft.DownloadRejected("模拟失败")
+
+            ft._download = always_fail
+            try:
+                ft._download_any([("主源", "https://a/x.tar.xz"),
+                                  ("备用", "https://b/x.tar.xz")], archive, "测试包")
+            except SystemExit as exc:
+                text = str(exc)
+                check("全部源失败时汇总每个原因",
+                      "主源" in text and "备用" in text and "测试包" in text, text)
+            else:
+                check("全部源失败时汇总每个原因", False, "没有抛 SystemExit")
+        finally:
+            ft._download = real_download
+
+    # 备用包目录是 <root>/bin/ffmpeg，比主源多一层；层数写死会让备用源白加
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        archive = tmp_dir / "btbn.tar.gz"
+        make_tar(archive, {
+            "ffmpeg-n9.1-latest-linux64-gpl-9.1/bin/ffmpeg": b"BIN",
+            "ffmpeg-n9.1-latest-linux64-gpl-9.1/bin/ffprobe": b"PROBE",
+            "ffmpeg-n9.1-latest-linux64-gpl-9.1/LICENSE.txt": b"GPL",
+        })
+        picked = ft._tar_pick(archive, {"ffmpeg", "ffprobe", "LICENSE.txt"})
+        check("三层目录的归档也能挑出文件",
+              set(picked) == {"ffmpeg", "ffprobe", "LICENSE.txt"}, str(sorted(picked)))
+
     # 与发版工作流对齐：两个平台都要在打包前补引擎
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     for job, anchor in (("windows", "Build onedir"), ("linux", "Build onedir")):

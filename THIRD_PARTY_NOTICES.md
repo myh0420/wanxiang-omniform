@@ -10,6 +10,7 @@
 - 许可证：GNU General Public License v3.0（GPLv3），全文见 `tools/ffmpeg/LICENSE`
 - 项目主页：<https://ffmpeg.org/>
 - 对应源码：<https://ffmpeg.org/download.html>、<https://github.com/FFmpeg/FFmpeg>
+- Linux 构建机的备用源：BtbN/FFmpeg-Builds 的 GPL 静态包（<https://github.com/BtbN/FFmpeg-Builds>，同为 `--enable-gpl --enable-version3`，许可证 GPLv3，全文随包以 `LICENSE.txt` 分发）。主源 johnvansickle 静态构建的 `GPLv3.txt` 同样随包。
 - 说明：本项目仅通过命令行调用 FFmpeg，不与其静态链接。再分发时请保留本说明、GPLv3 全文，并按 GPLv3 提供对应源码或有效的源码获取方式。
 
 ## UnRAR

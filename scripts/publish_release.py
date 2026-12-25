@@ -163,7 +163,7 @@ def _delete_asset(repo: str, release: dict, name: str, token: str) -> None:
             _request("DELETE", f"{API}/repos/{repo}/releases/assets/{asset['id']}", token)
 
 
-def publish(repo: str, tag: str, installer: Path, manifest: Path,
+def publish(repo: str, tag: str, installer: Path | None, manifest: Path,
             notes: str, token: str,
             extras: list[Path] | None = None) -> dict:
     _ensure_readme(repo, token)
@@ -181,10 +181,10 @@ def publish(repo: str, tag: str, installer: Path, manifest: Path,
         print(f"复用已有 Release：{tag}")
 
     upload_url = release["upload_url"].split("{", 1)[0]
-    assets: list[tuple[Path, str]] = [
-        (installer, "application/octet-stream"),
-        (manifest, "application/json"),
-    ]
+    assets: list[tuple[Path, str]] = []
+    if installer is not None:
+        assets.append((installer, "application/octet-stream"))
+    assets.append((manifest, "application/json"))
     for path in extras or []:
         assets.append((path, "application/octet-stream"))
         checksum = Path(f"{path}.sha256")
@@ -240,15 +240,20 @@ def main() -> int:
     tag = args.tag or f"v{version}"
     installer = args.installer or (ROOT / "dist" / f"OmniForm-Setup-{version}.exe")
     if not installer.is_file():
-        print(f"安装包不存在：{installer}")
-        return 2
+        # Windows 那一格挂了不该让整单作废：另外两个平台的包 + 清单照发，
+        # 清单里不写 windows-x64，老客户端检查更新时会看到「当前平台暂未
+        # 提供自动更新包，请到发布页手动下载」——比整版发布失败清楚得多。
+        print(f"安装包不存在：{installer}；本次不登记 windows-x64，只发其余平台")
+        installer = None
     extras = [path.resolve() for path in args.extra_asset]
     for path in extras:
         if not path.is_file():
             print(f"额外附件不存在：{path}")
             return 2
 
-    platform_files: dict[str, list[Path]] = {"windows-x64": [installer.resolve()]}
+    platform_files: dict[str, list[Path]] = {}
+    if installer is not None:
+        platform_files["windows-x64"] = [installer.resolve()]
     for raw in args.platform_asset:
         name, sep, value = raw.partition("=")
         name, value = name.strip(), value.strip()
@@ -264,6 +269,10 @@ def main() -> int:
             bucket.append(path)
         if path not in extras:
             extras.append(path)
+    if not platform_files:
+        print("没有任何平台资产（既没有 Windows 安装包，也没有 --platform-asset），"
+              "拒绝生成空清单。")
+        return 2
     if args.notes_file:
         if not args.notes_file.is_file():
             print(f"说明文件不存在：{args.notes_file}")
@@ -272,22 +281,24 @@ def main() -> int:
     else:
         notes = args.notes
 
-    try:
-        sig = verify_authenticode(installer)
-    except SignatureError as exc:
-        print(f"签名校验失败：{exc}")
-        return 3
-    if not sig.valid and not args.allow_unsigned:
-        print(f"安装包未通过签名校验（{sig.status}），拒绝发布。")
-        print("先运行 scripts/sign_windows.py；没有证书时可加 --allow-unsigned 发布手动安装版。")
-        return 4
-    if not sig.valid:
-        print(f"警告：安装包未签名（{sig.status}）；发布后只能手动安装，"
-              "自动更新默认会被拒绝。")
+    sig = None
+    if installer is not None:
+        try:
+            sig = verify_authenticode(installer)
+        except SignatureError as exc:
+            print(f"签名校验失败：{exc}")
+            return 3
+        if not sig.valid and not args.allow_unsigned:
+            print(f"安装包未通过签名校验（{sig.status}），拒绝发布。")
+            print("先运行 scripts/sign_windows.py；没有证书时可加 --allow-unsigned 发布手动安装版。")
+            return 4
+        if not sig.valid:
+            print(f"警告：安装包未签名（{sig.status}）；发布后只能手动安装，"
+                  "自动更新默认会被拒绝。")
 
     publisher = args.publisher.strip()
     thumbprint = ""
-    if sig.valid:
+    if sig is not None and sig.valid:
         try:
             identity = inspect_signer(installer)
             thumbprint = identity.thumbprint
