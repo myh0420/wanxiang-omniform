@@ -26,6 +26,17 @@
 - 许可证：Mozilla Public License 2.0（MPL-2.0），全文见 `tools/libreoffice/LICENSE.html`
 - 项目主页：<https://www.libreoffice.org/>
 
+## Ghostscript（PDF/A 归档，默认不随包分发）
+
+- 组件：`tools/ghostscript/`、系统包管理器安装的 `gs`，或 `GS_PATH` 指向的可执行文件
+- 用途：仅 `pdf-a`（PDF/A-1/2/3 归档）使用，通过命令行调用，不静态链接
+- 许可证：GNU Affero General Public License v3.0（AGPLv3）；Artifex 亦提供商业授权
+- 项目主页：<https://ghostscript.com/>，源码：<https://git.ghostscript.com/?p=ghostscript.git>
+- 说明：本项目**不随分发包捆绑** Ghostscript，只在运行时探测本机是否安装；未安装时
+  `pdf-a` 报 `engine.ghostscript_missing` 并给出各平台安装命令。若用户自行把便携版
+  放进 `tools/ghostscript/`，再分发时须遵守 AGPLv3（提供完整对应源码，或书面报价
+  换取商业授权）。
+
 ## Python 依赖
 
 Pillow、pillow-heif、pillow-jxl-plugin、pyarrow、pdf2docx、pypdf、python-pptx、psd-tools、markdown、markdownify、beautifulsoup4、openpyxl、xlrd、xlwt、PyYAML、py7zr、Brotli、lz4、rarfile、cryptography、pyzipper、pywebview 等 Python 包由各自 wheel 携带许可证，安装目录中保留原始 `*.dist-info` 许可证文件。pypdf 为 BSD-3-Clause，xlwt 为 BSD-3-Clause，python-pptx 为 MIT，psd-tools 为 MIT，pillow-jxl-plugin 为 Apache-2.0（内含 libjxl BSD-3-Clause），pyarrow 为 Apache-2.0。OpenEXR 3.5.5 为 BSD-3-Clause（内含 Imath BSD-3-Clause），用于 `.exr` 读写；OpenCV（opencv-python-headless，Apache-2.0）由 pdf2docx 传递引入，同时用于 Radiance `.hdr` 读写。
