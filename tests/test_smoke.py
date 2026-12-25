@@ -1519,6 +1519,27 @@ def test_engines_summary_format(monkeypatch) -> None:
     assert web_api._refresh_engines(blocking=True) == "unknown"
 
 
+def test_engine_rows_cache_ignores_equal_timestamps(monkeypatch) -> None:
+    """时钟精度低（Windows 约 15.6ms）时，旧快照不能冒充「别人刚刷过」。
+
+    之前用 `stamp >= started` 判断，连续两次 time.time() 同值就会把上次的
+    「全部就绪」直接返回，连探针异常都被吞成 ok。
+    """
+    import time as _time
+
+    import interfaces.web_api as web_api
+
+    monkeypatch.setattr(web_api, "_ENGINE_ROWS",
+                        (_time.time(), [{"id": "ffmpeg", "ready": True}]))
+    monkeypatch.setattr(web_api, "_ENGINE_SNAPSHOT", (0.0, ""))
+
+    def boom():
+        raise RuntimeError("probe exploded")
+
+    monkeypatch.setattr(web_api, "engine_status", boom)
+    assert web_api._refresh_engines(blocking=True) == "unknown"
+
+
 def test_engines_summary_never_blocks(monkeypatch) -> None:
     """缓存为空时立刻给 pending 并丢给后台，不在请求线程里跑探针。"""
     import interfaces.web_api as web_api

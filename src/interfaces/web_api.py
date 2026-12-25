@@ -264,6 +264,9 @@ def engine_status() -> list[dict]:
 # 引擎行的内存快照与磁盘缓存。engine_status() 每次都要 import pyarrow /
 # pillow_jxl / rapidocr，冷进程实测 6 秒；页面每开一次设置页都跑一遍不可接受。
 _ENGINE_ROWS: tuple[float, list[dict]] = (0.0, [])
+# 代次：每次真正写入 _ENGINE_ROWS 就 +1。判断「等锁期间别人刷新过」只能靠它，
+# 不能靠时间戳——Windows 上 time.time() 精度约 15.6 ms，连续两次调用同值。
+_ENGINE_ROWS_GEN = 0
 _ENGINE_ROWS_TTL = 60.0
 _ENGINE_ROWS_LOCK = threading.Lock()
 _ENGINE_REFRESHING = False
@@ -289,25 +292,27 @@ def engine_status_cached(*, fresh: bool = False) -> list[dict]:
     `fresh=True` 跳过两层缓存直接探测（诊断、预热、装完引擎后用）。并发调用会被
     一把锁串起来，后来者若发现别人已经刷新过就直接用那份结果，不重复 import。
     """
-    global _ENGINE_ROWS
+    global _ENGINE_ROWS, _ENGINE_ROWS_GEN
     stamp, rows = _ENGINE_ROWS
     if not fresh and rows and time.time() - stamp < _ENGINE_ROWS_TTL:
         return rows
-    started = time.time()
+    generation = _ENGINE_ROWS_GEN      # 必须在拿锁前读，否则永远相等
     hit_disk = False
     with _ENGINE_ROWS_LOCK:
         stamp, rows = _ENGINE_ROWS
-        if rows and stamp >= started:
-            return rows
+        if rows and _ENGINE_ROWS_GEN > generation:
+            return rows              # 等锁期间别人刷新过，用他那份
         if not fresh:
             cached = engine_cache.load()
             if cached:
                 rows = _absolute_rows(cached)
                 _ENGINE_ROWS = (time.time(), rows)
+                _ENGINE_ROWS_GEN += 1
                 hit_disk = True
         if not hit_disk:
             rows = engine_status()
             _ENGINE_ROWS = (time.time(), rows)
+            _ENGINE_ROWS_GEN += 1
     if hit_disk:
         # 磁盘缓存最多 12 小时，先把旧结论给页面，后台补一次真实探测。
         _refresh_engine_rows_in_background()
@@ -338,8 +343,9 @@ def _refresh_engine_rows_in_background() -> None:
 
 def invalidate_engine_cache() -> None:
     """作废两层缓存；下次 engine_status_cached() 会重新探测。"""
-    global _ENGINE_ROWS
+    global _ENGINE_ROWS, _ENGINE_ROWS_GEN
     _ENGINE_ROWS = (0.0, [])
+    _ENGINE_ROWS_GEN += 1
     engine_cache.invalidate()
 
 
