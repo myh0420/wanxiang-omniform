@@ -7958,6 +7958,10 @@ class DocumentEngine:
             return False
         height = max(float(bbox.height), 1.0)
         width = max(float(bbox.width), 1.0)
+        # 识别出的 bbox 常比真实表格窄一圈：某一列整列没字时，PyMuPDF 会把
+        # 该列连同它的外框线一起裁掉，框线于是落在 bbox 之外 3–10pt。容差取
+        # 边长的 6%（至少 3pt），既能认回自己的外框，又不会把隔壁栏的线算进来。
+        tolerance = max(3.0, 0.06 * max(width, height))
         vertical = horizontal = 0
         for drawing in drawings or []:
             for item in drawing.get("items") or []:
@@ -7977,10 +7981,10 @@ class DocumentEngine:
                     x0, x1 = float(p1.x), float(p2.x)
                     y0, y1 = float(p1.y), float(p2.y)
                     if abs(x0 - x1) <= 1.0 and abs(y1 - y0) >= 0.5 * height:
-                        if bbox.x0 - 2.0 <= x0 <= bbox.x1 + 2.0:
+                        if bbox.x0 - tolerance <= x0 <= bbox.x1 + tolerance:
                             vertical += 1
                     if abs(y0 - y1) <= 1.0 and abs(x1 - x0) >= 0.5 * width:
-                        if bbox.y0 - 2.0 <= y0 <= bbox.y1 + 2.0:
+                        if bbox.y0 - tolerance <= y0 <= bbox.y1 + tolerance:
                             horizontal += 1
         return vertical >= 2 and horizontal >= 2
 
@@ -8074,6 +8078,181 @@ class DocumentEngine:
         return (ix1 - ix0) * (iy1 - iy0) / area
 
     @staticmethod
+    def _pdf_image_shapes(doc, page, fitz) -> list[tuple]:
+        """抽一页里的位图，返回 [(Rect, 原始字节, 扩展名)]，按 PDF 里的落位顺序。
+
+        以前这条路只搬文字，图片整层丢掉，导出的幻灯片是白底加几个文本框——
+        版式全变。这里按 `get_image_info` 拿每张图在页面上的显示区域与 xref，
+        再用 `extract_image` 取原始字节（JPEG 原样搬、不重编码，体积最小）。
+        带 SMask 的图直接 extract 会丢透明通道，改用 Pixmap 合成 alpha 后转 PNG。
+        """
+        shapes: list[tuple] = []
+        try:
+            infos = page.get_image_info(xrefs=True)
+        except Exception:
+            return shapes
+        for info in infos or []:
+            try:
+                xref = int(info.get("xref") or 0)
+                raw_box = info.get("bbox") or ()
+            except Exception:
+                continue
+            if xref <= 0 or len(raw_box) != 4:
+                continue
+            try:
+                rect = fitz.Rect(*(float(v) for v in raw_box))
+            except Exception:
+                continue
+            if rect.is_empty or rect.width < 1 or rect.height < 1:
+                continue
+            try:
+                base = doc.extract_image(xref)
+            except Exception:
+                continue
+            data = base.get("image") or b""
+            if not data:
+                continue
+            ext = str(base.get("ext") or "png").lower()
+            try:
+                smask = int(base.get("smask") or 0)
+            except Exception:
+                smask = 0
+            if smask:
+                try:
+                    pix = fitz.Pixmap(doc, xref)
+                    mask = fitz.Pixmap(doc, smask)
+                    combined = fitz.Pixmap(pix, mask)
+                    data = combined.tobytes("png")
+                    ext = "png"
+                except Exception:
+                    pass  # 合不出透明就用原图，至少别把图丢了
+            shapes.append((rect, data, ext))
+        return shapes
+
+    @staticmethod
+    def _pdf_vector_shapes(page, fitz, skip_boxes, grid=(6, 8),
+                           pad: float = 1.0) -> list[dict]:
+        """把一页的矢量图分成两类还原：纯矩形给形状，其余给裁剪区域。
+
+        为什么不逐条搬：PowerPoint 的形状模型没有路径/贝塞尔，一张插画的
+        几百条路径逐条 add_shape 既慢又难看。所以只把「单条闭合矩形」还原成
+        真正可改色改线宽的 RECTANGLE，其余按网格聚类成若干块，交给调用方
+        裁剪渲染成透明 PNG——矢量语义进不了 PPT，但视觉不能丢。
+        表格区域（skip_boxes）里的线要跳过：那里已经用真表格画过了，
+        再贴一层图会把表格线画粗一遍。
+        """
+        try:
+            drawings = page.get_drawings()
+        except Exception:
+            return []
+        if not drawings:
+            return []
+        page_rect = page.rect
+        if page_rect.is_empty:
+            return []
+
+        def overlap(rect):
+            return any(
+                DocumentEngine._pdf_box_overlap(
+                    (rect.x0, rect.y0, rect.x1, rect.y1), box) > 0.5
+                for box in skip_boxes
+            )
+
+        def to_rgb(value):
+            if not value or len(value) < 3:
+                return None
+            try:
+                return tuple(
+                    max(0, min(255, int(round(float(c) * 255)))) for c in value[:3]
+                )
+            except Exception:
+                return None
+
+        out: list[dict] = []
+        rest: list = []
+        for item in drawings:
+            raw = item.get("rect")
+            if raw is None:
+                continue
+            try:
+                rect = fitz.Rect(raw)
+            except Exception:
+                continue
+            if rect.is_empty or rect.width < 0.3 or rect.height < 0.3:
+                continue
+            if overlap(rect):
+                continue
+            items = item.get("items") or []
+            single_rect = (
+                len(items) == 1 and items[0] and items[0][0] == "re"
+            )
+            fill = to_rgb(item.get("fill"))
+            line = to_rgb(item.get("color"))
+            if single_rect and (fill or line):
+                try:
+                    width = float(item.get("width") or 0.0)
+                except Exception:
+                    width = 0.0
+                out.append({
+                    "kind": "rect",
+                    "rect": rect,
+                    "fill": fill,
+                    "line": line,
+                    "width": width if width > 0 else 0.75,
+                })
+            else:
+                rest.append(rect)
+
+        if not rest:
+            return out
+
+        cols, rows = max(1, int(grid[0])), max(1, int(grid[1]))
+        cell_w = max(page_rect.width / cols, 1.0)
+        cell_h = max(page_rect.height / rows, 1.0)
+        buckets: dict[tuple[int, int], fitz.Rect] = {}
+        for rect in rest:
+            cx = int(((rect.x0 + rect.x1) / 2) / cell_w)
+            cy = int(((rect.y0 + rect.y1) / 2) / cell_h)
+            cx = min(cols - 1, max(0, cx))
+            cy = min(rows - 1, max(0, cy))
+            key = (cx, cy)
+            # 外扩一点再并，避免细线落在网格边界上被切掉半根
+            grown = fitz.Rect(rect.x0 - pad, rect.y0 - pad,
+                              rect.x1 + pad, rect.y1 + pad)
+            buckets[key] = grown if key not in buckets else buckets[key] | grown
+
+        # 相邻格（含对角）合并，否则一张插画会被网格切成九块、接缝处露白
+        parent = {key: key for key in buckets}
+
+        def find(key):
+            while parent[key] != key:
+                parent[key] = parent[parent[key]]
+                key = parent[key]
+            return key
+
+        for cx, cy in buckets:
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    other = (cx + dx, cy + dy)
+                    if other not in buckets:
+                        continue
+                    a, b = find((cx, cy)), find(other)
+                    if a != b:
+                        parent[b] = a
+
+        merged: dict[tuple[int, int], fitz.Rect] = {}
+        for key, box in buckets.items():
+            root = find(key)
+            merged[root] = box if root not in merged else merged[root] | box
+
+        for box in merged.values():
+            clipped = box & page_rect
+            if clipped.is_empty or clipped.width < 1 or clipped.height < 1:
+                continue
+            out.append({"kind": "clip", "rect": clipped})
+        return out
+
+    @staticmethod
     def _pdf_table_font(blocks: list, box) -> tuple[float, str]:
         """表格区域内的中位字号与最常见字体，给单元格文字当基准。"""
         sizes: list[float] = []
@@ -8114,6 +8293,7 @@ class DocumentEngine:
             import pymupdf as fitz
             from pptx import Presentation
             from pptx.dml.color import RGBColor
+            from pptx.enum.shapes import MSO_SHAPE
             from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE
             from pptx.util import Emu, Pt
         except ImportError:
@@ -8227,6 +8407,61 @@ class DocumentEngine:
                     run.text = text
                     style_run(run, span)
 
+        textless_cache: dict[int, tuple] = {}
+
+        def textless_page(page):
+            """返回这一页「去掉文字、保留图形」的副本。
+
+            裁剪渲染的是整页内容，文字若留在里面，贴图叠上去会和真文本框
+            重影（同一句话出现两遍、还有锯齿边）。所以先用 redaction 把文字
+            抹掉、只留图片与矢量线：`PDF_REDACT_IMAGE_NONE` 保住图片，
+            `PDF_REDACT_LINE_ART_NONE` 保住线稿。抹不掉时退回原页——宁可
+            重影也别把图形整块丢了。
+            """
+            number = getattr(page, "number", 0)
+            if number in textless_cache:
+                return textless_cache[number][1]
+            keep = None
+            try:
+                tmp = fitz.open()
+                tmp.insert_pdf(doc, from_page=number, to_page=number)
+                one = tmp[0]
+                for block in one.get_text("blocks") or []:
+                    box = fitz.Rect(block[:4])
+                    if not box.is_empty:
+                        one.add_redact_annot(box)
+                one.apply_redactions(
+                    images=fitz.PDF_REDACT_IMAGE_NONE,
+                    graphics=fitz.PDF_REDACT_LINE_ART_NONE,
+                )
+                keep = (tmp, one)
+            except Exception:
+                keep = (None, page)
+            textless_cache[number] = keep
+            return keep[1]
+
+        def clip_png(page, rect, dpi: float = 200.0) -> bytes | None:
+            """把页面的一块区域裁下来渲染成透明底 PNG（矢量图兜底用）。"""
+            try:
+                box = fitz.Rect(rect) & page.rect
+            except Exception:
+                return None
+            if box.is_empty or box.width < 0.5 or box.height < 0.5:
+                return None
+            try:
+                pix = textless_page(page).get_pixmap(
+                    clip=box, alpha=True,
+                    matrix=fitz.Matrix(dpi / 72.0, dpi / 72.0),
+                )
+            except Exception:
+                return None
+            if not pix.width or not pix.height:
+                return None
+            try:
+                return pix.tobytes("png")
+            except Exception:
+                return None
+
         doc = fitz.open(str(src))
         try:
             if doc.needs_pass:
@@ -8259,10 +8494,64 @@ class DocumentEngine:
             for i, (page, blocks) in enumerate(zip(pages, page_blocks, strict=False)):
                 slide = prs.slides.add_slide(blank)
                 placed = 0
+                # 底层先铺：PowerPoint 的叠放顺序就是创建顺序，图片与矢量图形
+                # 先生成，后面的表格与文本框自然压在上面，不用再调 z-order。
+                under = 0
+                for rect, data, _ext in self._pdf_image_shapes(doc, page, fitz):
+                    try:
+                        slide.shapes.add_picture(
+                            io.BytesIO(data), emu(rect.x0), emu(rect.y0),
+                            width=max(1, emu(rect.width)),
+                            height=max(1, emu(rect.height)),
+                        )
+                        under += 1
+                    except Exception:
+                        continue  # 坏图跳过，不能因为一张图废掉整页文字
                 # 先画表格：识别到的表格用真正的 PowerPoint 表格还原（可改单元格、
                 # 列能对齐），表格区域内的文字块之后要跳过，否则文字会重叠两层。
                 tables = self._pdf_table_geometry(page, fitz)
                 table_boxes = [item[0] for item in tables]
+                # 矢量图形：单条闭合矩形还原成能改色改线宽的形状，其余聚块后
+                # 裁剪成透明 PNG——路径语义搬不进 PPT，但视觉不能丢。
+                for item in self._pdf_vector_shapes(page, fitz, table_boxes):
+                    rect = item["rect"]
+                    if item.get("kind") == "rect":
+                        try:
+                            shape = slide.shapes.add_shape(
+                                MSO_SHAPE.RECTANGLE, emu(rect.x0), emu(rect.y0),
+                                max(1, emu(rect.width)), max(1, emu(rect.height)),
+                            )
+                        except Exception:
+                            continue
+                        try:
+                            if item.get("fill"):
+                                shape.fill.solid()
+                                shape.fill.fore_color.rgb = RGBColor(*item["fill"])
+                            else:
+                                shape.fill.background()
+                            if item.get("line"):
+                                shape.line.color.rgb = RGBColor(*item["line"])
+                                shape.line.width = Pt(
+                                    round(float(item.get("width") or 0.75), 2))
+                            else:
+                                shape.line.fill.background()
+                            shape.shadow.inherit = False
+                        except Exception:
+                            pass
+                        under += 1
+                    else:
+                        png = clip_png(page, rect)
+                        if not png:
+                            continue
+                        try:
+                            slide.shapes.add_picture(
+                                io.BytesIO(png), emu(rect.x0), emu(rect.y0),
+                                width=max(1, emu(rect.width)),
+                                height=max(1, emu(rect.height)),
+                            )
+                            under += 1
+                        except Exception:
+                            continue
                 # 多栏页按阅读顺序建框：位置不变，但 PowerPoint 的选择窗格/
                 # 朗读顺序、导出到大纲的先后都会跟着变对。
                 try:
@@ -8411,8 +8700,8 @@ class DocumentEngine:
                             continue
                         write_box(slide, x0, y0, x1, y1, spans)
                         placed += 1
-                if placed == 0:
-                    # 这一页没文字（扫描页/纯图页）：铺该页图片，别留白页
+                if placed == 0 and under == 0:
+                    # 这一页既没文字也没图（真空白页）：铺该页图片，别留白页
                     pix = page.get_pixmap(
                         matrix=fitz.Matrix(150 / 72, 150 / 72), alpha=False
                     )

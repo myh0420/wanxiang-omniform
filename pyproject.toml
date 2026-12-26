@@ -1,6 +1,6 @@
 [project]
 name = "wanxiang-omniform"
-version = "1.51.0"
+version = "1.52.0"
 description = "万象 OmniForm：跨平台本地文件格式转换器（图片 / 文档 / 音视频 / 数据表格 / 压缩归档）"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -84,6 +84,9 @@ python_files = [
   "test_cli_option.py", "test_structured_nested.py",
   "test_subtitle_style.py", "test_render_and_pdf.py",
   "test_pdf_reading_order.py", "test_pdf_pptx_editable.py",
+  # 1.52.0：TTML 样式、XML 注释/CDATA、PDF→PPTX 图片与矢量
+  "test_ttml_style.py", "test_structured_comments.py",
+  "test_pdf_pptx_shapes.py",
 ]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",

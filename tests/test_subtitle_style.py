@@ -128,3 +128,25 @@ def test_plain_subtitle_stays_plain(tmp_path: Path) -> None:
     srt.write_text("1\n00:00:01,000 --> 00:00:02,000\n普通一行\n", encoding="utf-8")
     assert convert(tmp_path, srt, "ass").count("{\\b") == 0
     assert "<" not in convert(tmp_path, srt, "vtt")
+
+
+def test_srt_an_tag_becomes_alignment_not_text(tmp_path: Path) -> None:
+    """SRT 里被工具塞进来的 {\\an9} 要当对齐读，不许当正文字符带进 TTML。"""
+    srt = tmp_path / "an.srt"
+    srt.write_text(
+        "1\n00:00:01,000 --> 00:00:03,000\n{\\an9}<b>右上</b>文字\n"
+        "2\n00:00:04,000 --> 00:00:06,000\n{\\an5}中间\n",
+        encoding="utf-8")
+    text = convert(tmp_path, srt, "ttml")
+    assert "{\\an9}" not in text
+    assert "{\\an5}" not in text
+    assert 'tts:textAlign="right"' in text and 'tts:displayAlign="before"' in text
+    assert "右上" in text
+
+
+def test_srt_an_tag_round_trips_through_vtt(tmp_path: Path) -> None:
+    srt = tmp_path / "an.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:03,000\n{\\an7}左上\n", encoding="utf-8")
+    text = convert(tmp_path, srt, "vtt")
+    assert "align:left" in text and "line:0%" in text
+    assert "{\\an" not in text

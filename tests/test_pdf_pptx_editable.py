@@ -100,10 +100,32 @@ def test_page_without_text_falls_back_to_picture(tmp_path: Path) -> None:
     prs = pptx.Presentation(str(out))
     assert len(prs.slides) == 2
     second = prs.slides[1].shapes
-    assert any(shape.shape_type == 13 for shape in second), "纯图页应放页面图片"
+    # 1.51.0 起无文字页不再一律整页拍图：能拿到的矢量矩形会还原成可改色的
+    # 形状，位图原样搬进来；只有连这些都没有的真空页才退回整页图片。
+    assert any(
+        shape.shape_type in (13, 1) for shape in second
+    ), [s.shape_type for s in second]
     assert not any(
         shape.has_text_frame and shape.text_frame.text.strip() for shape in second
     )
+
+
+def test_blank_page_still_gets_a_picture(tmp_path: Path) -> None:
+    """真空页（无文字、无图形、无位图）仍铺页面图片，不留纯白幻灯片。"""
+    doc = fitz.open()
+    first = doc.new_page(width=595, height=842)
+    first.insert_text((72, 90), "首页有字", fontsize=18, fontname="china-s")
+    doc.new_page(width=595, height=842)  # 第二页彻底空白
+    src = tmp_path / "blank.pdf"
+    doc.save(str(src))
+    doc.close()
+
+    out = tmp_path / "blank-可编辑.pptx"
+    result = convert(src, out)
+    assert result.ok, result.error
+    prs = pptx.Presentation(str(out))
+    second = prs.slides[1].shapes
+    assert any(shape.shape_type == 13 for shape in second), [s.shape_type for s in second]
 
 
 def test_encrypted_pdf_is_rejected(tmp_path: Path) -> None:

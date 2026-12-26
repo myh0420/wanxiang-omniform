@@ -43,6 +43,8 @@ _VTT_LINE = {1: "90%", 2: "90%", 3: "90%", 4: "50%", 5: "50%", 6: "50%",
 _VTT_ALIGN = {1: "left", 2: "center", 3: "right", 4: "left", 5: "center",
               6: "right", 7: "left", 8: "center", 9: "right"}
 _SRT_COLOUR_RE = re.compile(r"</?c(\.[0-9a-fA-F]{6})?>")
+# SRT 里被各家工具塞进来的 ASS 定位覆盖标签（{\an1}…{\an9}）：读进来当对齐用，不要留在正文里
+_SRT_AN_RE = re.compile(r"\{\\an([1-9])\}")
 
 
 def _ass_colour(raw: str) -> str:
@@ -359,7 +361,12 @@ def _parse_srt(text: str) -> list[_Cue]:
         body = "\n".join(lines[timeline_index + 1:]).strip()
         if end <= start:
             raise _SubtitleProblem("字幕时间轴结束时间不大于开始时间")
-        cues.append(_Cue(start, end, body))
+        align = 0
+        found = _SRT_AN_RE.search(body)
+        if found:
+            align = int(found.group(1))
+            body = _SRT_AN_RE.sub("", body).strip()
+        cues.append(_Cue(start, end, body, align))
     return cues
 
 
@@ -451,13 +458,120 @@ def _ttml_text(el: ET.Element) -> str:
     if el.text:
         parts.append(el.text)
     for child in el:
-        if child.tag.rsplit("}", 1)[-1].lower() == "br":
+        local = child.tag.rsplit("}", 1)[-1].lower()
+        if local == "br":
             parts.append("\n")
         else:
-            parts.append(_ttml_text(child))
+            inner = _ttml_text(child)
+            style = _ttml_style_tags(child)
+            if style and inner.strip():
+                inner = style[0] + inner + style[1]
+            parts.append(inner)
         if child.tail:
             parts.append(child.tail)
     return "".join(parts)
+
+
+_TTML_STYLE_NS = "http://www.w3.org/ns/ttml#styling"
+
+# TTML 的命名色：只收 CSS 基础 16 色，够覆盖 <span tts:color="red"> 这类写法；
+# rgb()/rgba() 一律不猜，认不出就当没写颜色。
+_TTML_NAMED_COLOURS = {
+    "white": "#ffffff", "black": "#000000", "red": "#ff0000", "lime": "#00ff00",
+    "green": "#008000", "blue": "#0000ff", "yellow": "#ffff00",
+    "cyan": "#00ffff", "aqua": "#00ffff", "magenta": "#ff00ff",
+    "fuchsia": "#ff00ff", "gray": "#808080", "grey": "#808080",
+    "silver": "#c0c0c0", "maroon": "#800000", "navy": "#000080",
+    "olive": "#808000", "purple": "#800080", "teal": "#008080",
+}
+
+# ASS 的 \an 编码：1-3 底、4-6 中、7-9 顶；每段里左中右
+_TTML_TEXT_ALIGN = {1: "left", 2: "center", 3: "right", 4: "left",
+                    5: "center", 6: "right", 7: "left", 8: "center", 9: "right"}
+_TTML_DISPLAY_ALIGN = {1: "after", 2: "after", 3: "after", 4: "center",
+                       5: "center", 6: "center", 7: "before", 8: "before",
+                       9: "before"}
+
+
+def _ttml_colour(raw: str) -> str:
+    """TTML 颜色（#rgb / #rrggbb / 命名色）→ #rrggbb；白色当无色，认不出返回空。"""
+    text = (raw or "").strip().lower()
+    if not text:
+        return ""
+    if text in _TTML_NAMED_COLOURS:
+        value = _TTML_NAMED_COLOURS[text]
+    elif text.startswith("#"):
+        digits = re.sub(r"[^0-9a-f]", "", text)
+        if len(digits) == 3:
+            digits = "".join(char * 2 for char in digits)
+        if len(digits) != 6:
+            return ""
+        value = "#" + digits
+    else:
+        return ""      # rgb()/rgba()/currentColor 之类不猜
+    return "" if value == "#ffffff" else value
+
+
+def _ttml_local(key: str) -> tuple[str, str]:
+    """TTML 属性名 → (命名空间, 本地名)。
+
+    真实文件里属性名是 `{http://...}textAlign`；但也有人手写成 `tts:textAlign`
+    （没声明命名空间，甚至不是合法 XML 却确实在流传），两种都归一。
+    """
+    if key.startswith("{"):
+        space, local = key[1:].split("}", 1)
+        return space, local
+    if ":" in key:
+        prefix, local = key.split(":", 1)
+        # 已知前缀认为就是 styling 命名空间
+        return (_TTML_STYLE_NS if prefix == "tts" else prefix), local
+    return "", key
+
+
+def _ttml_style_tags(el: ET.Element) -> tuple[str, str] | None:
+    """把一个 TTML 元素（<p> 或 <span>）的 tts:* 样式转成内部 <b>/<i>/<u>/<c.xxxxxx>。"""
+    state = {"bold": False, "italic": False, "underline": False, "colour": ""}
+    for key, value in el.attrib.items():
+        space, local = _ttml_local(key)
+        if space and space != _TTML_STYLE_NS:
+            continue   # 别的命名空间不是样式，别误读
+        text = str(value).strip().lower()
+        if local == "fontWeight":
+            state["bold"] = text in ("bold", "bolder", "600", "700", "800", "900")
+        elif local == "fontStyle":
+            state["italic"] = text in ("italic", "oblique")
+        elif local == "textDecoration":
+            state["underline"] = "underline" in text
+        elif local == "color":
+            colour = _ttml_colour(text)
+            if colour:
+                state["colour"] = colour
+    if not state["colour"] and not any(state[name] for name in _ASS_STYLE_KEYS):
+        return None
+    return _open_tags(state), _close_tags(state)
+
+
+def _ttml_align(attrib: dict) -> int:
+    """从 <p> 的 tts:textAlign / tts:displayAlign 推出 \\an1-9 编码。
+
+    两个都没写时返回 0（交给各格式自己的默认位置），不凭空造一个位置出来。
+    TTML 默认 displayAlign 是 before（顶部），但字幕的实际默认在底部，
+    所以只写了 textAlign 时按底部推算——这是字幕场景里唯一不反常的选择。
+    """
+    horizontal = ""
+    vertical = ""
+    for key, value in attrib.items():
+        _space, local = _ttml_local(key)
+        if local == "textAlign":
+            horizontal = str(value).strip().lower()
+        elif local == "displayAlign":
+            vertical = str(value).strip().lower()
+    if not horizontal and not vertical:
+        return 0
+    base = {"after": 0, "center": 3, "before": 6}.get(vertical or "after", 0)
+    offset = {"left": 1, "start": 1, "center": 2,
+              "right": 3, "end": 3}.get(horizontal or "center", 2)
+    return base + offset
 
 
 def _parse_ttml(text: str) -> list[_Cue]:
@@ -482,9 +596,14 @@ def _parse_ttml(text: str) -> list[_Cue]:
         body = _ttml_text(el).strip()
         if not body:
             continue
+        # <p tts:color="red">文字</p> 这种把样式挂在段落上的写法同样有效，
+        # 内部表示没有"段落级样式"，就等价包一层内联标签
+        own = _ttml_style_tags(el)
+        if own:
+            body = own[0] + body + own[1]
         if end <= start:
             raise _SubtitleProblem("TTML 字幕结束时间不大于开始时间")
-        cues.append(_Cue(start, end, body))
+        cues.append(_Cue(start, end, body, _ttml_align(el.attrib)))
     return cues
 
 
@@ -661,17 +780,63 @@ def _render_ass(cues: list[_Cue]) -> str:
     return _ASS_HEADER + "\n".join(rows) + "\n"
 
 
+_TTML_INNER_TAG_RE = re.compile(r"<(/?)(b|i|u|c(?:\.([0-9a-fA-F]{6}))?)>")
+
+
+def _ttml_from_tags(text: str) -> str:
+    """内部标签（<b>/<i>/<u>/<c.rrggbb>）→ TTML <span tts:*>，纯文本照常转义。"""
+    out: list[str] = []
+    depth = 0
+    pos = 0
+    for match in _TTML_INNER_TAG_RE.finditer(text):
+        chunk = text[pos:match.start()]
+        if chunk:
+            out.append(html.escape(chunk, quote=False))
+        pos = match.end()
+        closing, tag = match.group(1), match.group(2)
+        if closing:
+            if depth:
+                out.append("</span>")
+                depth -= 1
+            continue
+        if tag.startswith("c"):
+            colour = (match.group(3) or "").lower()
+            attrs = f' tts:color="#{colour}"' if colour else ""
+        elif tag == "b":
+            attrs = ' tts:fontWeight="bold"'
+        elif tag == "i":
+            attrs = ' tts:fontStyle="italic"'
+        else:
+            attrs = ' tts:textDecoration="underline"'
+        out.append(f"<span{attrs}>")
+        depth += 1
+    tail = text[pos:]
+    if tail:
+        out.append(html.escape(tail, quote=False))
+    out.extend("</span>" for _ in range(depth))   # 补齐没闭合的标签
+    return "".join(out)
+
+
+def _ttml_layout(align: int) -> str:
+    """位置 → <p> 上的 tts:textAlign / tts:displayAlign；底部居中不写。"""
+    if align not in _TTML_TEXT_ALIGN or align == 2:
+        return ""
+    return (f' tts:textAlign="{_TTML_TEXT_ALIGN[align]}"'
+            f' tts:displayAlign="{_TTML_DISPLAY_ALIGN[align]}"')
+
+
 def _render_ttml(cues: list[_Cue]) -> str:
     body = []
     for cue in cues:
-        text = html.escape(cue.text).replace("\n", "<br/>")
+        text = _ttml_from_tags(cue.text).replace("\n", "<br/>")
         body.append(
             f'      <p begin="{_fmt_ttml(cue.start)}" '
-            f'end="{_fmt_ttml(cue.end)}">{text}</p>'
+            f'end="{_fmt_ttml(cue.end)}"{_ttml_layout(cue.align)}>{text}</p>'
         )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<tt xmlns="http://www.w3.org/ns/ttml" xml:lang="zh">\n'
+        '<tt xmlns="http://www.w3.org/ns/ttml" '
+        'xmlns:tts="http://www.w3.org/ns/ttml#styling" xml:lang="zh">\n'
         "  <body>\n    <div>\n" + "\n".join(body) + "\n"
         "    </div>\n  </body>\n</tt>\n"
     )

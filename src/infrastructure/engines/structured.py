@@ -375,6 +375,26 @@ def _write_properties(obj: object, output: Path) -> None:
 _XMLNS_RE = re.compile(
     r"""xmlns(?::([A-Za-z_][\w.-]*))?\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 _XML_NAME_RE = re.compile(r"[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?")
+
+# 注释：元素内部的 <!-- ... --> 收进 "$comments"（数组，顺序保留）。
+# 写回时统一挂在该元素的第一个子节点之前——位置只能还原到这个粒度，
+# 因为 JSON 对象没有"第几个子节点之前"这种位置表达。
+_XML_COMMENTS_KEY = "$comments"
+
+# CDATA：ElementTree 把 <![CDATA[x]]> 与普通文本读成同一个字符串，结构里
+# 分不出来。所以读的时候把原文里出现过的 CDATA 文本记下来，凡是"纯文本子元素
+# 且文本就是某段 CDATA"的，把它的键名记到父元素的 "$cdata" 数组里；写回时
+# 这些键的文本重新包成 CDATA。
+#
+# 必须落进结构（而不是只在一次转换内传递）：XML→JSON→XML 是两次独立运行，
+# 中间只有 JSON 文件，进程内集合活不过去。$cdata 与 $comments 同族，都是 $ 前缀
+# 保留键，写回时不会被当成子元素标签。
+_XML_CDATA_KEY = "$cdata"
+_XML_CDATA_RE = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
+_XML_CDATA_OPEN = "\ue000cdata\ue000"
+_XML_CDATA_CLOSE = "\ue001"
+_XML_CDATA_EMIT_RE = re.compile(r"\ue000cdata\ue000(.*?)\ue001", re.DOTALL)
+
 _XML_BUILTIN_NS = "http://www.w3.org/XML/1998/namespace"
 
 
@@ -422,8 +442,14 @@ def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
-def _xml_element(el: ET.Element, ns: _XmlNs) -> object:
-    children = list(el)
+def _xml_element(el: ET.Element, ns: _XmlNs,
+                 cdata: set[str] | None = None) -> object:
+    # 注释节点的 tag 是 ET.Comment（一个函数），不是字符串——先按类型分流，
+    # 否则命名空间查表会在一堆函数对象上炸掉。
+    children = [c for c in el if isinstance(c.tag, str)]
+    # 注释两端的缩进空白是排版，不是内容，去掉；多行注释的内部换行保留
+    comments = [(c.text or "").strip() for c in el if not isinstance(c.tag, str)]
+    comments = [note for note in comments if note]
     attrs: dict[str, object] = {}
     marked_array = False
     for key, raw in el.attrib.items():
@@ -436,18 +462,25 @@ def _xml_element(el: ET.Element, ns: _XmlNs) -> object:
     text = (el.text or "").strip()
 
     if not children:
-        if attrs:
+        if attrs or comments:
+            inner: object = dict(attrs)
+            if comments:
+                inner[_XML_COMMENTS_KEY] = comments
             if text:
-                attrs["#text"] = _coerce(text)
-            inner: object = attrs
+                inner["#text"] = _coerce(text)
         else:
             inner = _coerce(text)
         return _Array([inner]) if marked_array else inner
 
     data: dict[str, object] = dict(attrs)
+    if comments:
+        data[_XML_COMMENTS_KEY] = comments
+    cdata_keys: list[str] = []
     for child in children:
         key = ns.key(child.tag)
-        value = _xml_element(child, ns)
+        value = _xml_element(child, ns, cdata)
+        if _xml_child_is_cdata(child, cdata):
+            cdata_keys.append(key)
         if key in data:
             existing = data[key]
             if isinstance(existing, list):
@@ -461,11 +494,29 @@ def _xml_element(el: ET.Element, ns: _XmlNs) -> object:
                 data[key] = [existing, value]
         else:
             data[key] = value
+    if cdata_keys:
+        # 同名元素里只要有一个是 CDATA，同名兄弟也按 CDATA 出——结构里
+        # 没有"第几个同名子元素"的位置信息，这点界限写在文档里
+        data[_XML_CDATA_KEY] = cdata_keys
     if text:
         data["#text"] = _coerce(text)
     if marked_array:
         return _Array([data])
     return data
+
+
+def _xml_child_is_cdata(child: ET.Element, cdata: set[str] | None) -> bool:
+    """子元素是不是「整段就是一个 CDATA」：无属性、无子元素、文本命中原文记录。
+
+    比较用 strip 后的文本：`<script>\\n  <![CDATA[...]]>\\n</script>` 里
+    child.text 会混进标签外的缩进空白，和 CDATA 原文不完全相等。
+
+    `<a>前<![CDATA[x]]>后</a>` 这种混排不标记——结构里表达不出来，宁可退回
+    普通转义，也不能声称保真。
+    """
+    if not cdata or len(child) or child.attrib:
+        return False
+    return (child.text or "").strip() in cdata
 
 
 def _plain_arrays(value: object) -> object:
@@ -482,13 +533,19 @@ def _read_xml(text: str) -> dict:
     lowered = text.lower()
     if "<!doctype" in lowered or "<!entity" in lowered:
         raise ValueError("XML 含 DTD / 实体声明，出于安全考虑不解析")
+    # 先把原文里的 CDATA 文本记下来：ElementTree 读进来只剩字符串，
+    # 之后再也分不出哪段原本是 CDATA，只有原文这一处知道。
+    cdata_values = {match.group(1).strip()
+                    for match in _XML_CDATA_RE.finditer(text)}
     try:
-        root = ET.fromstring(text)
+        # insert_comments=True 才不丢 <!-- -->；默认解析器直接把注释扔掉
+        parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+        root = ET.fromstring(text, parser=parser)
     except ET.ParseError as exc:
         raise ValueError(f"XML 解析失败：{exc}") from exc
     ns = _XmlNs(text)
     root_key = ns.key(root.tag)
-    body = _xml_element(root, ns)
+    body = _xml_element(root, ns, cdata_values)
     if isinstance(body, dict):
         # 根元素的命名空间声明保留成属性，否则 JSON 里看不出该用哪个前缀
         decls: dict[str, object] = {}
@@ -539,25 +596,50 @@ def _xml_qname(name: str, nsmap: dict[str, str]) -> str:
     return name
 
 
+def _xml_comment_text(raw: object) -> str:
+    """注释文本的合法化：XML 不允许 `--` 与结尾的 `-`，替换掉而不是交出坏文件。"""
+    text = str(raw)
+    while "--" in text:
+        text = text.replace("--", "- -")
+    if text.endswith("-"):
+        text = text + " "
+    return text
+
+
 def _fill_xml(el: ET.Element, value: object,
               nsmap: dict[str, str], array_marker: bool = False,
-              mark: bool = False) -> None:
+              mark: bool = False, as_cdata: bool = False) -> None:
     if isinstance(value, dict):
         text = value.get("#text")
         if text is not None and not isinstance(text, (dict, list)):
-            el.text = _xml_scalar(text)
-        for key, child_value in value.items():
-            if str(key).startswith("@") or key == "#text":
+            el.text = _xml_cdata_text(_xml_scalar(text), as_cdata)
+        # 注释挂在第一个子节点之前（JSON 里没法表达「第几个子节点之间」）
+        for note in value.get(_XML_COMMENTS_KEY) or []:
+            if isinstance(note, (dict, list)):
                 continue
+            try:
+                # 两侧补空格：`<!--说明-->` 合法但难读，输出统一成 `<!-- 说明 -->`
+                el.append(ET.Comment(f" {_xml_comment_text(note)} "))
+            except Exception:
+                continue
+        # 本层哪些子元素键原本是 CDATA（读的时候记下来的）
+        declared = value.get(_XML_CDATA_KEY)
+        cdata_keys = {str(item) for item in declared} if isinstance(
+            declared, list) else set()
+        for key, child_value in value.items():
+            if str(key).startswith(("@", "$")) or key == "#text":
+                continue
+            item_cdata = str(key) in cdata_keys
             if isinstance(child_value, list):
                 single = len(child_value) == 1
                 for item in child_value:
                     child = ET.SubElement(el, _xml_qname(_xml_tag(key), nsmap))
                     _fill_xml(child, item, nsmap, array_marker,
-                              mark=array_marker and single)
+                              mark=array_marker and single, as_cdata=item_cdata)
             else:
                 child = ET.SubElement(el, _xml_qname(_xml_tag(key), nsmap))
-                _fill_xml(child, child_value, nsmap, array_marker)
+                _fill_xml(child, child_value, nsmap, array_marker,
+                          as_cdata=item_cdata)
         for key, attr_value in value.items():
             if not str(key).startswith("@"):
                 continue
@@ -568,11 +650,38 @@ def _fill_xml(el: ET.Element, value: object,
     elif isinstance(value, list):
         for item in value:
             child = ET.SubElement(el, "item")
-            _fill_xml(child, item, nsmap, array_marker)
+            _fill_xml(child, item, nsmap, array_marker, as_cdata=as_cdata)
     elif value is not None:
-        el.text = _xml_scalar(value)
+        el.text = _xml_cdata_text(_xml_scalar(value), as_cdata)
     if mark:
         el.set("array", "true")
+
+
+def _xml_cdata_text(text: str, as_cdata: bool) -> str:
+    """原本是 CDATA 的文本包上占位符，序列化后再换成真 CDATA。
+
+    ElementTree 没有 CDATA 节点，只能序列化完再改字符串。占位符用私用区
+    字符而不是 \\x00：NUL 在 XML 里非法，tostring 会直接抛 ValueError。
+    """
+    if not as_cdata:
+        return text
+    return f"{_XML_CDATA_OPEN}{text}{_XML_CDATA_CLOSE}"
+
+
+def _xml_unescape(text: str) -> str:
+    """把 tostring 转义过的文本还原（只用于 CDATA 段，顺序敏感）。"""
+    for entity, char in (("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'),
+                         ("&apos;", "'"), ("&amp;", "&")):
+        text = text.replace(entity, char)
+    return text
+
+
+def _xml_emit_cdata(body: str) -> str:
+    """把占位符描出的区段换成 <![CDATA[...]]>。"""
+    def swap(match: re.Match) -> str:
+        return "<![CDATA[" + _xml_unescape(match.group(1)) + "]]>"
+
+    return _XML_CDATA_EMIT_RE.sub(swap, body)
 
 
 def _xml_nsmap(container: object) -> dict[str, str]:
@@ -605,6 +714,7 @@ def _write_xml(obj: object, output: Path,
     _fill_xml(root, root_value, nsmap, array_marker=array_marker)
     ET.indent(root, space="  ")
     body = ET.tostring(root, encoding="unicode", short_empty_elements=True)
+    body = _xml_emit_cdata(body)
     output.write_text('<?xml version="1.0" encoding="UTF-8"?>\n' + body + "\n",
                       encoding="utf-8", newline="\n")
 
@@ -650,6 +760,8 @@ class StructuredEngine:
         try:
             if src_ext == "json":
                 obj = json.loads(_read_text(job.primary_source))
+            elif src_ext == "xml":
+                obj = _read_xml(_read_text(job.primary_source))
             elif src_ext in _READERS:
                 obj = _READERS[src_ext](_read_text(job.primary_source))
             else:
