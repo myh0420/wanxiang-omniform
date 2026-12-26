@@ -175,7 +175,8 @@ def main() -> None:
         encoding="utf-8"
     )
     ok("_pdf_html 内部调用 _pdf_to_docx", "self._pdf_to_docx(src, docx)" in source)
-    ok("_pdf_to_docx 内部调用归一函数", "self._normalize_pdf_docx(output)" in source)
+    ok("_pdf_to_docx 内部调用归一函数",
+       "self._normalize_pdf_docx(output, src)" in source)
 
     print("=== 9. 列表编号抬齐、编号字体统一、编号后的空隙 ===")
     # 1.58.1：中文列表的「1.」「2.」在 PDF 里常比正文小半档到一档，pdf2docx 不会
@@ -256,6 +257,82 @@ def main() -> None:
        "\t" not in lp[6].text and "学习伟大建党精神" in lp[6].text,
        repr(lp[6].text))
     ok("拉丁文本的 run 内制表符保留", "\t" in lp[7].text, repr(lp[7].text))
+
+    print("=== 10. 空字体名补齐（1.58.2） ===")
+    # pdf2docx 解析不出子集字体名时会写 <w:rFonts w:ascii="" .../>，空串会覆盖
+    # docDefaults 的主题字体，Word 里数字走西文、汉字走宋体，同字号也不同高。
+    from infrastructure.engines.document import DocumentEngine as DE
+
+    ok("子集前缀被剥掉并映射为宋体",
+       DE._clean_font_name("ABCDEF+SimSun") == "宋体",
+       DE._clean_font_name("ABCDEF+SimSun"))
+    ok("逗号后缀被剥掉并映射为黑体",
+       DE._clean_font_name("SimHei,Bold") == "黑体",
+       DE._clean_font_name("SimHei,Bold"))
+    ok("下划线后缀被剥掉并映射为楷体",
+       DE._clean_font_name("KaiTi_GB2312") == "楷体",
+       DE._clean_font_name("KaiTi_GB2312"))
+    ok("厂商字体名不硬填（返回空串）",
+       DE._clean_font_name("FZShuSong-Z01") == "",
+       DE._clean_font_name("FZShuSong-Z01"))
+    ok("西文字体名映射为 Times New Roman",
+       DE._clean_font_name("TimesNewRoman,Bold") == "Times New Roman",
+       DE._clean_font_name("TimesNewRoman,Bold"))
+
+    fontdoc = TMP / "font.docx"
+    fd = Document()
+    p = fd.add_paragraph()
+    blank = p.add_run("1.我们要弘扬光荣传统。")
+    blank.font.size = Pt(9)
+    rpr = blank._element.get_or_add_rPr()
+    empty_rf = OxmlElement("w:rFonts")
+    for attr in ("w:ascii", "w:hAnsi", "w:eastAsia"):
+        empty_rf.set(qn(attr), "")
+    rpr.insert(0, empty_rf)
+    run2 = p.add_run("原有字体不动。")
+    run2.font.size = Pt(9)
+    run2.font.name = "Times New Roman"
+    rpr2 = run2._element.get_or_add_rPr()
+    rpr2.find(qn("w:rFonts")).set(qn("w:eastAsia"), "黑体")
+    fd.save(str(fontdoc))
+
+    fcounts = DocumentEngine._normalize_pdf_docx(fontdoc)
+    ok("空字体名被补上（fonts>0）", fcounts["fonts"] > 0, str(fcounts))
+    fp = Document(str(fontdoc)).paragraphs[0]
+    rf_a = fp.runs[0]._element.rPr.find(qn("w:rFonts"))
+    ok("ascii / hAnsi / eastAsia 都补成宋体",
+       rf_a.get(qn("w:ascii")) == "宋体"
+       and rf_a.get(qn("w:hAnsi")) == "宋体"
+       and rf_a.get(qn("w:eastAsia")) == "宋体",
+       str(dict(rf_a.attrib)))
+    rf_b = fp.runs[1]._element.rPr.find(qn("w:rFonts"))
+    ok("已有字体不被覆盖",
+       rf_b.get(qn("w:ascii")) == "Times New Roman"
+       and rf_b.get(qn("w:eastAsia")) == "黑体",
+       str(dict(rf_b.attrib)))
+    again_f = DocumentEngine._normalize_pdf_docx(fontdoc)
+    ok("字体补齐是幂等的", again_f["fonts"] == 0, str(again_f))
+
+    print("=== 11. PDF 主字体统计 ===")
+    try:
+        import pymupdf as fitz2
+    except ImportError:                     # pragma: no cover
+        import fitz as fitz2  # type: ignore
+    fontpdf = TMP / "font.pdf"
+    fd2 = fitz2.open()
+    pg = fd2.new_page(width=595, height=842)
+    pg.insert_text((60, 100), "我们要弘扬光荣传统，发扬光大。",
+                   fontname="china-s", fontsize=10.5)
+    pg.insert_text((60, 130), "2024 年 3 月 15 日", fontname="china-s", fontsize=10.5)
+    fd2.save(str(fontpdf))
+    fd2.close()
+    cjk_font, latin_font = DE._pdf_main_fonts(fontpdf)
+    ok("中文字体识别为黑体", cjk_font == "黑体", cjk_font)
+    ok("数字用的也是中文字体", latin_font == "黑体", latin_font)
+    miss = DE._pdf_main_fonts(TMP / "no-such.pdf")
+    ok("读不到 PDF 时退回宋体", miss == ("宋体", "宋体"), str(miss))
+    ok("_pdf_to_docx 把 PDF 路径传给归一函数",
+       "self._normalize_pdf_docx(output, src)" in source)
 
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n结果：{passed} 通过，0 失败")

@@ -48,6 +48,40 @@ _LIST_NUMBER = re.compile(
     r")\s*$"
 )
 
+# PDF 里的字体名 → Word 里装得到的中文字体。查不到的一律不填（交给兜底字体），
+# 不硬塞一个本机没有的厂商字体名让 Word 再回退一次。
+_FONT_ALIASES = {
+    "simsun": "宋体",
+    "songti": "宋体",
+    "stsong": "宋体",
+    "songtisc": "宋体",
+    "nsimsun": "新宋体",
+    "simhei": "黑体",
+    "heiti": "黑体",
+    "stheiti": "黑体",
+    "heitisc": "黑体",
+    "fangsong": "仿宋",
+    "stfangsong": "仿宋",
+    "fangsonggb2312": "仿宋",
+    "kaiti": "楷体",
+    "simkai": "楷体",
+    "kaitisc": "楷体",
+    "stkaiti": "楷体",
+    "kaitigb2312": "楷体",
+    "microsoftyahei": "微软雅黑",
+    "msyh": "微软雅黑",
+    "yahei": "微软雅黑",
+    "dengxian": "等线",
+    "arial": "Arial",
+    "timesnewroman": "Times New Roman",
+    "timesroman": "Times New Roman",
+    "calibri": "Calibri",
+    "couriernew": "Courier New",
+    "verdana": "Verdana",
+    "tahoma": "Tahoma",
+    "georgia": "Georgia",
+}
+
 
 def _load_pdf2docx():
     """导入 pdf2docx；它内部仍 `import fitz`，会打一条 FutureWarning，这里只压这条。"""
@@ -9265,7 +9299,84 @@ section.epub-chapter + section.epub-chapter {
         )
 
     @staticmethod
-    def _normalize_pdf_docx(docx_path: Path) -> dict[str, int]:
+    def _clean_font_name(raw: str) -> str:
+        """把 PDF 里的字体名收成 Word 认识的字体名，认不出就返回空串。
+
+        PDF 里的名字长这样：``ABCDEF+SimSun``、``SimHei,Bold``、
+        ``FangSong_GB2312``、``FZShuSong-Z01``。前三个能映射到 Word 的中文字体，
+        最后一个（方正、汉仪这类厂商名）本机多半没装，不硬填 —— 填了 Word 也会
+        再回退一次，不如交给兜底字体。
+        """
+        name = re.sub(r"^[A-Z]{6}\+", "", (raw or "").strip())
+        name = re.sub(
+            r"(?i)[,\s\-_]+(bold|italic|oblique|regular|light|medium|roman|"
+            r"black|semibold|heavy|thin|book)\b.*$",
+            "",
+            name,
+        ).strip()
+        if not name:
+            return ""
+        key = re.sub(r"[\s\-_]", "", name).lower()
+        return _FONT_ALIASES.get(key, "")
+
+    @staticmethod
+    def _pdf_main_fonts(src: Path) -> tuple[str, str]:
+        """按字符数统计 PDF 里中日韩字与西文字各自最常用的字体。
+
+        返回 ``(中文字体, 西文字体)``；PDF 里读不到可识别字体时都退回「宋体」。
+        数字常用的是同一个中文字体（宋体自带数字字形），这时两者相同，Word 里
+        数字与汉字才是一个视觉高度。
+        """
+        fallback = ("宋体", "宋体")
+        try:
+            import pymupdf as fitz
+        except ImportError:                      # pragma: no cover - 老环境
+            try:
+                import fitz  # type: ignore
+            except ImportError:
+                return fallback
+        cjk: dict[str, int] = {}
+        latin: dict[str, int] = {}
+        try:
+            document = fitz.open(str(src))
+            try:
+                for page in document:
+                    blocks = page.get_text("dict").get("blocks", [])
+                    for block in blocks:
+                        for line in block.get("lines", []):
+                            for span in line.get("spans", []):
+                                name = DocumentEngine._clean_font_name(
+                                    span.get("font") or ""
+                                )
+                                if not name:
+                                    continue
+                                text = span.get("text") or ""
+                                han = sum(
+                                    1 for ch in text
+                                    if DocumentEngine._is_cjk_char(ch)
+                                )
+                                west = sum(
+                                    1 for ch in text
+                                    if ch.isalnum()
+                                    and not DocumentEngine._is_cjk_char(ch)
+                                )
+                                if han:
+                                    cjk[name] = cjk.get(name, 0) + han
+                                if west:
+                                    latin[name] = latin.get(name, 0) + west
+            finally:
+                document.close()
+        except Exception:
+            return fallback
+        cjk_font = max(cjk.items(), key=lambda kv: kv[1])[0] if cjk else fallback[0]
+        latin_font = max(latin.items(), key=lambda kv: kv[1])[0] \
+            if latin else cjk_font
+        return cjk_font, latin_font
+
+    @staticmethod
+    def _normalize_pdf_docx(
+        docx_path: Path, pdf_path: Path | None = None
+    ) -> dict[str, int]:
         """抹平 PDF→docx 里同一句话内部的字号抖动与补位制表符。
 
         PDF 里同一视觉行的正文常被拆成多个 span：字体子集不同、字重不同，或者
@@ -9281,10 +9392,14 @@ section.epub-chapter + section.epub-chapter {
         - 制表符：只删「两侧都是中日韩字符」的纯 ``\\t`` run（中文排版不需要空格），
           拉丁文本里的 tab 一律保留。
 
-        返回 ``{"sizes": 改写 run 数, "tabs": 删除 run 数}``；失败时返回全 0，
-        不影响已经转出来的正文。
+        返回 ``{"sizes": 改写 run 数, "tabs": 删除 run 数, "fonts": 补字体数}``；
+        失败时返回全 0，不影响已经转出来的正文。
         """
-        counts = {"sizes": 0, "tabs": 0}
+        counts = {"sizes": 0, "tabs": 0, "fonts": 0}
+        if pdf_path is not None:
+            cjk_font, latin_font = DocumentEngine._pdf_main_fonts(pdf_path)
+        else:
+            cjk_font, latin_font = "宋体", "宋体"
         try:
             from docx import Document
             from docx.oxml import OxmlElement
@@ -9463,11 +9578,39 @@ section.epub-chapter + section.epub-chapter {
                                 counts["tabs"] += 1
                                 changed = True
 
+            # —— 4. 空字体名补齐 ——
+            # pdf2docx 碰到子集字体（ABCDEF+SimSun）解析不出名字时，会写成
+            # <w:rFonts w:ascii="" w:hAnsi="" w:eastAsia=""/>。空串会覆盖
+            # docDefaults 里的主题字体，Word 只能回退到内置默认，于是数字走西文
+            # 字体、汉字走宋体，同一个字号也不是同一个视觉高度 —— 这是「字体
+            # 大小不一致」最隐蔽的一种。空值按 PDF 里的真实字体补回来。
+            for run in runs:
+                if run._element.getparent() is None:
+                    continue
+                rpr = run._element.get_or_add_rPr()
+                rf = rpr.find(qn("w:rFonts"))
+                if rf is None:
+                    rf = OxmlElement("w:rFonts")
+                    style = rpr.find(qn("w:rStyle"))
+                    if style is None:
+                        rpr.insert(0, rf)
+                    else:
+                        style.addnext(rf)
+                for attr, value in (
+                    ("w:ascii", latin_font),
+                    ("w:hAnsi", latin_font),
+                    ("w:eastAsia", cjk_font),
+                ):
+                    if not (rf.get(qn(attr)) or "").strip():
+                        rf.set(qn(attr), value)
+                        counts["fonts"] += 1
+                        changed = True
+
         if changed:
             try:
                 document.save(str(docx_path))
             except Exception:
-                return {"sizes": 0, "tabs": 0}
+                return {"sizes": 0, "tabs": 0, "fonts": 0}
         return counts
 
     def _pdf_to_docx(self, src: Path, output: Path) -> Result:
@@ -9490,7 +9633,7 @@ section.epub-chapter + section.epub-chapter {
         finally:
             cv.close()
         # 抹平 span 拆分带来的字号抖动与中文之间的补位制表符（见函数注释）
-        self._normalize_pdf_docx(output)
+        self._normalize_pdf_docx(output, src)
         # pdf2docx 只还原段落/表格，不认 Word 标题样式；PDF 自带大纲时补回
         # Heading 1..6。失败不影响正文转换，标题只是增强信息。
         self._restore_headings(src, output)
