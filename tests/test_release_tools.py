@@ -148,6 +148,37 @@ def main() -> int:
     check("重跑到上限就停", len(reruns5) == 2, str(len(reruns5)))
     check("退出码 3（仍需人工）", code5 == 3, str(code5))
 
+    print("[6] 轮询时读超时：脚本不能自己崩，下一轮再看")
+    run6 = {"id": 6, "status": "completed", "conclusion": "failure", "run_attempt": 1,
+            "name": "Release"}
+    jobs6 = [{"id": 61, "name": "Windows x64", "status": "completed",
+              "conclusion": "success"},
+             {"id": 62, "name": "macOS arm64", "status": "completed",
+              "conclusion": "cancelled"}]
+    reruns6: list[int] = []
+    polls = {"count": 0}
+
+    def flaky_request(method, path, token, payload=None):
+        if "/check-runs/" in path:
+            return [{"message": starved_note}]
+        if path.endswith("/jobs?per_page=50"):
+            return {"jobs": jobs6}
+        if path.endswith("/rerun-failed-jobs"):
+            reruns6.append(1)
+            return {}
+        if path.endswith("/actions/runs/6"):
+            polls["count"] += 1
+            if polls["count"] == 2:      # 重跑后的第一次轮询就超时
+                raise TimeoutError("The read operation timed out")
+            return {"id": 6, "status": "completed", "conclusion": "success"}
+        raise AssertionError(path)
+
+    api6 = fake_api(run6, jobs6, {62: [starved_note]}, reruns6)
+    api6._request = flaky_request
+    code6 = run_main(api6, ["--run-id", "6", "--max-retries", "1", "--interval", "0"])
+    check("超时前已经发了重跑", len(reruns6) == 1, str(len(reruns6)))
+    check("超时没让脚本崩（退出码 0）", code6 == 0, str(code6))
+
     print(f"\n合计 {passed + failed} 项，失败 {failed} 项")
     return 1 if failed else 0
 

@@ -91,12 +91,26 @@ def _starved(job: dict, repo: str, token: str) -> bool:
 
 
 def _wait(repo: str, run_id: int, token: str, interval: int, limit: int) -> dict:
+    """轮询到这一轮跑完。读超时只当「这一轮没拿到状态」，下一轮再看——
+    实测 1.56.0 发版时重跑本身成功了，脚本却因为一次 read timeout 崩栈退出，
+    退出码变成 1，看上去像失败。网络抖一下不该让兜底脚本自己先倒下。"""
+    last: dict = {}
     for _ in range(limit):
-        run = _request("GET", f"/repos/{repo}/actions/runs/{run_id}", token)
+        try:
+            run = _request("GET", f"/repos/{repo}/actions/runs/{run_id}", token)
+        except urllib.error.HTTPError:
+            raise
+        except (TimeoutError, OSError) as exc:
+            print(f"  取状态时网络抖了一下（{exc.__class__.__name__}），"
+                  f"{interval} 秒后再看")
+            time.sleep(interval)
+            continue
+        last = run
         if run.get("status") == "completed":
             return run
         time.sleep(interval)
-    return _request("GET", f"/repos/{repo}/actions/runs/{run_id}", token)
+    print("  等太久了还没跑完，先按当前状态判")
+    return last or _request("GET", f"/repos/{repo}/actions/runs/{run_id}", token)
 
 
 def main() -> int:
