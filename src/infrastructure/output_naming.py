@@ -80,6 +80,7 @@ _FALLBACK = {
     "binding": "装订标记",
     "gutter": "加订口",
     "spine": "书脊",
+    "pptx_editable": "可编辑",
     "split": "split",
     "pages": "pages",
     "images": "图片",

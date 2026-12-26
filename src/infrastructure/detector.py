@@ -194,6 +194,8 @@ class HeaderDetector:
         "pdf-gutter-add", "document"),    # 伪目标：加订口
     "pdf-spine": Format(
         "pdf-spine", "document"),         # 伪目标：书脊条
+    "pptx-editable": Format(
+        "pptx-editable", "document"),     # 伪目标：PDF 文字层还原成可编辑文本框
         "pdf-bookmark-copy": Format("pdf-bookmark-copy", "document"), # 伪目标：书签移植
         # 演示文稿逐页转图（伪目标，输出目录）
         "slides-png": Format("slides-png", "document"),

@@ -857,9 +857,14 @@ check("预设删除生效", code == 200 and not any(
     p["name"] == "test-preset" for p in deleted.get("presets", [])), str(deleted)[:160])
 
 code, settings = get_json("/api/settings")
-check("设置接口给出输出目录与六个引擎",
+# 引擎清单按 id 断言，不数个数：1.39.0 加了 ocr 附加包，之后再加引擎不该让这条挂掉
+engine_ids = {e.get("id") for e in settings.get("engines", [])}
+required_engines = {"ffmpeg", "unrar", "libreoffice", "ghostscript"}
+optional_engines = {"pyarrow", "jxl", "ocr"}
+check("设置接口给出输出目录与全部引擎",
       code == 200 and settings.get("output_dir")
-      and len(settings.get("engines", [])) == 6, str(settings)[:200])
+      and required_engines <= engine_ids
+      and optional_engines <= engine_ids, str(settings)[:200])
 lo = next((e for e in settings.get("engines", []) if e.get("id") == "libreoffice"), {})
 check("设置接口包含语言包目录与安装状态",
       settings.get("locale_catalog_url")

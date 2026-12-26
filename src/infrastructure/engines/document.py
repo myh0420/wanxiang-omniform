@@ -513,6 +513,8 @@ class DocumentEngine:
                 return self._docx_html(job, Path(src), Path(output))
             if target_ext == "pptx":
                 return self._pdf_pptx(job, Path(src), Path(output))
+            if target_ext == "pptx-editable":
+                return self._pdf_pptx_editable(job, Path(src), Path(output))
             if target_ext == "xlsx":
                 return self._pdf_xlsx(job, Path(src), Path(output))
             if target_ext == "epub":
@@ -7906,6 +7908,139 @@ class DocumentEngine:
                     io.BytesIO(pix.tobytes("png")),
                     left, top, width=width, height=height,
                 )
+                job.progress = (i + 1) / total
+
+            output.parent.mkdir(parents=True, exist_ok=True)
+            prs.save(str(output))
+        finally:
+            doc.close()
+        return Result.success(output)
+
+    def _pdf_pptx_editable(self, job: Job, src: Path, output: Path) -> Result:
+        """PDF → PPTX（可编辑版）：把文字层按块还原成真正的文本框。
+
+        与 `pptx` 互补：那条路把每页渲染成图片铺满幻灯片，版面 100% 保真但
+        一个字都改不了；这条路只搬文字——每个文字块一个文本框，字号、颜色、
+        粗斜体按 PDF 里的实际值换算，行内混排拆成多个 run。
+        图形/图片/表格线不还原；整份 PDF 没有文字层（扫描件）时直接失败并
+        指向图片版，免得交出一堆空白幻灯片；单页没文字时放该页图片兜底。
+        """
+        try:
+            import pymupdf as fitz
+            from pptx import Presentation
+            from pptx.dml.color import RGBColor
+            from pptx.enum.text import MSO_AUTO_SIZE
+            from pptx.util import Emu, Pt
+        except ImportError:
+            return Result.failure(
+                "PDF 转可编辑 PPTX 需要 PyMuPDF 与 python-pptx，"
+                "请先运行 安装依赖.bat / install.sh。"
+            )
+
+        def emu(value: float) -> int:
+            return int(Emu(max(0, int(round(value * 12700)))))
+
+        def font_name(raw: str) -> str:
+            # PyMuPDF 给的是子集名（"ABCDEF+SimSun"），PowerPoint 不认前缀
+            name = raw.split("+", 1)[-1].strip()
+            for tail in ("-BoldMT", "-ItalicMT", "-Regular", "BoldMT", "Bold",
+                         "Italic", "Oblique", "Regular", "MT"):
+                if name.endswith(tail) and len(name) > len(tail):
+                    name = name[: -len(tail)]
+                    break
+            return name or "Arial"
+
+        doc = fitz.open(str(src))
+        try:
+            if doc.needs_pass:
+                return Result.failure("PDF 已加密，请先解除密码后再转可编辑 PPTX。")
+            total = doc.page_count
+            if total == 0:
+                return Result.failure("PDF 没有可转成幻灯片的页面。")
+
+            pages = [doc.load_page(i) for i in range(total)]
+            page_blocks = [page.get_text("dict").get("blocks") or [] for page in pages]
+            has_text = any(
+                block.get("type") == 0 and block.get("lines")
+                for blocks in page_blocks for block in blocks
+            )
+            if not has_text:
+                return Result.failure(
+                    "这份 PDF 没有文字层（多半是扫描件），转成可编辑文本框只会得到"
+                    "空白幻灯片。请改选「PPTX（页面图片）」保留版面，"
+                    "或先用「PDF OCR」加上文字层再转。"
+                )
+
+            first = pages[0]
+            slide_w = max(1, int(first.rect.width * 12700))
+            slide_h = max(1, int(first.rect.height * 12700))
+            prs = Presentation()
+            prs.slide_width = slide_w
+            prs.slide_height = slide_h
+            blank = prs.slide_layouts[6]
+
+            for i, (page, blocks) in enumerate(zip(pages, page_blocks, strict=False)):
+                slide = prs.slides.add_slide(blank)
+                placed = 0
+                for block in blocks:
+                    if block.get("type") != 0:
+                        continue
+                    spans: list[tuple[str, dict]] = []
+                    for line in block.get("lines") or []:
+                        for span in line.get("spans") or []:
+                            text = span.get("text") or ""
+                            if text.strip():
+                                spans.append((text, span))
+                    if not spans:
+                        continue
+                    x0, y0, x1, y1 = block["bbox"]
+                    box = slide.shapes.add_textbox(
+                        emu(x0), emu(y0),
+                        max(1, emu(x1 - x0) + emu(2)), max(1, emu(y1 - y0) + emu(6)),
+                    )
+                    frame = box.text_frame
+                    frame.word_wrap = True
+                    frame.auto_size = MSO_AUTO_SIZE.NONE
+                    frame.margin_left = 0
+                    frame.margin_right = 0
+                    frame.margin_top = 0
+                    frame.margin_bottom = 0
+                    paragraph = frame.paragraphs[0]
+                    paragraph.line_spacing = 1.0
+                    paragraph.space_before = Pt(0)
+                    paragraph.space_after = Pt(0)
+                    for text, span in spans:
+                        run = paragraph.add_run()
+                        run.text = text
+                        size = float(span.get("size") or 0)
+                        if size > 0:
+                            run.font.size = Pt(round(size * 2) / 2)
+                        run.font.name = font_name(str(span.get("font") or ""))
+                        flags = int(span.get("flags") or 0)
+                        run.font.bold = bool(flags & 16)   # bit 4
+                        run.font.italic = bool(flags & 2)  # bit 1
+                        colour = int(span.get("color") or 0)
+                        run.font.color.rgb = RGBColor(
+                            (colour >> 16) & 0xFF,
+                            (colour >> 8) & 0xFF,
+                            colour & 0xFF,
+                        )
+                    placed += 1
+                if placed == 0:
+                    # 这一页没文字（扫描页/纯图页）：铺该页图片，别留白页
+                    pix = page.get_pixmap(
+                        matrix=fitz.Matrix(150 / 72, 150 / 72), alpha=False
+                    )
+                    ratio = page.rect.width / max(page.rect.height, 1)
+                    if ratio >= slide_w / max(slide_h, 1):
+                        width, height = slide_w, max(1, int(slide_w / ratio))
+                    else:
+                        height, width = slide_h, max(1, int(slide_h * ratio))
+                    slide.shapes.add_picture(
+                        io.BytesIO(pix.tobytes("png")),
+                        (slide_w - width) // 2, (slide_h - height) // 2,
+                        width=width, height=height,
+                    )
                 job.progress = (i + 1) / total
 
             output.parent.mkdir(parents=True, exist_ok=True)

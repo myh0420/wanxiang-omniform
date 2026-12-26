@@ -149,6 +149,7 @@ _PSEUDO_CATEGORY = {
     "pdf-binding-marks": "document",
     "pdf-gutter-add": "document",
     "pdf-spine": "document",
+    "pptx-editable": "document",
     "unzip": "archive",
     "zip-split": "archive",
     "7z-split": "archive",

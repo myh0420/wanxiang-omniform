@@ -101,6 +101,7 @@ class DocumentConverter(BaseConverter):
                     Format("pdf-spine", DOCUMENT),   # 书脊条
                     Format("html", DOCUMENT),        # 直接还原为单文件 HTML
                     Format("pptx", DOCUMENT),        # 每页作为一页幻灯片（页面图像）
+                    Format("pptx-editable", DOCUMENT), # 文字层还原成可编辑文本框
                     Format("xlsx", DOCUMENT),        # 提取页面中的表格
                     Format("epub", DOCUMENT),        # 还原为可重排电子书
                     Format("txt", DOCUMENT)]         # 提取文本层
@@ -355,6 +356,9 @@ class DocumentConverter(BaseConverter):
                 colour_ext = "csv"
             output = self.storage.plan_output(
                 job.primary_source, colour_ext, name=name("color_report", "颜色清单"))
+        elif target_ext == "pptx-editable":
+            output = self.storage.plan_output(
+                job.primary_source, "pptx", name=name("pptx_editable", "可编辑"))
         else:
             output = self.storage.plan_output(
                 job.primary_source, job.target_format.ext
