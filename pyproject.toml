@@ -50,7 +50,7 @@ jxl = ["pillow-jxl-plugin==1.3.8"]
 # OCR 附加包：RapidOCR 链不进主包（约 200MB），
 # 打包版在设置页按需下载官方 wheel 到 tools/ocr。
 ocr = ["rapidocr-onnxruntime==1.2.3"]
-dev = ["pytest>=9.0", "pytest-xdist>=3.9", "pytest-timeout>=2.5",
+dev = ["pytest>=9.0", "pytest-xdist>=3.9", "pytest-timeout>=2.4",
        "pyinstaller>=6.22", "ruff>=0.6"]
 
 [project.scripts]
