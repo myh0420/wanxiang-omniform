@@ -53,6 +53,7 @@ SUITES = [
     "test_release_tools.py",
     "test_job_note.py",
     "test_ui_locale.py",
+    "test_pdf_run_size.py",
     "test_archive_modern.py",
     "test_office_archive.py",
     "test_archive_split.py",
@@ -88,6 +89,7 @@ FAST_SUITES = {
     "test_fetch_tools.py",          # 1.1s 产物核对
     "test_job_note.py",             # 本批新增：备注与高级参数
     "test_ui_locale.py",            # 1.57.1 新增：界面语言包覆盖与一致性
+    "test_pdf_run_size.py",         # 1.58.0 新增：PDF→docx 段内字号归一
     "test_rar_password.py",         # 16.4s 加密压缩包（曾经会挂，靠超时兜）
 }
 

@@ -9234,6 +9234,126 @@ section.epub-chapter + section.epub-chapter {
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
+    @staticmethod
+    def _pdf_iter_paragraphs(container):
+        """遍历段落：正文 + 表格（含单元格里的嵌套表格）。"""
+        yield from container.paragraphs
+        for table in container.tables:
+            for row in table.rows:
+                for cell in row.cells:
+                    yield from DocumentEngine._pdf_iter_paragraphs(cell)
+
+    @staticmethod
+    def _is_cjk_char(ch: str) -> bool:
+        code = ord(ch)
+        return (
+            0x3400 <= code <= 0x9FFF          # 汉字
+            or 0xF900 <= code <= 0xFAFF       # 兼容汉字
+            or 0x3000 <= code <= 0x303F       # 中文标点（、。「」等）
+            or 0xFF00 <= code <= 0xFFEF       # 全角字符
+        )
+
+    @staticmethod
+    def _normalize_pdf_docx(docx_path: Path) -> dict[str, int]:
+        """抹平 PDF→docx 里同一句话内部的字号抖动与补位制表符。
+
+        PDF 里同一视觉行的正文常被拆成多个 span：字体子集不同、字重不同，或者
+        生成器把字号写成 10.5 / 10.48 这类抖动值。pdf2docx 按 span 各自
+        ``round(size*2)/2`` 量化再写 run，于是 Word 里同一句话会出现 10pt 与
+        10.5pt 交替，肉眼就是「几个字忽然变大」；为了补回 span 之间的水平空隙，
+        它还会在这些 run 之间插 ``\\t``，中文正文里就多出莫名其妙的宽空格。
+
+        处理口径：
+        - 字号：按字符数加权取段落主字号（0.5pt 一档），差 0.5pt 以内的 run 统一
+          到主字号，并清掉 pdf2docx 为补偿取整写的字符缩放 ``w:w``，
+          同步 ``w:szCs``；差异更大的（行内小标题、引用）保持原样，上下标跳过。
+        - 制表符：只删「两侧都是中日韩字符」的纯 ``\\t`` run（中文排版不需要空格），
+          拉丁文本里的 tab 一律保留。
+
+        返回 ``{"sizes": 改写 run 数, "tabs": 删除 run 数}``；失败时返回全 0，
+        不影响已经转出来的正文。
+        """
+        counts = {"sizes": 0, "tabs": 0}
+        try:
+            from docx import Document
+            from docx.oxml.ns import qn
+            from docx.shared import Pt
+        except ImportError:
+            return counts
+        try:
+            document = Document(str(docx_path))
+        except Exception:
+            return counts
+
+        def run_pt(run) -> float | None:
+            size = run.font.size
+            if size is None:
+                return None
+            return round(float(size.pt) * 2) / 2.0
+
+        changed = False
+        for para in DocumentEngine._pdf_iter_paragraphs(document):
+            runs = list(para.runs)
+            # —— 1. 段内字号归一 ——
+            weights: dict[float, int] = {}
+            for run in runs:
+                if run.font.superscript or run.font.subscript:
+                    continue
+                pt = run_pt(run)
+                if pt is None or not run.text.strip():
+                    continue
+                weights[pt] = weights.get(pt, 0) + len(run.text)
+            # 字号全段一致时也要走一遍：个别 run 可能带着 pdf2docx 的字符缩放
+            # 补偿（字高相同、字宽不同），同样是「看着不齐」的来源。
+            if weights:
+                main = max(weights.items(), key=lambda kv: (kv[1], -kv[0]))[0]
+                for run in runs:
+                    if run.font.superscript or run.font.subscript:
+                        continue
+                    pt = run_pt(run)
+                    if pt is None or abs(pt - main) > 0.5:
+                        continue
+                    rpr = run._element.rPr
+                    if pt != main:
+                        run.font.size = Pt(main)
+                        counts["sizes"] += 1
+                        changed = True
+                    if rpr is None:
+                        continue
+                    # 取整补偿用的字符缩放会让字宽继续抖动，统一清掉
+                    scale = rpr.find(qn("w:w"))
+                    if scale is not None:
+                        rpr.remove(scale)
+                        counts["sizes"] += 1
+                        changed = True
+                    szcs = rpr.find(qn("w:szCs"))
+                    if szcs is not None:
+                        szcs.set(qn("w:val"), str(int(round(main * 2))))
+
+            # —— 2. 中文之间的补位制表符 ——
+            for index, run in enumerate(runs):
+                text = run.text
+                if "\t" not in text or set(text) - {"\t", " ", "\u3000"}:
+                    continue
+                prev = next(
+                    (r for r in reversed(runs[:index]) if r.text), None
+                )
+                nxt = next((r for r in runs[index + 1:] if r.text), None)
+                if prev is None or nxt is None:
+                    continue
+                if DocumentEngine._is_cjk_char(prev.text[-1]) and \
+                        DocumentEngine._is_cjk_char(nxt.text[0]):
+                    run._element.getparent().remove(run._element)
+                    counts["tabs"] += 1
+                    changed = True
+
+        if changed:
+            try:
+                document.save(str(docx_path))
+            except Exception:
+                return {"sizes": 0, "tabs": 0}
+        return counts
+
     def _pdf_to_docx(self, src: Path, output: Path) -> Result:
         try:
             Pdf2Docx = _load_pdf2docx().Converter
@@ -9253,6 +9373,8 @@ section.epub-chapter + section.epub-chapter {
             return Result.failure(f"PDF 转 Word 失败：{exc}")
         finally:
             cv.close()
+        # 抹平 span 拆分带来的字号抖动与中文之间的补位制表符（见函数注释）
+        self._normalize_pdf_docx(output)
         # pdf2docx 只还原段落/表格，不认 Word 标题样式；PDF 自带大纲时补回
         # Heading 1..6。失败不影响正文转换，标题只是增强信息。
         self._restore_headings(src, output)
