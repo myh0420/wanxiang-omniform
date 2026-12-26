@@ -335,7 +335,20 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
                 r"需要另一种轮廓时请改用 (?P<other>[a-z0-9]+) 源，"
                 r"或用专业字体工具另行转换。$"), "font.outline_mismatch"),
     (re.compile(r"^字体写出后是空文件，已中止。$"), "font.empty_output"),
+    (re.compile(r"^看不懂要保留的码位区间：(?P<token>[^（]+?)"
+                r"（示例：4E00-9FFF 或 U\+4E00）$"), "font.subset_invalid"),
+    (re.compile(r"^码位区间起点比终点大：(?P<token>.+)$"), "font.subset_invalid"),
+    (re.compile(r"^码位超出 Unicode 范围：(?P<token>.+)$"), "font.subset_invalid"),
+    (re.compile(r"^看不懂要保留的码位：(?P<token>[^（]+?)"
+                r"（十六进制，如 4E00）$"), "font.subset_invalid"),
+    (re.compile(r"^没有解析出任何要保留的码位。$"), "font.subset_invalid"),
+    (re.compile(r"^要保留的字符在这份字体里一个都没有（可能是别的语言/字形的码位），"
+                r"子集化会产出空字库，已中止。$"), "font.subset_empty"),
     (re.compile(r"^字体转换出错：(?P<detail>.+)$"), "font.failed"),
+    # ---- 表格写出 ----
+    (re.compile(r"^xls 单表最多 (?P<max>\d+) 列（这张表有 (?P<cols>\d+) 列），"
+                r"请改用 xlsx，或先删掉不用的列再转"),
+     "tabular.xls_too_many_columns"),
     # ---- 字幕与邮件 ----
     (re.compile(r"^无法识别的时间码：(?P<value>.+)$"),
      "subtitle.timecode_invalid"),
@@ -698,6 +711,8 @@ _KIND_EXACT: dict[str, str] = {
     "font.unreadable": KIND_IO,
     "font.empty_output": KIND_IO,
     "font.outline_unknown": KIND_INPUT,
+    "font.subset_invalid": KIND_INPUT,
+    "font.subset_empty": KIND_INPUT,
     "font.failed": KIND_UNKNOWN,
     "subtitle.target_unsupported": KIND_FORMAT,
     "mail.output_unsupported": KIND_FORMAT,

@@ -1381,12 +1381,52 @@ def _unique_sheet_title(name: str, used: set[str]) -> str:
     return title
 
 
+# BIFF8 的硬上限：65536 行 × 256 列。行超了可以顺着往下翻页（多张表），
+# 列超了没法「翻页」——一张表的列被切开就不再是可对照的表，只能报错。
+_XLS_MAX_DATA_ROWS = 65535
+_XLS_MAX_COLS = 256
+
+
+def _slice_table(table: Table, start: int, stop: int) -> Table:
+    """取 rows[start:stop] 一段；合并区只在整块落在区间内时保留，并平移行号。"""
+    rows = table.rows[start:stop]
+    formats = None
+    if table.formats and len(table.formats) >= stop:
+        # formats 与 rows 同形：外层是行，切的是行区间（不是每行的列）
+        formats = table.formats[start:stop]
+    merges = [(r1 - start, c1, r2 - start, c2)
+              for r1, c1, r2, c2 in (table.merges or [])
+              if r1 >= start and r2 < stop] or None
+    return Table(table.headers, rows, None, formats, merges)
+
+
+def _split_for_xls(name: str, table: Table) -> list[tuple[str, Table]]:
+    """一行超 65535 的表按上限切开，返回若干 (表名, 子表)。
+
+    第 1 段沿用原表名，其后依次 `名_2`、`名_3`；跨切口的合并区会被丢弃
+    （两段各自负责自己的行，跨段的合并没法在单一工作表里表达）。
+    """
+    if len(table.headers) > _XLS_MAX_COLS:
+        raise ValueError(
+            f"xls 单表最多 {_XLS_MAX_COLS} 列（这张表有 {len(table.headers)} 列），"
+            "请改用 xlsx，或先删掉不用的列再转")
+    if len(table.rows) <= _XLS_MAX_DATA_ROWS:
+        return [(name, table)]
+    parts: list[tuple[str, Table]] = []
+    for index, start in enumerate(range(0, len(table.rows), _XLS_MAX_DATA_ROWS), start=1):
+        stop = min(start + _XLS_MAX_DATA_ROWS, len(table.rows))
+        title = name if index == 1 else f"{name}_{index}"
+        parts.append((title, _slice_table(table, start, stop)))
+    return parts
+
+
 def _xls_fill(ws, table: Table, job: Job, quiet: bool = False) -> None:
     """把一张表灌进给定 xls 工作表（表头样式、数字格式、合并、列宽）。"""
     import xlwt
 
-    if len(table.rows) > 65535:
-        raise ValueError("xls 单表最多 65536 行（含表头），请改用 xlsx 或拆分文件")
+    if len(table.rows) > _XLS_MAX_DATA_ROWS:      # 兜底：调用方应先切片
+        raise ValueError(
+            f"xls 单表最多 {_XLS_MAX_DATA_ROWS + 1} 行（含表头），请改用 xlsx 或拆分文件")
 
     header_style = xlwt.easyxf("font: bold on")
     widths = [max(_disp_width(h), 8) for h in table.headers]
@@ -1477,10 +1517,15 @@ def _write_xls_workbook(tables: list[tuple[str, Table]], output: Path,
 
     if not tables:
         raise ValueError("没有可写出的工作表")
+    # 先把超限的行摊成多张表，再统一建簿：这样 xls 这条路上「转不动」只剩
+    # 列超限一种情况（列没法翻页），行超限对用户就是透明的。
+    expanded: list[tuple[str, Table]] = []
+    for name, table in tables:
+        expanded.extend(_split_for_xls(name, table))
     wb = xlwt.Workbook(encoding="utf-8")
     used: set[str] = set()
-    total = max(len(tables), 1)
-    for index, (name, table) in enumerate(tables, start=1):
+    total = max(len(expanded), 1)
+    for index, (name, table) in enumerate(expanded, start=1):
         ws = wb.add_sheet(_unique_sheet_title(name, used))
         _xls_fill(ws, table, job, quiet=True)
         job.progress = round(40 + 50 * index / total, 1)

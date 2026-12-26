@@ -543,5 +543,8 @@
   "font.outline_unknown": "This file has neither TrueType nor PostScript outlines; it may not be a font at all.",
   "font.outline_mismatch": "This font uses {outline} outlines, so it can only be written as {allowed}. Converting to {target} means rebuilding the outline curves; this version does not do that because it would change glyph details. Use a {other} source when you need the other outline type, or convert it with a dedicated font tool.",
   "font.empty_output": "The font output came out empty, so the job was stopped.",
-  "font.failed": "Font conversion failed: {detail}"
+  "font.failed": "Font conversion failed: {detail}",
+  "font.subset_invalid": "Invalid code point for font subsetting: {token}. Use hexadecimal like 4E00-9FFF or U+4E00, comma separated; latin and cjk work as aliases.",
+  "font.subset_empty": "None of the requested characters exist in this font (the code points may belong to another language). Subsetting would produce an empty font, so it was aborted.",
+  "tabular.xls_too_many_columns": "xls allows at most {max} columns per sheet (this sheet has {cols} columns). Switch to xlsx, or drop unused columns and retry"
 }

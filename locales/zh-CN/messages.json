@@ -543,5 +543,8 @@
   "font.outline_unknown": "这份文件里既没有 TrueType 轮廓也没有 PostScript 轮廓，可能不是字体文件。",
   "font.outline_mismatch": "这份字体是 {outline} 轮廓，只能转成 {allowed}；转 {target} 需要重建轮廓曲线，本版不做（会改变字形细节）。需要另一种轮廓时请改用 {other} 源，或用专业字体工具另行转换。",
   "font.empty_output": "字体写出后是空文件，已中止。",
-  "font.failed": "字体转换出错：{detail}"
+  "font.failed": "字体转换出错：{detail}",
+  "font.subset_invalid": "字体子集化的码位写错了：{token}。要的是十六进制码位，例如 4E00-9FFF 或 U+4E00，多个用逗号隔开；也可以用 latin、cjk 两个别名。",
+  "font.subset_empty": "要保留的字符在这份字体里一个都没有（可能给的是别的语言的码位），这样裁出来是空字库，已中止。",
+  "tabular.xls_too_many_columns": "xls 单表最多 {max} 列（这张表有 {cols} 列），请改用 xlsx，或先删掉不用的列再转"
 }

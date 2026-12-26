@@ -25,6 +25,7 @@ from infrastructure.detector import HeaderDetector  # noqa: E402
 from infrastructure.engines import font as font_engine  # noqa: E402
 from infrastructure.engines.font import (  # noqa: E402
     FontError,
+    _parse_unicodes,
     convert_font,
     outline_of,
 )
@@ -290,6 +291,10 @@ def main() -> int:
         "这份文件里既没有 TrueType 轮廓也没有 PostScript 轮廓，可能不是字体文件。":
             ("font.outline_unknown", "input"),
         "字体写出后是空文件，已中止。": ("font.empty_output", "io"),
+        "看不懂要保留的码位区间：4G-9F（示例：4E00-9FFF 或 U+4E00）":
+            ("font.subset_invalid", "input"),
+        "要保留的字符在这份字体里一个都没有（可能是别的语言/字形的码位），"
+        "子集化会产出空字库，已中止。": ("font.subset_empty", "input"),
         "字体转换出错：boom": ("font.failed", "unknown"),
     }
     for text, (want_code, want_kind) in cases.items():
@@ -325,13 +330,64 @@ def main() -> int:
     check("图片源不会冒字体目标",
           not ({"woff", "woff2", "ttf"} & targets_png), str(sorted(targets_png)))
 
+    print("[11] 字体子集化：删字形、不改字形")
+    sub_src = make_glyf_font(tmp / "subset-src.ttf", "Omni Subset", "ABCDEFGH")
+    sub_dst = tmp / "subset.woff2"
+    convert_font(sub_src, sub_dst, "woff2", _parse_unicodes("43-45"))
+    src_font, out_font = load(sub_src), load(sub_dst)
+    check("cmap 只剩 C D E", set(out_font.getBestCmap()) == {0x43, 0x44, 0x45},
+          str(sorted(out_font.getBestCmap())))
+    check("字形数 9 → 4", len(out_font.getGlyphOrder()) == 4,
+          str(out_font.getGlyphOrder()))
+    src_pts, out_pts = glyph_points(src_font), glyph_points(out_font)
+    same = []
+    for code in (0x43, 0x44, 0x45):
+        n_src = src_font.getBestCmap()[code]
+        n_out = out_font.getBestCmap()[code]
+        same.append(src_pts.get(n_src) == out_pts.get(n_out))
+    check("保留字符轮廓逐点一致", all(same), str(same))
+    check("容器仍是 woff2", out_font.flavor == "woff2", str(out_font.flavor))
+    check("字体名没被裁掉",
+          out_font["name"].getDebugName(1) == "Omni Subset",
+          str(out_font["name"].getDebugName(1)))
+
+    cff_src = make_cff_font(tmp / "subset-cff.otf", "Omni Subset CFF", "ABCD")
+    cff_dst = tmp / "subset-cff.woff2"
+    convert_font(cff_src, cff_dst, "woff2", _parse_unicodes("42-43"))
+    cff_a, cff_b = cff_bytecode(load(cff_src)), cff_bytecode(load(cff_dst))
+    keep_names = [load(cff_dst).getBestCmap()[c] for c in (0x42, 0x43)]
+    check("CFF 子集后 charstring 一致",
+          all(cff_a.get(n) == cff_b.get(n) for n in keep_names), str(keep_names))
+    check("CFF 子集后 cmap 只剩 B C",
+          set(load(cff_dst).getBestCmap()) == {0x42, 0x43},
+          str(sorted(load(cff_dst).getBestCmap())))
+
+    print("[12] 码位解析与子集边界")
+    check("U+ 前缀", _parse_unicodes("U+4E00") == {0x4E00})
+    check("区间 + 单点混排", _parse_unicodes("41-42, 4E") == {0x41, 0x42, 0x4E})
+    check("别名 latin 展开", len(_parse_unicodes("latin")) > 200,
+          str(len(_parse_unicodes("latin"))))
+    for bad_spec in ("4G", "9FFF-4E00", "110000"):
+        try:
+            _parse_unicodes(bad_spec)
+            check(f"坏码位 {bad_spec} 应报错", False, "没报错")
+        except FontError as exc:
+            check(f"坏码位 {bad_spec} 报 subset_invalid",
+                  exc.code == "font.subset_invalid", str(exc.code))
+    try:
+        convert_font(sub_src, tmp / "empty-subset.woff2", "woff2", {0x10FFFD})
+        check("空子集应报错", False, "没报错")
+    except FontError as exc:
+        check("空子集报 subset_empty", exc.code == "font.subset_empty", str(exc.code))
+    check("空子集不留半成品", not (tmp / "empty-subset.woff2").exists())
+
     print("\n词条检查（三语）")
     locales = {}
     for lang in ("zh-CN", "en", "ar"):
         locales[lang] = json.loads(
             (ROOT / "locales" / lang / "messages.json").read_text(encoding="utf-8"))
     codes = [c for c in locales["zh-CN"] if c.startswith("font.")]
-    check("字体域词条 8 条", len(codes) == 8, str(sorted(codes)))
+    check("字体域词条 10 条", len(codes) == 10, str(sorted(codes)))
     for code in sorted(codes):
         texts = [locales[lang].get(code) for lang in ("zh-CN", "en", "ar")]
         check(f"{code} 三语齐全", all(texts), str(texts))

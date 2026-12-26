@@ -20,9 +20,14 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
+from domain import errors  # noqa: E402
+from domain.model import DATA, Format  # noqa: E402
+from domain.model import Job as EngineJob  # noqa: E402
 from infrastructure.engines.tabular import (  # noqa: E402
+    DataEngine,
     _ods_num_key,
     _safe_sheet_title,
+    _split_for_xls,
     _unique_sheet_title,
 )
 
@@ -219,6 +224,69 @@ def main() -> int:
                       str(content.count("<table:table table:name=")))
                 check("xls→ods 表名沿用",
                       'table:name="报价"' in content and 'table:name="名单"' in content)
+
+    print("[8] 行超 65535 自动分表（列超限仍然报错）")
+    from infrastructure.engines.tabular import Table  # noqa: PLC0415
+
+    rows = [[i, f"条目{i}", i * 1.5] for i in range(1, 70001)]
+    big = Table(["序号", "名称", "金额"], rows,
+                None, [["0", None, "#,##0.00"]] * len(rows), None)
+    parts = _split_for_xls("长表", big)
+    check("切成 2 段", len(parts) == 2, str(len(parts)))
+    check("第 1 段表名不变", parts[0][0] == "长表", parts[0][0])
+    check("第 2 段叫 长表_2", parts[1][0] == "长表_2", parts[1][0])
+    check("第 1 段 65535 行", len(parts[0][1].rows) == 65535,
+          str(len(parts[0][1].rows)))
+    check("第 2 段 4465 行", len(parts[1][1].rows) == 4465,
+          str(len(parts[1][1].rows)))
+    check("两段行数相加等于原表", sum(len(t.rows) for _, t in parts) == 70000)
+    check("第 2 段首行是第 65536 行", parts[1][1].rows[0][0] == 65536,
+          str(parts[1][1].rows[0][0]))
+    check("第 2 段格式跟行走", parts[1][1].formats[0][2] == "#,##0.00",
+          str(parts[1][1].formats[0][2] if parts[1][1].formats else None))
+    merged = Table(["a", "b"], [[1, 2], [3, 4], [5, 6]],
+                   None, None, [(0, 0, 1, 1), (1, 0, 2, 1)])
+    cut = _split_for_xls("带合并", Table(merged.headers, merged.rows * 30000,
+                                     None, None,
+                                     [(0, 0, 1, 1), (65534, 0, 65536, 1)]))
+    check("跨切口的合并被丢掉、段内的留住",
+          cut[0][1].merges == [(0, 0, 1, 1)] and cut[1][1].merges is None,
+          f"{cut[0][1].merges} / {cut[1][1].merges}")
+
+    long_csv = work / "long.csv"
+    long_csv.write_text(
+        "序号,名称\n" + "\n".join(f"{i},条目{i}" for i in range(1, 70001)) + "\n",
+        encoding="utf-8")
+    e2e = work / "long.xls"
+    res = DataEngine().run(
+        EngineJob(sources=[long_csv], target_format=Format("xls", DATA)), {}, e2e)
+    check("真转一次退出正常", res.ok, str(res.error))
+    if e2e.is_file():
+        import xlrd  # noqa: PLC0415
+
+        bk = xlrd.open_workbook(str(e2e))
+        check("产物里就是两张表", bk.sheet_names() == ["数据", "数据_2"],
+              str(bk.sheet_names()))
+        check("两张表行数合计 70002（含两个表头）",
+              sum(bk.sheet_by_index(i).nrows for i in range(bk.nsheets)) == 70002,
+              str([bk.sheet_by_index(i).nrows for i in range(bk.nsheets)]))
+
+    wide = Table([f"c{i}" for i in range(300)], [[1] * 300], None, None, None)
+    try:
+        _split_for_xls("宽表", wide)
+        check("300 列应报错", False, "没报错")
+    except ValueError as exc:
+        check("300 列报错并提 256", "256" in str(exc), str(exc))
+        code, params = errors.classify_failure(str(exc))
+        check("报错归到 tabular.xls_too_many_columns",
+              code == "tabular.xls_too_many_columns", str(code))
+        check("错误参数带上限与实际列数",
+              params == {"max": "256", "cols": "300"}, str(params))
+        kind = errors.failure_kind(code)
+        check("类别是 input（用户改表即可）", kind == errors.KIND_INPUT, str(kind))
+        check("类别有词条 key",
+              errors.kind_message_key(kind) == "error_kind.input",
+              str(errors.kind_message_key(kind)))
 
     print("[6] 指定 --sheet 时退化为单表")
     one = work / "one"

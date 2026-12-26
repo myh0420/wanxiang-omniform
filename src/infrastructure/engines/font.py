@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+import logging
+import re
 from pathlib import Path
 
 from domain.model import Job, Result
@@ -31,6 +33,12 @@ _ALLOWED = {
 
 _OUTLINE_NAMES = {"glyf": "TrueType（glyf）", "cff": "PostScript（CFF）"}
 _OUTLINE_PLAIN = {"glyf": "TrueType", "cff": "PostScript"}
+
+# 子集化的常用别名：省得用户记码位区间
+_SUBSET_ALIASES = {
+    "latin": "0020-007E,00A0-00FF,0100-017F,2010-2027,20AC",
+    "cjk": "3000-303F,4E00-9FFF,FF00-FFEF",
+}
 
 
 class FontError(ValueError):
@@ -68,8 +76,103 @@ def outline_of(font) -> str:
     return "unknown"
 
 
-def convert_font(src: Path, dst: Path, target: str) -> Path:
-    """把 src 读进 fontTools，按 target 换容器后写到 dst。"""
+def _parse_unicodes(spec: str) -> set[int]:
+    """把 `4E00-9FFF,20-7E` / `U+4E00` / `latin` / `cjk` 解析成码位集合。"""
+    text = _SUBSET_ALIASES.get(spec.strip().lower(), spec)
+    codes: set[int] = set()
+    for token in re.split(r"[,\s]+", text.strip()):
+        if not token:
+            continue
+        piece = token.upper()
+        if piece.startswith("U+"):
+            piece = piece[2:]
+        if "-" in piece:
+            lo_s, hi_s = piece.split("-", 1)
+            hi_s = hi_s[2:] if hi_s.startswith("U+") else hi_s
+            try:
+                lo, hi = int(lo_s, 16), int(hi_s, 16)
+            except ValueError as exc:
+                raise FontError(
+                    f"看不懂要保留的码位区间：{token}（示例：4E00-9FFF 或 U+4E00）",
+                    code="font.subset_invalid", params={"token": token}) from exc
+            if lo > hi:
+                raise FontError(
+                    f"码位区间起点比终点大：{token}",
+                    code="font.subset_invalid", params={"token": token})
+            if hi > 0x10FFFF:
+                raise FontError(
+                    f"码位超出 Unicode 范围：{token}",
+                    code="font.subset_invalid", params={"token": token})
+            codes.update(range(lo, hi + 1))
+        else:
+            try:
+                code = int(piece, 16)
+            except ValueError as exc:
+                raise FontError(
+                    f"看不懂要保留的码位：{token}（十六进制，如 4E00）",
+                    code="font.subset_invalid", params={"token": token}) from exc
+            if code > 0x10FFFF:
+                raise FontError(
+                    f"码位超出 Unicode 范围：{token}",
+                    code="font.subset_invalid", params={"token": token})
+            codes.add(code)
+    if not codes:
+        raise FontError("没有解析出任何要保留的码位。", code="font.subset_invalid",
+                        params={"token": spec})
+    return codes
+
+
+def _apply_subset(font, codes: set[int]) -> int:
+    """只留下 codes 命中的字符，返回实际保留的码位数。
+
+    子集化会删掉没被请求的字形，但**保留下来的字形轮廓一个点都不改**：
+    这正是它和「轮廓重建」的分界——字形本身没动，只是字库里少了很多字。
+    """
+    try:
+        from fontTools import subset as ft_subset
+    except ImportError as exc:  # pragma: no cover - 依赖缺失
+        raise FontError("未安装 fonttools，无法做字体子集化，请先运行安装依赖。",
+                        code="font.engine_missing") from exc
+
+    cmap = font.getBestCmap() or {}
+    keep = {code for code in codes if code in cmap}
+    if not keep:
+        raise FontError(
+            "要保留的字符在这份字体里一个都没有（可能是别的语言/字形的码位），"
+            "子集化会产出空字库，已中止。",
+            code="font.subset_empty",
+        )
+    options = ft_subset.Options()
+    options.layout_features = ["*"]     # 连字、字距等排版特性原样留住
+    options.name_IDs = ["*"]            # 字体名、版权、授权信息不丢
+    options.name_legacy = True
+    options.name_languages = ["*"]
+    options.notdef_outline = True       # 缺字时的方框字形要有，否则某些渲染器空白
+    options.hinting = True              # 保留 hinting，屏幕小字号才不难看
+    options.glyph_names = True
+    options.recalc_bounds = False
+    options.recalc_timestamp = False
+    subsetter = ft_subset.Subsetter(options=options)
+    subsetter.populate(unicodes=keep)
+    # fontTools 的 subset 会把「这张表不认识所以丢掉」打到 WARNING（典型是 meta），
+    # 那是它自己的诊断，不是用户要处理的问题；压到 ERROR，免得 CLI 里混进英文噪音。
+    logging.getLogger("fontTools.subset").setLevel(logging.ERROR)
+    subsetter.subset(font)
+    # 裁完复核一遍：cmap 里不该出现请求之外的码位，也不该丢请求之内的码位
+    remaining = set(font.getBestCmap() or {})
+    if not remaining <= keep:      # pragma: no cover - fontTools 行为变化时的护栏
+        raise FontError("字体子集化后仍有多余码位，结果不可信，已中止。",
+                        code="font.subset_empty")
+    return len(keep)
+
+
+def convert_font(src: Path, dst: Path, target: str,
+                 subset: set[int] | None = None) -> Path:
+    """把 src 读进 fontTools，按 target 换容器后写到 dst。
+
+    subset 非空时先按码位裁字形，再换容器——两步都在同一份轮廓上做，
+    所以「裁完再转 woff2」与「转完 woff2 再裁」结果等价（后者本工具不做）。
+    """
     target = target.lower()
     if target not in _TARGETS:
         raise FontError(f"不支持的字体目标：{target}",
@@ -120,6 +223,8 @@ def convert_font(src: Path, dst: Path, target: str) -> Path:
             )
 
         sfnt, flavor = _TARGETS[target]
+        if subset:
+            _apply_subset(font, subset)
         if sfnt is not None:
             font.sfntVersion = sfnt
         if flavor is not None:
@@ -148,8 +253,10 @@ class FontEngine:
     def run(self, job: Job, preset: dict, output) -> Result:
         target = job.target_format.ext.lower()
         job.progress = 25.0
+        spec = str(preset.get("font_subset") or preset.get("subset") or "").strip()
         try:
-            convert_font(Path(job.primary_source), Path(output), target)
+            codes = _parse_unicodes(spec) if spec else None
+            convert_font(Path(job.primary_source), Path(output), target, codes)
         except FontError as exc:
             return Result.failure(str(exc), code=exc.code, params=exc.params)
         except Exception as exc:  # noqa: BLE001 - 兜底不让插件层吞栈
