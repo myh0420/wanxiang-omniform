@@ -279,6 +279,7 @@
   "document.libreoffice_missing": "لم يُعثر على LibreOffice ({feature} يحتاج إليه). ثبّت LibreOffice، أو ضع نسخة محمولة في tools/libreoffice/، أو اضبط متغير البيئة SOFFICE_PATH.",
   "archive.split_total_over": "مجموع المجلدات {size} MB، وهو فوق حد الإدخال {limit} MB؛ تم الإيقاف.",
   "archive.volume_missing": "المجلد {index} من الأرشيف المقسّم مفقود ({name})؛ أضفه قبل الاستخراج.",
+  "archive.volume_incomplete": "هذا هو المجلد الأول فقط من أرشيف مقسّم: لا يوجد مجلد .002 أو ما بعده بجانبه، لذا لا يمكن استعادة الأرشيف الكامل. أضف المجلدات المتبقية إن كان أرشيفًا مقسّمًا؛ وإن كان هذا الملف أرشيفًا كاملًا بذاته فتحقق من أنه لم يُقتطع أو يُعاد تسميته.",
   "archive.output_unsupported": "إنشاء أرشيفات {format} غير مدعوم.",
   "subtitle.timecode_invalid": "رمز وقت غير مفهوم: {value}",
   "subtitle.target_unsupported": "صيغة ترجمة مستهدفة غير مدعومة: {format}",

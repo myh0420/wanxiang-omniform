@@ -407,8 +407,9 @@ class HeaderDetector:
             if head[offset:offset + len(magic)] == magic:
                 return fmt
 
-        # 分卷包：.zip.001/.7z.001 起，后续卷不一定带完整魔数，按命名识别
-        volume = re.match(r"^.+\.(?P<kind>zip|7z)\.\d{3,6}$",
+        # 分卷包：.zip.001/.7z.001 起，后续卷不一定带完整魔数，按命名识别。
+        # 卷号位数 1–6 位都认：7-Zip / WinRAR 用 .001，HJSplit 与部分老工具用 .1。
+        volume = re.match(r"^.+\.(?P<kind>zip|7z)\.\d{1,6}$",
                           path.name, re.I)
         if volume:
             return Format(volume.group("kind").lower(), "archive")

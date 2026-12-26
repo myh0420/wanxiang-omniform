@@ -313,6 +313,10 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
                 r"(?P<limit>\d+) MB，已中止。$"), "archive.split_total_over"),
     (re.compile(r"^分卷包缺少第 (?P<index>\d+) 卷（(?P<name>[^）]*)），"
                 r"请补全后再解压。$"), "archive.volume_missing"),
+    (re.compile(r"^这只是一个分卷包的第 1 卷：同目录下没有 \.002 及之后的卷，"
+                r"无法还原完整归档。若是分卷包请补全后续卷；若这份文件本就是"
+                r"完整归档，请检查它是否被截断或重命名过。$"),
+     "archive.volume_incomplete"),
     (re.compile(r"^不支持输出为 (?P<format>.+?) 的压缩格式$"),
      "archive.output_unsupported"),
     # ---- 字幕与邮件 ----

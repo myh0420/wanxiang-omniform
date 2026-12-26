@@ -279,6 +279,7 @@
   "document.libreoffice_missing": "未找到 LibreOffice（{feature} 需要它）：请安装 LibreOffice，或将便携版放到工程 tools/libreoffice/，或设置 SOFFICE_PATH 环境变量",
   "archive.split_total_over": "分卷包合计 {size} MB，超过解压输入上限 {limit} MB，已中止。",
   "archive.volume_missing": "分卷包缺少第 {index} 卷（{name}），请补全后再解压。",
+  "archive.volume_incomplete": "这只是一个分卷包的第 1 卷：同目录下没有 .002 及之后的卷，无法还原完整归档。若是分卷包请补全后续卷；若这份文件本就是完整归档，请检查它是否被截断或重命名过。",
   "archive.output_unsupported": "不支持输出为 {format} 的压缩格式",
   "subtitle.timecode_invalid": "无法识别的时间码：{value}",
   "subtitle.target_unsupported": "不支持的字幕目标格式：{format}",

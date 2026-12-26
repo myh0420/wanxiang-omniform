@@ -43,6 +43,13 @@ class Table:
     rows: list[list[object]]
     formulas: list[list[str | None]] | None = None
     formats: list[list[str | None]] | None = None
+    merges: list[tuple[int, int, int, int]] | None = None
+    """合并单元格，坐标是 rows 内部的下标：`(r1, c1, r2, c2)`，含端点。
+
+    xlsx 源会把 `<mergeCell ref="A2:B3">` 收进来（表头不参与，跨表头行的合并被夹到
+    第一行数据）。只有能表达"合并"的目标才用得上它——xlsx 与 xls 会按坐标重新合并，
+    CSV/JSON/Markdown/PDF 这些没有合并概念，值本来就在左上角那格，照常输出。
+    """
 
 
 # 安全的数字形态：可选负号、无多余前导零、长度受限（避免把长编号当数字丢精度）
@@ -718,7 +725,130 @@ def _read_sqlite(path: Path, preset: dict) -> Table:
         con.close()
 
 
+def _a1_to_rc(ref: str) -> tuple[int, int] | None:
+    """`B3` → (3, 2)；只接受纯字母+数字，其它（绝对引用、整列）返回 None。"""
+    letters = ""
+    digits = ""
+    for ch in ref:
+        if ch.isalpha():
+            if digits:
+                return None
+            letters += ch.upper()
+        elif ch.isdigit():
+            digits += ch
+        else:
+            return None
+    if not letters or not digits:
+        return None
+    col = 0
+    for ch in letters:
+        col = col * 26 + (ord(ch) - 64)
+    return int(digits), col
+
+
+_XLSX_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_XLSX_RID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+_XLSX_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
+
+
+def _xlsx_merge_ranges(path: Path, sheet_name: str) -> list[tuple[int, int, int, int]]:
+    """直接从 xlsx 包里的 sheet XML 读合并区，坐标 1-based。
+
+    为什么不问 openpyxl 要：`read_only=True` 的工作表不解析合并区，而为了几个合并区
+    把整本工作簿按非只读方式载进来，遇到几十万行的表会直接把内存吃掉。这里只解一层
+    XML，代价与合并区数量成正比。
+    """
+    from xml.etree import ElementTree as ET
+    from zipfile import ZipFile
+
+    try:
+        with ZipFile(path) as z:
+            names = set(z.namelist())
+            target = None
+            if "xl/workbook.xml" in names:
+                wb_xml = ET.fromstring(z.read("xl/workbook.xml"))
+                rid = None
+                for el in wb_xml.iter(_XLSX_NS + "sheet"):
+                    if el.get("name") == sheet_name:
+                        rid = el.get(_XLSX_RID)
+                        break
+                if rid and "xl/_rels/workbook.xml.rels" in names:
+                    rels = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+                    for rel in rels.iter(_XLSX_REL):
+                        if rel.get("Id") == rid:
+                            target = rel.get("Target")
+                            break
+            if not target:
+                return []
+            target = target.lstrip("/")
+            if not target.startswith("xl/"):
+                target = "xl/" + target
+            if target not in names:
+                return []
+            sheet_xml = ET.fromstring(z.read(target))
+    except Exception:               # noqa: BLE001 - 合并区只是增强信息，读不到就当没有
+        return []
+
+    out: list[tuple[int, int, int, int]] = []
+    for node in sheet_xml.iter(_XLSX_NS + "mergeCell"):
+        ref = (node.get("ref") or "").strip()
+        if ":" not in ref or " " in ref:
+            continue
+        head, tail = ref.split(":", 1)
+        a = _a1_to_rc(head)
+        b = _a1_to_rc(tail)
+        if not a or not b:
+            continue
+        out.append((min(a[0], b[0]), min(a[1], b[1]),
+                    max(a[0], b[0]), max(a[1], b[1])))
+    return out
+
+
+def _map_merges(ranges: list[tuple[int, int, int, int]],
+                kept_rows: list[int], width: int) -> list[tuple[int, int, int, int]]:
+    """把 1-based 原始坐标的合并区映射到 rows 下标（表头占 kept_rows[0]）。"""
+    if not ranges or not kept_rows:
+        return []
+    header_row = kept_rows[0]
+    out: list[tuple[int, int, int, int]] = []
+    for r1, c1, r2, c2 in ranges:
+        if r2 <= header_row:        # 整块在表头之上
+            continue
+        start = max(r1, header_row + 1)
+        idx = [i for i, row in enumerate(kept_rows) if start <= row <= r2]
+        if len(idx) < 2 and (c2 - c1) < 1:
+            continue                # 单格既没跨行也没跨列，没有意义
+        if not idx:
+            continue
+        d_r1, d_r2 = idx[0] - 1, idx[-1] - 1    # 减掉表头那一行
+        d_c1, d_c2 = c1 - 1, c2 - 1
+        if d_c1 >= width:
+            continue
+        d_c2 = min(d_c2, width - 1)
+        if d_r1 < 0:
+            continue
+        if d_r2 < d_r1 or d_c2 < d_c1:
+            continue
+        out.append((d_r1, d_c1, d_r2, d_c2))
+    return out
+
+
 def _read_xlsx(path: Path, preset: dict) -> Table:
+    sheet = preset.get("sheet")
+    tables = _read_xlsx_workbook(path, [sheet] if sheet else None)
+    if not tables:
+        raise ValueError("工作表为空，没有可转换的表格内容")
+    return tables[0][1]
+
+
+def _read_xlsx_workbook(
+    path: Path, wanted: list[str] | None = None
+) -> list[tuple[str, Table]]:
+    """读 xlsx 的一张或多张工作表，返回 [(表名, Table)]。
+
+    `wanted` 为 None 表示按工作簿顺序读全部非空表；指定多张时顺序跟 `wanted` 走。
+    每张表各自带公式、数字格式与合并区（都是旁路信息，纯数据目标用不上）。
+    """
     try:
         from openpyxl import load_workbook
     except ImportError as exc:  # pragma: no cover - 依赖缺失时的提示
@@ -727,73 +857,104 @@ def _read_xlsx(path: Path, preset: dict) -> Table:
     # 第一遍不带 data_only：拿到公式原文与每格的数字格式；
     # 公式格的值在这一遍是 "=SUM(...)" 字符串，不能当结果用。
     wb = load_workbook(filename=str(path), read_only=True, data_only=False)
-    formulas: list[list[str | None]] = []
-    formats: list[list[str | None]] = []
+    raw_by: dict[str, list[list[object]]] = {}
+    f_by: dict[str, list[list[str | None]]] = {}
+    n_by: dict[str, list[list[str | None]]] = {}
+    kept_by: dict[str, list[int]] = {}
+    order: list[str] = []
     try:
-        sheet = preset.get("sheet")
-        if sheet:
-            if sheet not in wb.sheetnames:
+        if wanted:
+            missing = [name for name in wanted if name not in wb.sheetnames]
+            if missing:
                 raise ValueError(
-                    f"工作表「{sheet}」不存在，可选：{'、'.join(wb.sheetnames)}"
+                    f"工作表「{missing[0]}」不存在，可选：{'、'.join(wb.sheetnames)}"
                 )
-            ws = wb[sheet]
+            names = list(wanted)
         else:
-            ws = wb.active or wb.worksheets[0]
-        raw: list[list[object]] = []
-        for row in ws.iter_rows():
-            if _is_blank_row([cell.value for cell in row]):
-                continue
-            values: list[object] = []
-            f_row: list[str | None] = []
-            n_row: list[str | None] = []
-            for cell in row:
-                value = cell.value
-                fmt = getattr(cell, "number_format", None)
-                n_row.append(None if fmt in (None, "General") else str(fmt))
-                if isinstance(value, str) and value.startswith("="):
-                    f_row.append(value)
-                    values.append(None)      # 结果稍后用缓存值补
-                else:
-                    f_row.append(None)
-                    values.append(value)
-            raw.append(_trim_trailing_blank(values))
-            formulas.append(_trim_trailing_blank(f_row))
-            formats.append(_trim_trailing_blank(n_row))
+            active = (wb.active or wb.worksheets[0]).title if wb.worksheets else None
+            names = list(wb.sheetnames)
+            if active in names:                     # 活动表排最前，和以前的行为一致
+                names.remove(active)
+                names.insert(0, active)
+
+        for name in names:
+            ws = wb[name]
+            raw: list[list[object]] = []
+            formulas: list[list[str | None]] = []
+            formats: list[list[str | None]] = []
+            kept: list[int] = []
+            for index, row in enumerate(ws.iter_rows(), start=1):
+                if _is_blank_row([cell.value for cell in row]):
+                    continue
+                values: list[object] = []
+                f_row: list[str | None] = []
+                n_row: list[str | None] = []
+                for cell in row:
+                    value = cell.value
+                    fmt = getattr(cell, "number_format", None)
+                    n_row.append(None if fmt in (None, "General") else str(fmt))
+                    if isinstance(value, str) and value.startswith("="):
+                        f_row.append(value)
+                        values.append(None)      # 结果稍后用缓存值补
+                    else:
+                        f_row.append(None)
+                        values.append(value)
+                raw.append(_trim_trailing_blank(values))
+                formulas.append(_trim_trailing_blank(f_row))
+                formats.append(_trim_trailing_blank(n_row))
+                kept.append(index)
+            raw_by[name] = raw
+            f_by[name] = formulas
+            n_by[name] = formats
+            kept_by[name] = kept
+            order.append(name)
     finally:
         wb.close()
 
     # 第二遍带 data_only：只为了拿公式格的缓存结算结果（Excel 保存时写进文件里）
-    if any(any(f is not None for f in row) for row in formulas):
+    need_cache = [name for name in order
+                  if any(any(f is not None for f in row) for row in f_by[name])]
+    if need_cache:
         wb = load_workbook(filename=str(path), read_only=True, data_only=True)
         try:
-            ws = wb[preset["sheet"]] if preset.get("sheet") else (wb.active or wb.worksheets[0])
-            cached = [list(r) for r in ws.iter_rows(values_only=True)
-                      if not _is_blank_row(r)]
+            for name in need_cache:
+                ws = wb[name] if name in wb.sheetnames else None
+                if ws is None:
+                    continue
+                cached = [_trim_trailing_blank(list(r)) for r in ws.iter_rows(values_only=True)
+                          if not _is_blank_row(r)]
+                # 缓存遍不跳过表头判断，直接按第一遍的行序对齐：两边跳的是同一批空行
+                for r, f_row in enumerate(f_by[name]):
+                    if r >= len(cached) or not any(f is not None for f in f_row):
+                        continue
+                    for c, formula in enumerate(f_row):
+                        if formula is not None and c < len(cached[r]):
+                            raw_by[name][r][c] = cached[r][c]
         finally:
             wb.close()
-        cached = [_trim_trailing_blank(r) for r in cached]
-        for r, f_row in enumerate(formulas):
-            if r >= len(cached) or not any(f is not None for f in f_row):
-                continue
-            for c, formula in enumerate(f_row):
-                if formula is not None and c < len(cached[r]):
-                    raw[r][c] = cached[r][c]
 
-    if not raw:
-        raise ValueError("工作表为空，没有可转换的表格内容")
-    header = ["" if v is None else v for v in raw[0]]
-    max_width = max(len(r) for r in raw)
-    while len(header) < max_width:
-        header.append("")
-    table = _normalize(header, raw[1:])
-    # 旁路信息按"数据行"对齐（去掉表头行），并按 _normalize 之后的列宽补齐
-    body_f = formulas[1:]
-    body_n = formats[1:]
-    if any(any(f is not None for f in row) for row in body_f):
-        table.formulas = _align_side(body_f, len(table.rows), len(table.headers))
-    if any(any(f is not None for f in row) for row in body_n):
-        table.formats = _align_side(body_n, len(table.rows), len(table.headers))
-    return table
+    out: list[tuple[str, Table]] = []
+    for name in order:
+        raw = raw_by[name]
+        if not raw:
+            continue
+        header = ["" if v is None else v for v in raw[0]]
+        max_width = max(len(r) for r in raw)
+        while len(header) < max_width:
+            header.append("")
+        table = _normalize(header, raw[1:])
+        body_f = f_by[name][1:]
+        body_n = n_by[name][1:]
+        if any(any(f is not None for f in row) for row in body_f):
+            table.formulas = _align_side(body_f, len(table.rows), len(table.headers))
+        if any(any(f is not None for f in row) for row in body_n):
+            table.formats = _align_side(body_n, len(table.rows), len(table.headers))
+        merges = _map_merges(_xlsx_merge_ranges(path, name), kept_by[name],
+                             len(table.headers))
+        if merges:
+            table.merges = merges
+        out.append((name, table))
+    return out
 
 
 def _read_xls(path: Path, preset: dict) -> Table:
@@ -1177,9 +1338,29 @@ def _write_xls(table: Table, output: Path, job: Job) -> None:
 
     for c, header in enumerate(table.headers):
         ws.write(0, c, str(header), header_style)
+
+    # 合并区必须先算出来：xlwt 的 write_merge 内部也走 write，同一格写两次会抛
+    # "Attempt to overwrite cell"，所以落在合并区里的格子要整块跳过，留到最后一次性
+    # 用 write_merge 写（值和样式都带过去）。
+    merge_blocks: list[tuple[int, int, int, int]] = []
+    covered: set[tuple[int, int]] = set()
+    for r1, c1, r2, c2 in (table.merges or []):
+        if r2 + 1 > 65535 or c1 >= len(table.headers):
+            continue
+        c2 = min(c2, len(table.headers) - 1)
+        if r1 >= len(table.rows):
+            continue
+        r2 = min(r2, len(table.rows) - 1)
+        merge_blocks.append((r1, c1, r2, c2))
+        for rr in range(r1, r2 + 1):
+            for cc in range(c1, c2 + 1):
+                covered.add((rr, cc))
+
     total = max(len(table.rows), 1)
     for r, row in enumerate(table.rows, 1):
         for c, raw in enumerate(row):
+            if (r - 1, c) in covered:
+                continue             # 交给 write_merge
             # xls 只搬「数字格式」：xlwt 写不出带缓存值的公式，硬写会让单元格在
             # 其他查看器里显示为空，所以公式格落盘的是它原来的结果值（raw）。
             fmt = (table.formats[r - 1][c]
@@ -1195,15 +1376,23 @@ def _write_xls(table: Table, output: Path, job: Job) -> None:
                 widths[c] = max(widths[c], _disp_width(_to_text(value)))
         if r % 2000 == 0:
             job.progress = round(40 + 50 * r / total, 1)
-            value = _xls_value(raw)
-            if style is not None:
-                ws.write(r, c, value, style)
+
+    for r1, c1, r2, c2 in merge_blocks:
+        raw = (table.rows[r1][c1]
+               if r1 < len(table.rows) and c1 < len(table.rows[r1]) else None)
+        fmt = (table.formats[r1][c1]
+               if table.formats and r1 < len(table.formats)
+               and c1 < len(table.formats[r1]) else None)
+        style = style_for(fmt) if fmt else None
+        # style=None 会让 xlwt 内部的 write 拿到 None 样式而抛错，所以无样式时必须
+        # 走默认参数版本，不能显式传 None。
+        try:
+            if style is None:
+                ws.write_merge(r1 + 1, r2 + 1, c1, c2, _xls_value(raw))
             else:
-                ws.write(r, c, value)
-            if r <= 1000 and c < len(widths):
-                widths[c] = max(widths[c], _disp_width(_to_text(value)))
-        if r % 2000 == 0:
-            job.progress = round(40 + 50 * r / total, 1)
+                ws.write_merge(r1 + 1, r2 + 1, c1, c2, _xls_value(raw), style)
+        except Exception:            # noqa: BLE001 - 单块合并失败不影响整表
+            continue
 
     for c, width in enumerate(widths):
         ws.col(c).width = 256 * min(width + 2, 50)
@@ -1491,14 +1680,49 @@ def _write_pdf(table: Table, output: Path, job: Job) -> None:
 def _write_xlsx(table: Table, output: Path, job: Job) -> None:
     try:
         from openpyxl import Workbook
-        from openpyxl.styles import Alignment, Font, PatternFill
-        from openpyxl.utils import get_column_letter
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError("未安装 openpyxl，无法写出 xlsx（请先运行 安装依赖）") from exc
 
     wb = Workbook()
     ws = wb.active
     ws.title = "数据"
+    _xlsx_fill(ws, table, job)
+    wb.save(output)
+    wb.close()
+
+
+def _write_xlsx_workbook(tables: list[tuple[str, Table]], output: Path,
+                         job: Job) -> None:
+    """一次写多张工作表：xlsx → xlsx 重存时把所有表都带上。"""
+    try:
+        from openpyxl import Workbook
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError("未安装 openpyxl，无法写出 xlsx（请先运行 安装依赖）") from exc
+
+    if not tables:
+        raise ValueError("没有可写出的工作表")
+    wb = Workbook()
+    wb.remove(wb.active)
+    total = max(len(tables), 1)
+    for index, (name, table) in enumerate(tables, start=1):
+        ws = wb.create_sheet(title=_safe_sheet_title(name))
+        _xlsx_fill(ws, table, job, quiet=True)
+        job.progress = round(40 + 50 * index / total, 1)
+    wb.save(output)
+    wb.close()
+
+
+def _safe_sheet_title(name: str) -> str:
+    """Excel 工作表名不允许 `[]:*?/\\` 且最长 31 字符，越界就替换成下划线。"""
+    cleaned = "".join("_" if ch in "[]:*?/\\" else ch for ch in (name or "")).strip()
+    cleaned = cleaned[:31] or "数据"
+    return cleaned
+
+
+def _xlsx_fill(ws, table: Table, job: Job, quiet: bool = False) -> None:
+    """把一张表灌进给定工作表（表头样式、格式、公式、合并、列宽、筛选）。"""
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
 
     header_font = Font(bold=True, color="FFFFFF")
     header_fill = PatternFill("solid", fgColor="0F6E56")   # 与界面主色一致
@@ -1541,17 +1765,21 @@ def _write_xlsx(table: Table, output: Path, job: Job) -> None:
                 cell.data_type = "s"
             if r <= 1000 and c <= len(widths):
                 widths[c - 1] = max(widths[c - 1], _disp_width(_to_text(value)))
-        if r % 2000 == 0:
+        if not quiet and r % 2000 == 0:
             job.progress = round(40 + 50 * r / total, 1)
+
+    for r1, c1, r2, c2 in (table.merges or []):
+        try:
+            ws.merge_cells(start_row=r1 + 2, start_column=c1 + 1,
+                           end_row=r2 + 2, end_column=c2 + 1)
+        except Exception:            # noqa: BLE001 - 越界或重叠只丢这一块合并
+            continue
 
     for i, w in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = min(w + 2, 50)
     if table.headers:
         last_col = get_column_letter(len(table.headers))
         ws.auto_filter.ref = f"A1:{last_col}{len(table.rows) + 1}"
-
-    wb.save(output)
-    wb.close()
 
 
 # --------------------------------------------------------------------------
@@ -1570,6 +1798,15 @@ class DataEngine:
         ).lower()
         target_ext = job.target_format.ext.lower()
         try:
+            # xlsx → xlsx 且没指定工作表：按工作簿重存，全部工作表一起带走。
+            # 指定了 --sheet 就退化成"只留那一张"，因为用户明确要的是一张表。
+            if src_ext == "xlsx" and target_ext == "xlsx" and not preset.get("sheet"):
+                tables = _read_xlsx_workbook(job.primary_source, None)
+                if not tables:
+                    return Result.failure("工作表为空，没有可转换的表格内容")
+                job.progress = 40.0
+                _write_xlsx_workbook(tables, Path(output), job)
+                return Result.success(Path(output))
             table = self._read(job, src_ext, preset)
             job.progress = 40.0
             self._write(table, Path(output), target_ext, job)

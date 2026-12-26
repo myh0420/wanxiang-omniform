@@ -194,7 +194,7 @@ class DocumentEngine:
             if target_ext == "pdf":
                 if Path(src).suffix.lower() == ".epub":
                     return self._epub_to_office(job, Path(src), Path(output), "pdf")
-                return self._docx_to_pdf(job, Path(src), Path(output))
+                return self._docx_to_pdf(job, Path(src), Path(output), preset)
             if target_ext in ("pdf-split", "pdf-pages"):
                 return self._split_pdf(job, Path(src), Path(output), target_ext)
             if target_ext == "pdf-merge":
@@ -9332,14 +9332,72 @@ section.epub-chapter + section.epub-chapter {
                 return 0
         return restored
 
-    def _docx_to_pdf(self, job: Job, src: Path, output: Path) -> Result:
+    def _docx_to_pdf(self, job: Job, src: Path, output: Path,
+                     preset: dict | None = None) -> Result:
         # 先确认确实是 Word 文档：损坏文件/任意文本即使被 LibreOffice 当纯文本“成功”导出，
         # 也不是用户要的 docx → pdf，这里提前拦下
         if not _is_real_docx(src):
             return Result.failure(
                 "源文件不是有效的 docx 文档（缺少 Word 正文结构），无法转换为 PDF。"
             )
+        # 有目录域的话自己重建（见 docx_toc 模块说明）：LibreOffice 无头导出
+        # 不会刷新目录索引，原样导出会得到一块空白或一串过期页码。
+        toc_mode = str((preset or {}).get("toc") or "auto").lower()
+        if toc_mode != "keep":
+            rebuilt = self._docx_toc_pdf(job, src, output)
+            if rebuilt is not None:
+                return rebuilt
         return self._libreoffice_pdf(job, src, output, label="docx → pdf")
+
+    def _docx_toc_pdf(self, job: Job, src: Path, output: Path) -> Result | None:
+        """重建目录并导出 PDF；文档里没有目录域时返回 None，交给普通路径。"""
+        from . import docx_toc
+
+        try:
+            planned = docx_toc.plan(src)
+        except Exception:            # noqa: BLE001 - 扫描失败就退回普通导出
+            return None
+        if not planned.spec.found:
+            return None
+        headings = planned.headings
+
+        from paths import BASE_ROOT
+
+        tmp_root = BASE_ROOT / ".runtime" / "temp"
+        tmp_root.mkdir(parents=True, exist_ok=True)
+        workdir = Path(tempfile.mkdtemp(prefix="omniform_toc_", dir=str(tmp_root)))
+        try:
+            if not headings:
+                # 目录域存在但没有任何标题可入目录：把域清掉，避免留一块空白，
+                # 并在结果里说明，别让用户以为目录“没生成”。
+                stripped = workdir / f"{src.stem}_notoc.docx"
+                docx_toc.write_with_entries(src, stripped, planned.spec, [], [])
+                done = self._libreoffice_pdf(job, stripped, output, label="docx → pdf")
+                return done
+
+            pages = [1] * len(headings)
+            last_pdf: Path | None = None
+            for round_no in range(3):
+                staged = workdir / f"{src.stem}_toc{round_no}.docx"
+                staging_pdf = workdir / f"{src.stem}_toc{round_no}.pdf"
+                docx_toc.write_with_entries(src, staged, planned.spec, headings, pages)
+                converted = self._libreoffice_pdf(
+                    job, staged, staging_pdf, label="docx → pdf")
+                if not converted.ok:
+                    return converted
+                last_pdf = staging_pdf
+                fresh = docx_toc.locate_pages(staging_pdf, headings)
+                if round_no > 0 and fresh == pages:
+                    break
+                pages = fresh
+                job.progress = 0.6 + 0.1 * (round_no + 1)
+            if last_pdf is None or not last_pdf.is_file():
+                return Result.failure("目录重建没有产出 PDF。")
+            output.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(last_pdf), str(output))
+            return Result.success(output)
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
 
     def convert_office_to_pdf(self, job: Job, src: Path, output: Path) -> Result:
         """Office/ODF/RTF/TXT/HTML → PDF，统一走 LibreOffice。

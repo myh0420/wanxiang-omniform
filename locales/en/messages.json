@@ -279,6 +279,7 @@
   "document.libreoffice_missing": "LibreOffice was not found ({feature} needs it). Install LibreOffice, drop a portable copy into tools/libreoffice/, or set the SOFFICE_PATH environment variable.",
   "archive.split_total_over": "The split volumes total {size} MB, above the {limit} MB input limit; stopped.",
   "archive.volume_missing": "Volume {index} of the split archive is missing ({name}); add it before extracting.",
+  "archive.volume_incomplete": "This is only volume 1 of a split archive: there is no .002 or later volume next to it, so the complete archive cannot be restored. Add the remaining volumes if it is a split archive; if this file is itself a complete archive, check whether it was truncated or renamed.",
   "archive.output_unsupported": "Creating {format} archives is not supported.",
   "subtitle.timecode_invalid": "Unrecognised timecode: {value}",
   "subtitle.target_unsupported": "Unsupported subtitle target format: {format}",

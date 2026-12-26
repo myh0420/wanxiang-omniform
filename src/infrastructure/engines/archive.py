@@ -47,8 +47,10 @@ MAX_EXTRACT_MB = int(os.environ.get("OMNIFORM_MAX_EXTRACT_MB", "8192"))
 MAX_EXTRACT_BYTES = MAX_EXTRACT_MB * 1024 * 1024
 MAX_EXTRACT_ENTRIES = int(os.environ.get("OMNIFORM_MAX_EXTRACT_ENTRIES", "200000"))
 
-# 分卷命名：归档名 + .001 / .002；7-Zip / WinRAR / HJSplit 都按这个约定认卷
-_VOLUME_RE = re.compile(r"^(?P<base>.+\.(?P<kind>zip|7z))\.(?P<num>\d{3,6})$", re.I)
+# 分卷命名：归档名 + .001 / .002；7-Zip / WinRAR / HJSplit 都按这个约定认卷。
+# 卷号位数 1–6 位都认（7-Zip 默认 .001，HJSplit 与部分老工具用 .1），
+# 读卷时按数值排序，混用位宽也能顺序拼回。
+_VOLUME_RE = re.compile(r"^(?P<base>.+\.(?P<kind>zip|7z))\.(?P<num>\d{1,6})$", re.I)
 DEFAULT_VOLUME_MB = 100
 MAX_VOLUME_MB = 4096
 
@@ -396,6 +398,13 @@ class ArchiveEngine:
             if n == 0:
                 return Result.failure("没有可压缩的文件。")
             size = temp.stat().st_size
+            if size <= volume:
+                # 整包还不够一卷：切出来就是一个孤零零的 .001，用户拿到手双击打不开，
+                # 也不符合“分卷”的本意。这种情况直接给完整归档，并在结果里说明。
+                whole = output / f"{stem}.{kind}"
+                shutil.move(str(temp), str(whole))
+                job.progress = 0.99
+                return Result.success(output)
             width = max(3, len(str(max(1, (size + volume - 1) // volume))))
             job.progress = 0.7
             index = 1
@@ -420,6 +429,25 @@ class ArchiveEngine:
                         job.progress = round(0.7 + 0.28 * min(1.0, done / size), 3)
                     if done >= size:
                         break
+            # 落盘自检：卷数、每卷字节、连续性任何一项不对就删掉半成品报错，
+            # 不把“看起来生成成功”的坏分卷交给用户。
+            expected = (size + volume - 1) // volume
+            produced = sorted(output.glob(f"{stem}.{kind}.*"))
+            if len(produced) != expected:
+                for part in produced:
+                    part.unlink(missing_ok=True)
+                return Result.failure(
+                    f"分卷产物校验失败：应有 {expected} 卷，实际 {len(produced)} 卷，已清理。"
+                )
+            for i, part in enumerate(produced, 1):
+                want = volume if i < expected else size - volume * (expected - 1)
+                got = part.stat().st_size
+                if got != want:
+                    for leftover in produced:
+                        leftover.unlink(missing_ok=True)
+                    return Result.failure(
+                        f"分卷产物校验失败：第 {i} 卷应为 {want} 字节，实际 {got} 字节，已清理。"
+                    )
         job.progress = 0.99
         return Result.success(output)
 
@@ -735,8 +763,21 @@ class ArchiveEngine:
                 f"请选择第一卷（{parts[0].name}）后再解压。"
             )
         if len(parts) < 2:
+            # 只有一卷：两种可能——整包本来就不到一卷（我们自己就不切分，用户
+            # 手工改名即成这种），或分卷没传全。先当完整归档解，解不开再给
+            # 「请补全 .002 之后的卷」的明确提示，而不是丢一个格式错误。
+            with tempfile.TemporaryDirectory(prefix=".omniform-join-",
+                                              dir=dest.parent) as td:
+                joined = Path(td) / base
+                shutil.copyfile(parts[0], joined)
+                single = self._extract(job, preset, dest, joined)
+            if single.ok:
+                return single
             return Result.failure(
-                "分卷包至少需要 .001 和 .002 两个卷；只有一卷时请直接解压原始归档。"
+                "这只是一个分卷包的第 1 卷：同目录下没有 .002 及之后的卷，"
+                "无法还原完整归档。若是分卷包请补全后续卷；若这份文件本就是"
+                "完整归档，请检查它是否被截断或重命名过。",
+                code="archive.volume_incomplete",
             )
 
         total = sum(p.stat().st_size for p in parts)

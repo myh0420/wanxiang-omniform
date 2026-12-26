@@ -1,6 +1,6 @@
 [project]
 name = "wanxiang-omniform"
-version = "1.53.0"
+version = "1.54.0"
 description = "万象 OmniForm：跨平台本地文件格式转换器（图片 / 文档 / 音视频 / 数据表格 / 压缩归档）"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -100,3 +100,4 @@ exclude = [".venv", "tools", ".runtime", "build", "dist"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
 ignore = ["E501"]
+
