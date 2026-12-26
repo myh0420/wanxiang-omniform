@@ -7916,6 +7916,114 @@ class DocumentEngine:
             doc.close()
         return Result.success(output)
 
+    @staticmethod
+    def _pdf_table_geometry(page, fitz) -> list[tuple]:
+        """识别一页里的表格，返回 [(bbox, rows, col_edges, row_edges)]。
+
+        行列边界尽量取识别到的真实单元格边界（这样列宽与 PDF 里一致）；
+        裁掉全空行列后边界对不上时退回 None，由调用方按 bbox 均分。
+        只保留有内容的表，纯文字页返回空列表（绝不硬凑成表格）。
+        """
+        try:
+            finder = page.find_tables()
+        except Exception:
+            return []
+        found: list[tuple] = []
+        for table in getattr(finder, "tables", None) or []:
+            try:
+                raw = table.extract()
+            except Exception:
+                continue
+            rows = [
+                ["" if cell is None else str(cell).strip() for cell in row]
+                for row in (raw or [])
+            ]
+            rows = [row for row in rows if any(row)]
+            if not rows:
+                continue
+            width = max(len(row) for row in rows)
+            rows = [row + [""] * (width - len(row)) for row in rows]
+            keep = [c for c in range(width) if any(row[c] for row in rows)]
+            trimmed = [[row[c] for c in keep] for row in rows]
+            if not trimmed or not any(any(row) for row in trimmed):
+                continue
+            try:
+                bbox = fitz.Rect(table.bbox)
+            except Exception:
+                continue
+            if bbox.is_empty or bbox.width <= 1 or bbox.height <= 1:
+                continue
+
+            col_edges = row_edges = None
+            try:
+                n_rows = int(table.row_count)
+                n_cols = int(table.col_count)
+                cells = list(table.cells)
+                if (
+                    len(cells) == n_rows * n_cols
+                    and n_rows == len(trimmed)
+                    and n_cols == len(trimmed[0])
+                ):
+                    first_row = cells[:n_cols]
+                    first_col = [cells[r * n_cols] for r in range(n_rows)]
+                    if all(c for c in first_row) and all(c for c in first_col):
+                        col_edges = [float(first_row[0][0])] + [
+                            float(c[2]) for c in first_row
+                        ]
+                        row_edges = [float(c[1]) for c in first_col] + [
+                            float(first_col[-1][3])
+                        ]
+                        if (
+                            len(col_edges) != len(trimmed[0]) + 1
+                            or len(row_edges) != len(trimmed) + 1
+                        ):
+                            col_edges = row_edges = None
+            except Exception:
+                col_edges = row_edges = None
+            found.append((bbox, trimmed, col_edges, row_edges))
+        return found
+
+    @staticmethod
+    def _pdf_box_overlap(rect: tuple, box) -> float:
+        """文字块落在表格区域里的面积占比（用来决定这个块是否还要单独建文本框）。"""
+        x0, y0, x1, y1 = (float(v) for v in rect)
+        area = max((x1 - x0) * (y1 - y0), 1e-6)
+        ix0 = max(x0, float(box.x0))
+        iy0 = max(y0, float(box.y0))
+        ix1 = min(x1, float(box.x1))
+        iy1 = min(y1, float(box.y1))
+        if ix1 <= ix0 or iy1 <= iy0:
+            return 0.0
+        return (ix1 - ix0) * (iy1 - iy0) / area
+
+    @staticmethod
+    def _pdf_table_font(blocks: list, box) -> tuple[float, str]:
+        """表格区域内的中位字号与最常见字体，给单元格文字当基准。"""
+        sizes: list[float] = []
+        names: list[str] = []
+        for block in blocks:
+            if block.get("type") != 0:
+                continue
+            bbox = block.get("bbox") or (0, 0, 0, 0)
+            cx = (float(bbox[0]) + float(bbox[2])) / 2
+            cy = (float(bbox[1]) + float(bbox[3])) / 2
+            if not (box.x0 <= cx <= box.x1 and box.y0 <= cy <= box.y1):
+                continue
+            for line in block.get("lines") or []:
+                for span in line.get("spans") or []:
+                    size = float(span.get("size") or 0)
+                    if size > 0:
+                        sizes.append(size)
+                    font = str(span.get("font") or "").strip()
+                    if font:
+                        names.append(font)
+        size = 12.0
+        if sizes:
+            sizes.sort()
+            size = sizes[len(sizes) // 2]
+        font = names[0] if names else ""
+        return size, font
+
     def _pdf_pptx_editable(self, job: Job, src: Path, output: Path) -> Result:
         """PDF → PPTX（可编辑版）：把文字层按块还原成真正的文本框。
 
@@ -7929,7 +8037,7 @@ class DocumentEngine:
             import pymupdf as fitz
             from pptx import Presentation
             from pptx.dml.color import RGBColor
-            from pptx.enum.text import MSO_AUTO_SIZE
+            from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE
             from pptx.util import Emu, Pt
         except ImportError:
             return Result.failure(
@@ -7982,9 +8090,67 @@ class DocumentEngine:
             for i, (page, blocks) in enumerate(zip(pages, page_blocks, strict=False)):
                 slide = prs.slides.add_slide(blank)
                 placed = 0
+                # 先画表格：识别到的表格用真正的 PowerPoint 表格还原（可改单元格、
+                # 列能对齐），表格区域内的文字块之后要跳过，否则文字会重叠两层。
+                tables = self._pdf_table_geometry(page, fitz)
+                table_boxes = [item[0] for item in tables]
+                for bbox, rows, col_edges, row_edges in tables:
+                    row_count = len(rows)
+                    col_count = len(rows[0]) if rows else 0
+                    # 行×列过大的表不硬画（PowerPoint 表格会撑爆版面），退回文本框
+                    if not row_count or not col_count:
+                        continue
+                    if row_count * col_count > 4000 or col_count > 40 or row_count > 200:
+                        continue
+                    shape = slide.shapes.add_table(
+                        row_count, col_count, emu(bbox.x0), emu(bbox.y0),
+                        max(1, emu(bbox.width)), max(1, emu(bbox.height)),
+                    )
+                    table = shape.table
+                    if col_edges and len(col_edges) == col_count + 1:
+                        for c in range(col_count):
+                            span_w = col_edges[c + 1] - col_edges[c]
+                            if span_w > 0:
+                                table.columns[c].width = max(1, emu(span_w))
+                    if row_edges and len(row_edges) == row_count + 1:
+                        for r in range(row_count):
+                            span_h = row_edges[r + 1] - row_edges[r]
+                            if span_h > 0:
+                                table.rows[r].height = max(1, emu(span_h))
+                    base_size, base_font = self._pdf_table_font(blocks, bbox)
+                    base_size = max(6.0, min(base_size, 40.0))
+                    base_font = font_name(base_font) if base_font else ""
+                    for r, row in enumerate(rows):
+                        for c, text in enumerate(row):
+                            cell = table.cell(r, c)
+                            cell.margin_left = 0
+                            cell.margin_right = 0
+                            cell.margin_top = 0
+                            cell.margin_bottom = 0
+                            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                            frame = cell.text_frame
+                            frame.word_wrap = True
+                            paragraph = frame.paragraphs[0]
+                            paragraph.line_spacing = 1.0
+                            paragraph.space_before = Pt(0)
+                            paragraph.space_after = Pt(0)
+                            run = paragraph.add_run()
+                            run.text = text
+                            run.font.size = Pt(round(base_size * 2) / 2)
+                            if base_font:
+                                run.font.name = base_font
+                            if r == 0 and row_count > 1:
+                                run.font.bold = True  # 首行按表头处理
+                    placed += 1
                 for block in blocks:
                     if block.get("type") != 0:
                         continue
+                    x0, y0, x1, y1 = block["bbox"]
+                    if any(
+                        self._pdf_box_overlap((x0, y0, x1, y1), box) > 0.5
+                        for box in table_boxes
+                    ):
+                        continue  # 这块文字已经进了表格单元格
                     spans: list[tuple[str, dict]] = []
                     for line in block.get("lines") or []:
                         for span in line.get("spans") or []:

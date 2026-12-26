@@ -119,6 +119,78 @@ def test_encrypted_pdf_is_rejected(tmp_path: Path) -> None:
     assert "加密" in result.error
 
 
+def make_table_pdf(path: Path) -> Path:
+    """造一份带线 3×3 表格的 PDF（含一段标题文字作对照）。"""
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((72, 80), "销售汇总", fontsize=18, fontname="china-s")
+    cells = [["地区", "销量", "占比"], ["华北", "1200", "32%"], ["华东", "1850", "48%"]]
+    left, top, col_w, row_h = 72.0, 110.0, 120.0, 28.0
+    for r in range(len(cells) + 1):
+        y = top + r * row_h
+        page.draw_line((left, y), (left + len(cells[0]) * col_w, y), width=0.8)
+    for c in range(len(cells[0]) + 1):
+        x = left + c * col_w
+        page.draw_line((x, top), (x, top + len(cells) * row_h), width=0.8)
+    for r, row in enumerate(cells):
+        for c, text in enumerate(row):
+            page.insert_text(
+                (left + c * col_w + 6, top + r * row_h + row_h * 0.68),
+                text, fontsize=11, fontname="china-s",
+            )
+    doc.save(str(path))
+    doc.close()
+    return path
+
+
+def test_line_table_becomes_real_pptx_table(tmp_path: Path) -> None:
+    """带线表格要还原成真正的 PowerPoint 表格，而不是一堆散乱文本框。"""
+    src = make_table_pdf(tmp_path / "table.pdf")
+    out = tmp_path / "table-可编辑.pptx"
+    result = convert(src, out)
+    assert result.ok, result.error
+
+    prs = pptx.Presentation(str(out))
+    tables = [s for s in prs.slides[0].shapes if getattr(s, "has_table", False)]
+    assert len(tables) == 1, [s.shape_type for s in prs.slides[0].shapes]
+
+    tbl = tables[0].table
+    assert len(tbl.rows) == 3, len(tbl.rows)
+    assert len(tbl.columns) == 3, len(tbl.columns)
+    got = [[tbl.cell(r, c).text.strip() for c in range(3)] for r in range(3)]
+    assert got == [["地区", "销量", "占比"], ["华北", "1200", "32%"], ["华东", "1850", "48%"]], got
+
+    # 列宽按 PDF 里的真实单元格边界（三列均 120pt），不是按 bbox 均分的巧合值
+    for col in tbl.columns:
+        assert abs(pptx.util.Emu(col.width).pt - 120.0) < 0.5, pptx.util.Emu(col.width).pt
+
+    # 首行当表头加粗，正文不加粗
+    head = tbl.cell(0, 0).text_frame.paragraphs[0].runs[0]
+    body = tbl.cell(1, 0).text_frame.paragraphs[0].runs[0]
+    assert bool(head.font.bold) is True
+    assert not bool(body.font.bold)
+
+    # 表格左上角与 PDF 里的表格位置一致
+    assert abs(pptx.util.Emu(tables[0].left).pt - 72.0) < 1.0
+    assert abs(pptx.util.Emu(tables[0].top).pt - 110.0) < 1.0
+
+    # 表格里的字不能再被重复画成文本框
+    texts = [s.text_frame.text.strip() for s in prs.slides[0].shapes
+             if s.has_text_frame and s.text_frame.text.strip()]
+    assert not any("华东" in t or "1850" in t for t in texts), texts
+    assert any("销售汇总" in t for t in texts), texts
+
+
+def test_plain_page_gets_no_invented_table(tmp_path: Path) -> None:
+    """纯文字页不许凭空长表格：表格识别只对真表格生效。"""
+    src = make_pdf(tmp_path / "plain2.pdf")
+    out = tmp_path / "plain2-可编辑.pptx"
+    result = convert(src, out)
+    assert result.ok, result.error
+    prs = pptx.Presentation(str(out))
+    assert not any(getattr(s, "has_table", False) for s in prs.slides[0].shapes)
+
+
 def test_target_registered_everywhere() -> None:
     from infrastructure import detector, output_naming  # noqa: PLC0415
     from plugins.document import DocumentConverter  # noqa: PLC0415
