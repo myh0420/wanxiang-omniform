@@ -535,5 +535,13 @@
   "http.pick_dir_failed": "Could not open the folder picker: {detail}",
   "http.pick_dir_timeout": "The folder picker did not respond; please type the path",
   "engine.svg_render_failed": "SVG rendering failed ({label}): neither LibreOffice nor the built-in renderer produced output. {detail}",
-  "engine.pymupdf_missing": "SVG rendering needs PyMuPDF: run 安装依赖.bat / install.sh first."
+  "engine.pymupdf_missing": "SVG rendering needs PyMuPDF: run 安装依赖.bat / install.sh first.",
+  "font.target_unsupported": "Unsupported font target: {target}.",
+  "font.woff2_unsupported": "Writing WOFF2 needs the brotli compression library, which is missing here. Install the dependencies first.",
+  "font.engine_missing": "fonttools is not installed, so fonts cannot be converted. Install the dependencies first.",
+  "font.unreadable": "Cannot read the font file: {detail}",
+  "font.outline_unknown": "This file has neither TrueType nor PostScript outlines; it may not be a font at all.",
+  "font.outline_mismatch": "This font uses {outline} outlines, so it can only be written as {allowed}. Converting to {target} means rebuilding the outline curves; this version does not do that because it would change glyph details. Use a {other} source when you need the other outline type, or convert it with a dedicated font tool.",
+  "font.empty_output": "The font output came out empty, so the job was stopped.",
+  "font.failed": "Font conversion failed: {detail}"
 }

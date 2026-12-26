@@ -535,5 +535,13 @@
   "http.pick_dir_failed": "تعذّر فتح نافذة اختيار المجلد: {detail}",
   "http.pick_dir_timeout": "نافذة اختيار المجلد لم تستجب، يُرجى كتابة المسار يدويًا",
   "engine.svg_render_failed": "فشل عرض SVG ({label}): لم يُنتج LibreOffice ولا العارض المدمج أي مخرجات. {detail}",
-  "engine.pymupdf_missing": "عرض SVG يحتاج PyMuPDF: شغّل 安装依赖.bat / install.sh أولاً."
+  "engine.pymupdf_missing": "عرض SVG يحتاج PyMuPDF: شغّل 安装依赖.bat / install.sh أولاً.",
+  "font.target_unsupported": "هدف خط غير مدعوم: {target}.",
+  "font.woff2_unsupported": "يتطلب إنتاج WOFF2 مكتبة ضغط brotli غير المتوفرة هنا. ثبّت المتطلبات أولًا.",
+  "font.engine_missing": "حزمة fonttools غير مثبّتة، لذا لا يمكن تحويل الخطوط. ثبّت المتطلبات أولًا.",
+  "font.unreadable": "تعذّرت قراءة ملف الخط: {detail}",
+  "font.outline_unknown": "لا يحتوي هذا الملف على مخططات TrueType ولا PostScript؛ قد لا يكون ملف خط أصلًا.",
+  "font.outline_mismatch": "يستخدم هذا الخط مخططات {outline}، لذا يمكن إنتاجه بصيغة {allowed} فقط. التحويل إلى {target} يتطلب إعادة بناء منحنيات المخطط، وهذا الإصدار لا يفعله لأنه يغيّر تفاصيل الأشكال. استخدم مصدرًا من نوع {other} عند الحاجة إلى النوع الآخر، أو حوّله بأداة خطوط متخصصة.",
+  "font.empty_output": "جاء ملف الخط الناتج فارغًا، فأُوقف العمل.",
+  "font.failed": "فشل تحويل الخط: {detail}"
 }

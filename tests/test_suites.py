@@ -47,6 +47,8 @@ SUITES = [
     "test_jxl.py",
     "test_hdr.py",
     "test_structured.py",
+    "test_workbook_sheets.py",
+    "test_font.py",
     "test_archive_modern.py",
     "test_office_archive.py",
     "test_archive_split.py",

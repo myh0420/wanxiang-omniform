@@ -959,6 +959,15 @@ def _read_xlsx_workbook(
 
 def _read_xls(path: Path, preset: dict) -> Table:
     """旧版 Excel（BIFF .xls）：用 xlrd 读缓存值，公式不求值。"""
+    sheet_name = preset.get("sheet")
+    tables = _read_xls_workbook(path, [sheet_name] if sheet_name else None)
+    return tables[0][1]
+
+
+def _read_xls_workbook(path: Path,
+                       sheets: list[str] | None = None
+                       ) -> list[tuple[str, Table]]:
+    """整簿读 xls：每张 sheet 一份 Table，顺序与工作簿一致。"""
     try:
         import xlrd
     except ImportError as exc:  # pragma: no cover - 依赖缺失时的提示
@@ -974,30 +983,39 @@ def _read_xls(path: Path, preset: dict) -> Table:
         ) from exc
 
     try:
-        sheet_name = preset.get("sheet")
-        if sheet_name:
-            if sheet_name not in wb.sheet_names():
+        if wb.nsheets == 0:
+            raise ValueError("工作簿里没有工作表")
+        names = wb.sheet_names()
+        if sheets:
+            missing = [n for n in sheets if n not in names]
+            if missing:
                 raise ValueError(
-                    f"工作表「{sheet_name}」不存在，可选：{'、'.join(wb.sheet_names())}"
+                    f"工作表「{missing[0]}」不存在，可选：{'、'.join(names)}"
                 )
-            ws = wb.sheet_by_name(sheet_name)
+            picked = list(sheets)
         else:
-            if wb.nsheets == 0:
-                raise ValueError("工作簿里没有工作表")
-            ws = wb.sheet_by_index(0)
+            picked = names
 
-        raw: list[list[object]] = []
-        for r in range(ws.nrows):
-            row: list[object] = []
-            for c in range(ws.ncols):
-                cell = ws.cell(r, c)
-                row.append(_xls_cell(cell, wb.datemode))
-            row = _trim_trailing_blank(row)
-            if not _is_blank_row(row):
-                raw.append(row)
+        out: list[tuple[str, Table]] = []
+        for name in picked:
+            ws = wb.sheet_by_name(name)
+            raw: list[list[object]] = []
+            for r in range(ws.nrows):
+                row: list[object] = []
+                for c in range(ws.ncols):
+                    cell = ws.cell(r, c)
+                    row.append(_xls_cell(cell, wb.datemode))
+                row = _trim_trailing_blank(row)
+                if not _is_blank_row(row):
+                    raw.append(row)
+            out.append((name, _table_from_raw(raw)))
+        return out
     finally:
         wb.release_resources()
 
+
+def _table_from_raw(raw: list[list[object]]) -> Table:
+    """[[表头…], [行…]…] → Table；空表直接报错。"""
     if not raw:
         raise ValueError("工作表为空，没有可转换的表格内容")
     header = ["" if v is None else v for v in raw[0]]
@@ -1042,6 +1060,14 @@ _ODS_TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 
 def _ods_tag(ns: str, name: str) -> str:
     return f"{{{ns}}}{name}"
+
+
+def _ods_int(el: ET.Element, name: str, default: int = 1) -> int:
+    """读 table: 命名空间下的整数属性，畸形值一律退回默认值。"""
+    try:
+        return max(1, int(el.get(_ods_tag(_ODS_TABLE, name), str(default))))
+    except (TypeError, ValueError):
+        return default
 
 
 def _ods_inline(el: ET.Element) -> str:
@@ -1111,6 +1137,18 @@ def _read_ods(path: Path, preset: dict) -> Table:
     只展开普通单元格和覆盖单元格；合并单元格的覆盖区域按空值处理，
     与 xlsx 读取时“左上角有值、其余为空”的行为一致。
     """
+    sheet = preset.get("sheet")
+    tables = _read_ods_workbook(path, [sheet] if sheet else None)
+    return tables[0][1]
+
+
+def _read_ods_workbook(path: Path,
+                       sheets: list[str] | None = None
+                       ) -> list[tuple[str, Table]]:
+    """整簿读 ODS：按 content.xml 里 table:table 的顺序，每张表一份 Table。
+
+    `sheets` 为空表示全部；指定名称时按给定顺序返回，缺一张就报可选列表。
+    """
     try:
         with zipfile.ZipFile(path) as zf:
             info = zf.getinfo("content.xml")
@@ -1128,34 +1166,41 @@ def _read_ods(path: Path, preset: dict) -> Table:
     except ET.ParseError as exc:
         raise ValueError(f"ODS 内容解析失败：{exc}") from exc
 
-    tables = root.findall(f".//{_ods_tag(_ODS_TABLE, 'table')}")
-    if not tables:
+    elements = root.findall(f".//{_ods_tag(_ODS_TABLE, 'table')}")
+    if not elements:
         raise ValueError("ODS 中没有工作表")
-
-    sheet_name = preset.get("sheet")
-    if sheet_name:
-        table = next(
-            (t for t in tables
-             if t.get(_ods_tag(_ODS_TABLE, "name")) == sheet_name),
-            None,
-        )
-        if table is None:
-            names = [t.get(_ods_tag(_ODS_TABLE, "name"), "") for t in tables]
+    by_name = {el.get(_ods_tag(_ODS_TABLE, "name"), ""): el for el in elements}
+    if sheets:
+        missing = [n for n in sheets if n not in by_name]
+        if missing:
             raise ValueError(
-                f"工作表「{sheet_name}」不存在，可选：{'、'.join(names)}"
+                f"工作表「{missing[0]}」不存在，可选：{'、'.join(by_name)}"
             )
+        picked = [(name, by_name[name]) for name in sheets]
     else:
-        table = tables[0]
+        picked = [(el.get(_ods_tag(_ODS_TABLE, "name")) or f"Sheet{index}",
+                   el) for index, el in enumerate(elements, start=1)]
 
+    out: list[tuple[str, Table]] = []
+    for name, element in picked:
+        out.append((name, _read_ods_table(element)))
+    return out
+
+
+def _read_ods_table(table) -> Table:
+    """解析一张 <table:table> 元素成 Table。"""
     raw: list[list[object]] = []
+    merges_raw: list[tuple[int, int, int, int]] = []   # (r1, c1, r2, c2) 1-based
+    kept: list[int] = []                               # 保留行对应的原始 1-based 行号
     max_rows = 200_000
-    for row in table.iter(_ods_tag(_ODS_TABLE, "table-row")):
+    for row_no, row in enumerate(table.iter(_ods_tag(_ODS_TABLE, "table-row")), start=1):
         try:
             row_repeat = max(1, int(row.get(
                 _ods_tag(_ODS_TABLE, "number-rows-repeated"), "1")))
         except ValueError:
             row_repeat = 1
         values: list[object] = []
+        col = 0
         for cell in row:
             tag = cell.tag
             if tag == _ods_tag(_ODS_TABLE, "covered-table-cell"):
@@ -1164,6 +1209,7 @@ def _read_ods(path: Path, preset: dict) -> Table:
                         _ods_tag(_ODS_TABLE, "number-columns-repeated"), "1")))
                 except ValueError:
                     repeat = 1
+                col += repeat
                 values.extend([None] * min(repeat, 16_384 - len(values)))
                 continue
             if tag != _ods_tag(_ODS_TABLE, "table-cell"):
@@ -1174,6 +1220,16 @@ def _read_ods(path: Path, preset: dict) -> Table:
             except ValueError:
                 repeat = 1
             value = _ods_value(cell)
+            # 合并区记在「左上角」那一格上，覆盖格由 covered-table-cell 表示。
+            # 列号从 0 起，这里换成 1-based（与 xlsx 的 A1 口径、_map_merges 的入参一致）；
+            # 重复列/重复行与合并同时出现时按单份处理，不猜展开后的坐标。
+            span_cols = _ods_int(cell, "number-columns-spanned")
+            span_rows = _ods_int(cell, "number-rows-spanned")
+            if ((span_cols > 1 or span_rows > 1)
+                    and row_repeat == 1 and repeat == 1):
+                merges_raw.append((row_no, col + 1,
+                                   row_no + span_rows - 1, col + span_cols))
+            col += repeat
             # 防止畸形文件用超大的重复列数把内存打满
             values.extend([value] * min(repeat, 16_384 - len(values)))
         values = _trim_trailing_blank(values)
@@ -1181,6 +1237,7 @@ def _read_ods(path: Path, preset: dict) -> Table:
             continue
         # 空行不保留；重复行只在确实有内容时展开
         for _ in range(min(row_repeat, max_rows - len(raw))):
+            kept.append(row_no)
             raw.append(list(values))
         if len(raw) >= max_rows:
             raise ValueError(f"工作表行数超过上限（{max_rows} 行）")
@@ -1191,7 +1248,11 @@ def _read_ods(path: Path, preset: dict) -> Table:
     max_width = max(len(r) for r in raw)
     while len(header) < max_width:
         header.append("")
-    return _normalize(header, raw[1:])
+    table_obj = _normalize(header, raw[1:])
+    merges = _map_merges(merges_raw, kept, len(table_obj.headers))
+    if merges:
+        table_obj.merges = merges
+    return table_obj
 
 
 # --------------------------------------------------------------------------
@@ -1307,18 +1368,26 @@ def _xls_value(raw: object) -> object:
     return value
 
 
-def _write_xls(table: Table, output: Path, job: Job) -> None:
-    """写出旧版 .xls（BIFF8）：xlwt 纯 Python，兼容 Excel 97-2003。"""
-    try:
-        import xlwt
-    except ImportError as exc:  # pragma: no cover
-        raise RuntimeError("未安装 xlwt，无法写出 xls（请先运行 安装依赖）") from exc
+def _unique_sheet_title(name: str, used: set[str]) -> str:
+    """xls 工作表名与 xlsx 同规则（31 字符、禁 `[]:*?/\\`），重名加序号。"""
+    base = _safe_sheet_title(name)
+    title = base
+    index = 2
+    while title.lower() in used:
+        suffix = f"_{index}"
+        title = base[:31 - len(suffix)] + suffix
+        index += 1
+    used.add(title.lower())
+    return title
+
+
+def _xls_fill(ws, table: Table, job: Job, quiet: bool = False) -> None:
+    """把一张表灌进给定 xls 工作表（表头样式、数字格式、合并、列宽）。"""
+    import xlwt
 
     if len(table.rows) > 65535:
         raise ValueError("xls 单表最多 65536 行（含表头），请改用 xlsx 或拆分文件")
 
-    wb = xlwt.Workbook(encoding="utf-8")
-    ws = wb.add_sheet("数据")
     header_style = xlwt.easyxf("font: bold on")
     widths = [max(_disp_width(h), 8) for h in table.headers]
 
@@ -1374,7 +1443,7 @@ def _write_xls(table: Table, output: Path, job: Job) -> None:
                 ws.write(r, c, value)
             if r <= 1000 and c < len(widths):
                 widths[c] = max(widths[c], _disp_width(_to_text(value)))
-        if r % 2000 == 0:
+        if not quiet and r % 2000 == 0:
             job.progress = round(40 + 50 * r / total, 1)
 
     for r1, c1, r2, c2 in merge_blocks:
@@ -1396,7 +1465,31 @@ def _write_xls(table: Table, output: Path, job: Job) -> None:
 
     for c, width in enumerate(widths):
         ws.col(c).width = 256 * min(width + 2, 50)
+
+
+def _write_xls_workbook(tables: list[tuple[str, Table]], output: Path,
+                        job: Job) -> None:
+    """一次写多张工作表：xlsx → xls 时把整簿带进 BIFF8。"""
+    try:
+        import xlwt
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError("未安装 xlwt，无法写出 xls（请先运行 安装依赖）") from exc
+
+    if not tables:
+        raise ValueError("没有可写出的工作表")
+    wb = xlwt.Workbook(encoding="utf-8")
+    used: set[str] = set()
+    total = max(len(tables), 1)
+    for index, (name, table) in enumerate(tables, start=1):
+        ws = wb.add_sheet(_unique_sheet_title(name, used))
+        _xls_fill(ws, table, job, quiet=True)
+        job.progress = round(40 + 50 * index / total, 1)
     wb.save(str(output))
+
+
+def _write_xls(table: Table, output: Path, job: Job) -> None:
+    """写出旧版 .xls（BIFF8）：xlwt 纯 Python，兼容 Excel 97-2003。"""
+    _write_xls_workbook([("数据", table)], output, job)
 
 
 _ODS_NS = (
@@ -1404,54 +1497,212 @@ _ODS_NS = (
     'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
     'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
     'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" '
+    'xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" '
     'xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"'
 )
 
+# ODS 的日期样式要逐段描述，不做通用格式串解析：只认下面这几种确定写法，
+# 认不出就退回不带样式的数值，宁可丢格式也不写错格式。
+_ODS_DATE_PATTERNS: dict[str, list[tuple[str, str]]] = {
+    "yyyy-mm-dd": [("year", "long"), ("text", "-"), ("month", "long"),
+                   ("text", "-"), ("day", "long")],
+    "yyyy/mm/dd": [("year", "long"), ("text", "/"), ("month", "long"),
+                   ("text", "/"), ("day", "long")],
+    "yyyy-mm-dd hh:mm": [("year", "long"), ("text", "-"), ("month", "long"),
+                         ("text", "-"), ("day", "long"), ("text", " "),
+                         ("hours", "long"), ("text", ":"), ("minutes", "long")],
+    "yyyy/mm/dd hh:mm": [("year", "long"), ("text", "/"), ("month", "long"),
+                         ("text", "/"), ("day", "long"), ("text", " "),
+                         ("hours", "long"), ("text", ":"), ("minutes", "long")],
+}
 
-def _ods_cell(value: object, header: bool = False) -> str:
-    style = ' table:style-name="ce-header"' if header else ""
+_ODS_TOKEN_XML = {
+    "year": '<number:year number:style="long"/>',
+    "month": '<number:month number:style="long"/>',
+    "day": '<number:day number:style="long"/>',
+    "hours": '<number:hours number:style="long"/>',
+    "minutes": '<number:minutes number:style="long"/>',
+}
+
+
+def _ods_decimals(fmt: str) -> int:
+    """小数点后 `0`/`#` 的个数就是小数位。"""
+    if "." not in fmt:
+        return 0
+    return sum(1 for ch in fmt.split(".", 1)[1] if ch in "0#")
+
+
+def _ods_num_key(fmt: str | None) -> tuple | None:
+    """把 Excel 格式串归约成可判等的键；认不出返回 None（该格不写样式）。"""
+    if not fmt:
+        return None
+    first = re.sub(r"\[[^\]]*\]", "", str(fmt).split(";")[0]).replace('"', "").strip()
+    if not first:
+        return None
+    plain = first.lower().replace(" ", "")
+    if plain in _ODS_DATE_PATTERNS:
+        return ("date", plain)
+    if "%" in first:
+        return ("percentage", _ods_decimals(first), "," in first)
+    if re.search(r"[0#]", first):
+        # 货币符号或字母混排（如 "¥#,##0.00"、"0.00 kg"）不猜，避免把金额写成裸数字样式
+        if re.search(r"[\$¥€£§@]", first) or re.search(r"[a-z]", plain):
+            return None
+        return ("number", _ods_decimals(first), "," in first)
+    return None
+
+
+def _ods_style_xml(key: tuple, name: str, cell_name: str) -> str:
+    """按归约后的键生成 number-style 定义与引用它的 table-cell 样式。"""
+    kind = key[0]
+    grouping_attr = ' number:grouping="true"' if key[-1] and kind != "date" else ""
+    if kind == "date":
+        body = "".join(
+            f"<number:text>{escape(tok[1])}</number:text>" if tok[0] == "text"
+            else _ODS_TOKEN_XML[tok[0]]
+            for tok in _ODS_DATE_PATTERNS[key[1]]
+        )
+        data_style = f'<number:date-style style:name="{name}">{body}</number:date-style>'
+    elif kind == "percentage":
+        _, decimals, _grouping = key
+        data_style = (
+            f'<number:percentage-style style:name="{name}">'
+            f'<number:number number:decimal-places="{decimals}" '
+            'number:min-integer-digits="1"'
+            f"{grouping_attr}/>"
+            "<number:text>%</number:text></number:percentage-style>"
+        )
+    else:
+        _, decimals, _grouping = key
+        data_style = (
+            f'<number:number-style style:name="{name}">'
+            f'<number:number number:decimal-places="{decimals}" '
+            'number:min-integer-digits="1"'
+            f"{grouping_attr}/>"
+            "</number:number-style>"
+        )
+    cell_style = (
+        f'<style:style style:name="{cell_name}" style:family="table-cell" '
+        f'style:data-style-name="{name}"/>'
+    )
+    return data_style + cell_style
+
+
+def _ods_cell(value: object, header: bool = False, style: str | None = None,
+              span: tuple[int, int] | None = None) -> str:
+    attrs = ""
+    if header:
+        attrs += ' table:style-name="ce-header"'
+    elif style:
+        attrs += f' table:style-name="{style}"'
+    if span:
+        ncols, nrows = span
+        if ncols > 1:
+            attrs += f' table:number-columns-spanned="{ncols}"'
+        if nrows > 1:
+            attrs += f' table:number-rows-spanned="{nrows}"'
     if value is None or (isinstance(value, str) and not value):
-        return f"<table:table-cell{style}/>"
+        return f"<table:table-cell{attrs}/>"
     if isinstance(value, bool):
         text = "true" if value else "false"
-        return (f'<table:table-cell{style} office:value-type="boolean" '
+        return (f'<table:table-cell{attrs} office:value-type="boolean" '
                 f'office:boolean-value="{text}"><text:p>{text}</text:p>'
                 "</table:table-cell>")
     if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
         number = float(value) if isinstance(value, Decimal) else value
         text = _to_text(number)
-        return (f'<table:table-cell{style} office:value-type="float" '
+        return (f'<table:table-cell{attrs} office:value-type="float" '
                 f'office:value="{text}"><text:p>{text}</text:p>'
                 "</table:table-cell>")
     text = _to_text(value)
     paragraphs = text.split("\n") or [""]
     inner = "</text:p><text:p>".join(escape(p) for p in paragraphs)
-    return (f'<table:table-cell{style} office:value-type="string">'
+    return (f'<table:table-cell{attrs} office:value-type="string">'
             f"<text:p>{inner}</text:p></table:table-cell>")
 
 
-def _write_ods(table: Table, output: Path, job: Job) -> None:
-    """写出 ODS：直接生成 OpenDocument 包，不依赖 LibreOffice / odfpy。"""
-    width = max(1, len(table.headers))
-    rows: list[str] = []
-    header_cells = "".join(_ods_cell(h, header=True) for h in table.headers)
-    rows.append(f"<table:table-row>{header_cells}</table:table-row>")
+def _write_ods_workbook(tables: list[tuple[str, Table]], output: Path,
+                        job: Job) -> None:
+    """写出 ODS：直接生成 OpenDocument 包，不依赖 LibreOffice / odfpy。
 
-    total = max(len(table.rows), 1)
-    for r, row in enumerate(table.rows, 1):
-        cells = "".join(_ods_cell(v) for v in row)
-        rows.append(f"<table:table-row>{cells}</table:table-row>")
-        if r % 2000 == 0:
-            job.progress = round(40 + 50 * r / total, 1)
+    多张工作表、合并区、常用数字格式（整数/小数/千分位/百分比/日期）一并写出；
+    认不出的格式串只丢样式，不动数值本身。
+    """
+    if not tables:
+        raise ValueError("没有可写出的工作表")
+
+    styles_by_key: dict[tuple, tuple[str, str]] = {}
+    style_defs: list[str] = []
+
+    def cell_style(fmt: str | None) -> str | None:
+        key = _ods_num_key(fmt)
+        if key is None:
+            return None
+        hit = styles_by_key.get(key)
+        if hit is None:
+            index = len(styles_by_key) + 1
+            name, cell_name = f"ce-n{index}", f"ce-c{index}"
+            style_defs.append(_ods_style_xml(key, name, cell_name))
+            hit = (name, cell_name)
+            styles_by_key[key] = hit
+        return hit[1]
+
+    sheets: list[str] = []
+    used_titles: set[str] = set()
+    total = max(len(tables), 1)
+    for index, (name, table) in enumerate(tables, start=1):
+        title = escape(_unique_sheet_title(name, used_titles))
+        width = max(1, len(table.headers), max((len(r) for r in table.rows), default=1))
+        rows: list[str] = []
+        header_cells = "".join(_ods_cell(h, header=True) for h in table.headers)
+        rows.append(f"<table:table-row>{header_cells}</table:table-row>")
+
+        merges = [m for m in (table.merges or []) if m[0] >= 0]
+        anchors: dict[tuple[int, int], tuple[int, int]] = {}
+        covered: set[tuple[int, int]] = set()
+        for r1, c1, r2, c2 in merges:
+            if r1 >= len(table.rows) or c1 >= len(table.headers):
+                continue
+            r2 = min(r2, len(table.rows) - 1)
+            c2 = min(c2, len(table.headers) - 1)
+            if r2 < r1 or c2 < c1:
+                continue
+            anchors[(r1, c1)] = (c2 - c1 + 1, r2 - r1 + 1)
+            for rr in range(r1, r2 + 1):
+                for cc in range(c1, c2 + 1):
+                    if (rr, cc) != (r1, c1):
+                        covered.add((rr, cc))
+
+        row_total = max(len(table.rows), 1)
+        for r, row in enumerate(table.rows):
+            cells: list[str] = []
+            for c in range(width):
+                if (r, c) in covered:
+                    cells.append("<table:covered-table-cell/>")
+                    continue
+                value = row[c] if c < len(row) else None
+                fmt = (table.formats[r][c]
+                       if table.formats and r < len(table.formats)
+                       and c < len(table.formats[r]) else None)
+                cells.append(_ods_cell(value, style=cell_style(fmt),
+                                       span=anchors.get((r, c))))
+            rows.append(f"<table:table-row>{''.join(cells)}</table:table-row>")
+            if (r + 1) % 2000 == 0:
+                job.progress = round(40 + 50 * index / total * (r + 1) / row_total, 1)
+        sheets.append(
+            f'<table:table table:name="{title}">'
+            f'<table:table-column table:number-columns-repeated="{width}"/>'
+            + "".join(rows)
+            + "</table:table>"
+        )
+        job.progress = round(40 + 50 * index / total, 1)
 
     content = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         f"<office:document-content {_ODS_NS} office:version=\"1.2\">"
         "<office:body><office:spreadsheet>"
-        '<table:table table:name="数据">'
-        f'<table:table-column table:number-columns-repeated="{width}"/>'
-        + "".join(rows)
-        + "</table:table></office:spreadsheet></office:body>"
+        + "".join(sheets)
+        + "</office:spreadsheet></office:body>"
         "</office:document-content>"
     )
     styles = (
@@ -1462,7 +1713,8 @@ def _write_ods(table: Table, output: Path, job: Job) -> None:
         '<style:text-properties fo:font-weight="bold" fo:color="#ffffff"/>'
         '<style:table-cell-properties fo:background-color="#0f6e56"/>'
         "</style:style>"
-        "</office:styles></office:document-styles>"
+        + "".join(style_defs)
+        + "</office:styles></office:document-styles>"
     )
     manifest = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -1488,6 +1740,12 @@ def _write_ods(table: Table, output: Path, job: Job) -> None:
             zf.writestr("META-INF/manifest.xml", manifest, zipfile.ZIP_DEFLATED)
     except OSError as exc:
         raise RuntimeError(f"写出 ODS 失败：{exc}") from exc
+
+
+def _write_ods(table: Table, output: Path, job: Job) -> None:
+    """单表写出 ODS（其它来源走这里）。"""
+    _write_ods_workbook([("数据", table)], output, job)
+
 
 
 
@@ -1798,14 +2056,22 @@ class DataEngine:
         ).lower()
         target_ext = job.target_format.ext.lower()
         try:
-            # xlsx → xlsx 且没指定工作表：按工作簿重存，全部工作表一起带走。
+            # 整簿重存：xlsx / xls / ods 之间互转、且没指定工作表时，
+            # 把全部工作表一起带走（三边的读写函数都按整簿实现了）。
             # 指定了 --sheet 就退化成"只留那一张"，因为用户明确要的是一张表。
-            if src_ext == "xlsx" and target_ext == "xlsx" and not preset.get("sheet"):
-                tables = _read_xlsx_workbook(job.primary_source, None)
+            workbook_exts = ("xlsx", "xls", "ods")
+            if (src_ext in workbook_exts and target_ext in workbook_exts
+                    and not preset.get("sheet")):
+                tables = self._read_workbook(job, src_ext)
                 if not tables:
                     return Result.failure("工作表为空，没有可转换的表格内容")
                 job.progress = 40.0
-                _write_xlsx_workbook(tables, Path(output), job)
+                if target_ext == "xlsx":
+                    _write_xlsx_workbook(tables, Path(output), job)
+                elif target_ext == "xls":
+                    _write_xls_workbook(tables, Path(output), job)
+                else:
+                    _write_ods_workbook(tables, Path(output), job)
                 return Result.success(Path(output))
             table = self._read(job, src_ext, preset)
             job.progress = 40.0
@@ -1815,6 +2081,15 @@ class DataEngine:
         return Result.success(Path(output))
 
     # ---- 读 ----
+    def _read_workbook(self, job: Job, src_ext: str) -> list:
+        """整簿读：xlsx / xls / ods → [(表名, Table)]。"""
+        path = job.primary_source
+        if src_ext == "xlsx":
+            return _read_xlsx_workbook(path, None)
+        if src_ext == "xls":
+            return _read_xls_workbook(path, None)
+        return _read_ods_workbook(path, None)
+
     def _read(self, job: Job, src_ext: str, preset: dict) -> Table:
         path = job.primary_source
         if src_ext == "xlsx":

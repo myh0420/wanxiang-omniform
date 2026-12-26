@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from domain.model import MEDIA, Format, Formats
+from domain.model import FONT, MEDIA, Format, Formats
 
 
 class HeaderDetector:
@@ -214,6 +214,10 @@ class HeaderDetector:
         "zst": Format("zst", "archive"), "br": Format("br", "archive"),
         "lz4": Format("lz4", "archive"),
         "7z": Formats.SEVEN_Z, "rar": Formats.RAR,
+        # 字体域：ttf/otf 是裸 sfnt，woff/woff2 是压缩容器，ttc 是集合（仅读入）
+        "ttf": Formats.TTF, "otf": Formats.OTF,
+        "woff": Formats.WOFF, "woff2": Formats.WOFF2,
+        "ttc": Format("ttc", FONT),
         # 分卷压缩（伪目标，产物是目录：<名称>-volumes/*.zip.001）
         "zip-split": Format("zip-split", "archive"),
         "7z-split": Format("7z-split", "archive"),
@@ -228,6 +232,19 @@ class HeaderDetector:
         # UTF-8 BOM 会挡在 ICS/VCF/HTML 等文本头前面，先去 BOM 再判断
         if head.startswith(b"\xef\xbb\xbf"):
             head = head[3:]
+
+        # 字体：sfnt 版本号决定轮廓家族，容器靠 4 字节签名区分
+        # （改扩展名也认，避免 .woff2 被当未知文件）
+        if head[:4] in (b"\x00\x01\x00\x00", b"true", b"typ1"):
+            return Formats.TTF
+        if head[:4] == b"OTTO":
+            return Formats.OTF
+        if head[:4] == b"wOFF":
+            return Formats.WOFF
+        if head[:4] == b"wOF2":
+            return Formats.WOFF2
+        if head[:4] == b"ttcf":
+            return Format("ttc", FONT)     # 字体集合：只作读入源，取第一份字体
 
         # RIFF 容器：区分 WebP / AVI / WAV
         if head[:4] == b"RIFF" and len(head) >= 12:

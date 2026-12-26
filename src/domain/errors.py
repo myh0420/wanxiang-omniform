@@ -319,6 +319,23 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
      "archive.volume_incomplete"),
     (re.compile(r"^不支持输出为 (?P<format>.+?) 的压缩格式$"),
      "archive.output_unsupported"),
+    # ---- 字体域 ----
+    (re.compile(r"^不支持的字体目标：(?P<target>[a-z0-9]+)$"),
+     "font.target_unsupported"),
+    (re.compile(r"^输出 WOFF2 需要 brotli 压缩库，当前环境缺少，"
+                r"请先运行安装依赖。$"), "font.woff2_unsupported"),
+    (re.compile(r"^未安装 fonttools，无法转换字体，请先运行安装依赖。$"),
+     "font.engine_missing"),
+    (re.compile(r"^无法读取字体文件：(?P<detail>.+)$"), "font.unreadable"),
+    (re.compile(r"^这份文件里既没有 TrueType 轮廓也没有 PostScript 轮廓，"
+                r"可能不是字体文件。$"), "font.outline_unknown"),
+    (re.compile(r"^这份字体是 (?P<outline>[^，]+?) 轮廓，只能转成 "
+                r"(?P<allowed>[a-z0-9、]+?)；转 (?P<target>[a-z0-9]+) "
+                r"需要重建轮廓曲线，本版不做（会改变字形细节）。"
+                r"需要另一种轮廓时请改用 (?P<other>[a-z0-9]+) 源，"
+                r"或用专业字体工具另行转换。$"), "font.outline_mismatch"),
+    (re.compile(r"^字体写出后是空文件，已中止。$"), "font.empty_output"),
+    (re.compile(r"^字体转换出错：(?P<detail>.+)$"), "font.failed"),
     # ---- 字幕与邮件 ----
     (re.compile(r"^无法识别的时间码：(?P<value>.+)$"),
      "subtitle.timecode_invalid"),
@@ -674,6 +691,14 @@ _KIND_EXACT: dict[str, str] = {
     "convert.text_extract_unsupported": KIND_FORMAT,
     "convert.page_export_unsupported": KIND_FORMAT,
     "archive.output_unsupported": KIND_FORMAT,
+    "font.target_unsupported": KIND_FORMAT,
+    "font.outline_mismatch": KIND_FORMAT,
+    "font.woff2_unsupported": KIND_ENGINE,
+    "font.engine_missing": KIND_ENGINE,
+    "font.unreadable": KIND_IO,
+    "font.empty_output": KIND_IO,
+    "font.outline_unknown": KIND_INPUT,
+    "font.failed": KIND_UNKNOWN,
     "subtitle.target_unsupported": KIND_FORMAT,
     "mail.output_unsupported": KIND_FORMAT,
     "http.unsupported_target": KIND_FORMAT,
@@ -701,6 +726,7 @@ _KIND_PREFIX: tuple[tuple[str, str], ...] = (
     ("archive.", KIND_INPUT),
     ("tabular.", KIND_INPUT),
     ("structured.", KIND_INPUT),
+    ("font.", KIND_INPUT),
 )
 
 

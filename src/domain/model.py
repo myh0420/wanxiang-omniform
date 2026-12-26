@@ -19,6 +19,7 @@ MEDIA = "media"
 SUBTITLE = "subtitle"
 DATA = "data"
 ARCHIVE = "archive"
+FONT = "font"
 
 
 @dataclass(frozen=True)
@@ -198,6 +199,12 @@ class Formats:
     TOML = Format("toml", DATA)
     INI = Format("ini", DATA)
     PROPERTIES = Format("properties", DATA)
+
+    # 字体域：同一份轮廓换容器（ttf/woff/woff2 装 glyf，otf/woff/woff2 装 CFF）
+    TTF = Format("ttf", FONT)
+    OTF = Format("otf", FONT)
+    WOFF = Format("woff", FONT)
+    WOFF2 = Format("woff2", FONT)
 
     # 文档域伪目标：演示文稿逐页转图（输出目录）
     SLIDES_PNG = Format("slides-png", DOCUMENT)

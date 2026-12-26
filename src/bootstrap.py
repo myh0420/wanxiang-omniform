@@ -22,6 +22,7 @@ from infrastructure.detector import HeaderDetector  # noqa: E402
 from infrastructure.engines.archive import ArchiveEngine  # noqa: E402
 from infrastructure.engines.document import DocumentEngine  # noqa: E402
 from infrastructure.engines.ffmpeg import MediaEngine  # noqa: E402
+from infrastructure.engines.font import FontEngine  # noqa: E402
 from infrastructure.engines.mail import MailEngine  # noqa: E402
 from infrastructure.engines.office import OfficeEngine  # noqa: E402
 from infrastructure.engines.pillow import PillowEngine  # noqa: E402
@@ -36,6 +37,7 @@ from paths import BASE_ROOT  # noqa: E402
 from plugins.archive import ArchiveConverter  # noqa: E402
 from plugins.data import DataConverter  # noqa: E402
 from plugins.document import DocumentConverter  # noqa: E402
+from plugins.font import FontConverter  # noqa: E402
 from plugins.image import ImageConverter  # noqa: E402
 from plugins.mail import MailConverter  # noqa: E402
 from plugins.media import MediaConverter  # noqa: E402
@@ -110,6 +112,10 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
     # 结构化配置域：XML/YAML/TOML/INI/properties ↔ JSON
     structured_engine = StructuredEngine()
     registry.register(StructuredConverter(detector, structured_engine, storage))
+
+    # 字体域：TTF / OTF / WOFF / WOFF2 同一份轮廓换容器（fontTools）
+    font_engine = FontEngine()
+    registry.register(FontConverter(detector, font_engine, storage))
 
     return ConversionService(detector, registry, bus, max_jobs=max_jobs,
                              storage=storage, max_hops=max_hops,
