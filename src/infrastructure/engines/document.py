@@ -9241,9 +9241,16 @@ section.epub-chapter + section.epub-chapter {
             return Result.failure(
                 "缺少 PDF→Word 支持库 pdf2docx，请先运行 安装依赖.bat / install.sh 安装依赖。"
             )
-        cv = Pdf2Docx(str(src))
+        try:
+            cv = Pdf2Docx(str(src))
+        except Exception as exc:          # noqa: BLE001 - 坏 PDF / 加密 PDF / 非 PDF
+            return Result.failure(
+                f"无法读取这个 PDF（文件可能损坏、加密或不是 PDF）：{exc}"
+            )
         try:
             cv.convert(str(output))
+        except Exception as exc:          # noqa: BLE001 - 解析中途失败也要给出原因
+            return Result.failure(f"PDF 转 Word 失败：{exc}")
         finally:
             cv.close()
         # pdf2docx 只还原段落/表格，不认 Word 标题样式；PDF 自带大纲时补回

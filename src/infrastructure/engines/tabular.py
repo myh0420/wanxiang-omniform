@@ -29,10 +29,20 @@ from .avro import read_avro, write_avro
 
 @dataclass
 class Table:
-    """统一的二维表：headers 为列名，rows 为值行（保留原始类型）。"""
+    """统一的二维表：headers 为列名，rows 为值行（保留原始类型）。
+
+    `formulas` / `formats` 是可选的"旁路信息"，与 rows 同形：
+    - `formulas[r][c]`：该格的公式原文（如 `=SUM(A1:A3)`），None 表示不是公式；
+    - `formats[r][c]`：该格的数字格式串（如 `0.00%`、`yyyy-mm-dd`），None 表示常规。
+    只有 xlsx 源会填这两项。纯数据格式（CSV/JSON/MD/HTML/PDF）只输出 `rows`
+    里的值，公式格放的是 Excel 缓存的结算结果；同族表格格式（xlsx/xls）才把
+    公式与格式一起带走。读不到缓存值的公式格在 rows 里是 None，不会伪造成 0。
+    """
 
     headers: list[str]
     rows: list[list[object]]
+    formulas: list[list[str | None]] | None = None
+    formats: list[list[str | None]] | None = None
 
 
 # 安全的数字形态：可选负号、无多余前导零、长度受限（避免把长编号当数字丢精度）
@@ -79,6 +89,17 @@ def _trim_trailing_blank(row: list[object]) -> list[object]:
                        and not row[end - 1].strip())):
         end -= 1
     return row[:end]
+
+
+def _align_side(rows: list[list], height: int, width: int) -> list[list]:
+    """把旁路信息（公式 / 数字格式）对齐到 rows×cols：短行补 None，多列截掉。"""
+    out: list[list] = []
+    for r in range(height):
+        row = list(rows[r]) if r < len(rows) else []
+        if len(row) < width:
+            row = row + [None] * (width - len(row))
+        out.append(row[:width])
+    return out
 
 
 def _iso(value: object) -> str:
@@ -703,7 +724,11 @@ def _read_xlsx(path: Path, preset: dict) -> Table:
     except ImportError as exc:  # pragma: no cover - 依赖缺失时的提示
         raise RuntimeError("未安装 openpyxl，无法处理 xlsx（请先运行 安装依赖）") from exc
 
-    wb = load_workbook(filename=str(path), read_only=True, data_only=True)
+    # 第一遍不带 data_only：拿到公式原文与每格的数字格式；
+    # 公式格的值在这一遍是 "=SUM(...)" 字符串，不能当结果用。
+    wb = load_workbook(filename=str(path), read_only=True, data_only=False)
+    formulas: list[list[str | None]] = []
+    formats: list[list[str | None]] = []
     try:
         sheet = preset.get("sheet")
         if sheet:
@@ -714,11 +739,45 @@ def _read_xlsx(path: Path, preset: dict) -> Table:
             ws = wb[sheet]
         else:
             ws = wb.active or wb.worksheets[0]
-        raw = [list(r) for r in ws.iter_rows(values_only=True)
-               if not _is_blank_row(r)]
-        raw = [_trim_trailing_blank(r) for r in raw]
+        raw: list[list[object]] = []
+        for row in ws.iter_rows():
+            if _is_blank_row([cell.value for cell in row]):
+                continue
+            values: list[object] = []
+            f_row: list[str | None] = []
+            n_row: list[str | None] = []
+            for cell in row:
+                value = cell.value
+                fmt = getattr(cell, "number_format", None)
+                n_row.append(None if fmt in (None, "General") else str(fmt))
+                if isinstance(value, str) and value.startswith("="):
+                    f_row.append(value)
+                    values.append(None)      # 结果稍后用缓存值补
+                else:
+                    f_row.append(None)
+                    values.append(value)
+            raw.append(_trim_trailing_blank(values))
+            formulas.append(_trim_trailing_blank(f_row))
+            formats.append(_trim_trailing_blank(n_row))
     finally:
         wb.close()
+
+    # 第二遍带 data_only：只为了拿公式格的缓存结算结果（Excel 保存时写进文件里）
+    if any(any(f is not None for f in row) for row in formulas):
+        wb = load_workbook(filename=str(path), read_only=True, data_only=True)
+        try:
+            ws = wb[preset["sheet"]] if preset.get("sheet") else (wb.active or wb.worksheets[0])
+            cached = [list(r) for r in ws.iter_rows(values_only=True)
+                      if not _is_blank_row(r)]
+        finally:
+            wb.close()
+        cached = [_trim_trailing_blank(r) for r in cached]
+        for r, f_row in enumerate(formulas):
+            if r >= len(cached) or not any(f is not None for f in f_row):
+                continue
+            for c, formula in enumerate(f_row):
+                if formula is not None and c < len(cached[r]):
+                    raw[r][c] = cached[r][c]
 
     if not raw:
         raise ValueError("工作表为空，没有可转换的表格内容")
@@ -726,7 +785,15 @@ def _read_xlsx(path: Path, preset: dict) -> Table:
     max_width = max(len(r) for r in raw)
     while len(header) < max_width:
         header.append("")
-    return _normalize(header, raw[1:])
+    table = _normalize(header, raw[1:])
+    # 旁路信息按"数据行"对齐（去掉表头行），并按 _normalize 之后的列宽补齐
+    body_f = formulas[1:]
+    body_n = formats[1:]
+    if any(any(f is not None for f in row) for row in body_f):
+        table.formulas = _align_side(body_f, len(table.rows), len(table.headers))
+    if any(any(f is not None for f in row) for row in body_n):
+        table.formats = _align_side(body_n, len(table.rows), len(table.headers))
+    return table
 
 
 def _read_xls(path: Path, preset: dict) -> Table:
@@ -1065,6 +1132,20 @@ def _write_html(table: Table, output: Path) -> None:
     )
 
 
+def _xls_value(raw: object) -> object:
+    """单元格值 → xlwt 能写的形态（BIFF8 文本上限 32767 字符）。"""
+    value = _coerce_number(raw)
+    if isinstance(value, (dict, list)):
+        value = json.dumps(value, ensure_ascii=False)
+    elif isinstance(value, Decimal):
+        value = float(value)
+    elif isinstance(value, (datetime, date, time)):
+        value = _iso(value)
+    if isinstance(value, str):
+        value = value[:32767]
+    return value
+
+
 def _write_xls(table: Table, output: Path, job: Job) -> None:
     """写出旧版 .xls（BIFF8）：xlwt 纯 Python，兼容 Excel 97-2003。"""
     try:
@@ -1080,21 +1161,45 @@ def _write_xls(table: Table, output: Path, job: Job) -> None:
     header_style = xlwt.easyxf("font: bold on")
     widths = [max(_disp_width(h), 8) for h in table.headers]
 
+    format_cache: dict[str, object] = {}
+
+    def style_for(fmt: str):
+        """按数字格式串取 xlwt 样式；xlwt 不认的格式串退回常规，不让整个文件写失败。"""
+        cached = format_cache.get(fmt)
+        if cached is not None:
+            return cached
+        try:
+            style = xlwt.easyxf(num_format_str=fmt)
+        except Exception:            # noqa: BLE001 - 任何格式串错误都只影响这一格
+            style = None
+        format_cache[fmt] = style
+        return style
+
     for c, header in enumerate(table.headers):
         ws.write(0, c, str(header), header_style)
     total = max(len(table.rows), 1)
     for r, row in enumerate(table.rows, 1):
         for c, raw in enumerate(row):
-            value = _coerce_number(raw)
-            if isinstance(value, (dict, list)):
-                value = json.dumps(value, ensure_ascii=False)
-            elif isinstance(value, Decimal):
-                value = float(value)
-            elif isinstance(value, (datetime, date, time)):
-                value = _iso(value)
-            if isinstance(value, str):
-                value = value[:32767]       # BIFF8 单元格文本上限
-            ws.write(r, c, value)
+            # xls 只搬「数字格式」：xlwt 写不出带缓存值的公式，硬写会让单元格在
+            # 其他查看器里显示为空，所以公式格落盘的是它原来的结果值（raw）。
+            fmt = (table.formats[r - 1][c]
+                   if table.formats and r - 1 < len(table.formats)
+                   and c < len(table.formats[r - 1]) else None)
+            style = style_for(fmt) if fmt else None
+            value = _xls_value(raw)
+            if style is not None:
+                ws.write(r, c, value, style)
+            else:
+                ws.write(r, c, value)
+            if r <= 1000 and c < len(widths):
+                widths[c] = max(widths[c], _disp_width(_to_text(value)))
+        if r % 2000 == 0:
+            job.progress = round(40 + 50 * r / total, 1)
+            value = _xls_value(raw)
+            if style is not None:
+                ws.write(r, c, value, style)
+            else:
+                ws.write(r, c, value)
             if r <= 1000 and c < len(widths):
                 widths[c] = max(widths[c], _disp_width(_to_text(value)))
         if r % 2000 == 0:
@@ -1409,6 +1514,18 @@ def _write_xlsx(table: Table, output: Path, job: Job) -> None:
     total = max(len(table.rows), 1)
     for r, row in enumerate(table.rows, 2):
         for c, raw in enumerate(row, 1):
+            formula = (table.formulas[r - 2][c - 1]
+                       if table.formulas and r - 2 < len(table.formulas)
+                       and c - 1 < len(table.formulas[r - 2]) else None)
+            fmt = (table.formats[r - 2][c - 1]
+                   if table.formats and r - 2 < len(table.formats)
+                   and c - 1 < len(table.formats[r - 2]) else None)
+            if formula:
+                # 公式原文直接写进单元格：openpyxl 存的是公式、Excel 打开时自己算
+                cell = ws.cell(row=r, column=c, value=str(formula))
+                if fmt:
+                    cell.number_format = fmt
+                continue
             value = _coerce_number(raw)
             if isinstance(value, Decimal):
                 value = float(value)
@@ -1417,6 +1534,8 @@ def _write_xlsx(table: Table, output: Path, job: Job) -> None:
             elif isinstance(value, (dict, list)):
                 value = json.dumps(value, ensure_ascii=False)
             cell = ws.cell(row=r, column=c, value=value)
+            if fmt:
+                cell.number_format = fmt
             # 防公式注入：危险前缀的文本一律按字符串写入，不交给 Excel 求值
             if isinstance(value, str) and _guard_formula(value) != value:
                 cell.data_type = "s"

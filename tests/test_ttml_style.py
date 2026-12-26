@@ -206,3 +206,76 @@ class TestCrossFormat:
         cue = parse_one('<p begin="1s" end="3s">'
                         '<span tts:color="#ff0000">红</span></p>')
         assert "tts:" not in renderer([cue])
+
+
+DOC = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<tt xmlns="http://www.w3.org/ns/ttml" '
+    'xmlns:tts="http://www.w3.org/ns/ttml#styling" xml:lang="zh">\n'
+    "  <head><styling>\n{defs}\n  </styling></head>\n"
+    "  <body><div>\n{cues}\n  </div></body>\n</tt>\n"
+)
+
+
+def parse_with(defs: str, cues: str):
+    return _parse_ttml(DOC.format(defs=defs, cues=cues))
+
+
+class TestReferences:
+    """<style>/<region> 定义与 style=/region= 引用：规范里这才是样式的常见写法。"""
+
+    def test_style_reference_applies(self):
+        cues = parse_with(
+            '<style xml:id="s1" tts:color="#ff0000" tts:fontWeight="bold"/>',
+            '<p begin="00:00:01.000" end="00:00:03.000" style="s1">引用样式</p>')
+        assert cues[0].text == "<c.ff0000><b>引用样式</b></c>"
+
+    def test_region_reference_gives_position(self):
+        cues = parse_with(
+            '<region xml:id="r1" tts:textAlign="right" tts:displayAlign="before"/>',
+            '<p begin="00:00:01.000" end="00:00:03.000" region="r1">区域右上</p>')
+        assert cues[0].align == 9
+
+    def test_own_attribute_beats_region(self):
+        cues = parse_with(
+            '<region xml:id="r1" tts:textAlign="right" tts:displayAlign="before"/>',
+            '<p begin="00:00:01.000" end="00:00:03.000" region="r1" '
+            'tts:textAlign="center">自己写的中</p>')
+        # 自己的 textAlign 覆盖区域，垂直仍取区域 before → 8
+        assert cues[0].align == 8
+
+    def test_multiple_style_refs_last_wins(self):
+        cues = parse_with(
+            '<style xml:id="a" tts:color="#ff0000"/>'
+            '<style xml:id="b" tts:color="#0000ff"/>',
+            '<p begin="00:00:01.000" end="00:00:03.000" style="a b">后者优先</p>')
+        assert cues[0].text == "<c.0000ff>后者优先</c>"
+
+    def test_style_chain_inherits(self):
+        cues = parse_with(
+            '<style xml:id="base" tts:color="#00ff00" tts:fontStyle="italic"/>'
+            '<style xml:id="child" style="base" tts:fontStyle="normal"/>',
+            '<p begin="00:00:01.000" end="00:00:03.000" style="child">继承</p>')
+        # 颜色继承自 base，斜体被 child 关掉
+        assert cues[0].text == "<c.00ff00>继承</c>"
+
+    def test_style_cycle_does_not_hang(self):
+        cues = parse_with(
+            '<style xml:id="a" style="b" tts:color="#ff0000"/>'
+            '<style xml:id="b" style="a" tts:color="#0000ff"/>',
+            '<p begin="00:00:01.000" end="00:00:03.000" style="a">成环</p>')
+        assert "成环" in cues[0].text
+
+    def test_unknown_reference_is_ignored(self):
+        cues = parse_with(
+            '<region xml:id="r1" tts:textAlign="left"/>',
+            '<p begin="00:00:01.000" end="00:00:03.000" style="没有这个">无定义</p>')
+        assert cues[0].text == "无定义"
+        assert cues[0].align == 0
+
+    def test_span_style_reference(self):
+        cues = parse_with(
+            '<style xml:id="hl" tts:color="#ffff00" tts:textDecoration="underline"/>',
+            '<p begin="00:00:01.000" end="00:00:03.000">'
+            '前<span style="hl">高亮</span>后</p>')
+        assert cues[0].text == "前<c.ffff00><u>高亮</u></c>后"

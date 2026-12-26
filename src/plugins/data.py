@@ -16,7 +16,9 @@ _TARGETS = {
     "tsv": ["xlsx", "xls", "ods", "json", "jsonl", "csv", "md"],
     "json": ["xlsx", "xls", "ods", "csv", "tsv", "jsonl", "md"],
     "jsonl": ["xlsx", "xls", "ods", "csv", "tsv", "json", "md"],
-    "xlsx": ["xls", "ods", "csv", "tsv", "json", "jsonl", "md"],
+    # xlsx → xlsx 是「重存一次」：表格进、表格出，公式原文与数字格式都保住，
+    # 顺手去掉空行、补表头样式。也是数据域唯一能保住公式的组合。
+    "xlsx": ["xlsx", "xls", "ods", "csv", "tsv", "json", "jsonl", "md"],
     "xls": ["xlsx", "ods", "csv", "tsv", "json", "jsonl", "md"],
     "ods": ["xlsx", "xls", "csv", "tsv", "json", "jsonl", "md"],
     # dBASE / FoxPro 单表数据库：读成统一 Table 后按普通表格写出

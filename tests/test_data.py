@@ -120,10 +120,13 @@ check("json 可转 xlsx/xls/ods/csv/tsv/jsonl/avro/md/html/pdf（+可选列式�
       str(json_targets))
 xlsx_targets = data_targets(xlsx_src)
 check("xlsx 可转 csv/tsv/xls/ods/json/jsonl/avro/md/html/pdf（+可选列式），配置格式为两跳",
-      xlsx_targets == {"csv", "tsv", "xls", "ods", "json", "jsonl", "avro", "md", "html",
-                       "pdf",
+      xlsx_targets == {"xlsx", "csv", "tsv", "xls", "ods", "json", "jsonl", "avro",
+                       "md", "html", "pdf",
                        "yaml", "toml", "ini", "properties", "xml"} | COLUMNAR_TARGETS,
       str(xlsx_targets))
+# xlsx 是数据域唯一允许「同格式重存」的源：重写一遍就能把公式与数字格式留住，
+# 这是唯一能保住公式的组合（xls 写不出带缓存值的公式，其余目标都是纯数据格式）。
+check("xlsx 可转自身（重存保公式）", "xlsx" in xlsx_targets, str(xlsx_targets))
 check("不混入图片/文档/音视频目标",
       all(t.category not in ("image", "document", "media")
           for t in svc.targets_for(csv_src)),

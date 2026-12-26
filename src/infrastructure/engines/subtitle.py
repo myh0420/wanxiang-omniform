@@ -453,7 +453,7 @@ def _ttml_time(raw: str) -> float:
     return _parse_time(text)
 
 
-def _ttml_text(el: ET.Element) -> str:
+def _ttml_text(el: ET.Element, index: dict[str, ET.Element] | None = None) -> str:
     parts: list[str] = []
     if el.text:
         parts.append(el.text)
@@ -462,8 +462,8 @@ def _ttml_text(el: ET.Element) -> str:
         if local == "br":
             parts.append("\n")
         else:
-            inner = _ttml_text(child)
-            style = _ttml_style_tags(child)
+            inner = _ttml_text(child, index)
+            style = _ttml_style_tags(child, index)
             if style and inner.strip():
                 inner = style[0] + inner + style[1]
             parts.append(inner)
@@ -528,10 +528,67 @@ def _ttml_local(key: str) -> tuple[str, str]:
     return "", key
 
 
-def _ttml_style_tags(el: ET.Element) -> tuple[str, str] | None:
-    """把一个 TTML 元素（<p> 或 <span>）的 tts:* 样式转成内部 <b>/<i>/<u>/<c.xxxxxx>。"""
+_XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
+
+
+def _ttml_id(el: ET.Element) -> str:
+    for key in (_XML_ID, "id"):
+        value = el.attrib.get(key)
+        if value:
+            return str(value).strip()
+    return ""
+
+
+def _ttml_index(root: ET.Element) -> dict[str, ET.Element]:
+    """收集 <style> 与 <region> 定义，按 xml:id（也认裸 id）建索引。
+
+    同 id 重复定义时保留第一个：TTML 规范里重复 id 是错误文件，
+    这里不报错也不猜哪个"更对"，按文档顺序取先出现的那个。
+    """
+    out: dict[str, ET.Element] = {}
+    for el in root.iter():
+        local = el.tag.rsplit("}", 1)[-1].lower()
+        if local not in ("style", "region"):
+            continue
+        ident = _ttml_id(el)
+        if ident and ident not in out:
+            out[ident] = el
+    return out
+
+
+def _ttml_effective(el: ET.Element, index: dict[str, ET.Element],
+                    seen: set[int] | None = None) -> dict[str, str]:
+    """把 style / region 引用折算成一层属性；元素自己的属性覆盖被引用的定义。
+
+    规范允许 style 再引 style、region 引 style，所以递归展开；`seen` 记已展开的
+    元素，挡住 a→b→a 这种环（真实文件里出现过，不挡会无限递归直接崩）。
+    """
+    seen = set() if seen is None else seen
+    merged: dict[str, str] = {}
+    for ref_key in ("style", "region"):
+        raw = el.attrib.get(ref_key)
+        if not raw:
+            continue
+        for ref in str(raw).split():
+            target = index.get(ref)
+            if target is None or id(target) in seen:
+                continue
+            seen.add(id(target))
+            merged.update(_ttml_effective(target, index, seen))
+    merged.update({key: str(value) for key, value in el.attrib.items()})
+    return merged
+
+
+def _ttml_style_tags(el: ET.Element,
+                     index: dict[str, ET.Element] | None = None) -> tuple[str, str] | None:
+    """把一个 TTML 元素（<p> 或 <span>）的 tts:* 样式转成内部 <b>/<i>/<u>/<c.xxxxxx>。
+
+    `index` 是 <style>/<region> 定义表：带 `style="s1"` 或 `region="r1"` 的元素，
+    先把被引用的定义折算进来，再让元素自己的属性覆盖——规范里这两者就是"默认值"。
+    """
+    attrib = el.attrib if index is None else _ttml_effective(el, index)
     state = {"bold": False, "italic": False, "underline": False, "colour": ""}
-    for key, value in el.attrib.items():
+    for key, value in attrib.items():
         space, local = _ttml_local(key)
         if space and space != _TTML_STYLE_NS:
             continue   # 别的命名空间不是样式，别误读
@@ -583,6 +640,7 @@ def _parse_ttml(text: str) -> list[_Cue]:
         raise _SubtitleProblem(f"TTML 解析失败：{exc}") from exc
 
     cues: list[_Cue] = []
+    index = _ttml_index(root)
     for el in root.iter():
         if el.tag.rsplit("}", 1)[-1].lower() != "p":
             continue
@@ -593,17 +651,18 @@ def _parse_ttml(text: str) -> list[_Cue]:
             end = start + _ttml_time(el.attrib["dur"])
         else:
             end = start + 4.0
-        body = _ttml_text(el).strip()
+        body = _ttml_text(el, index).strip()
         if not body:
             continue
         # <p tts:color="red">文字</p> 这种把样式挂在段落上的写法同样有效，
         # 内部表示没有"段落级样式"，就等价包一层内联标签
-        own = _ttml_style_tags(el)
+        own = _ttml_style_tags(el, index)
         if own:
             body = own[0] + body + own[1]
         if end <= start:
             raise _SubtitleProblem("TTML 字幕结束时间不大于开始时间")
-        cues.append(_Cue(start, end, body, _ttml_align(el.attrib)))
+        # 位置同样走 style/region 链：p 自己写的 textAlign 优先于 region 的设定
+        cues.append(_Cue(start, end, body, _ttml_align(_ttml_effective(el, index))))
     return cues
 
 
