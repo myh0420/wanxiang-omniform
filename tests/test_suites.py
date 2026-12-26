@@ -52,6 +52,7 @@ SUITES = [
     "test_font.py",
     "test_release_tools.py",
     "test_job_note.py",
+    "test_ui_locale.py",
     "test_archive_modern.py",
     "test_office_archive.py",
     "test_archive_split.py",
@@ -86,6 +87,7 @@ FAST_SUITES = {
     "test_release_workflow.py",     # 2.2s 工作流 YAML
     "test_fetch_tools.py",          # 1.1s 产物核对
     "test_job_note.py",             # 本批新增：备注与高级参数
+    "test_ui_locale.py",            # 1.57.1 新增：界面语言包覆盖与一致性
     "test_rar_password.py",         # 16.4s 加密压缩包（曾经会挂，靠超时兜）
 }
 

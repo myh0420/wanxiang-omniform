@@ -1000,6 +1000,19 @@ def test_error_code_audit_passes():
                   for text in [messages[lang].get(code)] if text is not None}
         assert len({tuple(v) for v in shapes.values()}) == 1, (code, shapes)
 
+    # 界面文案另有一份 ui.json（web/i18n.js 只读它）。1.57.0 曾把界面词条只写进
+    # messages.json，页面就显示成 "label.fontSubset" 这种键名，这里同口径钉住。
+    ui = {lang: module.load_ui(lang) for lang in module.LANGS}
+    ui_missing = {key: [lang for lang in module.LANGS if key not in ui[lang]]
+                  for key in module.scan_html_keys()
+                  if any(key not in ui[lang] for lang in module.LANGS)}
+    assert ui_missing == {}, ui_missing
+    for key in module.scan_html_keys():
+        pairs = {lang: (ui[lang][key], messages[lang][key]) for lang in module.LANGS
+                 if key in ui[lang] and key in messages[lang]}
+        for lang, (ui_text, msg_text) in pairs.items():
+            assert ui_text == msg_text, (key, lang, ui_text, msg_text)
+
 
 def test_param_failure_classification():
     """参数校验：中文标签换成 field.* key，渲染时跟随界面语言。"""
