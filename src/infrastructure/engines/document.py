@@ -37,6 +37,17 @@ from .manager import find_soffice as _find_soffice
 _SOFFICE_LOCK = threading.Lock()
 _SOFFICE_LOCK_TIMEOUT = 240.0
 
+# 中文列表的段首编号：1. / 1、/ （1） / ① / a. / 一、
+_LIST_NUMBER = re.compile(
+    r"^\s*(?:"
+    r"[（(]\s*\d{1,3}\s*[)）]"
+    r"|\d{1,3}\s*[.、．)）]"
+    r"|[①-⑳]"
+    r"|[a-zA-Z]\s*[.)）]"
+    r"|[一二三四五六七八九十]{1,3}\s*[、.．]"
+    r")\s*$"
+)
+
 
 def _load_pdf2docx():
     """导入 pdf2docx；它内部仍 `import fitz`，会打一条 FutureWarning，这里只压这条。"""
@@ -9276,6 +9287,7 @@ section.epub-chapter + section.epub-chapter {
         counts = {"sizes": 0, "tabs": 0}
         try:
             from docx import Document
+            from docx.oxml import OxmlElement
             from docx.oxml.ns import qn
             from docx.shared import Pt
         except ImportError:
@@ -9346,6 +9358,110 @@ section.epub-chapter + section.epub-chapter {
                     run._element.getparent().remove(run._element)
                     counts["tabs"] += 1
                     changed = True
+
+            # —— 2b. 同一个 run 内部的补位制表符 ——
+            # 「、\t赓续」这种情况制表符和汉字在同一个 run 里，删整个 run 会把
+            # 内容一起删掉，只能按字符剥：左右邻都是中日韩字/中文标点时去掉。
+            for index, run in enumerate(runs):
+                if run._element.getparent() is None:   # 上一步已被删掉
+                    continue
+                text = run.text
+                if "\t" not in text:
+                    continue
+                kids = [c for c in run._element if c.tag != qn("w:rPr")]
+                # 只动纯文本 + 制表符的 run；带图片、换行、域代码的一律不碰
+                if not kids or any(
+                    c.tag not in (qn("w:t"), qn("w:tab")) for c in kids
+                ):
+                    continue
+                prev_char = ""
+                for r in reversed(runs[:index]):
+                    if r.text:
+                        prev_char = r.text[-1]
+                        break
+                nxt_char = ""
+                for r in runs[index + 1:]:
+                    if r.text:
+                        nxt_char = r.text[0]
+                        break
+                kept: list[str] = []
+                for pos, ch in enumerate(text):
+                    if ch == "\t":
+                        left = text[pos - 1] if pos else prev_char
+                        right = text[pos + 1] if pos + 1 < len(text) else nxt_char
+                        if left and right and DocumentEngine._is_cjk_char(left) \
+                                and DocumentEngine._is_cjk_char(right):
+                            continue
+                    kept.append(ch)
+                cleaned = "".join(kept)
+                if cleaned != text:
+                    run.text = cleaned
+                    counts["tabs"] += 1
+                    changed = True
+
+            # —— 3. 列表编号（1. / （1） / ① / 一、 等）——
+            # 中文列表的编号在 PDF 里常比正文小半档到一档，pdf2docx 又不会替它
+            # 回正，于是「1.」看着比后面的汉字小一圈；编号后面还留着补位制表符，
+            # 表现为编号与正文之间一个大空隙。编号不一定在段首——pdf2docx 常把
+            # 连续几条并进同一个段落——所以段内每个 run 都要看。只对中日韩段落
+            # 动手，英文列表不碰。
+            if weights and runs:
+                cjk = sum(1 for ch in para.text
+                          if DocumentEngine._is_cjk_char(ch))
+                visible = sum(1 for ch in para.text if not ch.isspace())
+                if visible and cjk / visible >= 0.5:
+                    main = max(weights.items(), key=lambda kv: (kv[1], -kv[0]))[0]
+                    fonts: dict[str, int] = {}
+                    for run in runs:
+                        rpr = run._element.rPr
+                        rf = rpr.find(qn("w:rFonts")) if rpr is not None else None
+                        name = rf.get(qn("w:eastAsia")) if rf is not None else None
+                        if name and run.text.strip():
+                            fonts[name] = fonts.get(name, 0) + len(run.text)
+                    main_font = max(fonts.items(), key=lambda kv: kv[1])[0] \
+                        if fonts else None
+                    for index, run in enumerate(runs):
+                        if run._element.getparent() is None:
+                            continue
+                        if not run.text.strip() or not _LIST_NUMBER.match(run.text):
+                            continue
+                        # 编号后面要跟中文，才当列表编号处理（排除「2023.」之类）；
+                        # 中间可能还夹着纯空白 run，跳过它们再判断
+                        after = next(
+                            (r for r in runs[index + 1:]
+                             if r.text and r.text.strip()), None
+                        )
+                        if after is None or not \
+                                DocumentEngine._is_cjk_char(after.text[0]):
+                            continue
+                        head_pt = run_pt(run)
+                        if head_pt is not None and head_pt < main \
+                                and main - head_pt <= 3.0:
+                            run.font.size = Pt(main)
+                            counts["sizes"] += 1
+                            changed = True
+                        # 编号用西文字体渲染时，数字的字面高度本就比汉字矮，
+                        # 统一成段内主字体后视觉才齐
+                        if main_font:
+                            rpr = run._element.get_or_add_rPr()
+                            rf = rpr.find(qn("w:rFonts"))
+                            if rf is None:
+                                rf = OxmlElement("w:rFonts")
+                                rpr.append(rf)
+                            for attr in ("w:ascii", "w:hAnsi"):
+                                if rf.get(qn(attr)) != main_font:
+                                    rf.set(qn(attr), main_font)
+                                    changed = True
+                        # 编号与正文之间的补位空白
+                        gap = runs[index + 1] if index + 1 < len(runs) else None
+                        if gap is not None and gap.text \
+                                and not gap.text.strip("\t \u3000"):
+                            tail = next((r for r in runs[index + 2:] if r.text), None)
+                            if tail is not None and \
+                                    DocumentEngine._is_cjk_char(tail.text[0]):
+                                gap._element.getparent().remove(gap._element)
+                                counts["tabs"] += 1
+                                changed = True
 
         if changed:
             try:

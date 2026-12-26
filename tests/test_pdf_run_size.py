@@ -177,6 +177,86 @@ def main() -> None:
     ok("_pdf_html 内部调用 _pdf_to_docx", "self._pdf_to_docx(src, docx)" in source)
     ok("_pdf_to_docx 内部调用归一函数", "self._normalize_pdf_docx(output)" in source)
 
+    print("=== 9. 列表编号抬齐、编号字体统一、编号后的空隙 ===")
+    # 1.58.1：中文列表的「1.」「2.」在 PDF 里常比正文小半档到一档，pdf2docx 不会
+    # 回正，编号与正文之间还会留一个补位制表符。
+    listdoc = TMP / "list.docx"
+    ld = Document()
+
+    p = ld.add_paragraph()
+    head = p.add_run("1.")
+    head.font.size = Pt(9.0)
+    body = p.add_run("我们要弘扬光荣传统、赓续红色血脉。")
+    body.font.size = Pt(10.5)
+
+    p = ld.add_paragraph()
+    head = p.add_run("2.")
+    head.font.size = Pt(8.0)
+    body = p.add_run("学习红色文化，了解党的百年奋斗历史。")
+    body.font.size = Pt(10.5)
+
+    p = ld.add_paragraph()
+    head = p.add_run("3.")
+    head.font.size = Pt(6.0)
+    body = p.add_run("走进红色文化教育基地。")
+    body.font.size = Pt(10.5)
+
+    p = ld.add_paragraph()
+    head = p.add_run("a.")
+    head.font.size = Pt(8.0)
+    body = p.add_run("English item text.")
+    body.font.size = Pt(10.5)
+
+    p = ld.add_paragraph()
+    head = p.add_run("4.")
+    head.font.size = Pt(9.0)
+    gap = p.add_run("\t")
+    gap.font.size = Pt(9.0)
+    body = p.add_run("参观革命旧址、纪念馆。")
+    body.font.size = Pt(10.5)
+
+    p = ld.add_paragraph()
+    head = p.add_run("5.")
+    head.font.size = Pt(10.5)
+    head.font.name = "Times New Roman"
+    hp = head._element.get_or_add_rPr()
+    hp.find(qn("w:rFonts")).set(qn("w:eastAsia"), "Heiti")
+    body = p.add_run("传承红色基因。")
+    body.font.size = Pt(10.5)
+    body.font.name = "Heiti"
+    bp = body._element.get_or_add_rPr()
+    bp.find(qn("w:rFonts")).set(qn("w:eastAsia"), "Heiti")
+
+    p = ld.add_paragraph()
+    mid = p.add_run("学习伟大建党精神\t弘扬光荣传统。")
+    mid.font.size = Pt(10.5)
+
+    p = ld.add_paragraph()
+    latin = p.add_run("Name\tOmniForm")
+    latin.font.size = Pt(10.5)
+
+    ld.save(str(listdoc))
+    DocumentEngine._normalize_pdf_docx(listdoc)
+    lp = Document(str(listdoc)).paragraphs
+
+    ok("9pt 编号抬到正文的 10.5pt",
+       sz_of(lp[0].runs[0]) == 10.5, str([sz_of(r) for r in lp[0].runs]))
+    ok("8pt 编号也抬齐（差 2.5pt 在容差内）",
+       sz_of(lp[1].runs[0]) == 10.5, str([sz_of(r) for r in lp[1].runs]))
+    ok("6pt 编号不动（差 4.5pt 超出容差）",
+       sz_of(lp[2].runs[0]) == 6.0, str([sz_of(r) for r in lp[2].runs]))
+    ok("英文列表编号不动",
+       sz_of(lp[3].runs[0]) == 8.0, str([sz_of(r) for r in lp[3].runs]))
+    ok("编号后的纯空白 run 被删", "\t" not in lp[4].text, repr(lp[4].text))
+    ok("编号后的正文没被误删", "参观革命旧址" in lp[4].text, repr(lp[4].text))
+    head_rf = lp[5].runs[0]._element.rPr.find(qn("w:rFonts"))
+    ok("编号的西文字体统一为段内中文字体",
+       head_rf.get(qn("w:ascii")) == "Heiti", str(dict(head_rf.attrib)))
+    ok("run 内中文之间的制表符被剥掉",
+       "\t" not in lp[6].text and "学习伟大建党精神" in lp[6].text,
+       repr(lp[6].text))
+    ok("拉丁文本的 run 内制表符保留", "\t" in lp[7].text, repr(lp[7].text))
+
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n结果：{passed} 通过，0 失败")
 
