@@ -6,6 +6,7 @@ pytest 函数会打散它们的历史结构。这里只负责"统一调度 + 统
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -50,6 +51,7 @@ SUITES = [
     "test_workbook_sheets.py",
     "test_font.py",
     "test_release_tools.py",
+    "test_job_note.py",
     "test_archive_modern.py",
     "test_office_archive.py",
     "test_archive_split.py",
@@ -65,19 +67,67 @@ SUITES = [
 ]
 
 
+# 提交前要跑的那一档：本批改动的直接相关面 + 全部纯函数用例。
+# 全量在 4 核机器上串行 15 分钟左右，改一行就等这么久没人愿意跑，
+# 分档之后「改完先跑快档、发版前跑全量」才落得下去。
+# 实测（本机 4 核）：12 个套件、用例时间约 140 秒，整轮约 4 分钟。
+# 取舍：每个套件都是独立子进程，光 python 起停就要 6 秒上下，塞满就必然超 5 分钟；
+# 所以只留「本批改动面 + 基础设施」——表格/字体/备注/i18n/发版脚本/结构化文本，
+# 压缩、图片、Office、音视频这些重的留给全量档。
+FAST_SUITES = {
+    "test_font.py",                 # 6.6s 字体子集/转换
+    "test_workbook_sheets.py",      # 48.9s xls 分表与整簿
+    "test_data.py",                 # 15.1s 表格读写
+    "test_structured.py",           # 9.9s 结构化文本
+    "test_subtitle.py",             # 16.1s 字幕互转
+    "test_i18n.py",                 # 30.5s 词条与语言包
+    "test_capabilities_doc.py",     # 8.8s 能力矩阵文档
+    "test_release_tools.py",        # 0.5s 发版脚本
+    "test_release_workflow.py",     # 2.2s 工作流 YAML
+    "test_fetch_tools.py",          # 1.1s 产物核对
+    "test_job_note.py",             # 本批新增：备注与高级参数
+    "test_rar_password.py",         # 16.4s 加密压缩包（曾经会挂，靠超时兜）
+}
+
+# 每个套件的硬超时（秒）。默认 10 分钟：正常套件 1 分钟内就结束，
+# 真挂住时不该让整轮回归停在 30 分钟上。
+DEFAULT_TIMEOUT = 600
+TIMEOUTS = {
+    "test_web_async.py": 720,       # 单跑约 150s，机器忙时更久
+    "test_e2e.py": 900,
+    "test_media.py": 900,
+    "test_office_archive.py": 900,
+    "test_document_pdf.py": 900,
+    "test_epub_input.py": 900,
+    "test_rar_password.py": 240,    # 这么小的样本 4 分钟还没完就是挂了
+}
+
+# OMNIFORM_SUITE_SET=fast 只跑快档；默认全量
+SELECTED = ([s for s in SUITES if s in FAST_SUITES]
+            if os.environ.get("OMNIFORM_SUITE_SET", "").lower() == "fast"
+            else SUITES)
+
+
 @pytest.mark.suite
-@pytest.mark.parametrize("suite", SUITES, ids=[s.removesuffix(".py") for s in SUITES])
+@pytest.mark.parametrize("suite", SELECTED,
+                         ids=[s.removesuffix(".py") for s in SELECTED])
 def test_suite(suite: str) -> None:
     script = ROOT / "tests" / suite
-    proc = subprocess.run(
-        [str(PY), str(script)],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=1800,
-    )
+    limit = TIMEOUTS.get(suite, DEFAULT_TIMEOUT)
+    try:
+        proc = subprocess.run(
+            [str(PY), str(script)],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=limit,
+        )
+    except subprocess.TimeoutExpired:
+        # 超时要和「断言失败」分开说清楚：挂了和错了是两种病，
+        # 以前统一 30 分钟超时，看不出是哪一类。
+        pytest.fail(f"{suite} 超过 {limit}s 仍未结束，按挂起处理（子进程已被杀掉）")
     tail = "\n".join((proc.stdout or "").strip().splitlines()[-15:])
     if proc.returncode != 0:
         log_dir = ROOT / ".runtime" / "temp" / "suite_logs"

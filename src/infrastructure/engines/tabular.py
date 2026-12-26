@@ -1369,7 +1369,14 @@ def _xls_value(raw: object) -> object:
 
 
 def _unique_sheet_title(name: str, used: set[str]) -> str:
-    """xls 工作表名与 xlsx 同规则（31 字符、禁 `[]:*?/\\`），重名加序号。"""
+    """xls 工作表名与 xlsx 同规则（31 字符、禁 `[]:*?/\\`），重名加序号。
+
+    ODS 与 xlsx 也走这条规则——这是**决定**，不是还没做：ODS/ODF 规范本身允许
+    更长的表名，但这样产出的文件进了 Excel 会被截断甚至报错。用户拿到的产物
+    通常要再进 Excel/LibreOffice/WPS 里改，能交换比「符合 ODF 上限」更重要，
+    所以三处一律按 Excel 的口径裁。真需要长表名时可以只留在 ODS 内部处理，
+    但那要另开一条参数（目前没有需求）。
+    """
     base = _safe_sheet_title(name)
     title = base
     index = 2
@@ -1418,6 +1425,19 @@ def _split_for_xls(name: str, table: Table) -> list[tuple[str, Table]]:
         title = name if index == 1 else f"{name}_{index}"
         parts.append((title, _slice_table(table, start, stop)))
     return parts
+
+
+def _split_note(source_count: int, written: list[str]) -> dict:
+    """行超上限被切开时给一句备注；没切开返回空字典（不给成功任务加噪音）。"""
+    if len(written) <= max(source_count, 1):
+        return {}
+    return {
+        "note_code": "job.note_split_sheets",
+        "note_params": {
+            "sheets": len(written),
+            "names": ", ".join(written),
+        },
+    }
 
 
 def _xls_fill(ws, table: Table, job: Job, quiet: bool = False) -> None:
@@ -1508,8 +1528,12 @@ def _xls_fill(ws, table: Table, job: Job, quiet: bool = False) -> None:
 
 
 def _write_xls_workbook(tables: list[tuple[str, Table]], output: Path,
-                        job: Job) -> None:
-    """一次写多张工作表：xlsx → xls 时把整簿带进 BIFF8。"""
+                        job: Job) -> list[str]:
+    """一次写多张工作表：xlsx → xls 时把整簿带进 BIFF8。
+
+    返回实际写进文件的表名（按顺序）：行超 65535 被切开时这里比入参多，
+    上层据此给一句「已拆成 N 张工作表」，否则用户只看到产物、不知道拆过。
+    """
     try:
         import xlwt
     except ImportError as exc:  # pragma: no cover
@@ -1524,17 +1548,21 @@ def _write_xls_workbook(tables: list[tuple[str, Table]], output: Path,
         expanded.extend(_split_for_xls(name, table))
     wb = xlwt.Workbook(encoding="utf-8")
     used: set[str] = set()
+    written: list[str] = []
     total = max(len(expanded), 1)
     for index, (name, table) in enumerate(expanded, start=1):
-        ws = wb.add_sheet(_unique_sheet_title(name, used))
+        title = _unique_sheet_title(name, used)
+        ws = wb.add_sheet(title)
+        written.append(title)
         _xls_fill(ws, table, job, quiet=True)
         job.progress = round(40 + 50 * index / total, 1)
     wb.save(str(output))
+    return written
 
 
-def _write_xls(table: Table, output: Path, job: Job) -> None:
+def _write_xls(table: Table, output: Path, job: Job) -> list[str]:
     """写出旧版 .xls（BIFF8）：xlwt 纯 Python，兼容 Excel 97-2003。"""
-    _write_xls_workbook([("数据", table)], output, job)
+    return _write_xls_workbook([("数据", table)], output, job)
 
 
 _ODS_NS = (
@@ -2016,7 +2044,10 @@ def _write_xlsx_workbook(tables: list[tuple[str, Table]], output: Path,
 
 
 def _safe_sheet_title(name: str) -> str:
-    """Excel 工作表名不允许 `[]:*?/\\` 且最长 31 字符，越界就替换成下划线。"""
+    """Excel 工作表名不允许 `[]:*?/\\` 且最长 31 字符，越界就替换成下划线。
+
+    三处（xls / xlsx / ods）共用：见 _unique_sheet_title 里「为什么 ODS 也裁」的说明。
+    """
     cleaned = "".join("_" if ch in "[]:*?/\\" else ch for ch in (name or "")).strip()
     cleaned = cleaned[:31] or "数据"
     return cleaned
@@ -2113,17 +2144,19 @@ class DataEngine:
                 job.progress = 40.0
                 if target_ext == "xlsx":
                     _write_xlsx_workbook(tables, Path(output), job)
-                elif target_ext == "xls":
-                    _write_xls_workbook(tables, Path(output), job)
-                else:
-                    _write_ods_workbook(tables, Path(output), job)
+                    return Result.success(Path(output))
+                if target_ext == "xls":
+                    written = _write_xls_workbook(tables, Path(output), job)
+                    return Result.success(
+                        Path(output), **_split_note(len(tables), written))
+                _write_ods_workbook(tables, Path(output), job)
                 return Result.success(Path(output))
             table = self._read(job, src_ext, preset)
             job.progress = 40.0
-            self._write(table, Path(output), target_ext, job)
+            note = self._write(table, Path(output), target_ext, job)
         except Exception as exc:
             return Result.failure(f"表格转换出错：{exc}")
-        return Result.success(Path(output))
+        return Result.success(Path(output), **(note or {}))
 
     # ---- 读 ----
     def _read_workbook(self, job: Job, src_ext: str) -> list:
@@ -2175,7 +2208,8 @@ class DataEngine:
 
     # ---- 写 ----
     def _write(self, table: Table, output: Path, target_ext: str,
-               job: Job) -> None:
+               job: Job) -> dict:
+        """写出一张表；只有会拆表的 xls 路径返回备注，其余返回空字典。"""
         if target_ext == "csv":
             _write_delimited(table, output, ",", job)
         elif target_ext == "tsv":
@@ -2185,7 +2219,7 @@ class DataEngine:
         elif target_ext == "xlsx":
             _write_xlsx(table, output, job)
         elif target_ext == "xls":
-            _write_xls(table, output, job)
+            return _split_note(1, _write_xls(table, output, job))
         elif target_ext == "ods":
             _write_ods(table, output, job)
         elif target_ext == "md":
@@ -2204,3 +2238,4 @@ class DataEngine:
             )
         else:
             raise ValueError(f"不支持写出 .{target_ext} 文件")
+        return {}

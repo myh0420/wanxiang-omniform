@@ -661,6 +661,10 @@ function selectTarget(target) {
   if (!needsPassword) $('password').value = '';
   $('volumeRow').hidden = !['zip-split', '7z-split'].includes(target);
   if (!['zip-split', '7z-split'].includes(target)) $('volumeSize').value = '';
+  // 字体子集：只对字体产物有意义。切走时清空，免得把 Arial 的片段套到图片上
+  const fontTargets = ['ttf', 'otf', 'woff', 'woff2'];
+  $('fontSubsetRow').hidden = !fontTargets.includes(target);
+  if (!fontTargets.includes(target)) $('fontSubset').value = '';
   if (VIDEO_TARGETS.includes(target)) syncProfileOptions(target);
   $('startBtn').disabled = false;
   return true;
@@ -790,6 +794,8 @@ function renderTargets() {
     if (selectTarget(p.target)) {
       if (p.quality) { $('quality').value = p.quality; $('qualityValue').textContent = num(p.quality); }
       if (p.profile) $('profile').value = p.profile;
+      if (p.font_subset) $('fontSubset').value = p.font_subset;
+      if (p.options) $('advancedOptions').value = p.options;
     }
     state.pendingPreset = null;
   }
@@ -832,7 +838,7 @@ async function pollJob(tid, jid) {
     if (data.status === 'done') {
       updateTaskCard(tid, 'done', data.output, null, data.is_dir,
                      null, null, null, data.duration, null, data.typical,
-                     data.output_path);
+                     data.output_path, data.note && data.note.text);
       return;
     }
     if (data.status === 'failed') {
@@ -1022,6 +1028,8 @@ function capturePayload(entries, target) {
         ? ($('rotateAngle').value || '90') : '',
       password: ($('password') && $('password').value) || '',
       volumeSize: ($('volumeSize') && $('volumeSize').value.trim()) || '',
+      fontSubset: ($('fontSubset') && $('fontSubset').value.trim()) || '',
+      options: ($('advancedOptions') && $('advancedOptions').value.trim()) || '',
     },
   };
 }
@@ -1242,6 +1250,8 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.at) form.append('at', payload.fields.at);
     form.append('password', payload.fields.password);
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);
+    if (payload.fields.fontSubset) form.append('font_subset', payload.fields.fontSubset);
+    if (payload.fields.options) form.append('options', payload.fields.options);
     const res = await fetch('/api/convert', { method: 'POST', body: form });
     const data = await res.json();
     if (!data.job_id) {
@@ -1260,7 +1270,7 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (data.status === 'done') {
       updateTaskCard(tid, 'done', data.output, null, data.is_dir,
                      null, null, null, data.duration, null, data.typical,
-                     data.output_path);
+                     data.output_path, data.note && data.note.text);
       return;
     }
     if (data.status === 'failed') {
@@ -1564,7 +1574,7 @@ async function revealPath(payload, btn) {
 }
 
 function updateTaskCard(id, status, output, error, isDir, kind, kindText, action,
-                        duration, diagnostics, typical, outputPath) {
+                        duration, diagnostics, typical, outputPath, noteText) {
   const s = $(`status-${id}`);
   const card = $(`task-${id}`);
   if (!s || !card) return;
@@ -1608,6 +1618,14 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
         actions.appendChild(revealButton(revealTarget));
       }
       card.appendChild(actions);
+    }
+    // 成功也可能有话要说（例如 xls 行超上限被拆成两张工作表）：
+    // 不写这句，用户只会看到产物、不知道里面多了一张表
+    if (noteText) {
+      const note = document.createElement('div');
+      note.className = 'task-note';
+      note.textContent = noteText;
+      card.appendChild(note);
     }
     appendDuration(card, duration, typical);
   } else if (error === '已取消' || error === 'Canceled') {
@@ -1701,7 +1719,7 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
               if (data.status === 'done') {
                 updateTaskCard(id, 'done', data.output, null, data.is_dir,
                                null, null, null, data.duration, null, data.typical,
-                               data.output_path);
+                               data.output_path, data.note && data.note.text);
                 return;
               }
               if (data.status === 'failed') {
@@ -1851,6 +1869,13 @@ async function loadHistory() {
         <div class="history-status ${ok ? 'ok' : 'bad'}">${ok ? t('task.done') : t('task.failed')}</div>
         <div class="history-action">${action}</div>
       `;
+      if (ok && it.note && it.note.text) {
+        const note = document.createElement('div');
+        note.className = 'task-note';
+        note.textContent = it.note.text;
+        const main = row.querySelector('.history-main');
+        if (main && main.after) main.after(note);
+      }
       const retry = row.querySelector('.history-retry');
       // 完成的记录要交代「东西存哪了」：目录名只有一层，光看名字找不到盘上位置
       if (ok && it.output) {
@@ -1950,6 +1975,8 @@ $('presetSaveBtn').addEventListener('click', async () => {
     target,
     quality: parseInt($('presetQuality').value, 10) || 85,
     profile: $('presetProfile').value,
+    font_subset: ($('presetFontSubset') && $('presetFontSubset').value.trim()) || '',
+    options: ($('presetOptions') && $('presetOptions').value.trim()) || '',
   };
   await fetch('/api/presets', {
     method: 'POST',
@@ -1958,6 +1985,8 @@ $('presetSaveBtn').addEventListener('click', async () => {
   });
   $('presetName').value = '';
   $('presetTarget').value = '';
+  $('presetFontSubset').value = '';
+  $('presetOptions').value = '';
   loadPresets();
 });
 

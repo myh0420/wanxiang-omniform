@@ -21,6 +21,8 @@
   "http.upload_too_large": "上传体积超过上限 {limit} MB",
   "http.upload_parse_failed": "上传解析失败：{detail}",
   "http.no_file_uploaded": "没有收到上传文件",
+  "http.options_invalid": "高级参数不是合法的 JSON 对象：{detail}",
+  "http.options_key_forbidden": "高级参数里不能用这些内部键：{keys}",
   "http.unsupported_target": "暂不支持转换为 {ext} 格式",
   "http.no_targets": "该格式暂不支持转换",
   "http.job_create_failed": "任务创建失败：{detail}",
@@ -384,6 +386,7 @@
   "media.level_limit_range": "峰值限制请在 -20 到 0 dB 之间。",
   "media.level_limit_invalid": "峰值限制必须是数字（单位：dB）。",
   "job.target_size_unsupported": "目标体积只对图片目标（jpg / webp / png / avif / heic / jxl）和「PDF 瘦身」有效；其它 PDF 目标请改用「PDF 瘦身」。",
+  "job.note_split_sheets": "行数超过 xls 单表上限（65535 行），已自动拆成 {sheets} 张工作表：{names}",
   "param.not_integer": "{field}必须是整数，当前：{value}",
   "param.not_integer_kb": "{field}必须是整数（KB），当前：{value}",
   "param.not_number": "{field}必须是数字，当前：{value}",
@@ -546,5 +549,9 @@
   "font.failed": "字体转换出错：{detail}",
   "font.subset_invalid": "字体子集化的码位写错了：{token}。要的是十六进制码位，例如 4E00-9FFF 或 U+4E00，多个用逗号隔开；也可以用 latin、cjk 两个别名。",
   "font.subset_empty": "要保留的字符在这份字体里一个都没有（可能给的是别的语言的码位），这样裁出来是空字库，已中止。",
-  "tabular.xls_too_many_columns": "xls 单表最多 {max} 列（这张表有 {cols} 列），请改用 xlsx，或先删掉不用的列再转"
+  "tabular.xls_too_many_columns": "xls 单表最多 {max} 列（这张表有 {cols} 列），请改用 xlsx，或先删掉不用的列再转",
+  "label.fontSubset": "保留字符",
+  "placeholder.fontSubset": "留空保留全部；可写 latin、A-Z、U+4E00-U+9FFF",
+  "label.advancedOptions": "高级参数（JSON）",
+  "placeholder.advancedOptions": "例如 {\"max_edge\": 1600}；一般留空"
 }

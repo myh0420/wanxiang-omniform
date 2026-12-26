@@ -30,6 +30,10 @@ CODE_KW = re.compile(r"""code\s*=\s*["']([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)["']""
 # params 里的 "@field.render_dpi|渲染精度"：词条 key 内嵌在参数值里
 AT_KEY = re.compile(r"@([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)\|")
 PATTERN_NAMES = {"_EXACT", "_PATTERNS", "_NEEDLES"}
+WEB = ROOT / "web"
+# 界面取词条的两种写法：data-i18n="x.y" 与 t('x.y')
+I18N_ATTR = re.compile(r'data-i18n(?:-placeholder)?="([^"]+)"')
+T_CALL = re.compile(r"\bt\(\s*'([^']+)'")
 
 
 def load_messages(lang: str) -> dict[str, str]:
@@ -73,6 +77,20 @@ def scan_sources() -> tuple[dict[str, set[str]], set[str], set[str]]:
     return emitted, literals, prefixes
 
 
+def scan_web() -> set[str]:
+    """前端用到的词条键：界面文案和错误码共用同一份 messages.json。"""
+    keys: set[str] = set()
+    if not WEB.is_dir():
+        return keys
+    for pattern in ("*.html", "*.js"):
+        for path in WEB.glob(pattern):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            keys |= set(I18N_ATTR.findall(text))
+            keys |= {item for item in T_CALL.findall(text)
+                     if CODE_SHAPE.match(item)}
+    return keys
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="错误码审计")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
@@ -89,7 +107,7 @@ def main() -> int:
         for code in sorted(emitted)
         if any(code not in messages[lang] for lang in LANGS)
     }
-    referenced = set(emitted) | literals
+    referenced = set(emitted) | literals | scan_web()
     # f"name.{key}"、f"pdf.{suffix}" 这类拼接：字面量只留下面向命名空间的前缀
     orphans = sorted(
         code for code in all_keys - referenced

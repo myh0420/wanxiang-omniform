@@ -707,6 +707,50 @@ def get_service():
     return _service
 
 
+# 这些 preset 键由服务端自己塞（上传目录、取消事件、产物命名、源扩展名），
+# 用户在「高级参数」里写它们要么无效、要么能把任务指向奇怪的地方，直接拒绝。
+_INTERNAL_PRESET_KEYS = frozenset({
+    "cancel_event", "upload_dir", "relative_paths", "output_name", "src_ext",
+    "target_ext",
+})
+
+
+class _OptionsError(Exception):
+    """高级参数的 400：带错误码和占位符，交给调用方统一回给前端。"""
+
+    def __init__(self, code: str, params: dict) -> None:
+        super().__init__(code)
+        self.code = code
+        self.params = params
+
+
+def _apply_options(preset: dict, raw: str) -> None:
+    """把界面「高级参数（JSON）」合并进 preset；非法就抛 _OptionsError。
+
+    规则和命令行 --option 一致：只收标量（字符串/数字/布尔/空），内部键拒绝，
+    同名时以界面控件为准——所以调用方在本函数之后才写显式字段。
+    """
+    text = (raw or "").strip()
+    if not text:
+        return
+    try:
+        extra = json.loads(text)
+    except ValueError as exc:
+        raise _OptionsError("http.options_invalid",
+                            {"detail": f"{type(exc).__name__}: {exc}"}) from exc
+    if not isinstance(extra, dict):
+        raise _OptionsError("http.options_invalid",
+                            {"detail": type(extra).__name__})
+    banned = _INTERNAL_PRESET_KEYS & {str(key) for key in extra}
+    if banned:
+        raise _OptionsError("http.options_key_forbidden",
+                            {"keys": ", ".join(sorted(banned))})
+    preset.update({
+        str(key): value for key, value in extra.items()
+        if isinstance(value, (str, int, float, bool)) or value is None
+    })
+
+
 def _kind_of(code: str | None) -> str | None:
     """失败类别：只给失败任务，供前端决定提示文案与后续动作。"""
     if not code:
@@ -743,6 +787,26 @@ def _kind_text(code: str | None, locale: str | None) -> str | None:
         return None
     target = LOCALE_SERVICE.normalize(locale) if locale else LOCALE_SERVICE.default
     return LOCALE_SERVICE.translate(target, key, None, fallback=None)
+
+
+def _note_text(job, locale: str | None) -> dict | None:
+    """成功任务的补充说明：按 code + params 渲染成当前语言的一句话。
+
+    目前只有一种来源——xls 行超上限被自动拆成多张工作表。不本地化的话，
+    英文/阿语用户会看到一句中文，所以照样走词条表。
+    """
+    code = getattr(job, "note_code", None)
+    if not code:
+        return None
+    params = {key: value for key, value in (job.note_params or {}).items()
+              if isinstance(value, (str, int, float, bool))}
+    target = LOCALE_SERVICE.normalize(locale) if locale else LOCALE_SERVICE.default
+    text = LOCALE_SERVICE.translate(target, code, params or None, fallback=None)
+    return {
+        "code": code,
+        "text": text or "",
+        "params": params,
+    }
 
 
 def _duration_of(job) -> float | None:
@@ -951,6 +1015,8 @@ def job_view(svc, job_id: str, locale: str | None = None) -> dict | None:
         "error": error,
         "error_code": job.error_code if status == "failed" else None,
         "error_params": dict(job.error_params) if status == "failed" and job.error_params else None,
+        # 成功任务的补充说明（如 xls 被拆成多张表）：失败任务本来就有 error，不给 note
+        "note": _note_text(job, locale) if status == "done" else None,
         "error_kind": _kind_of(job.error_code) if status == "failed" else None,
         "error_kind_text": (_kind_text(job.error_code, locale)
                             if status == "failed" else None),
@@ -1541,6 +1607,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 "output": out.name if out is not None else None,
                 "output_path": output_path_of(job),
                 "is_dir": bool(out is not None and out.is_dir()),
+                "note": _note_text(job, self.locale) if job.status == "done" else None,
                 "error": localized_job_error(job, self.locale),
                 "error_code": job.error_code if job.status == "failed" else None,
                 "error_params": (dict(job.error_params)
@@ -1663,11 +1730,25 @@ class APIHandler(BaseHTTPRequestHandler):
         if profile not in ("compat", "compact", "web", "fastcopy"):
             profile = "compat"
 
+        # 预设除了四件套，也记住「保留字符」和「高级参数」：字体子集这种东西
+        # 手打一遍码位很麻烦，存下来下次一键套用才谈得上好用。
+        entry: dict = {"name": name, "target": target,
+                       "quality": quality, "profile": profile}
+        font_subset = str(data.get("font_subset") or "").strip()[:200]
+        if font_subset:
+            entry["font_subset"] = font_subset
+        raw_options = str(data.get("options") or "").strip()
+        if raw_options:
+            try:
+                _apply_options({}, raw_options)     # 存前先验，别等转换时才炸
+            except _OptionsError as exc:
+                self._err(400, exc.code, exc.params)
+                return
+            entry["options"] = raw_options[:2000]
         cfg = get_config()
         presets = [p for p in cfg.get("presets", [])
                    if isinstance(p, dict) and p.get("name") != name]
-        presets.insert(0, {"name": name, "target": target,
-                           "quality": quality, "profile": profile})
+        presets.insert(0, entry)
         cfg.set("presets", presets[:50])
         self._json(200, {"presets": cfg.get("presets", [])})
 
@@ -2330,6 +2411,17 @@ class APIHandler(BaseHTTPRequestHandler):
             "profile": fields.get("profile", "compat"),
             "upload_dir": str(batch_dir),          # 任务结束后由全局订阅清理
         }
+        # 通用高级参数：与命令行 --option 等价，界面还没做控件的键都从这里进。
+        # 先合并，后面每个显式字段再覆盖它——界面控件是用户刚设的值，更具体。
+        try:
+            _apply_options(preset, fields.get("options") or "")
+        except _OptionsError as exc:
+            shutil.rmtree(batch_dir, ignore_errors=True)
+            self._err(400, exc.code, exc.params)
+            return
+        font_subset = (fields.get("font_subset") or "").strip()
+        if font_subset:
+            preset["font_subset"] = font_subset     # 字体目标：只保留指定码位
         password = fields.get("password") or ""
         if password:
             preset["password"] = password            # 加密 ZIP/7Z 创建或加密包解压密码

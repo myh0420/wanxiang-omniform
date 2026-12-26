@@ -833,6 +833,18 @@
               <label for="volumeSize" data-i18n="label.volumeSize">每卷大小（MB）</label>
               <input type="number" id="volumeSize" class="text-input" min="1" max="4096" step="1" data-i18n-placeholder="placeholder.volumeSize" placeholder="默认 100">
             </div>
+            <div class="quality-row" id="fontSubsetRow" hidden>
+              <label for="fontSubset" data-i18n="label.fontSubset">保留字符</label>
+              <input type="text" id="fontSubset" class="text-input" maxlength="200"
+                     data-i18n-placeholder="placeholder.fontSubset"
+                     placeholder="留空保留全部；可写 latin、A-Z、U+4E00-U+9FFF" autocomplete="off">
+            </div>
+            <div class="quality-row" id="optionsRow">
+              <label for="advancedOptions" data-i18n="label.advancedOptions">高级参数（JSON）</label>
+              <textarea id="advancedOptions" class="text-input" rows="1" maxlength="2000"
+                        data-i18n-placeholder="placeholder.advancedOptions"
+                        placeholder='例如 {"max_edge": 1600}；一般留空' autocomplete="off"></textarea>
+            </div>
             <button class="primary-btn" id="startBtn">
               <span id="startLabel" data-i18n="btn.start">开始转换</span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
@@ -865,6 +877,12 @@
               <option value="web">VP9 + Opus</option>
               <option value="fastcopy">fastcopy</option>
             </select>
+            <input id="presetFontSubset" class="text-input" maxlength="200"
+                   data-i18n-placeholder="placeholder.fontSubset"
+                   placeholder="字体保留字符（仅字体目标）" autocomplete="off">
+            <input id="presetOptions" class="text-input" maxlength="2000"
+                   data-i18n-placeholder="placeholder.advancedOptions"
+                   placeholder="高级参数 JSON（一般留空）" autocomplete="off">
             <button class="primary-btn" id="presetSaveBtn" data-i18n="presets.save">保存预设</button>
           </div>
           <div class="preset-list" id="presetList"></div>

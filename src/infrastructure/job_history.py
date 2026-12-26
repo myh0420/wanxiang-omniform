@@ -45,6 +45,8 @@ def job_from_record(rec: dict):
         error=rec.get("error"),
         error_code=rec.get("error_code"),
         error_params=dict(rec.get("error_params") or {}),
+        note_code=rec.get("note_code"),
+        note_params=dict(rec.get("note_params") or {}),
         created_at=_ts("created_at") or 0.0,
         started_at=_ts("started_at"),
         finished_at=_ts("finished_at"),

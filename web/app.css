@@ -559,3 +559,19 @@ html.i18n-loading body { visibility: hidden; }
   font-size: 12px;
   color: var(--ink-3);
 }
+
+/* 成功任务的补充说明（如 xls 被自动拆成多张表）：不是错误，用中性色 */
+.task-note {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim, #6b7280);
+}
+
+/* 高级参数：JSON 要能看清引号与括号，等宽字体比正文更合适 */
+#advancedOptions {
+  resize: vertical;
+  min-height: 38px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}

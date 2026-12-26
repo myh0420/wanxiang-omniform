@@ -21,6 +21,8 @@
   "http.upload_too_large": "يتجاوز الرفع الحد {limit} ميغابايت",
   "http.upload_parse_failed": "فشل تحليل الرفع: {detail}",
   "http.no_file_uploaded": "لم يُرفع أي ملف",
+  "http.options_invalid": "الخيارات المتقدمة ليست كائن JSON صالحًا: {detail}",
+  "http.options_key_forbidden": "لا يمكن ضبط هذه المفاتيح الداخلية عبر الخيارات المتقدمة: {keys}",
   "http.unsupported_target": "التحويل إلى {ext} غير مدعوم بعد",
   "http.no_targets": "لا توجد صيغ تحويل متاحة لهذه الصيغة",
   "http.job_create_failed": "فشل إنشاء المهمة: {detail}",
@@ -384,6 +386,7 @@
   "media.level_limit_range": "يجب أن يكون حد الذروة بين -20 و0 ديسيبل.",
   "media.level_limit_invalid": "يجب أن يكون حد الذروة رقمًا بالديسيبل.",
   "job.target_size_unsupported": "الحجم المستهدف ينطبق على أهداف الصور (jpg / webp / png / avif / heic / jxl) وضغط PDF فقط؛ لأهداف PDF الأخرى استخدم ضغط PDF.",
+  "job.note_split_sheets": "تجاوز عدد الصفوف حد الورقة الواحدة في xls (65535 صفًا)، لذا قُسّم الناتج إلى {sheets} أوراق عمل: {names}",
   "param.not_integer": "{field} يجب أن يكون عددًا صحيحًا (القيمة الحالية: {value}).",
   "param.not_integer_kb": "{field} يجب أن يكون عددًا صحيحًا بالكيلوبايت (القيمة الحالية: {value}).",
   "param.not_number": "{field} يجب أن يكون رقمًا (القيمة الحالية: {value}).",
@@ -546,5 +549,9 @@
   "font.failed": "فشل تحويل الخط: {detail}",
   "font.subset_invalid": "نقطة ترميز غير صالحة لتجزئة الخط: {token}. استخدم ترميزًا سداسيًا عشر مثل 4E00-9FFF أو U+4E00 مفصولًا بفواصل، ويمكن استخدام latin و cjk كأسماء مختصرة.",
   "font.subset_empty": "لا يوجد أي حرف من الأحرف المطلوبة في هذا الخط (قد تكون نقاط الترميز لغة أخرى). ستكون النتيجة خطًا فارغًا، لذلك أُوقف العمل.",
-  "tabular.xls_too_many_columns": "يسمح xls بـ {max} عمودًا كحد أقصى لكل ورقة (هذه الورقة تحتوي {cols} عمودًا). استخدم xlsx، أو احذف الأعمدة غير المستخدمة ثم أعد المحاولة"
+  "tabular.xls_too_many_columns": "يسمح xls بـ {max} عمودًا كحد أقصى لكل ورقة (هذه الورقة تحتوي {cols} عمودًا). استخدم xlsx، أو احذف الأعمدة غير المستخدمة ثم أعد المحاولة",
+  "label.fontSubset": "الاحتفاظ بالمحارف",
+  "placeholder.fontSubset": "اتركه فارغًا للاحتفاظ بالكل؛ استخدم latin أو A-Z أو U+4E00-U+9FFF",
+  "label.advancedOptions": "خيارات متقدمة (JSON)",
+  "placeholder.advancedOptions": "مثال {\"max_edge\": 1600}؛ يُترك فارغًا عادة"
 }

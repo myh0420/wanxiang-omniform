@@ -987,7 +987,9 @@ def test_error_code_audit_passes():
                if any(code not in messages[lang] for lang in module.LANGS)}
     assert missing == {}, missing
 
-    referenced = set(emitted) | literals
+    # 前端（web/*.html、web/*.js）也在用同一份词条，审计脚本已经算进去了，
+    # 这里必须同口径，否则只给界面用的键会被判成孤儿码
+    referenced = set(emitted) | literals | module.scan_web()
     orphans = [code for code in all_keys - referenced
                if not any(code.startswith(prefix) for prefix in prefixes)]
     assert orphans == [], orphans

@@ -1,6 +1,6 @@
 [project]
 name = "wanxiang-omniform"
-version = "1.56.0"
+version = "1.57.0"
 description = "万象 OmniForm：跨平台本地文件格式转换器（图片 / 文档 / 音视频 / 数据表格 / 压缩归档）"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -50,7 +50,8 @@ jxl = ["pillow-jxl-plugin==1.3.8"]
 # OCR 附加包：RapidOCR 链不进主包（约 200MB），
 # 打包版在设置页按需下载官方 wheel 到 tools/ocr。
 ocr = ["rapidocr-onnxruntime==1.2.3"]
-dev = ["pytest>=9.0", "pyinstaller>=6.22", "ruff>=0.6"]
+dev = ["pytest>=9.0", "pytest-xdist>=3.9", "pytest-timeout>=2.5",
+       "pyinstaller>=6.22", "ruff>=0.6"]
 
 [project.scripts]
 omniform = "interfaces.cli:main"

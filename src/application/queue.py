@@ -151,6 +151,8 @@ class JobQueue:
             job.error = None
             job.error_code = None
             job.error_params = {}
+            job.note_code = result.note_code
+            job.note_params = dict(result.note_params or {})
             self.bus.emit(Events.DONE, job_id=jid, job=job, result=result)
         else:
             job.status = "failed"
@@ -182,6 +184,8 @@ class JobQueue:
                 "error": job.error,
                 "error_code": job.error_code,
                 "error_params": dict(job.error_params or {}),
+                "note_code": job.note_code,
+                "note_params": dict(job.note_params or {}),
             })
         except Exception:            # 磁盘满、路径被删……都只丢历史，不改转换结论
             pass

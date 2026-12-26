@@ -73,6 +73,10 @@ class Job:
     # 可本地化的错误身份：error 始终保留原始兜底文案，前端/接口按 code+params 翻译。
     error_code: str | None = None
     error_params: dict[str, Any] = field(default_factory=dict)
+    # 成功后的补充说明（不是错误）：服务端按 code + params 渲染成本地化文本。
+    # 例如 xls 行超上限被自动拆成多张工作表，用户得知道产物为什么多了两张表。
+    note_code: str | None = None
+    note_params: dict[str, Any] = field(default_factory=dict)
     attempt: int = 0              # 当前第几次执行（1 基；服务端自动重试用）
     max_attempts: int = 1
     retry_preset: dict[str, Any] = field(default_factory=dict)
@@ -100,10 +104,20 @@ class Result:
     error: str | None = None
     error_code: str | None = None
     error_params: dict[str, Any] = field(default_factory=dict)
+    # 成功也可以带一句说明（不是错误）：按 code + params 交给接口层本地化
+    note_code: str | None = None
+    note_params: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def success(cls, output: Path) -> Result:
-        return cls(output=output, ok=True, error=None)
+    def success(cls, output: Path, *, note_code: str | None = None,
+                note_params: dict[str, Any] | None = None) -> Result:
+        clean = {
+            key: value if isinstance(value, (str, int, float, bool))
+            else str(value)
+            for key, value in (note_params or {}).items()
+        }
+        return cls(output=output, ok=True, error=None, note_code=note_code,
+                   note_params=clean)
 
     @classmethod
     def failure(cls, error: str, *, code: str | None = None,
