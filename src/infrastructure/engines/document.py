@@ -7570,6 +7570,34 @@ class DocumentEngine:
             return self._epub_text(job, src, output)
         return Result.failure(f"暂不支持从 {suffix or '未知格式'} 提取文本")
 
+    @staticmethod
+    def _pdf_page_text(page) -> str:
+        """取一页纯文本：多栏页按人眼阅读顺序拼，其余沿用 PyMuPDF 原顺序。
+
+        双栏 PDF 的内容流顺序常是「左栏第 1 段 → 右栏第 1 段 → 左栏第 2 段」，
+        直接 `get_text("text")` 得到的是乱序段落。版面分析判断出多栏时按
+        「通栏块切带、带内先左后右、栏内自上而下」重排；判断不出就原样返回，
+        单栏文档的行为一字不变。
+        """
+        try:
+            raw = page.get_text("text")
+        except Exception:
+            return ""
+        try:
+            from . import layout
+
+            dumped = page.get_text("dict")
+            blocks = [
+                block for block in (dumped.get("blocks") or [])
+                if block.get("type") == 0 and layout.block_text(block).strip()
+            ]
+            ordered_text = layout.page_text(blocks, float(page.rect.width))
+        except Exception:
+            return raw
+        if ordered_text is None:
+            return raw
+        return ordered_text
+
     def _pdf_text(self, job: Job, src: Path, output: Path) -> Result:
         try:
             try:
@@ -7590,7 +7618,7 @@ class DocumentEngine:
                 return Result.failure("PDF 没有可提取的页面。")
             chunks = []
             for i in range(total):
-                text = doc.load_page(i).get_text("text")
+                text = self._pdf_page_text(doc.load_page(i))
                 if text.strip():
                     chunks.append(text.rstrip())
                 job.progress = (i + 1) / total
@@ -7917,6 +7945,46 @@ class DocumentEngine:
         return Result.success(output)
 
     @staticmethod
+    def _pdf_table_ruled(page, bbox) -> bool:
+        """表格区域里是否真有可见网格线。
+
+        PyMuPDF 的表格识别在纯文字页上也会「找到」表格：双栏排版的栏缝、
+        列表式的对齐空白都能凑出单元格。这时把整页文字塞进一个表格单元
+        格，是最糟的还原结果。只有区域里真存在横竖线段时才认这是表格。
+        """
+        try:
+            drawings = page.get_drawings()
+        except Exception:
+            return False
+        height = max(float(bbox.height), 1.0)
+        width = max(float(bbox.width), 1.0)
+        vertical = horizontal = 0
+        for drawing in drawings or []:
+            for item in drawing.get("items") or []:
+                if not item:
+                    continue
+                kind = item[0]
+                segments: list[tuple] = []
+                if kind == "l" and len(item) >= 3:
+                    segments.append((item[1], item[2]))
+                elif kind == "re" and len(item) >= 2:
+                    rect = item[1]
+                    segments.extend([
+                        (rect.tl, rect.tr), (rect.bl, rect.br),
+                        (rect.tl, rect.bl), (rect.tr, rect.br),
+                    ])
+                for p1, p2 in segments:
+                    x0, x1 = float(p1.x), float(p2.x)
+                    y0, y1 = float(p1.y), float(p2.y)
+                    if abs(x0 - x1) <= 1.0 and abs(y1 - y0) >= 0.5 * height:
+                        if bbox.x0 - 2.0 <= x0 <= bbox.x1 + 2.0:
+                            vertical += 1
+                    if abs(y0 - y1) <= 1.0 and abs(x1 - x0) >= 0.5 * width:
+                        if bbox.y0 - 2.0 <= y0 <= bbox.y1 + 2.0:
+                            horizontal += 1
+        return vertical >= 2 and horizontal >= 2
+
+    @staticmethod
     def _pdf_table_geometry(page, fitz) -> list[tuple]:
         """识别一页里的表格，返回 [(bbox, rows, col_edges, row_edges)]。
 
@@ -7925,7 +7993,14 @@ class DocumentEngine:
         只保留有内容的表，纯文字页返回空列表（绝不硬凑成表格）。
         """
         try:
-            finder = page.find_tables()
+            # lines_strict 只认真正的矢量线：默认策略会把「双栏文字 + 栏缝」
+            # 当成一张无框列表格，进而把整页文字都吞进单元格里。
+            finder = page.find_tables(strategy="lines_strict")
+        except TypeError:
+            try:
+                finder = page.find_tables()
+            except Exception:
+                return []
         except Exception:
             return []
         found: list[tuple] = []
@@ -7953,6 +8028,8 @@ class DocumentEngine:
                 continue
             if bbox.is_empty or bbox.width <= 1 or bbox.height <= 1:
                 continue
+            if not DocumentEngine._pdf_table_ruled(page, bbox):
+                continue  # 没有网格线：是文字对齐，不是表格
 
             col_edges = row_edges = None
             try:
@@ -8058,6 +8135,98 @@ class DocumentEngine:
                     break
             return name or "Arial"
 
+        def style_run(run, span: dict) -> None:
+            """把一个 PDF span 的字号/字体/粗斜体/颜色搬到 run 上。"""
+            size = float(span.get("size") or 0)
+            if size > 0:
+                run.font.size = Pt(round(size * 2) / 2)
+            run.font.name = font_name(str(span.get("font") or ""))
+            flags = int(span.get("flags") or 0)
+            run.font.bold = bool(flags & 16)   # bit 4
+            run.font.italic = bool(flags & 2)  # bit 1
+            colour = int(span.get("color") or 0)
+            run.font.color.rgb = RGBColor(
+                (colour >> 16) & 0xFF,
+                (colour >> 8) & 0xFF,
+                colour & 0xFF,
+            )
+
+        def write_box(slide, x0: float, y0: float, x1: float, y1: float,
+                  span_list: list[tuple[str, dict]]) -> None:
+            """按 PDF 坐标建一个无内边距的文本框，并把 span 逐个还原成 run。"""
+            shape = slide.shapes.add_textbox(
+                emu(x0), emu(y0),
+                max(1, emu(x1 - x0) + emu(2)), max(1, emu(y1 - y0) + emu(6)),
+            )
+            frame = shape.text_frame
+            frame.word_wrap = True
+            frame.auto_size = MSO_AUTO_SIZE.NONE
+            frame.margin_left = 0
+            frame.margin_right = 0
+            frame.margin_top = 0
+            frame.margin_bottom = 0
+            paragraph = frame.paragraphs[0]
+            paragraph.line_spacing = 1.0
+            paragraph.space_before = Pt(0)
+            paragraph.space_after = Pt(0)
+            for text, span in span_list:
+                run = paragraph.add_run()
+                run.text = text
+                style_run(run, span)
+
+        def write_lines(slide, x0: float, y0: float, x1: float, y1: float,
+                    row_list: list[dict]) -> None:
+            """把同一段落的若干行写进一个框：一行一个段落，行距按原 PDF 还原。
+
+            多栏页如果严格「一行一框」，一句话会在 PowerPoint 里被切成
+            好几个形状，改字时换行完全不受控。这里把阅读顺序里相邻、
+            同属一个 block 的行收回同一个框，既保留正确顺序，也保住
+            段落可编辑性。
+            """
+            shape = slide.shapes.add_textbox(
+                emu(x0), emu(y0),
+                max(1, emu(x1 - x0) + emu(2)), max(1, emu(y1 - y0) + emu(8)),
+            )
+            frame = shape.text_frame
+            frame.word_wrap = True
+            frame.auto_size = MSO_AUTO_SIZE.NONE
+            frame.margin_left = 0
+            frame.margin_right = 0
+            frame.margin_top = 0
+            frame.margin_bottom = 0
+            tops: list[float] = []
+            sizes: list[float] = []
+            for line in row_list:
+                raw_box = line.get("bbox") or ()
+                if len(raw_box) == 4:
+                    tops.append(float(raw_box[1]))
+                for span in line.get("spans") or []:
+                    size = float(span.get("size") or 0)
+                    if size > 0:
+                        sizes.append(size)
+            pitch = 0.0
+            if len(tops) >= 2:
+                steps = sorted(b - a for a, b in zip(tops, tops[1:], strict=False))
+                middle = steps[len(steps) // 2]
+                base = sorted(sizes)[len(sizes) // 2] if sizes else 0.0
+                # 行距落在 0.8–3 倍字号之间才信它，否则交给 PowerPoint 默认
+                if middle > 0 and base > 0 and 0.8 * base <= middle <= 3.0 * base:
+                    pitch = middle
+            for index, line in enumerate(row_list):
+                paragraph = (
+                    frame.paragraphs[0] if index == 0 else frame.add_paragraph()
+                )
+                paragraph.line_spacing = Pt(pitch) if pitch else 1.0
+                paragraph.space_before = Pt(0)
+                paragraph.space_after = Pt(0)
+                for span in line.get("spans") or []:
+                    text = str(span.get("text") or "")
+                    if not text.strip():
+                        continue
+                    run = paragraph.add_run()
+                    run.text = text
+                    style_run(run, span)
+
         doc = fitz.open(str(src))
         try:
             if doc.needs_pass:
@@ -8094,6 +8263,17 @@ class DocumentEngine:
                 # 列能对齐），表格区域内的文字块之后要跳过，否则文字会重叠两层。
                 tables = self._pdf_table_geometry(page, fitz)
                 table_boxes = [item[0] for item in tables]
+                # 多栏页按阅读顺序建框：位置不变，但 PowerPoint 的选择窗格/
+                # 朗读顺序、导出到大纲的先后都会跟着变对。
+                try:
+                    from . import layout as layout_mod
+
+                    ordered_lines = layout_mod.order_lines(
+                        [b for b in blocks if b.get("type") == 0],
+                        float(page.rect.width),
+                    )
+                except Exception:
+                    ordered_lines = None
                 for bbox, rows, col_edges, row_edges in tables:
                     row_count = len(rows)
                     col_count = len(rows[0]) if rows else 0
@@ -8142,56 +8322,95 @@ class DocumentEngine:
                             if r == 0 and row_count > 1:
                                 run.font.bold = True  # 首行按表头处理
                     placed += 1
-                for block in blocks:
-                    if block.get("type") != 0:
-                        continue
-                    x0, y0, x1, y1 = block["bbox"]
-                    if any(
-                        self._pdf_box_overlap((x0, y0, x1, y1), box) > 0.5
-                        for box in table_boxes
-                    ):
-                        continue  # 这块文字已经进了表格单元格
-                    spans: list[tuple[str, dict]] = []
-                    for line in block.get("lines") or []:
-                        for span in line.get("spans") or []:
-                            text = span.get("text") or ""
-                            if text.strip():
-                                spans.append((text, span))
-                    if not spans:
-                        continue
-                    x0, y0, x1, y1 = block["bbox"]
-                    box = slide.shapes.add_textbox(
-                        emu(x0), emu(y0),
-                        max(1, emu(x1 - x0) + emu(2)), max(1, emu(y1 - y0) + emu(6)),
-                    )
-                    frame = box.text_frame
-                    frame.word_wrap = True
-                    frame.auto_size = MSO_AUTO_SIZE.NONE
-                    frame.margin_left = 0
-                    frame.margin_right = 0
-                    frame.margin_top = 0
-                    frame.margin_bottom = 0
-                    paragraph = frame.paragraphs[0]
-                    paragraph.line_spacing = 1.0
-                    paragraph.space_before = Pt(0)
-                    paragraph.space_after = Pt(0)
-                    for text, span in spans:
-                        run = paragraph.add_run()
-                        run.text = text
-                        size = float(span.get("size") or 0)
-                        if size > 0:
-                            run.font.size = Pt(round(size * 2) / 2)
-                        run.font.name = font_name(str(span.get("font") or ""))
-                        flags = int(span.get("flags") or 0)
-                        run.font.bold = bool(flags & 16)   # bit 4
-                        run.font.italic = bool(flags & 2)  # bit 1
-                        colour = int(span.get("color") or 0)
-                        run.font.color.rgb = RGBColor(
-                            (colour >> 16) & 0xFF,
-                            (colour >> 8) & 0xFF,
-                            colour & 0xFF,
+                if ordered_lines is not None:
+                    # 多栏页：块级建框会把两栏文字塞进同一个框，只能按行定位；
+                    # 但相邻、同属一个 block 的行仍收回同一个框，避免一句话被
+                    # 拆成一堆零散形状。
+                    groups: list[list[dict]] = []
+                    prev_box: tuple[float, float, float, float] | None = None
+                    prev_size = 0.0
+                    prev_gap: float | None = None
+                    for _block, line in ordered_lines:
+                        raw_box = line.get("bbox") or ()
+                        if len(raw_box) != 4:
+                            continue
+                        lx0, ly0, lx1, ly1 = (float(v) for v in raw_box)
+                        if any(
+                            self._pdf_box_overlap((lx0, ly0, lx1, ly1), box) > 0.5
+                            for box in table_boxes
+                        ):
+                            continue  # 这一行已经进了表格单元格
+                        spans = [
+                            span for span in (line.get("spans") or [])
+                            if str(span.get("text") or "").strip()
+                        ]
+                        if not spans:
+                            continue
+                        sizes = sorted(
+                            float(span.get("size") or 0) for span in spans
+                            if float(span.get("size") or 0) > 0
                         )
-                    placed += 1
+                        size = sizes[len(sizes) // 2] if sizes else 0.0
+                        same_para = False
+                        gap = 0.0
+                        if groups and prev_box is not None and prev_size > 0:
+                            # 同一栏内紧挨着的下一行：左边界齐、行间空白在同段合理
+                            # 范围内。左右两栏同基线时 PyMuPDF 会把两栏的行塞进
+                            # 同一个 block，所以这里只认几何，不认 block 归属。
+                            gap = ly0 - prev_box[3]
+                            same_para = (
+                                abs(lx0 - prev_box[0]) <= 2.0
+                                and -0.6 * prev_size <= gap <= 0.8 * prev_size
+                            )
+                            if (
+                                same_para
+                                and prev_gap is not None
+                                and abs(gap - prev_gap) > max(1.0, 0.3 * prev_size)
+                            ):
+                                # 行距突然变了，说明是另一段：一个框只能表达一种
+                                # 行距，硬并会把段间距压掉
+                                same_para = False
+                        if same_para:
+                            groups[-1].append(line)
+                            prev_gap = gap
+                        else:
+                            groups.append([line])
+                            prev_gap = None
+                        prev_box = (lx0, ly0, lx1, ly1)
+                        prev_size = size
+                    for row_list in groups:
+                        boxes = [
+                            (float(line["bbox"][0]), float(line["bbox"][1]),
+                             float(line["bbox"][2]), float(line["bbox"][3]))
+                            for line in row_list
+                        ]
+                        write_lines(
+                            slide,
+                            min(b[0] for b in boxes), min(b[1] for b in boxes),
+                            max(b[2] for b in boxes), max(b[3] for b in boxes),
+                            row_list,
+                        )
+                        placed += 1
+                else:
+                    for block in blocks:
+                        if block.get("type") != 0:
+                            continue
+                        x0, y0, x1, y1 = block["bbox"]
+                        if any(
+                            self._pdf_box_overlap((x0, y0, x1, y1), box) > 0.5
+                            for box in table_boxes
+                        ):
+                            continue  # 这块文字已经进了表格单元格
+                        spans: list[tuple[str, dict]] = []
+                        for line in block.get("lines") or []:
+                            for span in line.get("spans") or []:
+                                text = span.get("text") or ""
+                                if text.strip():
+                                    spans.append((text, span))
+                        if not spans:
+                            continue
+                        write_box(slide, x0, y0, x1, y1, spans)
+                        placed += 1
                 if placed == 0:
                     # 这一页没文字（扫描页/纯图页）：铺该页图片，别留白页
                     pix = page.get_pixmap(
