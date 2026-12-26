@@ -532,5 +532,7 @@
   "http.reveal_forbidden": "المسار خارج مجلدات الإخراج، تم رفض الفتح",
   "http.reveal_failed": "تعذّر فتح المجلد الحاوي: {detail}",
   "http.pick_dir_failed": "تعذّر فتح نافذة اختيار المجلد: {detail}",
-  "http.pick_dir_timeout": "نافذة اختيار المجلد لم تستجب، يُرجى كتابة المسار يدويًا"
+  "http.pick_dir_timeout": "نافذة اختيار المجلد لم تستجب، يُرجى كتابة المسار يدويًا",
+  "engine.svg_render_failed": "فشل عرض SVG ({label}): لم يُنتج LibreOffice ولا العارض المدمج أي مخرجات. {detail}",
+  "engine.pymupdf_missing": "عرض SVG يحتاج PyMuPDF: شغّل 安装依赖.bat / install.sh أولاً."
 }

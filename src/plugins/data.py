@@ -51,6 +51,16 @@ _TABLE_DOC_SOURCES = {
     "html": ["xlsx", "xls", "ods", "avro", *_COLUMNAR],
 }
 
+# 二维表直出 PDF：引擎用 PyMuPDF 排版，不再绕 xlsx + LibreOffice。
+# ics / vcf 是"一条一条"的清单（日历、名片），排成表格页没有意义，不给 PDF。
+for _src, _target_list in list(_TARGETS.items()) + list(_TABLE_DOC_SOURCES.items()):
+    if _src in ("ics", "vcf"):
+        continue
+    if "pdf" not in _target_list:
+        _target_list.append("pdf")
+_ALL_SOURCES = tuple(_TARGETS) + tuple(_TABLE_DOC_SOURCES)
+_PDF_EXTS = {"pdf"}
+
 
 class DataConverter(BaseConverter):
     def __init__(self, detector, engine: Engine, storage) -> None:
@@ -74,6 +84,16 @@ class DataConverter(BaseConverter):
         if not columnar:
             targets = [t for t in targets if t.ext not in _COLUMNAR]
         return targets
+
+    def supports(self, src: Format, dst: Format) -> bool:
+        """PDF 目标按文档域登记，这里按扩展名放行。"""
+        if dst.ext.lower() in _PDF_EXTS:
+            ext = src.ext.lower()
+            if src.category != DATA:
+                return False
+            declared = _TARGETS.get(ext) or _TABLE_DOC_SOURCES.get(ext) or []
+            return "pdf" in declared
+        return super().supports(src, dst)
 
     def do_convert(self, job: Job, engine: Engine, src: Format) -> Result:
         output = self.storage.plan_output(

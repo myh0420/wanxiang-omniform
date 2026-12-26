@@ -9126,11 +9126,88 @@ section.epub-chapter + section.epub-chapter {
         return Result.success(output)
 
     def convert_svg_to_png(self, job: Job, src: Path, output: Path) -> Result:
-        """SVG → PNG：交给 LibreOffice Draw 导出，避免额外引入 Cairo 依赖。"""
-        return self._libreoffice_export(job, src, output, "png", label="svg → png")
+        """SVG → PNG：优先 LibreOffice Draw，缺失或失败时用 PyMuPDF 内置渲染。
+
+        MuPDF 自带 SVG 解释器，所以没装 LibreOffice 的机器也能出图；
+        两条路都不用引入 Cairo，跨平台依赖不变。
+        """
+        return self._svg_export(job, src, output, "png")
+
+    def _svg_export(self, job: Job, src: Path, output: Path,
+                    target_ext: str) -> Result:
+        """SVG 渲染两条路：LibreOffice 优先，内置渲染兜底。"""
+        label = f"svg → {target_ext}"
+        lo_error = ""
+        if _find_soffice() is not None:
+            result = self._libreoffice_export(job, src, output, target_ext,
+                                              label=label)
+            if result.ok:
+                return result
+            lo_error = result.error or ""
+
+        builtin = self._svg_render_builtin(job, src, output, target_ext)
+        if builtin.ok:
+            return builtin
+        if lo_error:
+            return Result.failure(
+                f"{label} 转换失败：LibreOffice 报「{lo_error}」，"
+                f"内置渲染报「{builtin.error}」。",
+                code="engine.svg_render_failed",
+                params={"label": label, "libreoffice": lo_error,
+                        "builtin": builtin.error or ""})
+        return builtin
+
+    def _svg_render_builtin(self, job: Job, src: Path, output: Path,
+                            target_ext: str) -> Result:
+        """用 PyMuPDF 的 SVG 解释器渲染，不依赖任何外部程序。"""
+        try:
+            try:
+                import pymupdf as fitz  # type: ignore
+            except ImportError:
+                import fitz  # type: ignore
+        except ImportError:
+            return Result.failure(
+                "SVG 渲染需要 PyMuPDF，请先运行 安装依赖.bat / install.sh。",
+                code="engine.pymupdf_missing")
+
+        try:
+            doc = fitz.open(str(src))
+        except Exception as exc:
+            return Result.failure(
+                f"内置渲染无法解析这个 SVG：{exc}",
+                code="engine.svg_render_failed",
+                params={"label": f"svg → {target_ext}", "detail": exc})
+
+        try:
+            if doc.page_count < 1:
+                return Result.failure(
+                    "这个 SVG 里没有可渲染的页面。",
+                    code="engine.svg_render_failed")
+            job.progress = 0.3
+            output.parent.mkdir(parents=True, exist_ok=True)
+            if target_ext == "pdf":
+                output.write_bytes(doc.convert_to_pdf())
+            else:
+                raw_dpi = (job.preset or {}).get("dpi") or "150"
+                try:
+                    dpi = int(str(raw_dpi))
+                except ValueError:
+                    return Result.failure(f"渲染精度必须是整数，当前：{raw_dpi}")
+                if dpi < 36 or dpi > 1200:
+                    return Result.failure("渲染精度需在 36-1200 DPI 之间。")
+                pix = doc.load_page(0).get_pixmap(dpi=dpi, alpha=False)
+                pix.save(str(output))
+            job.progress = 0.95
+        finally:
+            doc.close()
+
+        if not output.exists() or output.stat().st_size == 0:
+            return Result.failure("内置渲染没有产出内容。",
+                                  code="engine.svg_render_failed")
+        return Result.success(output)
 
     def convert_svg_to_pdf(self, job: Job, src: Path, output: Path) -> Result:
-        return self._libreoffice_export(job, src, output, "pdf", label="svg → pdf")
+        return self._svg_export(job, src, output, "pdf")
 
     def _libreoffice_pdf(self, job: Job, src: Path, output: Path,
                          label: str) -> Result:

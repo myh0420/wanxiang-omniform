@@ -2560,6 +2560,9 @@ class APIHandler(BaseHTTPRequestHandler):
         if ext == "html" and src_category == "data":
             # 表格直出单文件 HTML：html 默认是文档目标，数据源要改走数据引擎
             return Format("html", "data")
+        if ext == "pdf" and src_category == "data":
+            # 表格直出 PDF：数据引擎用 PyMuPDF 排版，不绕 xlsx + LibreOffice
+            return Format("pdf", "data")
         src = svc.detector.EXT_MAP.get(ext)
         if src is None:
             return None

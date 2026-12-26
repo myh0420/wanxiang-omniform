@@ -24,11 +24,243 @@ class _Cue:
     start: float
     end: float
     text: str
+    # ASS 的 \an1-9 位置。0 表示没有指定，输出时按各格式的默认位置处理
+    align: int = 0
 
 
 _TIME_RE = re.compile(r"^\s*(\d+):(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?\s*$")
 _SHORT_TIME_RE = re.compile(r"^\s*(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?\s*$")
 _ASS_TAG_RE = re.compile(r"\{[^}]*\}")
+
+# ASS 的粗体/斜体/下划线/颜色/位置 → SRT·VTT 能表达的部分：
+# b/i/u 用内联标签，颜色用 <c.rrggbb> 类（VTT 有 STYLE 块着色，SRT 剥掉），
+# 位置用 \anN 记在 cue 上（SRT 回写成 {\anN}，VTT 转成 cue settings）。
+_ASS_STYLE_KEYS = ("bold", "italic", "underline")
+_ASS_DEFAULT_STYLE = {"bold": False, "italic": False, "underline": False,
+                      "colour": "", "align": 2}
+_VTT_LINE = {1: "90%", 2: "90%", 3: "90%", 4: "50%", 5: "50%", 6: "50%",
+             7: "0%", 8: "0%", 9: "0%"}
+_VTT_ALIGN = {1: "left", 2: "center", 3: "right", 4: "left", 5: "center",
+              6: "right", 7: "left", 8: "center", 9: "right"}
+_SRT_COLOUR_RE = re.compile(r"</?c(\.[0-9a-fA-F]{6})?>")
+
+
+def _ass_colour(raw: str) -> str:
+    """ASS 颜色（&HAABBGGRR / &HBBGGRR / #RRGGBB）→ #rrggbb，认不出返回空。
+
+    白色是 ASS 的默认主色，当作"没有指定颜色"，否则整条字幕都会被包一层
+    没有意义的 <c.ffffff>，SRT 里剥掉、VTT 里刷满 STYLE 声明。
+    """
+    text = (raw or "").strip()
+    if text.startswith("#"):
+        digits = re.sub(r"[^0-9a-fA-F]", "", text)[:6]
+        value = f"#{digits.lower()}" if len(digits) == 6 else ""
+    else:
+        digits = re.sub(r"[^0-9a-fA-F]", "", text.replace("&", "").lstrip("Hh"))
+        if len(digits) < 6:
+            return ""
+        bgr = digits[-6:]
+        value = "#" + (bgr[4:6] + bgr[2:4] + bgr[0:2]).lower()
+    return "" if value in ("", "#ffffff") else value
+
+
+def _ass_flag(raw: object) -> bool:
+    """ASS 的布尔字段：-1 为开，0 为关（个别工具写 1 / true）。"""
+    text = str(raw if raw is not None else "0").strip().lower()
+    if text in ("", "0", "false", "no"):
+        return False
+    try:
+        return int(float(text)) != 0
+    except ValueError:
+        return True
+
+
+def _ass_style_state(row: dict) -> dict:
+    return {
+        "bold": _ass_flag(row.get("Bold")),
+        "italic": _ass_flag(row.get("Italic")),
+        "underline": _ass_flag(row.get("Underline")),
+        "colour": _ass_colour(str(row.get("PrimaryColour") or "")),
+        "align": _ass_align(str(row.get("Alignment") or "")),
+    }
+
+
+def _ass_align(raw: str) -> int:
+    try:
+        value = int(float(str(raw).strip()))
+    except ValueError:
+        return 2
+    return value if 1 <= value <= 9 else 2
+
+
+def _ass_styles(lines: list[str]) -> dict[str, dict]:
+    """读 [V4+ Styles]：整条字幕的粗体、颜色、对齐常常写在样式里而不是行内。"""
+    styles: dict[str, dict] = {}
+    in_styles = False
+    fields: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        lowered = stripped.lower()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_styles = lowered.startswith("[v4")
+            continue
+        if not in_styles:
+            continue
+        if lowered.startswith("format:"):
+            fields = [p.strip() for p in stripped.split(":", 1)[1].split(",")]
+            continue
+        if lowered.startswith("style:") and fields:
+            values = stripped.split(":", 1)[1].split(",", len(fields) - 1)
+            row = dict(zip(fields, values, strict=False))
+            name = str(row.get("Name") or "Default").strip()
+            styles[name or "Default"] = _ass_style_state(row)
+    return styles
+
+
+def _open_tags(state: dict) -> str:
+    tags = ""
+    if state["colour"]:
+        tags += f"<c.{state['colour'].lstrip('#')}>"
+    if state["underline"]:
+        tags += "<u>"
+    if state["italic"]:
+        tags += "<i>"
+    if state["bold"]:
+        tags += "<b>"
+    return tags
+
+
+def _close_tags(state: dict) -> str:
+    tags = ""
+    if state["bold"]:
+        tags += "</b>"
+    if state["italic"]:
+        tags += "</i>"
+    if state["underline"]:
+        tags += "</u>"
+    if state["colour"]:
+        tags += "</c>"
+    return tags
+
+
+def _apply_ass_command(command: str, state: dict) -> int | None:
+    """应用一条 \\xxx 覆盖标签；返回新的对齐值（没改就是 None）。"""
+    command = command.strip()
+    if not command:
+        return None
+    match = re.match(r"(\d?[A-Za-z]+)(.*)", command, re.S)
+    if not match:
+        return None
+    key = match.group(1).lower()
+    rest = match.group(2).strip()
+    if key in ("b", "i", "u"):
+        state[{"b": "bold", "i": "italic", "u": "underline"}[key]] = (
+            rest not in ("0", ""))
+        return None
+    if key == "an":
+        align = _ass_align(rest)
+        state["align"] = align
+        return align
+    if key in ("c", "1c", "3c", "4c"):
+        colour = _ass_colour(rest)
+        if colour:
+            state["colour"] = colour
+        return None
+    return None
+
+
+def _ass_inline(text: str, base: dict) -> tuple[str, int]:
+    """ASS 行内文本 → 带内联标签的文本，并取出 \\anN 对齐。
+
+    覆盖标签是"开关式"的（\\b1 开、\\b0 关），这里维护一份当前样式，
+    按片段包标签：状态变了才先关旧的、再开新的，避免整段被多余的标签包住。
+    """
+    state = dict(base)
+    align = int(base.get("align") or 0)
+    pieces: list[str] = []
+    opened: dict | None = None
+
+    def flush(chunk: str) -> None:
+        nonlocal opened
+        if not chunk:
+            return
+        current = {k: state[k] for k in (*_ASS_STYLE_KEYS, "colour")}
+        if opened is None:
+            pieces.append(_open_tags(current) + chunk)
+            opened = current
+            return
+        if opened == current:
+            pieces.append(chunk)
+            return
+        pieces.append(_close_tags(opened) + _open_tags(current) + chunk)
+        opened = current
+
+    for token in re.split(r"(\{[^}]*\})", text):
+        if not token:
+            continue
+        if token.startswith("{") and token.endswith("}"):
+            flush("")
+            for command in token[1:-1].split("\\")[1:]:
+                changed = _apply_ass_command(command, state)
+                if changed is not None:
+                    align = changed
+            # 关闭旧样式：下一次 flush 会重新开
+            if opened is not None:
+                pieces.append(_close_tags(opened))
+                opened = None
+        else:
+            flush(token.replace("\\N", "\n").replace("\\n", "\n")
+                  .replace("\\h", " "))
+    if opened is not None:
+        pieces.append(_close_tags(opened))
+    return "".join(pieces), align
+
+
+def _vtt_settings(align: int) -> str:
+    if not 1 <= align <= 9:
+        return ""
+    return f" line:{_VTT_LINE[align]} align:{_VTT_ALIGN[align]}"
+
+
+def _vtt_align_from_settings(settings: str) -> int:
+    """VTT cue settings → ASS \anN（无位置信息时按底部居中）。"""
+    horiz = {"start": 1, "left": 1, "center": 2, "middle": 2,
+             "end": 3, "right": 3}
+    match = re.search(r"align:([a-zA-Z]+)", settings)
+    column = horiz.get(match.group(1).lower(), 2) if match else 2
+    # VTT 没写 line 时默认在底部，和 ASS 的 1/2/3 一致
+    row = 3
+    line = re.search(r"line:(-?\d+(?:\.\d+)?)%", settings)
+    if line:
+        try:
+            percent = float(line.group(1))
+        except ValueError:
+            percent = 100.0
+        row = 1 if percent <= 25 else (2 if percent <= 75 else 3)
+    # ASS 的行号是顶部 7-9、中部 4-6、底部 1-3，和 VTT 的上下顺序相反
+    return (3 - row) * 3 + column
+
+
+def _ass_from_tags(text: str, align: int) -> str:
+    """内联标签 → ASS 覆盖标签；颜色转回 ASS 的 &HBBGGRR&。"""
+    def colour(match: re.Match[str]) -> str:
+        rgb = (match.group(1) or "").lstrip(".")
+        if len(rgb) != 6:
+            return ""
+        return "{\\c&H" + (rgb[4:6] + rgb[2:4] + rgb[0:2]).upper() + "&}"
+
+    text = re.sub(r"<c(\.[0-9a-fA-F]{6})>", colour, text)
+    # 替换串里不能直接写 \c / \b（re 会当成非法转义），用函数返回字面量
+    text = re.sub(r"</c>", lambda _m: "{\\c&HFFFFFF&}", text)
+    text = re.sub(r"<b\b[^>]*>", lambda _m: "{\\b1}", text, flags=re.I)
+    text = re.sub(r"</b>", lambda _m: "{\\b0}", text, flags=re.I)
+    text = re.sub(r"<i\b[^>]*>", lambda _m: "{\\i1}", text, flags=re.I)
+    text = re.sub(r"</i>", lambda _m: "{\\i0}", text, flags=re.I)
+    text = re.sub(r"<u\b[^>]*>", lambda _m: "{\\u1}", text, flags=re.I)
+    text = re.sub(r"</u>", lambda _m: "{\\u0}", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", "", text)
+    prefix = f"{{\\an{align}}}" if 1 <= align <= 9 else ""
+    return prefix + text.replace("\n", "\\N")
 
 
 def _parse_time(raw: str) -> float:
@@ -102,8 +334,12 @@ def _read_text(path: Path) -> str:
 
 
 def _clean_vtt_text(text: str) -> str:
-    """去掉 VTT 的 cue 标签/时间戳，保留 SRT 也支持的粗体斜体下划线。"""
-    text = re.sub(r"<(?!/?(?:i|b|u)\b)[^>]*>", "", text)
+    """去掉 VTT 的 cue 标签/时间戳，保留粗体斜体下划线与颜色类。
+
+    颜色类（<c.rrggbb>）是 VTT 表达 ASS 颜色的方式，留着才能回写 ASS；
+    其它标签（ruby、voice、lang 等）只会变成 SRT 里的字面垃圾，直接删。
+    """
+    text = re.sub(r"<(?!/?(?:i|b|u|c)\b)[^>]*>", "", text)
     return re.sub(r"\d{2}:\d{2}(?::\d{2})?\.\d{3}", "", text)
 
 
@@ -146,18 +382,21 @@ def _parse_vtt(text: str) -> list[_Cue]:
         if timeline_index is None:
             continue
         left, right = lines[timeline_index].split("-->", 1)
-        end_token = right.strip().split()[0] if right.strip() else ""
+        tokens = right.strip().split() if right.strip() else []
+        end_token = tokens[0] if tokens else ""
         start = _parse_time(left)
         end = _parse_time(end_token)
         body = "\n".join(lines[timeline_index + 1:]).strip()
         if end <= start:
             raise _SubtitleProblem("字幕时间轴结束时间不大于开始时间")
-        cues.append(_Cue(start, end, _clean_vtt_text(body).strip()))
+        align = _vtt_align_from_settings(" ".join(tokens[1:]))
+        cues.append(_Cue(start, end, _clean_vtt_text(body).strip(), align))
     return cues
 
 
 def _parse_ass(text: str) -> list[_Cue]:
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    styles = _ass_styles(lines)
     in_events = False
     fields: list[str] = []
     cues: list[_Cue] = []
@@ -183,11 +422,15 @@ def _parse_ass(text: str) -> list[_Cue]:
         row = dict(zip(fields, values, strict=True))
         start = _parse_time(row.get("Start", ""))
         end = _parse_time(row.get("End", ""))
-        body = _ASS_TAG_RE.sub("", row.get("Text", ""))
-        body = body.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
+        # 整条字幕的基线样式来自 Style 行，行内覆盖标签再逐段叠加
+        base = dict(_ASS_DEFAULT_STYLE)
+        style_name = str(row.get("Style") or "").strip()
+        if style_name and style_name in styles:
+            base.update(styles[style_name])
+        body, align = _ass_inline(str(row.get("Text") or ""), base)
         if end <= start:
             raise _SubtitleProblem("ASS 字幕结束时间不大于开始时间")
-        cues.append(_Cue(start, end, body.strip()))
+        cues.append(_Cue(start, end, body.strip(), align))
     return cues
 
 
@@ -355,16 +598,38 @@ def _parse_lrc(text: str) -> list[_Cue]:
 
 
 def _render_srt(cues: list[_Cue]) -> str:
+    """SRT：保留 b/i/u，颜色剥掉（SRT 没有颜色表达），位置用 {\anN}。
+
+    {\anN} 是 Aegisub / ffmpeg / VLC 都认的事实标准写法；位置为底部居中
+    （ASS 的 2）时不写，避免给普通字幕添无意义的覆盖标签。
+    """
     parts = []
     for index, cue in enumerate(cues, start=1):
-        parts.append(f"{index}\n{_fmt_srt(cue.start)} --> {_fmt_srt(cue.end)}\n{cue.text}")
+        body = _SRT_COLOUR_RE.sub("", cue.text)
+        if 1 <= cue.align <= 9 and cue.align != 2:
+            body = f"{{\\an{cue.align}}}" + body
+        parts.append(f"{index}\n{_fmt_srt(cue.start)} --> {_fmt_srt(cue.end)}\n{body}")
     return "\n\n".join(parts) + "\n"
 
 
 def _render_vtt(cues: list[_Cue]) -> str:
-    parts = ["WEBVTT"]
+    """VTT：颜色用 <c.rrggbb> 类 + STYLE 块着色，位置用 cue settings。"""
+    colours: list[str] = []
     for cue in cues:
-        parts.append(f"{_fmt_vtt(cue.start)} --> {_fmt_vtt(cue.end)}\n{cue.text}")
+        for match in re.finditer(r"<c\.([0-9a-fA-F]{6})>", cue.text):
+            value = match.group(1).lower()
+            if value not in colours:
+                colours.append(value)
+    parts = ["WEBVTT"]
+    if colours:
+        style = ["STYLE", ""]
+        for value in colours:
+            style.append(f"::cue(.{value}) {{ color: #{value}; }}")
+        parts.append("\n".join(style))
+    for cue in cues:
+        settings = _vtt_settings(cue.align) if cue.align != 2 else ""
+        parts.append(f"{_fmt_vtt(cue.start)} --> {_fmt_vtt(cue.end)}{settings}"
+                     f"\n{cue.text}")
     return "\n\n".join(parts) + "\n"
 
 
@@ -385,9 +650,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def _render_ass(cues: list[_Cue]) -> str:
+    """ASS：b/i/u、颜色、位置都写回覆盖标签，不再一律压成纯文本。"""
     rows = []
     for cue in cues:
-        body = cue.text.replace("\n", "\\N")
+        body = _ass_from_tags(cue.text, cue.align)
         rows.append(
             f"Dialogue: 0,{_fmt_ass(cue.start)},{_fmt_ass(cue.end)},"
             f"Default,,0,0,0,,{body}"

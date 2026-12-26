@@ -72,18 +72,32 @@ def _read_text(path: Path) -> str:
 # --------------------------------------------------------------------------
 # YAML
 # --------------------------------------------------------------------------
+_YAML_DOCS_KEY = "$documents"
+
+
 def _read_yaml(text: str) -> object:
+    """单个文档照旧返回该文档；多个 --- 文档收进 {"$documents": [...]}。
+
+    以前用 safe_load 只读第一个文档，后面的静默丢掉：配置文件里一份文件
+    放多个环境（k8s、docker-compose 扩展）很常见，丢文档比报错更难发现。
+    """
     try:
         import yaml
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError("未安装 PyYAML，无法读写 YAML（请先运行 安装依赖）") from exc
     try:
-        return yaml.safe_load(text)
+        documents = list(yaml.safe_load_all(text))
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         where = f"（第 {mark.line + 1} 行第 {mark.column + 1} 列）" if mark else ""
         problem = getattr(exc, "problem", None) or str(exc)
         raise ValueError(f"YAML 解析失败{where}：{problem}") from exc
+    # 全空的流（--- 之间没有内容）按空文档处理，避免返回 [[]]
+    if not any(doc is not None for doc in documents):
+        return None
+    if len(documents) == 1:
+        return documents[0]
+    return {_YAML_DOCS_KEY: documents}
 
 
 def _write_yaml(obj: object, output: Path) -> None:
@@ -91,10 +105,18 @@ def _write_yaml(obj: object, output: Path) -> None:
         import yaml
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError("未安装 PyYAML，无法写出 YAML（请先运行 安装依赖）") from exc
-    text = yaml.safe_dump(
-        obj, allow_unicode=True, sort_keys=False, default_flow_style=False,
-        width=1000,
-    )
+    if isinstance(obj, dict) and list(obj) == [_YAML_DOCS_KEY] \
+            and isinstance(obj[_YAML_DOCS_KEY], list):
+        # 多文档：写出真正的 --- 分隔流，而不是一个数组
+        text = yaml.safe_dump_all(
+            obj[_YAML_DOCS_KEY], allow_unicode=True, sort_keys=False,
+            default_flow_style=False, width=1000, explicit_start=True,
+        )
+    else:
+        text = yaml.safe_dump(
+            obj, allow_unicode=True, sort_keys=False, default_flow_style=False,
+            width=1000,
+        )
     output.write_text(text, encoding="utf-8", newline="\n")
 
 
@@ -350,35 +372,109 @@ def _write_properties(obj: object, output: Path) -> None:
 # --------------------------------------------------------------------------
 # XML
 # --------------------------------------------------------------------------
+_XMLNS_RE = re.compile(
+    r"""xmlns(?::([A-Za-z_][\w.-]*))?\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+_XML_NAME_RE = re.compile(r"[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?")
+_XML_BUILTIN_NS = "http://www.w3.org/XML/1998/namespace"
+
+
+class _Array(list):
+    """读 XML 时用来标记"这里确实是数组"，避免单元素数组退化成标量。"""
+
+
+class _XmlNs:
+    """一份 XML 文本里声明的命名空间，以及 uri ↔ prefix 的往来换算。"""
+
+    def __init__(self, text: str) -> None:
+        self.declared: dict[str, str] = {}
+        # xml 前缀是 XML 规范内置的，不会出现在 xmlns 声明里
+        self.uri2prefix: dict[str, str] = {_XML_BUILTIN_NS: "xml"}
+        for match in _XMLNS_RE.finditer(text):
+            prefix = match.group(1) or ""
+            uri = match.group(2) if match.group(2) is not None else match.group(3)
+            self.declared.setdefault(prefix, uri or "")
+            self.uri2prefix.setdefault(uri or "", prefix)
+        self.extra: list[tuple[str, str]] = []
+
+    def prefix_for(self, uri: str) -> str:
+        prefix = self.uri2prefix.get(uri)
+        if prefix is not None:
+            return prefix
+        # 元素自带的 xmlns 可能藏在子树里；给一个稳定前缀并在根上补声明。
+        # 不能用 ns0/ns1：ElementTree 把 ns+数字 保留给内部生成，注册会报错。
+        prefix = f"x{len(self.extra)}"
+        while prefix in self.declared or any(p == prefix for p, _ in self.extra):
+            prefix += "x"
+        self.uri2prefix[uri] = prefix
+        self.extra.append((prefix, uri))
+        return prefix
+
+    def key(self, tag: str) -> str:
+        """{uri}local → prefix:local；默认命名空间仍是裸 local。"""
+        if not tag.startswith("{"):
+            return tag
+        uri, local = tag[1:].split("}", 1)
+        prefix = self.prefix_for(uri)
+        return f"{prefix}:{local}" if prefix else local
+
+
 def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
-def _xml_element(el: ET.Element) -> object:
+def _xml_element(el: ET.Element, ns: _XmlNs) -> object:
     children = list(el)
-    attrs = {f"@{_local(k)}": _coerce(v) for k, v in el.attrib.items()}
+    attrs: dict[str, object] = {}
+    marked_array = False
+    for key, raw in el.attrib.items():
+        name = ns.key(key) if key.startswith("{") else key
+        if name == "array" and str(raw).strip().lower() in ("true", "1"):
+            # 单元素数组标记：不带进输出，只用来把标量还原成数组
+            marked_array = True
+            continue
+        attrs[f"@{name}"] = _coerce(raw)
     text = (el.text or "").strip()
+
     if not children:
         if attrs:
             if text:
                 attrs["#text"] = _coerce(text)
-            return attrs
-        return _coerce(text)
+            inner: object = attrs
+        else:
+            inner = _coerce(text)
+        return _Array([inner]) if marked_array else inner
+
     data: dict[str, object] = dict(attrs)
     for child in children:
-        key = _local(child.tag)
-        value = _xml_element(child)
+        key = ns.key(child.tag)
+        value = _xml_element(child, ns)
         if key in data:
             existing = data[key]
             if isinstance(existing, list):
-                existing.append(value)
+                if isinstance(value, _Array):
+                    existing.extend(value)
+                else:
+                    existing.append(value)
+            elif isinstance(value, _Array):
+                data[key] = [existing, *value]
             else:
                 data[key] = [existing, value]
         else:
             data[key] = value
     if text:
         data["#text"] = _coerce(text)
+    if marked_array:
+        return _Array([data])
     return data
+
+
+def _plain_arrays(value: object) -> object:
+    """把 _Array 还原成普通 list，YAML/TOML 序列化器不认 list 子类。"""
+    if isinstance(value, dict):
+        return {k: _plain_arrays(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_plain_arrays(v) for v in value]
+    return value
 
 
 def _read_xml(text: str) -> dict:
@@ -390,12 +486,26 @@ def _read_xml(text: str) -> dict:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
         raise ValueError(f"XML 解析失败：{exc}") from exc
-    return {_local(root.tag): _xml_element(root)}
+    ns = _XmlNs(text)
+    root_key = ns.key(root.tag)
+    body = _xml_element(root, ns)
+    if isinstance(body, dict):
+        # 根元素的命名空间声明保留成属性，否则 JSON 里看不出该用哪个前缀
+        decls: dict[str, object] = {}
+        for prefix, uri in ns.declared.items():
+            if uri:
+                decls[f"@xmlns:{prefix}" if prefix else "@xmlns"] = uri
+        for prefix, uri in ns.extra:
+            decls[f"@xmlns:{prefix}"] = uri
+        if decls:
+            body = {**decls, **{k: v for k, v in body.items()
+                                if not str(k).startswith("@xmlns")}}
+    return {root_key: _plain_arrays(body)}
 
 
 def _xml_tag(key: object) -> str:
     tag = str(key)
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", tag):
+    if not _XML_NAME_RE.fullmatch(tag):
         raise ValueError(
             f"键 {tag!r} 不能直接作为 XML 标签；请改用合法标签名"
         )
@@ -410,7 +520,28 @@ def _xml_scalar(value: object) -> str:
     return str(value)
 
 
-def _fill_xml(el: ET.Element, value: object) -> None:
+def _xml_qname(name: str, nsmap: dict[str, str]) -> str:
+    """prefix:local → {uri}local；没声明过前缀就明确报错，不静默丢前缀。"""
+    if ":" in name:
+        prefix, local = name.split(":", 1)
+        if prefix == "xml":
+            # xml:lang / xml:space 是规范内置前缀，不写声明
+            return f"{{{_XML_BUILTIN_NS}}}{local}"
+        uri = nsmap.get(prefix)
+        if not uri:
+            raise ValueError(
+                f"XML 键 {name!r} 用了未声明的命名空间前缀 {prefix!r}；"
+                f"请在根上加 @xmlns:{prefix}"
+            )
+        return f"{{{uri}}}{local}"
+    if "" in nsmap:
+        return f"{{{nsmap['']}}}{name}"
+    return name
+
+
+def _fill_xml(el: ET.Element, value: object,
+              nsmap: dict[str, str], array_marker: bool = False,
+              mark: bool = False) -> None:
     if isinstance(value, dict):
         text = value.get("#text")
         if text is not None and not isinstance(text, (dict, list)):
@@ -419,30 +550,59 @@ def _fill_xml(el: ET.Element, value: object) -> None:
             if str(key).startswith("@") or key == "#text":
                 continue
             if isinstance(child_value, list):
+                single = len(child_value) == 1
                 for item in child_value:
-                    child = ET.SubElement(el, _xml_tag(key))
-                    _fill_xml(child, item)
+                    child = ET.SubElement(el, _xml_qname(_xml_tag(key), nsmap))
+                    _fill_xml(child, item, nsmap, array_marker,
+                              mark=array_marker and single)
             else:
-                child = ET.SubElement(el, _xml_tag(key))
-                _fill_xml(child, child_value)
+                child = ET.SubElement(el, _xml_qname(_xml_tag(key), nsmap))
+                _fill_xml(child, child_value, nsmap, array_marker)
         for key, attr_value in value.items():
-            if str(key).startswith("@"):
-                el.set(_xml_tag(str(key)[1:]), _xml_scalar(attr_value))
+            if not str(key).startswith("@"):
+                continue
+            name = str(key)[1:]
+            if name == "xmlns" or name.startswith("xmlns:"):
+                continue          # 声明交给 ET.register_namespace 处理
+            el.set(_xml_qname(_xml_tag(name), nsmap), _xml_scalar(attr_value))
     elif isinstance(value, list):
         for item in value:
             child = ET.SubElement(el, "item")
-            _fill_xml(child, item)
+            _fill_xml(child, item, nsmap, array_marker)
     elif value is not None:
         el.text = _xml_scalar(value)
+    if mark:
+        el.set("array", "true")
 
 
-def _write_xml(obj: object, output: Path) -> None:
+def _xml_nsmap(container: object) -> dict[str, str]:
+    """从根字典的 @xmlns / @xmlns:prefix 取前缀表并注册给 ElementTree。"""
+    if not isinstance(container, dict):
+        return {}
+    nsmap: dict[str, str] = {}
+    for key, uri in container.items():
+        name = str(key)
+        if name == "@xmlns":
+            nsmap[""] = str(uri)
+        elif name.startswith("@xmlns:"):
+            nsmap[name.split(":", 1)[1]] = str(uri)
+    for prefix, uri in nsmap.items():
+        try:
+            ET.register_namespace(prefix, uri)
+        except ValueError as exc:  # 非法前缀
+            raise ValueError(f"XML 命名空间前缀 {prefix!r} 不合法：{exc}") from exc
+    return nsmap
+
+
+def _write_xml(obj: object, output: Path,
+               array_marker: bool = False) -> None:
     if isinstance(obj, dict) and len(obj) == 1:
         root_tag, root_value = next(iter(obj.items()))
     else:
         root_tag, root_value = "root", obj
-    root = ET.Element(_xml_tag(root_tag))
-    _fill_xml(root, root_value)
+    nsmap = _xml_nsmap(root_value)
+    root = ET.Element(_xml_qname(_xml_tag(root_tag), nsmap))
+    _fill_xml(root, root_value, nsmap, array_marker=array_marker)
     ET.indent(root, space="  ")
     body = ET.tostring(root, encoding="unicode", short_empty_elements=True)
     output.write_text('<?xml version="1.0" encoding="UTF-8"?>\n' + body + "\n",
@@ -497,6 +657,12 @@ class StructuredEngine:
             job.progress = 50.0
             if target_ext == "json":
                 _write_json(obj, Path(output))
+            elif target_ext == "xml":
+                # 单元素数组默认不加 array="true"（会污染对方的 schema 校验），
+                # 需要严格往返时用 preset["xml_array_marker"]=true 打开
+                marker = str(preset.get("xml_array_marker") or "").strip().lower()
+                _write_xml(obj, Path(output),
+                           array_marker=marker in ("1", "true", "yes", "on"))
             elif target_ext in _WRITERS:
                 _WRITERS[target_ext](obj, Path(output))
             else:

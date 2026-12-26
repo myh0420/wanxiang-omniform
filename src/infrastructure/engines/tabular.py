@@ -1201,6 +1201,188 @@ def _disp_width(text: str) -> int:
     return sum(2 if ord(c) > 127 else 1 for c in text)
 
 
+# --------------------------------------------------------------------------
+# 写：Table → PDF（PyMuPDF 直排，不经过 xlsx / LibreOffice）
+# --------------------------------------------------------------------------
+_PDF_MARGIN = 36.0          # 页边距 0.5 英寸
+_PDF_MIN_COL = 42.0         # 单列最小宽度，太窄会一字一行
+_PDF_MAX_NATURAL = 60       # 参与列宽计算的显示宽度上限，避免单列吃满整页
+_PDF_PAD = 3.0              # 单元格内边距
+_PDF_FONT = "china-s"       # MuPDF 内置简体中文字体，不需要外部字体文件
+
+
+def _pdf_text_size(text: str, font_size: float) -> float:
+    """文本宽度估算：CJK 记一个字号宽，ASCII 记半个字号。
+
+    逐字符调 fitz.get_text_length 在万行表上会明显变慢，这里用与
+    _disp_width 一致的宽度模型估算；换行后仍会按实际宽度做一次收紧。
+    """
+    return sum(font_size if ord(c) > 127 else font_size * 0.52 for c in text)
+
+
+def _pdf_wrap(text: str, font_size: float, width: float) -> list[str]:
+    """按可用宽度折行：先按词断，词本身超宽再逐字符断。"""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    out: list[str] = []
+    for raw_line in text.split("\n"):
+        if not raw_line:
+            out.append("")
+            continue
+        line = ""
+        for word in re.split(r"(\s+)", raw_line):
+            if not word:
+                continue
+            if _pdf_text_size(line + word, font_size) <= width:
+                line += word
+                continue
+            if line.strip():
+                out.append(line.rstrip())
+                line = ""
+            if word.isspace():
+                continue
+            # 单个词比整列还宽：逐字符切开
+            for ch in word:
+                if _pdf_text_size(line + ch, font_size) <= width or not line:
+                    line += ch
+                else:
+                    out.append(line)
+                    line = ch
+        out.append(line.rstrip())
+    return out or [""]
+
+
+def _pdf_columns(table: Table) -> list[float]:
+    """按内容自然宽度分配列宽（相对比例，调用方再乘可用宽度）。"""
+    naturals: list[float] = []
+    for index, header in enumerate(table.headers):
+        widest = min(_disp_width(str(header)), _PDF_MAX_NATURAL)
+        for row in table.rows:
+            if index < len(row):
+                widest = max(widest, min(_disp_width(_to_text(row[index])),
+                                         _PDF_MAX_NATURAL))
+        naturals.append(max(float(widest), 6.0))
+    return naturals
+
+
+def _write_pdf(table: Table, output: Path, job: Job) -> None:
+    """CSV / TSV / JSON 等二维表 → PDF：PyMuPDF 直接排版。
+
+    不再走「→ xlsx → LibreOffice → PDF」两跳：没有 LibreOffice 的机器
+    也能出 PDF，且不用落一个中间表格文件。表头在每页重复，长单元格折行，
+    行高随折行数增长，超出页面自动分页。
+    """
+    try:
+        try:
+            import pymupdf as fitz  # type: ignore
+        except ImportError:
+            import fitz  # type: ignore
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError("写出 PDF 需要 PyMuPDF（请先运行 安装依赖）") from exc
+
+    preset = job.preset or {}
+    landscape = str(preset.get("pdf_landscape") or "").strip().lower() in (
+        "1", "true", "yes", "on")
+    raw_size = preset.get("pdf_font_size") or preset.get("font_size") or "8"
+    try:
+        font_size = float(str(raw_size))
+    except ValueError as exc:
+        raise RuntimeError(f"PDF 字号必须是数字，当前：{raw_size}") from exc
+    if font_size < 5 or font_size > 20:
+        raise RuntimeError("PDF 字号需在 5-20 之间。")
+
+    width, height = (842.0, 595.0) if landscape else (595.0, 842.0)
+    usable = width - 2 * _PDF_MARGIN
+    line_h = font_size * 1.45
+    row_pad = _PDF_PAD if font_size <= 10 else _PDF_PAD + 1.0
+    header_size = min(font_size + 0.5, 12.0)
+
+    naturals = _pdf_columns(table)
+    total = sum(naturals) or 1.0
+    col_widths = [usable * n / total for n in naturals]
+    # 极窄列吸收不了内容：从最宽列匀一点过来，保证每列都能出字
+    deficit = sum(max(0.0, _PDF_MIN_COL - w) for w in col_widths)
+    if deficit > 0 and max(col_widths) > _PDF_MIN_COL + deficit:
+        donor = max(range(len(col_widths)), key=lambda i: col_widths[i])
+        for i, w in enumerate(col_widths):
+            if w < _PDF_MIN_COL:
+                col_widths[i] = _PDF_MIN_COL
+        col_widths[donor] -= deficit
+
+    doc = fitz.open()
+    page = doc.new_page(width=width, height=height)
+    y = _PDF_MARGIN
+
+    def draw_header() -> float:
+        nonlocal page, y
+        cells = [_pdf_wrap(str(h), header_size, col_widths[i] - 2 * _PDF_PAD)
+                 for i, h in enumerate(table.headers)]
+        lines = max((len(c) for c in cells), default=1)
+        box_h = lines * header_size * 1.45 + 2 * row_pad
+        page.draw_rect(fitz.Rect(_PDF_MARGIN, y, width - _PDF_MARGIN, y + box_h),
+                       color=None, fill=(0.06, 0.43, 0.34), width=0)
+        x = _PDF_MARGIN
+        for i, cell in enumerate(cells):
+            text_y = y + row_pad + header_size
+            for piece in cell:
+                page.insert_text((x + _PDF_PAD, text_y), piece,
+                                 fontname=_PDF_FONT, fontsize=header_size,
+                                 color=(1, 1, 1))
+                text_y += header_size * 1.45
+            x += col_widths[i]
+        y += box_h
+        return box_h
+
+    draw_header()
+
+    body_rows = 0
+    for row_index, row in enumerate(table.rows):
+        cells = []
+        for i in range(len(table.headers)):
+            raw = row[i] if i < len(row) else None
+            cells.append(_pdf_wrap(_to_text(raw), font_size,
+                                   col_widths[i] - 2 * _PDF_PAD))
+        lines = max((len(c) for c in cells), default=1)
+        box_h = lines * line_h + 2 * row_pad
+        if y + box_h > height - _PDF_MARGIN:
+            page = doc.new_page(width=width, height=height)
+            y = _PDF_MARGIN
+            draw_header()
+        if row_index % 2 == 1:
+            page.draw_rect(
+                fitz.Rect(_PDF_MARGIN, y, width - _PDF_MARGIN, y + box_h),
+                color=None, fill=(0.95, 0.97, 0.96), width=0)
+        x = _PDF_MARGIN
+        for i, cell in enumerate(cells):
+            text_y = y + row_pad + font_size
+            for piece in cell:
+                page.insert_text((x + _PDF_PAD, text_y), piece,
+                                 fontname=_PDF_FONT, fontsize=font_size,
+                                 color=(0.1, 0.1, 0.12))
+                text_y += line_h
+            x += col_widths[i]
+        # 行分隔线：只画横线，表格更轻
+        page.draw_line(fitz.Point(_PDF_MARGIN, y + box_h),
+                       fitz.Point(width - _PDF_MARGIN, y + box_h),
+                       color=(0.82, 0.85, 0.84), width=0.4)
+        y += box_h
+        body_rows += 1
+        if table.rows:
+            job.progress = 40.0 + 55.0 * body_rows / len(table.rows)
+
+    # 竖线只画一次（沿列边界），避免每行重复画
+    x = _PDF_MARGIN
+    for w in col_widths[:-1]:
+        x += w
+        page.draw_line(fitz.Point(x, _PDF_MARGIN),
+                       fitz.Point(x, y), color=(0.82, 0.85, 0.84), width=0.4)
+
+    doc.set_metadata({"producer": "万象 OmniForm", "title": output.name})
+    output.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(str(output), garbage=3, deflate=True)
+    doc.close()
+    job.progress = 100.0
+
+
 def _write_xlsx(table: Table, output: Path, job: Job) -> None:
     try:
         from openpyxl import Workbook
@@ -1334,6 +1516,8 @@ class DataEngine:
             _write_markdown(table, output)
         elif target_ext == "html":
             _write_html(table, output)
+        elif target_ext == "pdf":
+            _write_pdf(table, output, job)
         elif target_ext == "avro":
             write_avro(table.headers, table.rows, output)
         elif target_ext in ("parquet", "orc"):

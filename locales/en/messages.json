@@ -532,5 +532,7 @@
   "http.reveal_forbidden": "That path is outside the output folders, refused",
   "http.reveal_failed": "Could not open the containing folder: {detail}",
   "http.pick_dir_failed": "Could not open the folder picker: {detail}",
-  "http.pick_dir_timeout": "The folder picker did not respond; please type the path"
+  "http.pick_dir_timeout": "The folder picker did not respond; please type the path",
+  "engine.svg_render_failed": "SVG rendering failed ({label}): neither LibreOffice nor the built-in renderer produced output. {detail}",
+  "engine.pymupdf_missing": "SVG rendering needs PyMuPDF: run 安装依赖.bat / install.sh first."
 }

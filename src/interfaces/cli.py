@@ -237,6 +237,11 @@ def resolve_target(svc, ext: str, sources: list[Path]) -> Format:
     ):
         # 表格直出单文件 HTML
         return Format("html", "data")
+    if ext == "pdf" and all(
+        svc.detector.detect(s).category == "data" for s in sources
+    ):
+        # 表格直出 PDF：走数据引擎的 PyMuPDF 排版，不绕 xlsx + LibreOffice
+        return Format("pdf", "data")
     if ext in _PSEUDO_CATEGORY:
         return Format(ext, _PSEUDO_CATEGORY[ext])
     known = svc.detector.EXT_MAP.get(ext)
@@ -250,6 +255,24 @@ def _source_ext(path: Path) -> str:
         if lower.endswith(suffix):
             return suffix.lstrip(".")
     return path.suffix.lower().lstrip(".")
+
+
+def _option_value(raw: str) -> object:
+    """--option 的值按字面量还原：true/false → 布尔，纯数字 → 数字，其余字符串。"""
+    text = raw.strip()
+    lowered = text.lower()
+    if lowered in ("true", "yes", "on"):
+        return True
+    if lowered in ("false", "no", "off"):
+        return False
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        return float(text)
+    except ValueError:
+        return text
 
 
 def _parse_rules(items: list[str] | None) -> dict[str, str]:
@@ -801,6 +824,14 @@ def cmd_convert(args) -> None:
         preset["password"] = args.password
     if getattr(args, "volume_size", None):
         preset["volume_size"] = args.volume_size
+    for item in getattr(args, "option", None) or []:
+        if "=" not in item:
+            raise SystemExit(f"--option 需要 KEY=VALUE 形式，当前：{item}")
+        key, value = item.split("=", 1)
+        key = key.strip()
+        if not key:
+            raise SystemExit(f"--option 的键不能为空，当前：{item}")
+        preset[key] = _option_value(value)
     if target.category == ARCHIVE:
         # 压缩：多源合成一个包；解压：取第一个压缩包
         job_ids = [svc.convert(
@@ -1349,6 +1380,10 @@ def main() -> None:
                         help="产物命名与完成/失败提示语言，如 zh-CN / en / ar")
     p_conv.add_argument("--json", action="store_true",
                         help="以 JSON 输出结果（含用时与错误码），便于脚本消费")
+    p_conv.add_argument(
+        "--option", action="append", default=[], metavar="KEY=VALUE",
+        help="透传引擎参数，可重复；如 --option xml_array_marker=true "
+             "--option pdf_landscape=true（同名参数以本项为准）")
     p_conv.add_argument("-o", "--output", default=None,
                         help="输出目录；默认 data/output")
     p_conv.add_argument("-q", "--quality", type=int, default=85, help="质量 1-100")

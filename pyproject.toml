@@ -1,6 +1,6 @@
 [project]
 name = "wanxiang-omniform"
-version = "1.50.0"
+version = "1.51.0"
 description = "万象 OmniForm：跨平台本地文件格式转换器（图片 / 文档 / 音视频 / 数据表格 / 压缩归档）"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -78,7 +78,13 @@ addopts = "-q"
 pythonpath = ["src"]
 # 脚本式测试会自己跑完并 sys.exit，不能由 pytest 直接 import 收集；
 # 它们统一由 test_suites.py 以子进程调度。
-python_files = ["test_smoke.py", "test_suites.py"]
+python_files = [
+  "test_smoke.py", "test_suites.py",
+  # 以下为纯 pytest 函数式用例（不自行 sys.exit），可直接收集
+  "test_cli_option.py", "test_structured_nested.py",
+  "test_subtitle_style.py", "test_render_and_pdf.py",
+  "test_pdf_reading_order.py", "test_pdf_pptx_editable.py",
+]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",
 ]

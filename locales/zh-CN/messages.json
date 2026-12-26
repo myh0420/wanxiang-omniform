@@ -532,5 +532,7 @@
   "http.reveal_forbidden": "该路径不在输出目录下，已拒绝打开",
   "http.reveal_failed": "无法打开所在目录：{detail}",
   "http.pick_dir_failed": "无法打开目录选择框：{detail}",
-  "http.pick_dir_timeout": "目录选择框没有响应，请手动填写路径"
+  "http.pick_dir_timeout": "目录选择框没有响应，请手动填写路径",
+  "engine.svg_render_failed": "SVG 渲染失败（{label}）：LibreOffice 与内置渲染都没能出图。{detail}",
+  "engine.pymupdf_missing": "SVG 渲染需要 PyMuPDF：请先运行 安装依赖.bat / install.sh。"
 }

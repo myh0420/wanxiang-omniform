@@ -107,18 +107,21 @@ def data_targets(path):
     return {t.ext for t in svc.targets_for(path) if t.category == "data"}
 
 csv_targets = data_targets(csv_src)
-check("csv 可转 xlsx/xls/ods/json/jsonl/tsv/avro/md/html（+可选列式），配置格式为两跳",
+check("csv 可转 xlsx/xls/ods/json/jsonl/tsv/avro/md/html/pdf（+可选列式），配置格式为两跳",
       csv_targets == {"xlsx", "xls", "ods", "json", "jsonl", "tsv", "avro", "md", "html",
+                      "pdf",
                       "yaml", "toml", "ini", "properties", "xml"} | COLUMNAR_TARGETS,
       str(csv_targets))
 json_targets = data_targets(json_src)
-check("json 可转 xlsx/xls/ods/csv/tsv/jsonl/avro/md/html（+可选列式）与配置格式",
+check("json 可转 xlsx/xls/ods/csv/tsv/jsonl/avro/md/html/pdf（+可选列式）与配置格式",
       json_targets == {"xlsx", "xls", "ods", "csv", "tsv", "jsonl", "avro", "md", "html",
+                       "pdf",
                        "yaml", "toml", "ini", "properties", "xml"} | COLUMNAR_TARGETS,
       str(json_targets))
 xlsx_targets = data_targets(xlsx_src)
-check("xlsx 可转 csv/tsv/xls/ods/json/jsonl/avro/md/html（+可选列式），配置格式为两跳",
+check("xlsx 可转 csv/tsv/xls/ods/json/jsonl/avro/md/html/pdf（+可选列式），配置格式为两跳",
       xlsx_targets == {"csv", "tsv", "xls", "ods", "json", "jsonl", "avro", "md", "html",
+                       "pdf",
                        "yaml", "toml", "ini", "properties", "xml"} | COLUMNAR_TARGETS,
       str(xlsx_targets))
 check("不混入图片/文档/音视频目标",
