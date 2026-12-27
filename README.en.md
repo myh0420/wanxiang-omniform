@@ -104,6 +104,15 @@ Nothing is bundled that the licence forbids, and everything heavy is optional:
 `python scripts/check_engines.py --versions`, or in a packaged build
 `OmniForm.exe --check-engines [--json] [--strict]`, reports what is present.
 
+## Mobile access (same Wi-Fi)
+
+Turn on **Settings → Mobile access** on the computer and the service starts listening on both loopback and the LAN address; **files are still converted only on this computer** — the phone is a remote control and a pickup window, nothing is uploaded to any server. Connect the phone to the same Wi-Fi, scan the QR code on the settings page (or type `http://<computer-lan-ip>:<port>/`), and enter the 6-digit code to pair. The pairing lasts until this process exits or the code is rotated.
+
+- Allowed on the phone: pick a target format (tap for a short hint), upload, start, cancel, watch progress, browse history, download results; the "Pick up on phone" button on a task card shows a QR code another phone can scan to grab that file.
+- Not allowed on the phone: changing settings, toggling mobile access, installing engines or language packs, checking for updates — those stay on the computer so a mis-tap cannot break the setup.
+- Safety: the code is random per process and rotatable; five wrong tries from one IP lock it out for 60 seconds; mobile routes are filtered by an explicit allow-list and anything else returns 403.
+- If you cannot see the QR code: `lan-access.txt` and `lan-access.png` (address, code, QR) are written into the output folder.
+
 ## Language packs
 
 Built-in: `zh-CN`, `en`, `ar` (UI, messages, output file naming, CLI prompts, watch log).
