@@ -141,6 +141,36 @@ def test_preflight_carries_remembered_decision(monkeypatch, tmp_path):
     assert report["fonts"][0]["decision"] == "宋体"
 
 
+def test_preflight_says_whether_substitutes_are_installed(monkeypatch, tmp_path):
+    """替代字体自己装没装，必须分开报。
+
+    只说「缺苹方，将用微软雅黑」时，用户没法判断转换到底会不会真的换上可用
+    字体；如果微软雅黑也没有，产物还是回退字体，而他打开 docx 才发现。
+    """
+    docx = _make_docx(tmp_path / "subs.docx", {"PingFangSC-Regular": "替代是否就绪"})
+    # 本机只装了微软雅黑
+    monkeypatch.setattr(
+        font_module, "installed_font_keys",
+        lambda: ({font_module.norm_key("微软雅黑")}, True))
+
+    row = font_module.preflight(docx)["fonts"][0]
+
+    assert "微软雅黑" in row["substitutes_ready"]
+    assert "思源黑体 SC" in row["substitutes_missing"]
+    assert not set(row["substitutes_ready"]) & set(row["substitutes_missing"])
+
+
+def test_preflight_reports_no_ready_substitute_when_none_installed(monkeypatch, tmp_path):
+    """一个替代都没有时不能假装就绪（界面要提示「替代也没有」）。"""
+    docx = _make_docx(tmp_path / "nosub.docx", {"PingFangSC-Regular": "全缺"})
+    monkeypatch.setattr(font_module, "installed_font_keys", lambda: (set(), True))
+
+    row = font_module.preflight(docx)["fonts"][0]
+
+    assert row["substitutes_ready"] == []
+    assert row["substitutes_missing"], "替代列表不该为空"
+
+
 @pytest.mark.skipif(not PDF_SAMPLE.is_file(), reason="需要用户桌面上的真实样本 PDF")
 def test_preflight_on_real_pdf_separates_installed_and_missing():
     """真实样本：苹方判缺失、Times 判已装（本机 Office 自带）。"""

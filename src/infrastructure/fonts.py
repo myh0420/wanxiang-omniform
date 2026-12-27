@@ -407,6 +407,11 @@ def preflight(path: Path, decisions: dict[str, str] | None = None,
         # PDF 里写 MicrosoftYaHei，不折就会被判成缺失。
         installed = canonical_key(family) in installed_canon
         subs = substitute_for(family)
+        # 替代字体本身在不在本机，也得报出来：只写「缺失，将用微软雅黑」时，
+        # 用户会以为转换会自己搞定；如果微软雅黑也没有，产物依旧是回退字体，
+        # 而他直到打开 docx 才发现。这里把「替代可用 / 替代也缺」分开列。
+        subs_ready = [s for s in subs if canonical_key(s) in installed_canon]
+        subs_missing = [s for s in subs if canonical_key(s) not in installed_canon]
         download = None
         for sub in subs:
             for cid, meta in catalog.items():
@@ -427,6 +432,8 @@ def preflight(path: Path, decisions: dict[str, str] | None = None,
             "installed": bool(installed),
             "reliable": reliable,
             "substitutes": subs,
+            "substitutes_ready": subs_ready,
+            "substitutes_missing": subs_missing,
             "downloadable": download,
             "decision": decisions.get(key),
         })

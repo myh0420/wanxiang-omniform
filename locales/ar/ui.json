@@ -694,6 +694,8 @@
   "font.tagUnknown": "غير معروف",
   "font.metaChars": "{chars} حرفًا",
   "font.metaSub": "{chars} حرفًا · سيُستخدم {target}",
+  "font.metaSubReady": "{chars} حرفًا · سيُستخدم {target} (مثبت بالفعل)",
+  "font.metaSubNone": "{chars} حرفًا · {target} غير مثبت أيضًا",
   "font.partial": "تم فحص أول ملف فقط من أصل {total}",
   "font.unreliable": "تعذر قراءة قائمة خطوط النظام بدقة، لذا تُعرض خطوط المستند فقط دون الحكم بأنها مفقودة",
   "font.modalTitle": "خطوط هذا الملف غير مثبتة على الجهاز",
@@ -712,5 +714,7 @@
   "font.downloadFailed": "فشل التنزيل",
   "font.installDone": "تم التثبيت، يمكن التحويل الآن",
   "font.checking": "جارٍ الفحص…",
-  "font.checkFailed": "فشل الفحص"
+  "font.checkDone": "اكتمل الفحص",
+  "font.checkFailed": "فشل الفحص",
+  "font.checkedIn": "استغرق {seconds} ثانية"
 }

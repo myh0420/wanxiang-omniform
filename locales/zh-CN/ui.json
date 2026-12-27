@@ -694,6 +694,8 @@
   "font.tagUnknown": "未知",
   "font.metaChars": "{chars} 字",
   "font.metaSub": "{chars} 字 · 将用 {target}",
+  "font.metaSubReady": "{chars} 字 · 将用 {target}（本机已有）",
+  "font.metaSubNone": "{chars} 字 · {target} 本机也没有",
   "font.partial": "只检查了第一个文件（共 {total} 个）",
   "font.unreliable": "本机字体清单读取不可靠，这里只列出原稿字体，不判定缺失",
   "font.modalTitle": "这份文件用的字体，本机没有",
@@ -712,5 +714,7 @@
   "font.downloadFailed": "下载失败",
   "font.installDone": "已安装，可以转换了",
   "font.checking": "检查中…",
-  "font.checkFailed": "检查失败"
+  "font.checkDone": "检测完成",
+  "font.checkFailed": "检查失败",
+  "font.checkedIn": "用时 {seconds} 秒"
 }

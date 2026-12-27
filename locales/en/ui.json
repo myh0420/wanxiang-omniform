@@ -694,6 +694,8 @@
   "font.tagUnknown": "unknown",
   "font.metaChars": "{chars} chars",
   "font.metaSub": "{chars} chars · will use {target}",
+  "font.metaSubReady": "{chars} chars · will use {target} (already installed)",
+  "font.metaSubNone": "{chars} chars · {target} is missing too",
   "font.partial": "Only the first of {total} files was checked",
   "font.unreliable": "The system font list can't be read reliably here, so only source fonts are listed and nothing is judged missing",
   "font.modalTitle": "This file uses fonts missing on your machine",
@@ -712,5 +714,7 @@
   "font.downloadFailed": "Download failed",
   "font.installDone": "Installed — ready to convert",
   "font.checking": "Checking…",
-  "font.checkFailed": "Check failed"
+  "font.checkDone": "Checked",
+  "font.checkFailed": "Check failed",
+  "font.checkedIn": "took {seconds}s"
 }

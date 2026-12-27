@@ -1321,8 +1321,21 @@ function needsFontGate(entry, target) {
 async function fetchFontReport(entry) {
   const form = new FormData();
   form.append('file', entry.file, entry.rel || entry.file.name);
-  const res = await fetch('/api/fonts/preflight', { method: 'POST', body: form });
-  return res.json();
+  // 超时兜底：桌面壳里如果后端卡住，按钮会永远停在「检查中」，
+  // 用户只能以为软件死了。25 秒没回音就当失败，让他还能继续转换。
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25000);
+  const started = performance.now();
+  try {
+    const res = await fetch('/api/fonts/preflight',
+                            { method: 'POST', body: form, signal: ctrl.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    data._ms = Math.round(performance.now() - started);
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // 转换面板里的常驻小卡片：让人在点「开始」之前就知道会用什么字体
@@ -1335,16 +1348,18 @@ function renderFontGate(report) {
   if (!box || !list) return;
   list.innerHTML = '';
   note.hidden = true;
-  recheck.hidden = true;
   if (!report || !report.detected || !report.fonts || !report.fonts.length) {
     box.hidden = true;
+    if (recheck) recheck.hidden = true;
     return;
   }
   box.hidden = false;
   const missing = report.fonts.filter(f => !f.installed && f.reliable);
-  stateEl.textContent = missing.length
+  const seconds = report._ms ? (report._ms / 1000).toFixed(1) : '';
+  stateEl.textContent = (missing.length
     ? t('font.stateMissing', { count: num(missing.length) })
-    : t('font.stateOk');
+    : t('font.stateOk')) +
+    (seconds ? ' · ' + t('font.checkedIn', { seconds }) : '');
   stateEl.className = 'font-gate-state' + (missing.length ? ' warn' : '');
   report.fonts.slice(0, 6).forEach((font) => {
     const li = document.createElement('li');
@@ -1358,11 +1373,20 @@ function renderFontGate(report) {
     name.textContent = font.name;
     const meta = document.createElement('span');
     meta.className = 'font-gate-meta';
-    const subs = (font.substitutes || []).join(' / ');
-    meta.textContent = font.installed || !font.reliable
-      ? t('font.metaChars', { chars: num(font.chars) })
-      : (subs ? t('font.metaSub', { chars: num(font.chars), target: subs })
-              : t('font.metaChars', { chars: num(font.chars) }));
+    // 拆成「替代已就绪」与「替代也没有」两种说法：只写「将用微软雅黑」时，
+    // 用户无法知道转换到底会不会真的换上可用字体，还是又落回宋体。
+    const ready = (font.substitutes_ready || []).join(' / ');
+    const noSubs = (font.substitutes_missing || []).join(' / ');
+    const chars = num(font.chars);
+    if (font.installed || !font.reliable) {
+      meta.textContent = t('font.metaChars', { chars });
+    } else if (ready) {
+      meta.textContent = t('font.metaSubReady', { chars, target: ready });
+    } else if (noSubs) {
+      meta.textContent = t('font.metaSubNone', { chars, target: noSubs });
+    } else {
+      meta.textContent = t('font.metaChars', { chars });
+    }
     li.append(tag, name, meta);
     list.appendChild(li);
   });
@@ -1543,21 +1567,25 @@ async function postFontDecision(font, action, family, remember) {
   } catch (err) { /* 记不住不影响这次转换 */ }
 }
 
-// 「重新检查」：用户可能刚自己去装了原字体，点一下就地刷新结论，不用重选文件
+// 「重新检查」：用户可能刚自己去装了原字体，点一下就地刷新结论，不用重选文件。
+// 按钮文案必须走完整闭环（检查中 → 检测完成/检查失败 → 恢复「重新检查」）：
+// 早先成功路径忘了改回文案，「检查中…」会永久停在按钮上，用户以为程序卡死。
 $('fontGateRecheck')?.addEventListener('click', async () => {
   const first = state.entries.find(e => needsFontGate(e, state.selectedTarget));
   if (!first) return;
   const btn = $('fontGateRecheck');
+  if (btn.disabled) return;
+  const label = t('font.recheck');
   btn.disabled = true;
-  const label = btn.textContent;
   btn.textContent = t('font.checking');
   try {
     renderFontGate(await fetchFontReport(first));
+    btn.textContent = t('font.checkDone');
   } catch (err) {
     btn.textContent = t('font.checkFailed');
-    setTimeout(() => { btn.textContent = label; }, 1600);
   } finally {
     btn.disabled = false;
+    setTimeout(() => { btn.textContent = label; }, 1600);
   }
 });
 
