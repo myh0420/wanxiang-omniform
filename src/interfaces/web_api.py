@@ -50,6 +50,7 @@ from domain.model import (  # noqa: E402
 from infrastructure import fonts as font_module  # noqa: E402
 from infrastructure import updater as updater_module  # noqa: E402
 from interfaces import lan  # noqa: E402
+from interfaces import preview as preview_module  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.engines import cache as engine_cache  # noqa: E402
 from infrastructure.engines import fontpack  # noqa: E402
@@ -1528,6 +1529,12 @@ class APIHandler(BaseHTTPRequestHandler):
             self._api_update_file(parsed.query)
         elif route == "/api/download":
             self._api_download(parsed.query)
+        elif route == "/api/preview/meta":
+            self._api_preview_meta(parsed.query)
+        elif route == "/api/preview/page":
+            self._api_preview_page(parsed.query)
+        elif route == "/api/preview":
+            self._api_preview_text(parsed.query)
         elif route == "/api/share":
             self._api_share(parsed.query)
         elif route == "/api/lan":
@@ -2592,6 +2599,146 @@ class APIHandler(BaseHTTPRequestHandler):
                 if not chunk:
                     break
                 self.wfile.write(chunk)
+
+    # ---------- 产物在线预览 ----------
+    # 三个路由共用一条取件规则：只认任务号反查出来的产物，且必须落在输出目录里。
+    # 不接受任何前端传来的文件名/路径——预览和下载一样，不能让手机摸到目录外。
+    def _preview_path(self, query: str) -> Path | None:
+        qs = parse_qs(query)
+        jid = (qs.get("id") or [""])[0].strip()
+        job = get_service().status(jid) if jid else None
+        produced = output_path_of(job) if job else ""
+        if not produced:
+            return None
+        try:
+            resolved = Path(produced).resolve()
+        except OSError:
+            return None
+        if not resolved.is_file():
+            return None
+        roots = [r.resolve() for r in output_roots()]
+        if not any(root == resolved or root in resolved.parents for root in roots):
+            return None
+        return resolved
+
+    def _api_preview_meta(self, query: str) -> None:
+        path = self._preview_path(query)
+        if path is None:
+            self._err(404, "http.file_not_found")
+            return
+        kind = preview_module.kind_of(path)
+        pages = None
+        if kind == "pdf":
+            pages = preview_module.pdf_pages(path) or None
+        elif kind == "image":
+            pages = 1
+        self._json(200, {
+            "ok": True,
+            "kind": kind,
+            "name": path.name,
+            "size": path.stat().st_size,
+            "mime": preview_module.mime_of(path),
+            "pages": pages,
+        })
+
+    def _api_preview_page(self, query: str) -> None:
+        path = self._preview_path(query)
+        if path is None:
+            self._err(404, "http.file_not_found")
+            return
+        kind = preview_module.kind_of(path)
+        qs = parse_qs(query)
+        if kind in ("image", "audio", "video"):
+            # 图片/音视频原样直出：audio/video 走 Range，手机才能拖动进度条
+            self._serve_inline(path, preview_module.mime_of(path))
+            return
+        if kind != "pdf":
+            self._err(415, "http.preview_unsupported")
+            return
+        try:
+            page = int((qs.get("page") or ["1"])[0])
+        except ValueError:
+            page = 1
+        try:
+            width = int((qs.get("w") or ["1240"])[0])
+        except ValueError:
+            width = 1240
+        try:
+            data, mime = preview_module.render_pdf_page(path, page, width)
+        except IndexError:
+            pages = preview_module.pdf_pages(path)
+            self._err(400, "http.preview_page_range", {"pages": pages or 0})
+            return
+        except ValueError:
+            self._err(415, "http.preview_unsupported")
+            return
+        # 同一页翻回去不重算：渲染结果在 preview 模块里有界缓存，这里不必再叠 HTTP 缓存
+        self._send(200, data, mime)
+
+    def _api_preview_text(self, query: str) -> None:
+        path = self._preview_path(query)
+        if path is None:
+            self._err(404, "http.file_not_found")
+            return
+        kind = preview_module.kind_of(path)
+        if kind not in ("text", "markdown"):
+            self._err(415, "http.preview_unsupported")
+            return
+        text, truncated = preview_module.read_text(path)
+        payload = {
+            "ok": True,
+            "kind": kind,
+            "name": path.name,
+            "text": text,
+            "truncated": truncated,
+        }
+        if kind == "markdown":
+            payload["html"] = preview_module.render_markdown(text)
+        self._json(200, payload)
+
+    def _serve_inline(self, path: Path, mime: str) -> None:
+        """带 Range 的内联文件流：音视频要能拖进度，图片要能直接显示。"""
+        import re as _re
+        total = path.stat().st_size
+        start, end, status = 0, max(0, total - 1), 200
+        raw = self.headers.get("Range") or ""
+        match = _re.match(r"bytes=(\d*)-(\d*)$", raw.strip())
+        if match and total > 0 and (match.group(1) or match.group(2)):
+            if match.group(1):
+                start = int(match.group(1))
+                end = int(match.group(2)) if match.group(2) else total - 1
+            else:
+                start = max(0, total - int(match.group(2)))
+            if start >= total or start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{total}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            status = 206
+        end = min(end, total - 1)
+        length = max(0, end - start + 1)
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+        self.send_header("Cache-Control", "private, max-age=60")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        with open(path, "rb") as fh:
+            fh.seek(start)
+            left = length
+            while left > 0:
+                chunk = fh.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    return
+                left -= len(chunk)
 
     def do_POST(self) -> None:
         self.locale = self._pick_locale()

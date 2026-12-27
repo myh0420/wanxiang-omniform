@@ -2167,6 +2167,7 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
       }
       // 产物要拿到手机上：开一张二维码，手机扫码直接下载
       if (!isDir) {
+        actions.appendChild(previewButton(id));
         const shareBtn = document.createElement('button');
         shareBtn.type = 'button';
         shareBtn.className = 'ghost-btn task-share';
@@ -2448,6 +2449,10 @@ async function loadHistory() {
           const target = revealPayload(it.job_id, it.output_path);
           if (target.job_id || target.path) {
             cell.appendChild(revealButton(target));
+          }
+          // 手机上经常就想翻一眼稿子，别逼他先下载再找软件
+          if (!it.is_dir && it.job_id) {
+            cell.appendChild(previewButton(it.job_id));
           }
         }
       }
@@ -3380,6 +3385,7 @@ document.querySelectorAll('.quick-card').forEach(card => {
   refreshDynamicLabels();
   bindLanControls();
   bindShareControls();
+  bindPreviewControls();
   loadLan();
   try {
     const res = await fetch('/api/settings');
@@ -3578,8 +3584,352 @@ function bindShareControls() {
 document.addEventListener('omniform:languagechange', (event) => {
   state.lang = event.detail.code;
   refreshDynamicLabels();
+  // 预览层里的按钮文案与「第 N 页」都不在 data-i18n 扫描范围内，切语言要自己重画
+  if (!$('previewModal')?.hidden) refreshPreviewLabels();
 });
 
 document.addEventListener('omniform:numeralschange', () => {
   refreshDynamicLabels();
+  if (!$('previewModal')?.hidden) refreshPreviewLabels();
 });
+
+/* ---------- 产物预览：PDF 翻页 / 图片 / 文本 / Markdown / 音视频 ----------
+   手机是主要场景：任务卡点「预览」，全屏看，左右滑动或点按翻页，
+   不下载也能判断这份稿子对不对。所有内容都从 /api/preview* 按任务号取，
+   前端拿不到、也不传任何磁盘路径。 */
+const previewState = {
+  jobId: '',
+  name: '',
+  kind: '',
+  pages: 0,
+  page: 1,
+  actual: false,
+  source: false,
+  text: '',
+  html: '',
+  reqSeq: 0,
+};
+
+function previewButton(jobId) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'ghost-btn task-preview';
+  btn.textContent = t('preview.open');
+  btn.addEventListener('click', () => openPreview(jobId));
+  return btn;
+}
+
+function previewPageUrl(page) {
+  const stage = $('previewStage');
+  const id = encodeURIComponent(previewState.jobId);
+  if (previewState.kind !== 'pdf') return `/api/preview/page?id=${id}`;
+  // 按屏幕实际像素要图：手机 390px 宽给 780，桌面给到 1600 就够清楚，
+  // 上限 2000 是因为再大对阅读没帮助、只会让首帧更慢。
+  const width = Math.min(2000, Math.max(720, Math.round((stage?.clientWidth || 420) * 2)));
+  return `/api/preview/page?id=${id}&page=${page}&w=${width}`;
+}
+
+function previewLoading(text) {
+  const stage = $('previewStage');
+  stage.innerHTML = '';
+  const hint = document.createElement('p');
+  hint.className = 'hint';
+  hint.textContent = text;
+  stage.appendChild(hint);
+  return hint;
+}
+
+function showPreviewImage(page) {
+  const stage = $('previewStage');
+  stage.className = `preview-stage${previewState.actual ? ' actual' : ''}`;
+  const hint = previewLoading(t('preview.loadingPage', { page, pages: previewState.pages || 1 }));
+  const img = document.createElement('img');
+  img.alt = previewState.name;
+  img.decoding = 'async';
+  img.addEventListener('load', () => {
+    if (hint.parentNode === stage) hint.replaceWith(img);
+  });
+  img.addEventListener('error', () => {
+    if (hint.parentNode === stage) hint.textContent = t('preview.pageFailed');
+  });
+  img.src = previewPageUrl(page);
+  stage.onclick = (event) => {
+    // 点图在「适合屏幕 / 原始大小」之间切换：手机上看小字必须能放大
+    if (event.target === stage || event.target.tagName === 'IMG') {
+      previewState.actual = !previewState.actual;
+      stage.classList.toggle('actual', previewState.actual);
+      updateFitLabel();
+    }
+  };
+}
+
+function showPreviewMedia(kind) {
+  const stage = $('previewStage');
+  stage.className = 'preview-stage media';
+  stage.innerHTML = '';
+  stage.onclick = null;
+  const el = document.createElement(kind === 'audio' ? 'audio' : 'video');
+  el.controls = true;
+  el.preload = 'metadata';
+  if (kind === 'video') {
+    el.playsInline = true;
+    el.setAttribute('playsinline', '');
+  }
+  el.src = previewPageUrl(1);
+  stage.appendChild(el);
+}
+
+function renderPreviewText() {
+  const scroll = $('previewStage').querySelector('.preview-scroll');
+  if (!scroll) return;
+  scroll.innerHTML = '';
+  if (previewState.kind === 'markdown' && previewState.html && !previewState.source) {
+    const body = document.createElement('div');
+    body.className = 'md-body';
+    // 后端渲染时已把每个文本片段 html.escape 过，这里没有执行产物脚本的口子
+    body.innerHTML = previewState.html;
+    scroll.appendChild(body);
+  } else {
+    const pre = document.createElement('pre');
+    pre.className = 'preview-plain';
+    pre.textContent = previewState.text;
+    scroll.appendChild(pre);
+  }
+}
+
+async function showPreviewText() {
+  const stage = $('previewStage');
+  stage.className = 'preview-stage doc';
+  stage.onclick = null;
+  const scroll = document.createElement('div');
+  scroll.className = 'preview-scroll';
+  stage.innerHTML = '';
+  stage.appendChild(scroll);
+  const hint = document.createElement('p');
+  hint.className = 'hint';
+  hint.textContent = t('common.loading');
+  scroll.appendChild(hint);
+  const seq = ++previewState.reqSeq;
+  let data = null;
+  try {
+    const res = await fetch(`/api/preview?id=${encodeURIComponent(previewState.jobId)}`);
+    if (res.ok) data = await res.json();
+    else {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || t('common.error'));
+    }
+  } catch (err) {
+    if (seq === previewState.reqSeq) hint.textContent = `${t('common.error')}: ${err.message}`;
+    return;
+  }
+  if (seq !== previewState.reqSeq) return; // 用户已经关掉或换了一份
+  previewState.text = data.text || '';
+  previewState.html = data.html || '';
+  renderPreviewText();
+  if (data.truncated) notePreview(t('preview.truncated'));
+}
+
+function notePreview(text) {
+  const box = $('previewFallback');
+  if (!box) return;
+  box.textContent = text;
+  box.hidden = false;
+}
+
+function updatePager() {
+  const pages = previewState.pages || 1;
+  const input = $('previewPageInput');
+  if (input) input.value = String(previewState.page);
+  const of = $('previewOf');
+  if (of) of.textContent = `/ ${num(pages)}`;
+  const prev = $('previewPrev');
+  const next = $('previewNext');
+  if (prev) prev.disabled = previewState.page <= 1;
+  if (next) next.disabled = previewState.page >= pages;
+  // 阿拉伯语从右往左读，「上一页」在视觉上就该在右边——靠 dir 让浏览器排
+  const foot = $('previewFoot');
+  if (foot) foot.hidden = previewState.kind !== 'pdf' || pages <= 1;
+}
+
+function updateFitLabel() {
+  const btn = $('previewFitBtn');
+  if (!btn) return;
+  // 显示「当前是什么状态」，而不是「点了会变成什么」——后者读起来像已经处于那个状态
+  btn.textContent = previewState.actual ? t('preview.actual') : t('preview.fit');
+}
+
+function goPage(page) {
+  if (previewState.kind !== 'pdf') return;
+  const pages = previewState.pages || 1;
+  const next = Math.max(1, Math.min(pages, page));
+  if (next === previewState.page) {
+    updatePager();
+    return;
+  }
+  previewState.page = next;
+  updatePager();
+  showPreviewImage(next);
+  // 预取下一页：手机翻页最怕一页一停等白屏
+  if (next < pages) {
+    const img = new Image();
+    img.src = previewPageUrl(next + 1);
+  }
+}
+
+async function openPreview(jobId) {
+  const modal = $('previewModal');
+  if (!modal || !jobId) return;
+  previewState.jobId = jobId;
+  previewState.name = '';
+  previewState.kind = '';
+  previewState.pages = 0;
+  previewState.page = 1;
+  previewState.actual = false;
+  previewState.source = false;
+  previewState.text = '';
+  previewState.html = '';
+  previewState.reqSeq += 1;
+
+  $('previewName').textContent = '';
+  $('previewFallback').hidden = true;
+  $('previewFoot').hidden = true;
+  $('previewSourceBtn').hidden = true;
+  $('previewFitBtn').hidden = true;
+  const dl = $('previewDownload');
+  if (dl) dl.href = `/api/download?id=${encodeURIComponent(jobId)}`;
+  const stage = $('previewStage');
+  stage.className = 'preview-stage';
+  stage.onclick = null;
+  previewLoading(t('common.loading'));
+  modal.hidden = false;
+  document.body.classList.add('preview-open');
+
+  let meta = null;
+  try {
+    const res = await fetch(`/api/preview/meta?id=${encodeURIComponent(jobId)}`);
+    if (res.ok) meta = await res.json();
+    else {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || t('common.error'));
+    }
+  } catch (err) {
+    stage.innerHTML = '';
+    notePreview(`${t('preview.failed')}（${err.message}）`);
+    return;
+  }
+  previewState.name = meta.name || '';
+  previewState.kind = meta.kind || 'none';
+  previewState.pages = meta.pages || 0;
+  $('previewName').textContent = meta.name || '';
+  $('previewName').title = meta.name || '';
+
+  if (meta.kind === 'pdf' || meta.kind === 'image') {
+    $('previewFitBtn').hidden = false;
+    updateFitLabel();
+    updatePager();
+    showPreviewImage(1);
+    return;
+  }
+  if (meta.kind === 'audio' || meta.kind === 'video') {
+    showPreviewMedia(meta.kind);
+    return;
+  }
+  if (meta.kind === 'text' || meta.kind === 'markdown') {
+    if (meta.kind === 'markdown') {
+      $('previewSourceBtn').hidden = false;
+      $('previewSourceBtn').textContent = t('preview.source');
+    }
+    showPreviewText();
+    return;
+  }
+  // 不认识的产物（压缩包、字体、Office 文档……）：说清怎么办，别给一片空白
+  stage.innerHTML = '';
+  notePreview(t('preview.unsupported'));
+}
+
+function closePreview() {
+  const modal = $('previewModal');
+  if (!modal || modal.hidden) return;
+  modal.hidden = true;
+  document.body.classList.remove('preview-open');
+  previewState.reqSeq += 1;   // 让还在路上的文本请求作废，别再往关掉的弹层里写
+  const stage = $('previewStage');
+  // 音视频必须显式停掉，否则关上弹层声音还在放
+  stage.querySelectorAll('audio, video').forEach(el => {
+    el.pause();
+    el.removeAttribute('src');
+    el.load();
+  });
+  stage.innerHTML = '';
+  stage.onclick = null;
+  $('previewFallback').hidden = true;
+}
+
+function refreshPreviewLabels() {
+  updatePager();
+  updateFitLabel();
+  const src = $('previewSourceBtn');
+  if (src) src.textContent = previewState.source ? t('preview.rendered') : t('preview.source');
+  if (previewState.kind === 'text' || previewState.kind === 'markdown') renderPreviewText();
+  if (previewState.kind === 'pdf' && !$('previewStage').querySelector('img')) {
+    updatePager();
+  }
+}
+
+function bindPreviewControls() {
+  const modal = $('previewModal');
+  if (!modal) return;
+  $('previewClose')?.addEventListener('click', closePreview);
+  $('previewPrev')?.addEventListener('click', () => goPage(previewState.page - 1));
+  $('previewNext')?.addEventListener('click', () => goPage(previewState.page + 1));
+  $('previewPageInput')?.addEventListener('change', (event) => {
+    const value = parseInt(event.target.value, 10);
+    if (!Number.isNaN(value)) goPage(value);
+    else updatePager();
+  });
+  $('previewFitBtn')?.addEventListener('click', () => {
+    previewState.actual = !previewState.actual;
+    $('previewStage').classList.toggle('actual', previewState.actual);
+    updateFitLabel();
+  });
+  $('previewSourceBtn')?.addEventListener('click', () => {
+    previewState.source = !previewState.source;
+    $('previewSourceBtn').textContent = previewState.source
+      ? t('preview.rendered') : t('preview.source');
+    renderPreviewText();
+  });
+
+  // 手机左右滑动翻页；只在「看得见整页」时有意义，文本与原始大小交给原生滚动
+  const stage = $('previewStage');
+  let startX = 0;
+  let startY = 0;
+  stage.addEventListener('touchstart', (event) => {
+    if (event.touches.length !== 1) return;
+    startX = event.touches[0].clientX;
+    startY = event.touches[0].clientY;
+  }, { passive: true });
+  stage.addEventListener('touchend', (event) => {
+    if (!event.changedTouches.length) return;
+    if (previewState.kind !== 'pdf' || previewState.actual) return;
+    if (stage.classList.contains('doc')) return;
+    const dx = event.changedTouches[0].clientX - startX;
+    const dy = event.changedTouches[0].clientY - startY;
+    if (Math.abs(dx) < 64 || Math.abs(dy) > 56) return;
+    const rtl = document.documentElement.dir === 'rtl';
+    const forward = rtl ? dx > 0 : dx < 0;
+    goPage(previewState.page + (forward ? 1 : -1));
+  }, { passive: true });
+
+  document.addEventListener('keydown', (event) => {
+    if (modal.hidden) return;
+    if (event.key === 'Escape') {
+      closePreview();
+      return;
+    }
+    if (previewState.kind !== 'pdf') return;
+    const rtl = document.documentElement.dir === 'rtl';
+    if (event.key === 'ArrowRight') goPage(previewState.page + (rtl ? -1 : 1));
+    else if (event.key === 'ArrowLeft') goPage(previewState.page + (rtl ? 1 : -1));
+  });
+}
+

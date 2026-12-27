@@ -518,6 +518,194 @@ html.i18n-loading body { visibility: hidden; }
 .share-body { display: flex; gap: 18px; align-items: center; margin: 8px 0 6px; }
 .share-modal .font-modal { max-width: 520px; }
 
+/* ---------- 产物预览：全屏看稿（手机是主要场景） ---------- */
+/* 权重必须压过 .modal-backdrop（那个 24px 内边距会把全屏预览挤出一圈边） */
+.modal-backdrop.preview-backdrop {
+  align-items: stretch;
+  justify-content: stretch;
+  padding: 0;
+  background: rgba(20, 20, 18, 0.8);
+}
+/* 预览层是全屏看稿，底层页面不该跟着一起滚 */
+body.preview-open { overflow: hidden; }
+.preview-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: #eeece7;
+  color: var(--ink);
+}
+.preview-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.preview-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview-tools { flex: 0 0 auto; display: flex; gap: 8px; }
+.preview-tools .ghost-btn { padding: 5px 10px; font-size: 13px; }
+.preview-tools .ghost-btn:disabled { opacity: 0.5; }
+.preview-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: flex-start;
+  /* safe center：短图在可视区里居中，长图仍然从顶部开始（超出时不截头） */
+  align-items: safe center;
+  justify-content: center;
+  padding: 14px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.preview-stage > img {
+  display: block;
+  max-width: min(100%, 1080px);
+  height: auto;
+  background: #fff;
+  border-radius: 4px;
+  box-shadow: 0 2px 16px rgba(0, 0, 0, 0.16);
+}
+/* 「原始大小」：不压缩，靠容器滚动，点图回到适合屏幕 */
+.preview-stage.actual {
+  justify-content: flex-start;
+}
+.preview-stage.actual > img { max-width: none; cursor: zoom-out; }
+.preview-stage.media {
+  align-items: center;
+  background: #14140f;
+}
+.preview-stage.media > img { box-shadow: none; }
+.preview-stage.media > video,
+.preview-stage.media > audio { max-width: 100%; }
+.preview-stage.media > audio { width: min(560px, 100%); }
+.preview-stage.doc {
+  display: block;
+  padding: 0;
+  background: var(--surface);
+}
+.preview-scroll {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 22px 20px 48px;
+}
+.preview-plain {
+  margin: 0;
+  font-family: ui-monospace, "Cascadia Mono", "Consolas", "Microsoft YaHei", monospace;
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ink);
+}
+.md-body { font-size: 14.5px; line-height: 1.78; word-break: break-word; }
+.md-body h1, .md-body h2, .md-body h3,
+.md-body h4, .md-body h5, .md-body h6 {
+  margin: 1.3em 0 0.5em;
+  line-height: 1.35;
+}
+.md-body h1 { font-size: 1.55em; }
+.md-body h2 { font-size: 1.32em; }
+.md-body h3 { font-size: 1.15em; }
+.md-body p { margin: 0.7em 0; }
+.md-body ul, .md-body ol { margin: 0.7em 0; padding-inline-start: 1.4em; }
+.md-body li { margin: 0.25em 0; }
+.md-body blockquote {
+  margin: 0.8em 0;
+  padding: 0.35em 0.9em;
+  border-inline-start: 3px solid var(--teal-100);
+  color: var(--ink-2);
+  background: #f7f7f4;
+}
+.md-body code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #f1f0ec;
+  font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.92em;
+}
+.md-body pre.md-code {
+  margin: 0.8em 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: #f1f0ec;
+  overflow: auto;
+}
+.md-body pre.md-code code { padding: 0; background: none; }
+.md-body table.md-table {
+  width: 100%;
+  margin: 0.9em 0;
+  border-collapse: collapse;
+  font-size: 0.94em;
+}
+.md-body table.md-table th,
+.md-body table.md-table td {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+.md-body table.md-table th { background: #f5f5f1; }
+.md-body hr { margin: 1.4em 0; border: 0; border-top: 1px solid var(--line); }
+.md-body a { color: var(--teal-600); }
+.preview-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.preview-pager { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.preview-pager input {
+  width: 60px;
+  padding: 5px 6px;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.preview-fallback {
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--amber-50);
+  color: #6b4a10;
+  font-size: 13px;
+  border-top: 1px solid #f0e0c0;
+}
+@media (max-width: 720px) {
+  .preview-head { padding: 8px 10px; gap: 8px; }
+  .preview-title { font-size: 13px; }
+  .preview-tools { gap: 6px; }
+  .preview-tools .ghost-btn { padding: 4px 8px; font-size: 12px; }
+  .preview-stage { padding: 8px; }
+  .preview-scroll { padding: 16px 14px 40px; }
+  .preview-foot { padding: 8px 10px; gap: 8px; }
+}
+/* 触摸设备（手机、平板）：「打开所在目录」只对电脑有意义，点了必然被服务端拒掉，
+   与其让人白点一次看见报错，不如直接不给这个按钮 */
+@media (hover: none) and (pointer: coarse) {
+  .task-open-dir { display: none; }
+}
+
+
 /* 手机点选后的一句话说明：触摸屏没有 hover，说明改在这儿出现 */
 .target-hint {
   flex: 1 0 100%; order: -1;

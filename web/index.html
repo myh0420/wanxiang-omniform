@@ -1101,6 +1101,36 @@
       </div>
     </div>
   </div>
+  <!-- 产物预览：手机/桌面都直接翻页看稿，不用先下载再找软件打开 -->
+  <div class="modal-backdrop preview-backdrop" id="previewModal" hidden>
+    <div class="preview-shell" role="dialog" aria-modal="true" aria-labelledby="previewName">
+      <div class="preview-head">
+        <div class="preview-title" id="previewName"></div>
+        <div class="preview-tools">
+          <button class="ghost-btn" id="previewSourceBtn" type="button"
+                  data-i18n="preview.source" hidden>看源码</button>
+          <button class="ghost-btn" id="previewFitBtn" type="button"
+                  data-i18n="preview.fit">适合屏幕</button>
+          <a class="ghost-btn" id="previewDownload" data-i18n="preview.download">下载</a>
+          <button class="ghost-btn" id="previewClose" type="button"
+                  data-i18n="preview.close">关闭</button>
+        </div>
+      </div>
+      <div class="preview-stage" id="previewStage"></div>
+      <div class="preview-foot" id="previewFoot" hidden>
+        <button class="ghost-btn" id="previewPrev" type="button"
+                data-i18n="preview.prev">上一页</button>
+        <div class="preview-pager">
+          <input id="previewPageInput" type="number" min="1" value="1" inputmode="numeric"
+                 aria-label="page">
+          <span id="previewOf">/ 1</span>
+        </div>
+        <button class="ghost-btn" id="previewNext" type="button"
+                data-i18n="preview.next">下一页</button>
+      </div>
+      <p class="preview-fallback hint" id="previewFallback" hidden></p>
+    </div>
+  </div>
   <script src="/i18n.js"></script>
   <script src="/app.js"></script>
 </body>
