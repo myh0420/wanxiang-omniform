@@ -12,7 +12,10 @@ import http.client
 import json
 import sys
 import threading
+import time
+import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -119,6 +122,58 @@ def main() -> int:
 
         status, body, _ = call_lan(ip, port, "GET", "/api/share?id=nope", headers=hdr)
         ok(status == 404, "取件接口对不存在的任务回 404")
+
+        # ---------- 手机侧真的跑一次转换：上传、看进度、取件、下载 ----------
+        # 「手机能当操作端」不能只看接口放行：得真的传一个文件、跑完、再把产物拿回来。
+        boundary = "----lanconvert" + uuid.uuid4().hex[:8]
+        payload = b"".join([
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"target\"\r\n\r\nmd\r\n".encode(),
+            (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
+             f"filename=\"lan-demo.txt\"\r\nContent-Type: text/plain\r\n\r\n").encode()
+            + "手机侧转换验证\n".encode() + b"\r\n",
+            f"--{boundary}--\r\n".encode(),
+        ])
+        status, body, _ = call_lan(ip, port, "POST", "/api/convert", body=payload,
+                                   headers={**hdr,
+                                            "Content-Type":
+                                                f"multipart/form-data; boundary={boundary}",
+                                            "Content-Length": str(len(payload))})
+        ok(status == 200, "手机侧能上传并发起转换")
+        jid = json.loads(body).get("job_id", "") if status == 200 else ""
+        state = ""
+        for _ in range(40):
+            status, body, _ = call_lan(ip, port, "GET", f"/api/job?id={jid}", headers=hdr)
+            state = json.loads(body).get("status", "") if status == 200 else ""
+            if state in ("done", "failed"):
+                break
+            time.sleep(0.4)
+        ok(state == "done", "手机侧这一单真的跑完（done）")
+
+        status, body, _ = call_lan(ip, port, "GET", f"/api/share?id={jid}", headers=hdr)
+        share = json.loads(body) if status == 200 else {}
+        ok(status == 200 and share.get("url", "").startswith(f"http://{ip}:{port}/api/download"),
+           "手机侧能取件：给出可点开的下载地址")
+        ok(str(share.get("qr", "")).startswith("data:image/png"), "取件二维码是真的 data URI")
+
+        parts = urlsplit(share.get("url", ""))
+        if parts.path:
+            status, body, _ = call_lan(ip, port, "GET", f"{parts.path}?{parts.query}",
+                                       headers=hdr)
+            ok(status == 200 and "手机侧转换验证" in body.decode("utf-8", "replace"),
+               "手机侧能下到产物内容")
+
+            # 手机第一次扫码：手上还没有 cookie，只有口令。先换 cookie 再跟到下载页。
+            status, body, head = call_lan(ip, port, "GET", f"{parts.path}?{parts.query}")
+            ok(status == 303 and head.get("Location"), "未配对的扫码先 303 换 cookie")
+            loc = head.get("Location", "")
+            ok("t=" not in loc, "跳转地址里不再带一次性口令")
+            fresh = head.get("Set-Cookie", "").split("omniform_lan=")[-1].split(";")[0]
+            status, body, _ = call_lan(ip, port, "GET", loc,
+                                       headers={"Cookie": f"omniform_lan={fresh}"})
+            ok(status == 200 and "手机侧转换验证" in body.decode("utf-8", "replace"),
+               "扫码跟随跳转后能下到产物")
+        else:
+            ok(False, "手机侧能下到产物内容")
 
         # 平均强度：连错 5 次后应被锁
         lan._state["sessions"].clear()

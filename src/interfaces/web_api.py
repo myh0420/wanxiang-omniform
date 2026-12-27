@@ -34,7 +34,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -2548,6 +2548,16 @@ class APIHandler(BaseHTTPRequestHandler):
     def _api_download(self, query: str) -> None:
         qs = parse_qs(query)
         name = qs.get("name", [""])[0]
+        # 手机取件链接带的是任务号（产物文件名可能被本地化成中文，直接写进 URL 不保险）。
+        # 先按 name 找，name 空或不存在时再用任务号反查产物——两条路都只认输出目录里的文件。
+        if not name:
+            jid = (qs.get("id") or [""])[0].strip()
+            job = get_service().status(jid) if jid else None
+            produced = output_path_of(job) if job else ""
+            if not produced or not Path(produced).is_file():
+                self._err(404, "http.file_not_found")
+                return
+            name = Path(produced).name
         # 安全检查：只允许文件名，不允许路径穿越
         if not name or "/" in name or "\\" in name or ".." in name:
             self._err(400, "http.invalid_name")
@@ -3055,8 +3065,9 @@ class APIHandler(BaseHTTPRequestHandler):
                 return False
             target = route or "/"
             if qs.get("t"):
-                rest = {k: v for k, v in qs.items() if k != "t"}
-                pairs = "&".join(f"{k}={v[0]}" for k, v in rest.items() if v)
+                # 去掉一次性口令；其余参数按 URL 规则重新编码（文件名可能是中文）
+                rest = {k: v[0] for k, v in qs.items() if k != "t" and v}
+                pairs = urlencode(rest)
                 target = f"{target}?{pairs}" if pairs else target
             self._send(
                 303, b"",
@@ -3124,8 +3135,13 @@ class APIHandler(BaseHTTPRequestHandler):
         if active and path:
             ips = lan.lan_ipv4()
             if ips:
-                url = (f"http://{ips[0]}:{port}/api/download"
-                       f"?id={jid}&t={lan.code()}")
+                # 同时带文件名与任务号：文件名让重启后仍能下载，任务号兜住中文名转义问题
+                query = urlencode({
+                    "name": Path(path).name,
+                    "id": jid,
+                    "t": lan.code(),
+                })
+                url = f"http://{ips[0]}:{port}/api/download?{query}"
         self._json(200, {
             "job": jid,
             "name": Path(path).name if path else "",
