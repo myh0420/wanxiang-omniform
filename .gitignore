@@ -22,6 +22,8 @@ data/history.jsonl
 data/history.jsonl.tmp
 data/cache/
 data/locales/
+# 字体包下载缓存：17MB 级文件，能从白名单 URL 或系统字体目录重建，不入库
+data/fonts/cache/
 .omniform-locks/
 
 # 内置二进制引擎：体积大、可按需获取，不入库

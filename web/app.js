@@ -1289,13 +1289,284 @@ async function submitJob(tid, entries, target, savedPayload) {
 
 $('startBtn').addEventListener('click', async () => {
   if (!state.selectedTarget || !state.entries.length) return;
+  const gate = await runFontGate();
+  if (gate === 'cancel') return;
+  await runConversion();
+});
+
+/* ---------- 字体闸门：转换前查原稿字体 ---------- */
+// 只有「源文档的字体参与排版」的组合才值得查：PDF 转 docx/html 要按字体写
+// run，Office 转 PDF 要按字体渲染。图片、音视频、压缩包跟字体无关，查了只是
+// 白白上传一遍文件。
+const FONT_GATE_PDF_TARGETS = ['docx', 'html', 'md', 'txt', 'pptx', 'epub'];
+const FONT_GATE_OFFICE_SOURCES = ['docx', 'doc', 'pptx', 'ppt', 'xlsx', 'xls',
+                                  'odt', 'odp', 'ods'];
+
+function entryExt(entry) {
+  return ((entry.file.name.split('.').pop() || '') + '').toLowerCase();
+}
+
+function needsFontGate(entry, target) {
+  if (!target) return false;
+  const ext = entryExt(entry);
+  if (ext === 'pdf') {
+    return FONT_GATE_PDF_TARGETS.includes(target) || target.startsWith('pdf-');
+  }
+  if (FONT_GATE_OFFICE_SOURCES.includes(ext)) {
+    return target === 'pdf';
+  }
+  return false;
+}
+
+async function fetchFontReport(entry) {
+  const form = new FormData();
+  form.append('file', entry.file, entry.rel || entry.file.name);
+  const res = await fetch('/api/fonts/preflight', { method: 'POST', body: form });
+  return res.json();
+}
+
+// 转换面板里的常驻小卡片：让人在点「开始」之前就知道会用什么字体
+function renderFontGate(report) {
+  const box = $('fontGate');
+  const list = $('fontGateList');
+  const stateEl = $('fontGateState');
+  const note = $('fontGateNote');
+  const recheck = $('fontGateRecheck');
+  if (!box || !list) return;
+  list.innerHTML = '';
+  note.hidden = true;
+  recheck.hidden = true;
+  if (!report || !report.detected || !report.fonts || !report.fonts.length) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const missing = report.fonts.filter(f => !f.installed && f.reliable);
+  stateEl.textContent = missing.length
+    ? t('font.stateMissing', { count: num(missing.length) })
+    : t('font.stateOk');
+  stateEl.className = 'font-gate-state' + (missing.length ? ' warn' : '');
+  report.fonts.slice(0, 6).forEach((font) => {
+    const li = document.createElement('li');
+    const tag = document.createElement('span');
+    tag.className = 'font-gate-tag ' + (font.installed || !font.reliable ? 'ok' : 'missing');
+    tag.textContent = font.installed
+      ? t('font.tagInstalled')
+      : (font.reliable ? t('font.tagMissing') : t('font.tagUnknown'));
+    const name = document.createElement('span');
+    name.className = 'font-gate-name';
+    name.textContent = font.name;
+    const meta = document.createElement('span');
+    meta.className = 'font-gate-meta';
+    const subs = (font.substitutes || []).join(' / ');
+    meta.textContent = font.installed || !font.reliable
+      ? t('font.metaChars', { chars: num(font.chars) })
+      : (subs ? t('font.metaSub', { chars: num(font.chars), target: subs })
+              : t('font.metaChars', { chars: num(font.chars) }));
+    li.append(tag, name, meta);
+    list.appendChild(li);
+  });
+  if (report.partial) {
+    note.hidden = false;
+    note.textContent = t('font.partial', { total: num(report.total || 0) });
+  }
+  if (!report.reliable) {
+    note.hidden = false;
+    note.textContent = t('font.unreliable');
+  }
+  recheck.hidden = false;
+}
+
+async function runFontGate() {
+  const target = state.selectedTarget;
+  const first = state.entries.find(e => needsFontGate(e, target));
+  if (!first) {
+    if ($('fontGate')) $('fontGate').hidden = true;
+    return 'skip';
+  }
+  let report = null;
+  try {
+    report = await fetchFontReport(first);
+  } catch (err) {
+    // 体检失败不能挡住转换本身：静默降级，按老路子转
+    if ($('fontGate')) $('fontGate').hidden = true;
+    return 'skip';
+  }
+  renderFontGate(report);
+  if (!report || !report.ok || !report.needs_decision) return 'skip';
+  const result = await openFontModal(report);
+  if (result === null) return 'cancel';
+  if (result.apply !== false) await applyFontChoices(report, result.choices,
+                                                    result.remember);
+  return 'skip';
+}
+
+function fontModalHTML(font) {
+  const subs = font.substitutes || [];
+  const choices = [];
+  subs.forEach((name, index) => {
+    choices.push(`
+      <label class="font-choice">
+        <input type="radio" name="fontpick-${escapeHtml(font.key)}" value="substitute:${escapeHtml(name)}"${index === 0 ? ' checked' : ''}>
+        <span>${t('font.useSubstitute', { target: escapeHtml(name) })}
+          ${index === 0 ? `<span class="hint">${t('font.onThisMachine')}</span>` : ''}</span>
+      </label>`);
+  });
+  if (font.downloadable) {
+    const size = font.downloadable.size
+      ? (Math.round(font.downloadable.size / 1048576 * 10) / 10) + ' MB'
+      : '';
+    choices.push(`
+      <label class="font-choice">
+        <input type="radio" name="fontpick-${escapeHtml(font.key)}" value="install:${escapeHtml(font.downloadable.id)}">
+        <span>${t('font.downloadOpen', { label: escapeHtml(font.downloadable.label), size })}
+          <span class="hint">${escapeHtml(font.downloadable.license || '')}</span></span>
+      </label>`);
+  }
+  choices.push(`
+    <label class="font-choice">
+      <input type="radio" name="fontpick-${escapeHtml(font.key)}" value="keep">
+      <span>${t('font.iWillInstall')}</span>
+    </label>`);
+  const pages = (font.pages || []).length;
+  return `
+    <div class="font-item" data-key="${escapeHtml(font.key)}" data-name="${escapeHtml(font.name)}">
+      <div class="font-item-head">
+        <span class="font-item-name">${escapeHtml(font.name)}</span>
+        <span class="font-item-meta">${t('font.itemMeta', { pages: num(pages), chars: num(font.chars) })}</span>
+      </div>
+      ${choices.join('')}
+      <div class="font-item-progress" hidden>
+        <span class="msg"></span>
+        <div class="bar"><i></i></div>
+      </div>
+    </div>`;
+}
+
+function openFontModal(report) {
+  return new Promise((resolve) => {
+    const modal = $('fontModal');
+    const items = $('fontModalItems');
+    const remember = $('fontRemember');
+    items.innerHTML = (report.missing || []).map(fontModalHTML).join('');
+    modal.hidden = false;
+    const close = (value) => {
+      modal.hidden = true;
+      $('fontModalApply').disabled = false;
+      $('fontModalAnyway').disabled = false;
+      $('fontModalClose').removeEventListener('click', onClose);
+      $('fontModalApply').removeEventListener('click', onApply);
+      $('fontModalAnyway').removeEventListener('click', onAnyway);
+      resolve(value);
+    };
+    const onClose = () => close(null);
+    const onAnyway = () => close({ apply: false, choices: [] });
+    const onApply = () => {
+      const choices = [];
+      (report.missing || []).forEach((font) => {
+        const picked = items.querySelector(
+          `input[name="fontpick-${CSS.escape(font.key)}"]:checked`);
+        if (!picked) return;
+        const [kind, value] = picked.value.split(':');
+        choices.push({ font: font.name, kind, value,
+                       family: kind === 'substitute' ? value : '',
+                       fontId: kind === 'install' ? value : '' });
+      });
+      $('fontModalApply').disabled = true;
+      $('fontModalAnyway').disabled = true;
+      resolve({ apply: true, choices, remember: remember.checked, done: close });
+    };
+    $('fontModalClose').addEventListener('click', onClose);
+    $('fontModalAnyway').addEventListener('click', onAnyway);
+    $('fontModalApply').addEventListener('click', onApply);
+  });
+}
+
+async function installFontFromModal(fontId, fontName, itemEl) {
+  const progress = itemEl.querySelector('.font-item-progress');
+  const msg = progress.querySelector('.msg');
+  const bar = progress.querySelector('.bar i');
+  progress.hidden = false;
+  msg.textContent = t('font.downloadStarting');
+  const res = await fetch('/api/fonts/install', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: fontId }),
+  });
+  const start = await res.json();
+  if (!res.ok) {
+    throw new Error(start.error || t('font.downloadFailed'));
+  }
+  for (;;) {
+    await new Promise(r => setTimeout(r, 700));
+    const st = await (await fetch('/api/fonts/install/progress')).json();
+    bar.style.width = `${st.percent || 0}%`;
+    msg.textContent = st.message || t('font.downloading');
+    if (!st.running) {
+      if (st.error) throw new Error(st.message || st.error);
+      msg.textContent = t('font.installDone');
+      return st.result || {};
+    }
+  }
+}
+
+async function applyFontChoices(report, choices, remember) {
+  const modal = $('fontModal');
+  for (const choice of choices) {
+    if (choice.kind === 'install') {
+      const itemEl = modal.querySelector(
+        `.font-item[data-key="${CSS.escape(report.missing.find(f => f.name === choice.font).key)}"]`);
+      try {
+        await installFontFromModal(choice.fontId, choice.font, itemEl);
+      } catch (err) {
+        if (itemEl) {
+          const msg = itemEl.querySelector('.font-item-progress .msg');
+          if (msg) msg.textContent = err.message;
+        }
+        // 下载失败不拦住转换：退回「用推荐字体」，让用户至少拿到产物
+        await postFontDecision(choice.font, 'substitute',
+                               (report.missing.find(f => f.name === choice.font) || {}).substitutes?.[0] || '', remember);
+        continue;
+      }
+    }
+    await postFontDecision(choice.font, choice.kind, choice.family, remember);
+  }
+}
+
+async function postFontDecision(font, action, family, remember) {
+  try {
+    await fetch('/api/fonts/decision', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ font, action, family, temporary: remember === false }),
+    });
+  } catch (err) { /* 记不住不影响这次转换 */ }
+}
+
+// 「重新检查」：用户可能刚自己去装了原字体，点一下就地刷新结论，不用重选文件
+$('fontGateRecheck')?.addEventListener('click', async () => {
+  const first = state.entries.find(e => needsFontGate(e, state.selectedTarget));
+  if (!first) return;
+  const btn = $('fontGateRecheck');
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = t('font.checking');
+  try {
+    renderFontGate(await fetchFontReport(first));
+  } catch (err) {
+    btn.textContent = t('font.checkFailed');
+    setTimeout(() => { btn.textContent = label; }, 1600);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function runConversion() {
   const btn = $('startBtn');
   btn.disabled = true;
   btn.textContent = t('btn.converting');
   const target = state.selectedTarget;
-  const suffix = () => Math.random().toString(36).slice(2, 6);
-
-  let tasks;
+  const suffix = () => Math.random().toString(36).slice(2, 6);  let tasks;
   if (ARCHIVE_OUTPUTS.includes(target)) {
     // 压缩：全部文件一次提交，保留相对路径
     const tid = `local-${Date.now()}-a-${suffix()}`;
@@ -1348,7 +1619,7 @@ $('startBtn').addEventListener('click', async () => {
   await Promise.all(tasks);
   btn.disabled = false;
   btn.innerHTML = `${t('btn.start')} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>`;
-});
+}
 
 /* ---------- 任务卡渲染 ---------- */
 function addTaskCard(id, filename, target) {

@@ -553,5 +553,12 @@
   "label.fontSubset": "Keep characters",
   "placeholder.fontSubset": "Empty keeps all; use latin, A-Z or U+4E00-U+9FFF",
   "label.advancedOptions": "Advanced options (JSON)",
-  "placeholder.advancedOptions": "e.g. {\"max_edge\": 1600}; usually empty"
+  "placeholder.advancedOptions": "e.g. {\"max_edge\": 1600}; usually empty",
+  "font.not_allowed": "This font may not be downloaded automatically (open-source fonts only)",
+  "font.download_failed": "Font download failed: {detail}",
+  "font.download_invalid": "The downloaded file is not a usable font: {detail}",
+  "font.install_failed": "Font installation failed: {detail}",
+  "font.no_substitute": "No equivalent font found for {font}",
+  "font.preflight_failed": "Font check failed: {detail}",
+  "font.installing_busy": "Installing {id}; please wait until it finishes"
 }

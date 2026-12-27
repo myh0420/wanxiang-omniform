@@ -43,9 +43,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* 三栏各自独立滚动：整体不滚，溢出只发生在被滚的那一栏里 */
+/* 三栏各自独立滚动：整体不滚，溢出只发生在被滚的那一栏里
+   宽度全部可伸缩：侧栏固定读得清，中间吃掉剩余空间，右栏在 280–360 之间随窗口长大 */
 .app {
-  display: grid; grid-template-columns: 208px 1fr 300px;
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr) clamp(280px, 22vw, 360px);
   height: 100vh; min-height: 100vh; overflow: hidden;
 }
 
@@ -91,8 +93,12 @@ body {
 .dot.teal { background: var(--teal-500); }
 
 /* 主区 */
+/* 宽屏不再锁 900px 宽后留一大片空白：跟着窗口伸缩，只保一个最小可用宽度，
+   超宽屏才在 1600px 处收口，避免输入行拉得过长难读 */
 .main {
-  padding: 28px 36px; max-width: 900px; width: 100%;
+  padding: 28px 36px;
+  width: 100%; max-width: 1600px; min-width: 420px;
+  margin-inline: auto;
   height: 100%; min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -313,8 +319,10 @@ body {
 
 @media (max-width: 1100px) {
   /* 窄屏任务栏折到第三行：退回整页滚动，避免三栏各自滚动时高度被压扁 */
-  .app { grid-template-columns: 180px 1fr; height: auto; min-height: 100vh; overflow: visible; }
+  .app { grid-template-columns: 180px minmax(0, 1fr); height: auto; min-height: 100vh; overflow: visible; }
   .sidebar, .main, .taskbar { height: auto; min-height: 0; overflow-y: visible; }
+  /* 窄屏下主区不再保最小宽度，否则会顶出横向滚动条 */
+  .main { min-width: 0; max-width: none; padding: 22px 20px; }
   .taskbar { grid-column: 1 / -1; min-height: auto; border-inline-start: none; border-top: 0.5px solid var(--line); }
   .quick-grid { grid-template-columns: repeat(3, 1fr); }
 }
@@ -575,3 +583,263 @@ html.i18n-loading body { visibility: hidden; }
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
 }
+
+/* ---------- 字体闸门：转换前体检原稿字体 ---------- */
+.font-gate {
+  margin: 14px 0 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.font-gate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.font-gate-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.font-gate-state {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.font-gate-state.warn {
+  color: var(--amber);
+}
+
+.font-gate-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+/* 每条：徽标 + 字体名一行，字数/替代说明另起一行，窄屏也不会互相挤 */
+.font-gate-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12px;
+  color: var(--ink-3);
+  min-width: 0;
+}
+
+.font-gate-list .font-gate-name {
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* 字数与替代方案：独占一行，跟字体名左对齐 */
+.font-gate-list .font-gate-meta {
+  flex: 0 0 100%;
+  line-height: 1.6;
+}
+
+/* 重新检查：靠右下角，弱化成小按钮，避免看着像漏出来的正文 */
+.font-gate .link-btn {
+  display: block;
+  margin-inline-start: auto;
+  margin-top: 6px;
+}
+
+.font-gate-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.font-gate-tag.missing {
+  background: var(--amber-50);
+  color: var(--amber);
+}
+
+.font-gate-tag.ok {
+  background: var(--teal-50);
+  color: var(--teal-600);
+}
+
+/* ---------- 模态框：字体缺失决策 ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(20, 20, 18, 0.42);
+}
+
+/* hidden 属性优先级要压过 display:flex，否则关不掉 */
+.modal-backdrop[hidden] {
+  display: none;
+}
+
+.font-modal {
+  width: min(680px, 100%);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+}
+
+.font-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 10px;
+}
+
+.font-modal-head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.font-modal-close {
+  border: none;
+  background: none;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--ink-3);
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.font-modal-body {
+  padding: 0 20px 8px;
+  overflow-y: auto;
+}
+
+.font-modal-desc {
+  margin: 0 0 4px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+
+.font-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+}
+
+/* 按钮文案不许折行；主按钮平时 width:100%，在弹窗里要按内容收窄 */
+.font-modal-foot button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.font-modal-foot .primary-btn {
+  width: auto;
+  padding: 10px 22px;
+}
+
+.font-item {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.font-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.font-item-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.font-item-meta {
+  flex: none;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.font-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.font-choice input {
+  margin-top: 3px;
+  accent-color: var(--teal-600);
+}
+
+.font-choice strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.font-choice .hint {
+  color: var(--ink-3);
+}
+
+.font-item-progress {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.font-item-progress .bar {
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.font-item-progress .bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--teal-500);
+  transition: width 0.25s ease;
+}
+
+.font-remember {
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.font-modal-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+

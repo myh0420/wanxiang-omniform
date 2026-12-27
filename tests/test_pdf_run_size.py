@@ -334,6 +334,46 @@ def main() -> None:
     ok("_pdf_to_docx 把 PDF 路径传给归一函数",
        "self._normalize_pdf_docx(output, src)" in source)
 
+    # 1.58.3：PDF 的 ToUnicode 把部分汉字写成「康熙部首 / CJK 部首补充」码位，
+    # Word 按部首字形排版（字面更矮、基线上移），同一行里就「有字大、有字小」。
+    print("=== 12. 部首码位还原 ===")
+    ok("CJK 部首补充按表还原", DE._fix_pdf_text("\u2ea0族") == "民族",
+       DE._fix_pdf_text("\u2ea0族"))
+    ok("康熙部首按 NFKC 还原", DE._fix_pdf_text("改\u2fb0开放") == "改革开放",
+       DE._fix_pdf_text("改\u2fb0开放"))
+    ok("「一」「大」「人」这类高频部首字还原",
+       DE._fix_pdf_text("\u2f24家\u2f00起来\u2f08民") == "大家一起来人民",
+       DE._fix_pdf_text("\u2f24家\u2f00起来\u2f08民"))
+    ok("正常文本一字不动", DE._fix_pdf_text("探究题：查阅资料") == "探究题：查阅资料")
+    ok("全角标点不动（属于正常排版）",
+       DE._fix_pdf_text("，（）：；？") == "，（）：；？",
+       DE._fix_pdf_text("，（）：；？"))
+    ok("表里没有的部首字符原样保留", DE._fix_pdf_text("\u2e82") == "\u2e82")
+    ok("空串不炸", DE._fix_pdf_text("") == "")
+    ok("还原是幂等的", DE._fix_pdf_text(DE._fix_pdf_text("\u2ea0族")) == "民族")
+
+    raddoc = TMP / "radical.docx"
+    dd = Document()
+    p1 = dd.add_paragraph()
+    add_run(p1, "改\u2fb0开放的\u2f24好局面，\u2ea0族复兴", 10.5)
+    # 带制表符与手动换行的 run：改文本不能把 tab / br 一起抹掉
+    p2 = dd.add_paragraph()
+    add_run(p2, "1.", 10.5)
+    p2.runs[-1]._element.append(OxmlElement("w:tab"))
+    add_run(p2, "\u2ea0族", 10.5)
+    dd.save(str(raddoc))
+    rcounts = DE._normalize_pdf_docx(raddoc)
+    ok("归一里带上了部首还原（radicals>0）", rcounts["radicals"] >= 2, str(rcounts))
+    rd = Document(str(raddoc))
+    ok("段落文本已还原", rd.paragraphs[0].text == "改革开放的大好局面，民族复兴",
+       rd.paragraphs[0].text)
+    kids = [c.tag.split("}")[1] for c in rd.paragraphs[1].runs[0]._element
+            if c.tag.split("}")[1] != "rPr"]
+    ok("还原文本时没动 run 里的 tab", "tab" in kids, str(kids))
+    ok("带 tab 的段落文本也对", rd.paragraphs[1].text == "1.\t民族",
+       repr(rd.paragraphs[1].text))
+    ok("部首还原是幂等的", DE._normalize_pdf_docx(raddoc)["radicals"] == 0)
+
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n结果：{passed} 通过，0 失败")
 

@@ -845,6 +845,15 @@
                         data-i18n-placeholder="placeholder.advancedOptions"
                         placeholder='例如 {"max_edge": 1600}；一般留空' autocomplete="off"></textarea>
             </div>
+            <div class="font-gate" id="fontGate" hidden>
+              <div class="font-gate-head">
+                <span class="font-gate-title" data-i18n="font.panelTitle">原稿字体</span>
+                <span class="font-gate-state" id="fontGateState"></span>
+              </div>
+              <ul class="font-gate-list" id="fontGateList"></ul>
+              <p class="font-modal-note" id="fontGateNote" hidden></p>
+              <button class="link-btn" id="fontGateRecheck" type="button" data-i18n="font.recheck" hidden>重新检查</button>
+            </div>
             <button class="primary-btn" id="startBtn">
               <span id="startLabel" data-i18n="btn.start">开始转换</span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
@@ -1015,6 +1024,28 @@
         </div>
       </div>
     </aside>
+  </div>
+  <!-- 字体闸门：原稿字体本机没装时，转换前问一次换谁 -->
+  <div class="modal-backdrop" id="fontModal" hidden>
+    <div class="font-modal" role="dialog" aria-modal="true" aria-labelledby="fontModalTitle">
+      <div class="font-modal-head">
+        <h3 id="fontModalTitle" data-i18n="font.modalTitle">这份文件用的字体，本机没有</h3>
+        <button class="font-modal-close" id="fontModalClose" type="button" aria-label="close">×</button>
+      </div>
+      <div class="font-modal-body">
+        <p class="font-modal-desc" data-i18n="font.modalDesc">缺字体时 Word 会悄悄换成宋体，字宽和观感都会变。挑一个替代方案，这次和以后都按它来。</p>
+        <div id="fontModalItems"></div>
+        <label class="check-label font-remember">
+          <input type="checkbox" id="fontRemember" checked>
+          <span data-i18n="font.remember">记住选择，以后不再问</span>
+        </label>
+        <p class="font-modal-note" data-i18n="font.licenseNote">只有开源字体（SIL OFL 许可）会被下载安装；苹方、微软雅黑这类商业字体不会联网获取。</p>
+      </div>
+      <div class="font-modal-foot">
+        <button class="ghost-btn" id="fontModalAnyway" type="button" data-i18n="font.convertAnyway">按默认转换</button>
+        <button class="primary-btn" id="fontModalApply" type="button" data-i18n="font.applyAndConvert">应用并开始转换</button>
+      </div>
+    </div>
   </div>
   <script src="/i18n.js"></script>
   <script src="/app.js"></script>

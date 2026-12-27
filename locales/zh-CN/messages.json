@@ -553,5 +553,12 @@
   "label.fontSubset": "保留字符",
   "placeholder.fontSubset": "留空保留全部；可写 latin、A-Z、U+4E00-U+9FFF",
   "label.advancedOptions": "高级参数（JSON）",
-  "placeholder.advancedOptions": "例如 {\"max_edge\": 1600}；一般留空"
+  "placeholder.advancedOptions": "例如 {\"max_edge\": 1600}；一般留空",
+  "font.not_allowed": "该字体不允许自动下载（只下载开源字体）",
+  "font.download_failed": "字体下载失败：{detail}",
+  "font.download_invalid": "下载到的文件不是可用字体：{detail}",
+  "font.install_failed": "字体安装失败：{detail}",
+  "font.no_substitute": "找不到 {font} 的等价字体",
+  "font.preflight_failed": "字体检查失败：{detail}",
+  "font.installing_busy": "正在安装 {id}，请等它完成"
 }

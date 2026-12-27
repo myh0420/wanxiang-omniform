@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import unicodedata
 import uuid
 import warnings
 import zipfile
@@ -72,14 +73,160 @@ _FONT_ALIASES = {
     "msyh": "微软雅黑",
     "yahei": "微软雅黑",
     "dengxian": "等线",
+    # 苹方：macOS 中文默认无衬线，Windows 上不存在。字面比例与微软雅黑最接近，
+    # 直接落微软雅黑，比交给兜底的宋体像得多（宋体是宋，观感差一截）。
+    "pingfangsc": "微软雅黑",
+    "pingfang": "微软雅黑",
+    "pingfangtc": "微软正黑体",
+    "pingfanghk": "微软正黑体",
     "arial": "Arial",
+    "arialmt": "Arial",
+    "helvetica": "Arial",
+    "helveticaneue": "Arial",
     "timesnewroman": "Times New Roman",
+    "timesnewromanpsmt": "Times New Roman",
     "timesroman": "Times New Roman",
     "calibri": "Calibri",
+    "calibrilight": "Calibri",
     "couriernew": "Courier New",
+    "couriernewpsmt": "Courier New",
+    "segoeui": "Segoe UI",
     "verdana": "Verdana",
     "tahoma": "Tahoma",
     "georgia": "Georgia",
+}
+
+# 运行时字体映射覆盖：用户在「字体缺失」对话框里选过的方案存进配置，启动与保存
+# 设置时灌进来。键是归一后的字体名，值是要写进 docx 的字体名。
+# 放模块级而不是塞进每个 Job 的 preset，是因为 PDF→docx 的字体补齐发生在
+# _normalize_pdf_docx 这个不带 preset 的静态方法里，为了一个映射去改一串签名
+# 不划算；代价是不支持「同一个进程里两个任务用两套映射」，而本产品是单用户
+# 桌面工具，这个限制不存在。
+_FONT_OVERRIDES: dict[str, str] = {}
+
+
+def set_font_overrides(mapping: dict[str, str] | None) -> None:
+    """替换运行时字体映射（传 None 即清空，回到内置别名表）。"""
+    global _FONT_OVERRIDES
+    clean: dict[str, str] = {}
+    for key, value in (mapping or {}).items():
+        norm = re.sub(r"[\W_]+", "", str(key or "").lower())
+        target = str(value or "").strip()
+        if norm and target:
+            clean[norm] = target
+    _FONT_OVERRIDES = clean
+
+
+def get_font_overrides() -> dict[str, str]:
+    """当前生效的运行时字体映射（拷贝，改返回值不影响内部状态）。"""
+    return dict(_FONT_OVERRIDES)
+
+# 「CJK 部首补充」（U+2E80–U+2EFF）→ 正常汉字。这一区没有 NFKC 兼容分解，
+# 只能靠表还原；表里没有的字符原样保留（宁可不动，也不要改成错字）。
+# 这些字符来自 PDF 生成器写坏的 ToUnicode：字体子集把「民」这类字映射成了
+# 部首码位，Word 里就按部首字形排版 —— 字面比汉字小一圈、基线下沉，看着就是
+# 「同一行里有字大、有字小」。只收简体中文里会遇到的部首形。
+_RADICAL_SUPP = {
+    "\u2e81": "厂",   # ⺁
+    "\u2e85": "亻",   # ⺅
+    "\u2e86": "冂",   # ⺆
+    "\u2e88": "刀",   # ⺈
+    "\u2e8a": "卜",   # ⺊
+    "\u2e8c": "小",   # ⺌
+    "\u2e8d": "小",   # ⺍
+    "\u2e8e": "尢",   # ⺎
+    "\u2e8f": "尢",   # ⺏
+    "\u2e90": "尢",   # ⺐
+    "\u2e92": "巳",   # ⺒
+    "\u2e93": "幺",   # ⺓
+    "\u2e94": "彑",   # ⺔
+    "\u2e96": "忄",   # ⺖
+    "\u2e97": "心",   # ⺗
+    "\u2e98": "扌",   # ⺘
+    "\u2e99": "攵",   # ⺙
+    "\u2e9c": "日",   # ⺜
+    "\u2e9d": "月",   # ⺝
+    "\u2e9e": "歹",   # ⺞
+    "\u2e9f": "母",   # ⺟
+    "\u2ea0": "民",   # ⺠
+    "\u2ea1": "氵",   # ⺡
+    "\u2ea2": "水",   # ⺢
+    "\u2ea3": "灬",   # ⺣
+    "\u2ea4": "爫",   # ⺤
+    "\u2ea5": "爫",   # ⺥
+    "\u2ea6": "丬",   # ⺦
+    "\u2ea7": "牛",   # ⺧
+    "\u2ea8": "犭",   # ⺨
+    "\u2ea9": "王",   # ⺩
+    "\u2eaa": "疋",   # ⺪
+    "\u2eab": "目",   # ⺫
+    "\u2eac": "示",   # ⺬
+    "\u2ead": "礻",   # ⺭
+    "\u2eae": "竹",   # ⺮
+    "\u2eaf": "糸",   # ⺯
+    "\u2eb0": "纟",   # ⺰
+    "\u2eb1": "网",   # ⺱
+    "\u2eb2": "网",   # ⺲
+    "\u2eb3": "网",   # ⺳
+    "\u2eb4": "网",   # ⺴
+    "\u2eb5": "网",   # ⺵
+    "\u2eb6": "羊",   # ⺶
+    "\u2eb7": "羊",   # ⺷
+    "\u2eb8": "羊",   # ⺸
+    "\u2eb9": "耂",   # ⺹
+    "\u2eba": "肀",   # ⺺
+    "\u2ebb": "聿",   # ⺻
+    "\u2ebc": "月",   # ⺼
+    "\u2ebd": "臼",   # ⺽
+    "\u2ebe": "艹",   # ⺾
+    "\u2ebf": "艹",   # ⺿
+    "\u2ec0": "艹",   # ⻀
+    "\u2ec1": "虎",   # ⻁
+    "\u2ec2": "衤",   # ⻂
+    "\u2ec3": "西",   # ⻃
+    "\u2ec4": "西",   # ⻄
+    "\u2ec5": "见",   # ⻅
+    "\u2ec6": "角",   # ⻆
+    "\u2ec8": "讠",   # ⻈
+    "\u2ec9": "贝",   # ⻉
+    "\u2eca": "足",   # ⻊
+    "\u2ecb": "车",   # ⻋
+    "\u2ecc": "辶",   # ⻌
+    "\u2ecd": "辶",   # ⻍
+    "\u2ece": "辶",   # ⻎
+    "\u2ecf": "阝",   # ⻏
+    "\u2ed0": "钅",   # ⻐
+    "\u2ed1": "長",   # ⻑
+    "\u2ed3": "长",   # ⻓
+    "\u2ed4": "门",   # ⻔
+    "\u2ed6": "阝",   # ⻖
+    "\u2ed7": "雨",   # ⻗
+    "\u2ed8": "青",   # ⻘
+    "\u2ed9": "韦",   # ⻙
+    "\u2eda": "页",   # ⻚
+    "\u2edb": "风",   # ⻛
+    "\u2edc": "飞",   # ⻜
+    "\u2edd": "食",   # ⻝
+    "\u2ede": "食",   # ⻞
+    "\u2edf": "食",   # ⻟
+    "\u2ee2": "马",   # ⻢
+    "\u2ee3": "骨",   # ⻣
+    "\u2ee4": "鬼",   # ⻤
+    "\u2ee5": "鱼",   # ⻥
+    "\u2ee6": "鸟",   # ⻦
+    "\u2ee7": "卤",   # ⻧
+    "\u2ee8": "麦",   # ⻨
+    "\u2ee9": "黄",   # ⻩
+    "\u2eea": "黾",   # ⻪
+    "\u2eeb": "斉",   # ⻫
+    "\u2eec": "齐",   # ⻬
+    "\u2eed": "歯",   # ⻭
+    "\u2eee": "齿",   # ⻮
+    "\u2eef": "竜",   # ⻯
+    "\u2ef0": "龙",   # ⻰
+    "\u2ef1": "龜",   # ⻱
+    "\u2ef2": "亀",   # ⻲
+    "\u2ef3": "龟",   # ⻳
 }
 
 
@@ -9294,9 +9441,40 @@ section.epub-chapter + section.epub-chapter {
         return (
             0x3400 <= code <= 0x9FFF          # 汉字
             or 0xF900 <= code <= 0xFAFF       # 兼容汉字
+            or 0x2E80 <= code <= 0x2FDF       # 部首码位（PDF 写坏的汉字，待还原）
             or 0x3000 <= code <= 0x303F       # 中文标点（、。「」等）
             or 0xFF00 <= code <= 0xFFEF       # 全角字符
         )
+
+    @staticmethod
+    def _fix_pdf_text(text: str) -> str:
+        """把 PDF 文本里的「部首码位」还原成正常汉字。
+
+        PDF 生成器（尤其 macOS 系导出）写坏的 ToUnicode 表会把一部分汉字记成
+        部首码位：``民`` → ``⺠``(U+2EA0)、``革`` → ``⾰``(U+2FB0)、``一`` →
+        ``⼀``(U+2F00)。这些码位在正文字体里按「部首形」排版 —— 字面只有汉字
+        的六七成、基线下沉，于是同一句里看着「有字大、有字小」，而 PDF 原稿
+        的视觉大小是一致的（PDF 里走的是字形轮廓，跟码位无关）。
+
+        康熙部首（U+2F00–U+2FDF）有 NFKC 兼容分解，直接归一；
+        CJK 部首补充（U+2E80–U+2EFF）没有分解，只能查 :data:`_RADICAL_SUPP`，
+        查不到的原样保留 —— 宁可不动，也不要把字改错。
+        """
+        if not text:
+            return text
+        if not any(0x2E80 <= ord(ch) <= 0x2FDF for ch in text):
+            return text
+        out: list[str] = []
+        for ch in text:
+            code = ord(ch)
+            if 0x2F00 <= code <= 0x2FDF:
+                folded = unicodedata.normalize("NFKC", ch)
+                out.append(folded if len(folded) == 1 else ch)
+            elif 0x2E80 <= code <= 0x2EFF:
+                out.append(_RADICAL_SUPP.get(ch, ch))
+            else:
+                out.append(ch)
+        return "".join(out)
 
     @staticmethod
     def _clean_font_name(raw: str) -> str:
@@ -9308,8 +9486,11 @@ section.epub-chapter + section.epub-chapter {
         再回退一次，不如交给兜底字体。
         """
         name = re.sub(r"^[A-Z]{6}\+", "", (raw or "").strip())
+        # roman 不在后缀表里：「Times New Roman」会被剥成「Times New」，
+        # 写进 docx 就成了另一个字体（Word 会再回退一次，字形全变）。
+        # Times 系列靠下面的别名表归组，不在这里剥。
         name = re.sub(
-            r"(?i)[,\s\-_]+(bold|italic|oblique|regular|light|medium|roman|"
+            r"(?i)[,\s\-_]+(bold|italic|oblique|regular|light|medium|"
             r"black|semibold|heavy|thin|book)\b.*$",
             "",
             name,
@@ -9317,6 +9498,11 @@ section.epub-chapter + section.epub-chapter {
         if not name:
             return ""
         key = re.sub(r"[\s\-_]", "", name).lower()
+        # 用户选过的映射优先于内置别名表：他可能特意选了「用思源宋体」这类
+        # 与默认不同的方案，内置表不该反过来盖掉他的选择。
+        override = _FONT_OVERRIDES.get(key)
+        if override:
+            return override
         return _FONT_ALIASES.get(key, "")
 
     @staticmethod
@@ -9392,10 +9578,11 @@ section.epub-chapter + section.epub-chapter {
         - 制表符：只删「两侧都是中日韩字符」的纯 ``\\t`` run（中文排版不需要空格），
           拉丁文本里的 tab 一律保留。
 
-        返回 ``{"sizes": 改写 run 数, "tabs": 删除 run 数, "fonts": 补字体数}``；
+        返回 ``{"sizes": 改写 run 数, "tabs": 删除 run 数, "fonts": 补字体数,
+        "radicals": 还原部首数}``；
         失败时返回全 0，不影响已经转出来的正文。
         """
-        counts = {"sizes": 0, "tabs": 0, "fonts": 0}
+        counts = {"sizes": 0, "tabs": 0, "fonts": 0, "radicals": 0}
         if pdf_path is not None:
             cjk_font, latin_font = DocumentEngine._pdf_main_fonts(pdf_path)
         else:
@@ -9421,6 +9608,22 @@ section.epub-chapter + section.epub-chapter {
         changed = False
         for para in DocumentEngine._pdf_iter_paragraphs(document):
             runs = list(para.runs)
+
+            # —— 0. 部首码位还原（最先做）——
+            # PDF 的 ToUnicode 把「民」「革」「一」这类字写成部首码位，
+            # Word 按部首字形排版 —— 字面更矮、基线上移，同一段里就成了
+            # 「有字大、有字小」。先把码位换回正常汉字，后面按中日韩字符
+            # 判断的制表符清理也才认得这些字。只改 w:t 文本，
+            # 不动 tab / br / 图片等其它子元素。
+            for run in runs:
+                for node in run._element.findall(qn("w:t")):
+                    text = node.text or ""
+                    fixed = DocumentEngine._fix_pdf_text(text)
+                    if fixed != text:
+                        node.text = fixed
+                        counts["radicals"] += 1
+                        changed = True
+
             # —— 1. 段内字号归一 ——
             weights: dict[float, int] = {}
             for run in runs:
@@ -9610,7 +9813,7 @@ section.epub-chapter + section.epub-chapter {
             try:
                 document.save(str(docx_path))
             except Exception:
-                return {"sizes": 0, "tabs": 0, "fonts": 0}
+                return {"sizes": 0, "tabs": 0, "fonts": 0, "radicals": 0}
         return counts
 
     def _pdf_to_docx(self, src: Path, output: Path) -> Result:

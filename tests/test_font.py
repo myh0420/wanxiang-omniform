@@ -387,7 +387,20 @@ def main() -> int:
         locales[lang] = json.loads(
             (ROOT / "locales" / lang / "messages.json").read_text(encoding="utf-8"))
     codes = [c for c in locales["zh-CN"] if c.startswith("font.")]
-    check("字体域词条 10 条", len(codes) == 10, str(sorted(codes)))
+    # 不再硬编码总条数：每加一个错误码都要改这里，改的还是数字而不是行为。
+    # 改成「必须存在的清单」，新增的码由下面的三语齐全/占位符一致兜住。
+    required = {
+        "font.failed", "font.engine_missing", "font.empty_output",
+        "font.target_unsupported", "font.unreadable", "font.woff2_unsupported",
+        "font.subset_empty", "font.subset_invalid", "font.outline_mismatch",
+        "font.outline_unknown",
+        # 字体闸门（1.58.3）：缺字体预检与开源字体下载
+        "font.not_allowed", "font.download_failed", "font.download_invalid",
+        "font.install_failed", "font.no_substitute", "font.preflight_failed",
+        "font.installing_busy",
+    }
+    check("字体域词条含必需项", required <= set(codes),
+          str(sorted(required - set(codes))))
     for code in sorted(codes):
         texts = [locales[lang].get(code) for lang in ("zh-CN", "en", "ar")]
         check(f"{code} 三语齐全", all(texts), str(texts))

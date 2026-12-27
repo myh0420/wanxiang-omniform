@@ -553,5 +553,12 @@
   "label.fontSubset": "الاحتفاظ بالمحارف",
   "placeholder.fontSubset": "اتركه فارغًا للاحتفاظ بالكل؛ استخدم latin أو A-Z أو U+4E00-U+9FFF",
   "label.advancedOptions": "خيارات متقدمة (JSON)",
-  "placeholder.advancedOptions": "مثال {\"max_edge\": 1600}؛ يُترك فارغًا عادة"
+  "placeholder.advancedOptions": "مثال {\"max_edge\": 1600}؛ يُترك فارغًا عادة",
+  "font.not_allowed": "لا يُسمح بتنزيل هذا الخط تلقائيًا (الخطوط مفتوحة المصدر فقط)",
+  "font.download_failed": "فشل تنزيل الخط: {detail}",
+  "font.download_invalid": "الملف المنزَّل ليس خطًا صالحًا: {detail}",
+  "font.install_failed": "فشل تثبيت الخط: {detail}",
+  "font.no_substitute": "لا يوجد خط مكافئ لـ {font}",
+  "font.preflight_failed": "فشل فحص الخطوط: {detail}",
+  "font.installing_busy": "جارٍ تثبيت {id}، انتظر حتى يكتمل"
 }

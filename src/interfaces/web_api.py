@@ -47,9 +47,11 @@ from domain.model import (  # noqa: E402
     Formats,
     elapsed_seconds,
 )
+from infrastructure import fonts as font_module  # noqa: E402
 from infrastructure import updater as updater_module  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.engines import cache as engine_cache  # noqa: E402
+from infrastructure.engines import fontpack  # noqa: E402
 from infrastructure.engines.manager import (  # noqa: E402
     EngineManager,
     JxlManager,
@@ -535,6 +537,129 @@ def settings_view() -> dict:
         "engines": engine_status_cached(),
         "limits": {"max_upload_mb": MAX_UPLOAD_MB},
     }
+
+
+# ---------------------------------------------------------------- 字体闸门
+#
+# 原稿用的字体本机没装时，Word 会静默换成宋体，产物里一个字都不提 —— 这是
+# 用户此前连续报「转出来字不对」的根因之一。这里把「缺什么、换成什么」提前
+# 问出来，并把选择记住。商业字体（苹方、微软雅黑、方正…）只能换成本机等价
+# 字体；只有 fontpack.CATALOG 里的开源字体才允许联网下载。
+
+
+def font_decisions() -> dict[str, str]:
+    """用户记住的字体选择：``{字体键: 要写进文档的字体名}``（已落盘的部分）。"""
+    raw = get_config().get("font_decisions")
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, str] = {}
+    for key, value in raw.items():
+        name = str(value or "").strip()
+        if str(key or "").strip() and name:
+            out[str(key)] = name
+    return out
+
+
+# 只在本次运行有效的选择：用户没勾「记住」时也让他这一次的选择真的生效，
+# 否则弹窗等于白问 —— 选了半天，转出来还是默认字体，比不弹更糟。
+FONT_SESSION_DECISIONS: dict[str, str] = {}
+
+
+def effective_font_decisions() -> dict[str, str]:
+    """落盘的选择 + 本次会话的临时选择，后者优先。"""
+    merged = font_decisions()
+    merged.update(FONT_SESSION_DECISIONS)
+    return merged
+
+
+def apply_font_overrides() -> None:
+    """把记住的选择灌进文档引擎；导入失败不影响转换主流程。"""
+    try:
+        from infrastructure.engines.document import set_font_overrides
+    except Exception:                       # pragma: no cover - 兜底
+        return
+    set_font_overrides(effective_font_decisions())
+
+
+def remember_font_decision(font_name: str, family: str,
+                           *, persist: bool = True) -> dict[str, str]:
+    """记住「这个原字体用哪个字体替代」，并立刻生效。
+
+    ``persist=False`` 时只在本进程内生效：用户没勾「记住选择」就走这条路。
+    """
+    key = font_module.norm_key(font_module.clean_font_name(font_name))
+    family = str(family or "").strip()
+    if not key or not family:
+        return effective_font_decisions()
+    if persist:
+        decisions = font_decisions()
+        decisions[key] = family
+        get_config().set("font_decisions", decisions)
+    FONT_SESSION_DECISIONS[key] = family
+    apply_font_overrides()
+    return effective_font_decisions()
+
+
+def forget_font_decision(font_name: str) -> dict[str, str]:
+    """忘掉某个字体的选择（用户想重新被问一次）。"""
+    key = font_module.norm_key(font_module.clean_font_name(font_name))
+    decisions = font_decisions()
+    if decisions.pop(key, None) is not None:
+        get_config().set("font_decisions", decisions)
+    FONT_SESSION_DECISIONS.pop(key, None)
+    apply_font_overrides()
+    return effective_font_decisions()
+
+
+# 字体包安装是异步的：一个 17MB 的文件在慢链路下要几分钟，同步等会把 HTTP
+# 线程焊死，前端也只能转圈。桌面壳里没有「多开标签页」这回事，所以全局只留
+# 一份状态就够，不需要按 font_id 分表。
+FONT_INSTALL_STATE: dict = {
+    "running": False,
+    "font_id": "",
+    "percent": 0,
+    "message": "",
+    "error": None,
+    "result": None,
+}
+_FONT_INSTALL_LOCK = threading.Lock()
+
+
+def _font_install_progress(percent: int, message: str) -> None:
+    with _FONT_INSTALL_LOCK:
+        FONT_INSTALL_STATE["percent"] = max(0, min(100, int(percent)))
+        FONT_INSTALL_STATE["message"] = message
+
+
+def _run_font_install(font_id: str, font_name: str,
+                      remember: bool = True) -> None:
+    """后台线程：下载 → 校验 → 安装 → 记住映射。"""
+    try:
+        result = fontpack.install(font_id, progress=_font_install_progress)
+    except fontpack.FontPackError as exc:
+        with _FONT_INSTALL_LOCK:
+            FONT_INSTALL_STATE.update(
+                running=False, error=exc.code, message=str(exc),
+                result={"code": exc.code, "detail": str(exc),
+                        "params": exc.params})
+        return
+    except Exception as exc:                # 未预料的错误也要落地，不能静默
+        with _FONT_INSTALL_LOCK:
+            FONT_INSTALL_STATE.update(
+                running=False, error="font.install_failed",
+                message=str(exc),
+                result={"code": "font.install_failed", "detail": str(exc)})
+        return
+
+    family = result.get("family") or ""
+    if font_name and family:
+        remember_font_decision(font_name, family, persist=remember)
+    with _FONT_INSTALL_LOCK:
+        FONT_INSTALL_STATE.update(
+            running=False, error=None, percent=100,
+            message=f"{result.get('label', font_id)} 已安装",
+            result=result)
+
 
 # 全进程共用一个服务实例（转换队列、任务表都在它里面）
 _service = None
@@ -1375,6 +1500,14 @@ class APIHandler(BaseHTTPRequestHandler):
             self._json(200, {"presets": get_config().get("presets", [])})
         elif route == "/api/settings":
             self._json(200, settings_view())
+        elif route == "/api/fonts":
+            self._json(200, {
+                "catalog": fontpack.catalog_view(),
+                "decisions": font_decisions(),
+            })
+        elif route == "/api/fonts/install/progress":
+            with _FONT_INSTALL_LOCK:
+                self._json(200, dict(FONT_INSTALL_STATE))
         elif route == "/api/engines/install":
             engine_id = parse_qs(parsed.query).get("id", [""])[0]
             status = engine_manager(engine_id).status()
@@ -1651,6 +1784,151 @@ class APIHandler(BaseHTTPRequestHandler):
             raise _RequestError("http.request_not_json",
                                 "请求体必须是 JSON 对象")
         return data
+
+    def _api_fonts_preflight(self) -> None:
+        """转换前体检：原稿用了哪些字体、本机缺哪些、建议换成什么。
+
+        只读字体表，不做任何转换，所以哪怕文件很大也只是解析一遍页面字体，
+        比「转完再说」快得多 —— 这正是本功能存在的意义。
+        """
+        content_type = self.headers.get("Content-Type", "")
+        if "multipart/form-data" not in content_type:
+            self._err(400, "http.expected_multipart")
+            return
+        boundary = ""
+        for part in content_type.split(";"):
+            part = part.strip()
+            if part.startswith("boundary="):
+                boundary = part[len("boundary="):].strip('"')
+        if not boundary:
+            self._err(400, "http.missing_boundary")
+            return
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        if length <= 0:
+            self._err(400, "http.empty_body")
+            return
+        if length > MAX_UPLOAD_BYTES:
+            self._drain_body(length)
+            self._err(413, "http.upload_too_large", {"limit": MAX_UPLOAD_MB})
+            return
+
+        import uuid
+
+        batch_dir = UPLOAD_ROOT / f"fontcheck-{uuid.uuid4().hex[:8]}"
+        reader = _MultipartReader(_LimitedReader(self.rfile, length),
+                                  boundary.encode(), MAX_UPLOAD_BYTES)
+        try:
+            fields, sources, _rel = self._receive_parts(reader, batch_dir)
+        except _UploadTooLarge:
+            shutil.rmtree(batch_dir, ignore_errors=True)
+            self._drain_body(length)
+            self._err(413, "http.upload_too_large", {"limit": MAX_UPLOAD_MB})
+            return
+        except Exception as exc:
+            shutil.rmtree(batch_dir, ignore_errors=True)
+            self._err(400, "http.upload_parse_failed", {"detail": exc})
+            return
+
+        try:
+            if not sources:
+                self._err(400, "http.no_file_uploaded")
+                return
+            src = sources[0]
+            try:
+                report = font_module.preflight(
+                    src, decisions=effective_font_decisions(),
+                    catalog=fontpack.catalog_view())
+            except Exception as exc:        # 字体表读失败不该挡住转换
+                self._json(200, {
+                    "ok": False, "detected": False, "fonts": [],
+                    "missing": [], "needs_decision": False,
+                    "error": "font.preflight_failed", "detail": str(exc),
+                })
+                return
+            report["ok"] = True
+            report["file"] = src.name
+            report["checked"] = 1
+            report["total"] = len(sources)
+            if len(sources) > 1:
+                # 多文件时只查第一个：一份 PDF 的字体表通常代表整批，
+                # 逐个查会把「点了开始却迟迟不转」变成新的抱怨。
+                report["partial"] = True
+            self._json(200, report)
+        finally:
+            shutil.rmtree(batch_dir, ignore_errors=True)
+
+    def _api_fonts_install(self) -> None:
+        """下载并安装一个白名单里的开源字体（后台进行，进度另查）。"""
+        try:
+            data = self._read_json()
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._err(400, "http.request_parse_failed", {"detail": exc})
+            return
+
+        font_id = str(data.get("id") or "").strip()
+        if font_id not in fontpack.CATALOG:
+            # 白名单外一律拒绝：这是版权边界，不是参数格式问题
+            self._err(400, "font.not_allowed", {"id": font_id})
+            return
+        font_name = str(data.get("font") or "").strip()
+        remember = data.get("remember") is not False
+
+        with _FONT_INSTALL_LOCK:
+            if FONT_INSTALL_STATE["running"]:
+                self._err(409, "font.installing_busy",
+                          {"id": FONT_INSTALL_STATE["font_id"]})
+                return
+            FONT_INSTALL_STATE.update(
+                running=True, font_id=font_id, percent=0,
+                message="准备下载", error=None, result=None)
+
+        threading.Thread(target=_run_font_install,
+                         args=(font_id, font_name, remember),
+                         daemon=True, name=f"font-install-{font_id}").start()
+        self._json(202, {"started": True, "id": font_id})
+
+    def _api_fonts_decision(self) -> None:
+        """记住/忘掉「这个原字体用哪个替代」。"""
+        try:
+            data = self._read_json()
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._err(400, "http.request_parse_failed", {"detail": exc})
+            return
+
+        font_name = str(data.get("font") or "").strip()
+        if not font_name:
+            self._err(400, "http.name_target_required")
+            return
+        action = str(data.get("action") or "substitute").strip().lower()
+        # 用户没勾「记住选择」：只在本进程生效，不写配置
+        persist = data.get("temporary") is not True
+        if action == "forget":
+            decisions = forget_font_decision(font_name)
+        elif action == "keep":
+            # 用户自己装好了原字体：不用替代，让文档直接用原字体名
+            if persist:
+                forget_font_decision(font_name)
+            decisions = remember_font_decision(
+                font_name, font_module.clean_font_name(font_name),
+                persist=persist)
+        else:
+            family = str(data.get("family") or "").strip()
+            if not family:
+                subs = font_module.substitute_for(font_name)
+                family = subs[0] if subs else ""
+            if not family:
+                self._err(400, "font.no_substitute", {"font": font_name})
+                return
+            decisions = remember_font_decision(font_name, family,
+                                               persist=persist)
+        self._json(200, {"decisions": decisions,
+                         "applied": font_module.clean_font_name(font_name)})
 
     def _api_save_settings(self) -> None:
         """保存设置：输出目录、界面语言。目录必须真实可写，不做静默失败。"""
@@ -2304,6 +2582,15 @@ class APIHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/retry":
             self._api_retry(parsed.query)
             return
+        if parsed.path == "/api/fonts/preflight":
+            self._api_fonts_preflight()
+            return
+        if parsed.path == "/api/fonts/install":
+            self._api_fonts_install()
+            return
+        if parsed.path == "/api/fonts/decision":
+            self._api_fonts_decision()
+            return
         if parsed.path == "/api/settings":
             self._api_save_settings()
             return
@@ -2768,6 +3055,11 @@ class APIHandler(BaseHTTPRequestHandler):
 
 def create_server(host: str = "127.0.0.1", port: int = 8766) -> ThreadingHTTPServer:
     """创建 HTTP 服务实例（port=0 由系统分配端口，测试与 run() 共用）。"""
+    # 同步在这里灌一次字体映射：预热线程是后台的，处理第一单时可能还没跑完。
+    try:
+        apply_font_overrides()
+    except Exception:
+        pass
     return ThreadingHTTPServer((host, port), APIHandler)
 
 
@@ -2791,6 +3083,12 @@ def _warmup() -> None:
         pass
     try:
         _refresh_engines()
+    except Exception:
+        pass
+    # 上次选过的字体映射要立刻生效，否则重启后第一次转换又回到默认别名表，
+    # 用户会以为「记住选择」根本没记住。
+    try:
+        apply_font_overrides()
     except Exception:
         pass
 
