@@ -6,14 +6,18 @@
 - 文本类只读前 N 字节，超长直接标 truncated，绝不把 500MB 日志读进内存。
 - Markdown 自己做最小渲染，全程先 html.escape 再拼标签，不给产物里的 HTML 任何执行机会。
 
-对外只有四个函数：kind_of / pdf_pages / render_pdf_page / read_text / render_markdown。
+对外函数：kind_of / pdf_pages / render_pdf_page / read_text / render_markdown，
+以及给 docx 用的 office_pdf / office_text（1.62.0：Word 稿子也能在手机上翻页看）。
 """
 
 from __future__ import annotations
 
 import hashlib
 import html
+import os
 import re
+import shutil
+import subprocess
 import threading
 from pathlib import Path
 
@@ -37,6 +41,9 @@ AUDIO_EXTS = {
     ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".oga", ".opus", ".wma", ".aiff",
 }
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".m4v", ".ogv", ".mkv"}
+# Word 家族与同类富文本文档：先由 LibreOffice 排成 PDF 页面再逐页渲染。
+# 刻意不含 pptx/xlsx——它们要谈「一页屏幕装得下多少」，混进来会把翻页语义搞乱。
+OFFICE_EXTS = {".docx", ".doc", ".odt", ".rtf", ".wps", ".dotx", ".dot", ".ott"}
 
 MIME_BY_EXT = {
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -55,14 +62,31 @@ MIME_BY_EXT = {
 TEXT_BYTES_LIMIT = 512 * 1024
 TEXT_MAX_CHARS = 200_000
 CACHE_PAGES = 8
+# 缩略图比正文小得多，可以多留一些；分成两套缓存，翻缩略图条时不会把
+# 正在看的正文页挤出去（以前共用一份 8 张，滑一遍缩略图就要重新渲正文）。
+CACHE_THUMBS = 96
+THUMB_WIDTH_MAX = 320
+OFFICE_PDF_TIMEOUT = 120.0
+OFFICE_PDF_KEEP = 12
 
 _cache: dict[str, bytes] = {}
 _cache_order: list[str] = []
 _cache_lock = threading.Lock()
+_thumb_cache: dict[str, bytes] = {}
+_thumb_order: list[str] = []
+_thumb_lock = threading.Lock()
+
+# 同一个产物可能被两个请求同时要求「排成页面」：串行化，别让 LibreOffice 互相打架
+_office_locks: dict[str, threading.Lock] = {}
+_office_locks_guard = threading.Lock()
 
 
 def kind_of(path: Path) -> str:
-    """产物属于哪一类预览：pdf / image / text / markdown / audio / video / none。"""
+    """产物属于哪一类预览：pdf / image / text / markdown / audio / video / document / none。
+
+    document 表示「得先排版成页面」的富文本（docx 等）：能排就按 PDF 逐页看，
+    排不了（没装 LibreOffice）就退成文字预览。
+    """
     ext = path.suffix.lower()
     if ext in PDF_EXTS:
         return "pdf"
@@ -70,6 +94,8 @@ def kind_of(path: Path) -> str:
         return "image"
     if ext in MARKDOWN_EXTS:
         return "markdown"
+    if ext in OFFICE_EXTS:
+        return "document"
     if ext in TEXT_EXTS:
         return "text"
     if ext in AUDIO_EXTS:
@@ -96,18 +122,24 @@ def pdf_pages(path: Path) -> int:
         return 0
 
 
-def _remember(key: str, data: bytes) -> None:
-    with _cache_lock:
-        _cache[key] = data
-        _cache_order.append(key)
-        while len(_cache_order) > CACHE_PAGES:
-            old = _cache_order.pop(0)
-            _cache.pop(old, None)
+def _remember(key: str, data: bytes, thumb: bool) -> None:
+    store = _thumb_cache if thumb else _cache
+    order = _thumb_order if thumb else _cache_order
+    lock = _thumb_lock if thumb else _cache_lock
+    cap = CACHE_THUMBS if thumb else CACHE_PAGES
+    with lock:
+        store[key] = data
+        order.append(key)
+        while len(order) > cap:
+            old = order.pop(0)
+            store.pop(old, None)
 
 
-def _recall(key: str) -> bytes | None:
-    with _cache_lock:
-        return _cache.get(key)
+def _recall(key: str, thumb: bool) -> bytes | None:
+    store = _thumb_cache if thumb else _cache
+    lock = _thumb_lock if thumb else _cache_lock
+    with lock:
+        return store.get(key)
 
 
 def render_pdf_page(path: Path, page: int, width: int = 1240,
@@ -115,13 +147,15 @@ def render_pdf_page(path: Path, page: int, width: int = 1240,
     """把 PDF 的第 page 页（1 基）渲染成 JPEG。返回 (bytes, mime)。
 
     宽度按手机屏实际像素给（前端传屏幕宽 × 2，上限 2000），既清楚又不至于
-    让一张 A4 变成 8MB 的 PNG。页数越界抛 IndexError，打不开抛 ValueError。
+    让一张 A4 变成 8MB 的 PNG。下限放到 80：缩略图导航条要的是小图，
+    夹到 320 会让一整条缩略图白占正文页的缓存位。
     """
     try:
         import fitz
     except Exception as exc:  # pragma: no cover - 打包版一定有
         raise ValueError("pyMuPDF missing") from exc
-    width = max(320, min(2000, int(width)))
+    width = max(80, min(2000, int(width)))
+    thumb = width <= THUMB_WIDTH_MAX
     try:
         stat = path.stat()
     except OSError as exc:
@@ -129,7 +163,7 @@ def render_pdf_page(path: Path, page: int, width: int = 1240,
     key = hashlib.sha1(
         f"{path}|{stat.st_mtime_ns}|{stat.st_size}|{page}|{width}".encode()
     ).hexdigest()
-    cached = _recall(key)
+    cached = _recall(key, thumb)
     if cached is not None:
         return cached, "image/jpeg"
 
@@ -146,7 +180,7 @@ def render_pdf_page(path: Path, page: int, width: int = 1240,
         zoom = max(0.2, min(4.0, zoom))
         pix = doc[page - 1].get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
         data = pix.tobytes("jpeg", jpg_quality=max(50, min(95, quality)))
-    _remember(key, data)
+    _remember(key, data, thumb)
     return data, "image/jpeg"
 
 
@@ -175,6 +209,211 @@ def read_text(path: Path) -> tuple[str, bool]:
     # 统一换行，前端 <pre> 才不会出现半个 \r
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     return text, truncated
+
+
+# ---------------------------------------------------------------- 富文本（docx 等）
+#
+# 「点开就看」对 Word 稿子同样成立，但 docx 没有页面概念——它的分页是排版器算
+# 出来的。所以走的是项目本来就是必需能力的 LibreOffice：先把产物排成一份临时
+# PDF，再复用上面的逐页渲染。排好的 PDF 落在 .runtime/preview_pdf 里缓存，
+# 同一个文件第二次点预览直接秒开；排不了（机器上没装 LibreOffice）就退回抽正文。
+
+def _office_cache_dir() -> Path:
+    from paths import BASE_ROOT
+
+    return BASE_ROOT / ".runtime" / "preview_pdf"
+
+
+def _office_key(path: Path) -> str:
+    stat = path.stat()
+    return hashlib.sha1(
+        f"{path}|{stat.st_mtime_ns}|{stat.st_size}".encode()
+    ).hexdigest()[:16]
+
+
+def _office_lock(key: str) -> threading.Lock:
+    with _office_locks_guard:
+        lock = _office_locks.get(key)
+        if lock is None:
+            lock = _office_locks[key] = threading.Lock()
+        return lock
+
+
+def _soffice_running() -> bool:
+    """有没有活着的 soffice 进程。判断不了就当它在跑——宁可多等，不删别人的锁。"""
+    try:
+        if os.name == "nt":
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            out = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq soffice.bin", "/NH"],
+                capture_output=True, text=True, timeout=15, creationflags=flags,
+            )
+            return "soffice.bin" in (out.stdout or "").lower()
+        out = subprocess.run(
+            ["pgrep", "-f", "soffice.bin"], capture_output=True, timeout=15,
+        )
+        return out.returncode == 0
+    except Exception:
+        return True
+
+
+def _clear_stale_profile_lock(profile: Path) -> None:
+    """LibreOffice 被强杀 / 崩溃后会留下 profile 下的 .lock，它不检查进程是否真在跑，
+    下次启动会去连那个不存在的实例，一直等到超时（实测 180 秒白等）。
+    这一步在持有转换锁时做，所以不会误删真正在用的锁。"""
+    lock = profile / ".lock"
+    if not lock.exists() or _soffice_running():
+        return
+    try:
+        if lock.is_dir():
+            shutil.rmtree(lock, ignore_errors=True)
+        else:
+            lock.unlink()
+    except OSError:
+        pass
+
+
+def _prune_office_cache(cache_dir: Path) -> None:
+    """只留最近用过的若干份，别让预览缓存把磁盘吃满。"""
+    try:
+        files = [p for p in cache_dir.glob("*.pdf") if p.is_file()]
+    except OSError:
+        return
+    if len(files) <= OFFICE_PDF_KEEP:
+        return
+    files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in files[OFFICE_PDF_KEEP:]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
+def office_pdf(path: Path) -> tuple[Path | None, str | None, str | None]:
+    """把 docx / odt / rtf 排成 PDF 页面供预览。返回 (缓存 PDF, 错误码, 原因)。
+
+    不抛异常：排不出来是常见情况（机器上没装 LibreOffice），调用方据此降级成
+    文字预览，而不是给用户一个 500。
+    """
+    try:
+        stat = path.stat()
+    except OSError:
+        return None, "preview.failed", None
+    if stat.st_size <= 0:
+        return None, "preview.failed", None
+
+    cache_dir = _office_cache_dir()
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    key = _office_key(path)
+    target = cache_dir / f"{key}.pdf"
+
+    if target.is_file() and target.stat().st_size > 0:
+        os.utime(target, None)  # 续命，供 LRU 排序
+        return target, None, None
+
+    with _office_lock(key):
+        # 双检：等锁期间别的请求可能已经排好了
+        if target.is_file() and target.stat().st_size > 0:
+            os.utime(target, None)
+            return target, None, None
+
+        from paths import BASE_ROOT
+
+        _clear_stale_profile_lock(BASE_ROOT / ".runtime" / "lo_profile")
+
+        from domain.model import DOCUMENT, Format, Job
+        from infrastructure.engines.document import DocumentEngine
+
+        tmp = cache_dir / f"{key}.part{os.getpid()}{threading.get_ident()}.pdf"
+        job = Job(sources=[path], target_format=Format("pdf", DOCUMENT))
+        try:
+            res = DocumentEngine().convert_office_to_pdf(job, path, tmp)
+        except Exception as exc:  # 引擎层任何意外都降级，不让预览把整个请求打挂
+            tmp.unlink(missing_ok=True)
+            return None, "preview.office_failed", str(exc)[:200]
+        if not getattr(res, "ok", False) or not tmp.is_file() or tmp.stat().st_size <= 0:
+            tmp.unlink(missing_ok=True)
+            code = getattr(res, "error_code", None) or "preview.office_failed"
+            detail = getattr(res, "error", None) or ""
+            if code == "engine.libreoffice_missing":
+                code = "preview.office_no_engine"
+            return None, code, str(detail)[:200]
+        try:
+            os.replace(tmp, target)
+        except OSError as exc:
+            tmp.unlink(missing_ok=True)
+            return None, "preview.office_failed", str(exc)[:200]
+        _prune_office_cache(cache_dir)
+        return target, None, None
+
+
+def _heading_level(para) -> int:
+    try:
+        name = (para.style.name or "").strip()
+    except Exception:
+        return 0
+    m = re.search(r"(\d+)", name)
+    if not m:
+        return 0
+    low = name.lower()
+    if low.startswith("heading") or low.startswith("title") or name.startswith("标题"):
+        return max(1, min(6, int(m.group(1))))
+    return 0
+
+
+def office_text(path: Path) -> str:
+    """把 docx 正文抽成 Markdown，给「机器上没装 LibreOffice」的情况兜底。
+
+    只认 docx / dotx（python-docx 的射程）；odt / rtf 抽不了就返回空串。
+    段落顺序按 body 里的实际顺序走，表格才不会全跑到末尾。
+    """
+    if path.suffix.lower() not in (".docx", ".dotx"):
+        return ""
+    try:
+        import docx
+        from docx.table import Table
+        from docx.text.paragraph import Paragraph
+    except Exception:
+        return ""
+    try:
+        doc = docx.Document(str(path))
+    except Exception:
+        return ""
+
+    out: list[str] = []
+    used = 0
+    try:
+        children = list(doc.element.body.iterchildren())
+    except Exception:
+        return ""
+    for child in children:
+        tag = child.tag.rsplit("}", 1)[-1] if "}" in child.tag else child.tag
+        line = ""
+        if tag == "p":
+            para = Paragraph(child, doc)
+            text = (para.text or "").strip()
+            if not text:
+                continue
+            level = _heading_level(para)
+            line = f"{'#' * level} {text}" if level else text
+        elif tag == "tbl":
+            table = Table(child, doc)
+            rows: list[str] = []
+            for row in table.rows:
+                cells = [c.text.replace("\n", " ").strip() for c in row.cells]
+                rows.append("| " + " | ".join(cells) + " |")
+            if not rows:
+                continue
+            sep = "| " + " | ".join("-" for _ in table.rows[0].cells) + " |"
+            line = "\n".join([rows[0], sep] + rows[1:])
+        if not line:
+            continue
+        out.append(line)
+        used += len(line)
+        if used > TEXT_MAX_CHARS:
+            out.append("…（正文过长，只显示前面一部分）")
+            break
+    return "\n\n".join(out)
 
 
 _INLINE_CODE = re.compile(r"`([^`]+)`")

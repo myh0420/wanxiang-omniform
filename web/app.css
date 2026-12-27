@@ -690,6 +690,39 @@ body.preview-open { overflow: hidden; }
   font-size: 13px;
   border-top: 1px solid #f0e0c0;
 }
+/* 缩略图导航条：横着排的一列小页面，点哪页跳哪页。
+   放在正文与页码栏之间；只在多页 PDF 时出现（见 app.js makePreviewThumbs）。 */
+.preview-thumbs {
+  flex: 0 0 auto; display: flex; gap: 8px; align-items: center;
+  padding: 8px 12px; overflow-x: auto; overscroll-behavior-x: contain;
+  background: var(--surface); border-top: 1px solid var(--line);
+  /* 页数少时居中好看，页数多时退回左对齐，避免两端被裁掉 */
+  justify-content: safe center;
+  scrollbar-width: thin;
+}
+.preview-thumbs[hidden] { display: none; }
+.preview-thumbs::-webkit-scrollbar { height: 6px; }
+.preview-thumb {
+  position: relative; flex: 0 0 auto; width: 62px; height: 84px;
+  padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm, 6px);
+  background: #fff; cursor: pointer; overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.preview-thumb img {
+  width: 100%; height: 100%; object-fit: contain; display: block;
+  background: #f7f7f5;
+}
+.preview-thumb span {
+  position: absolute; inset-inline-end: 2px; bottom: 2px;
+  padding: 0 3px; font-size: 10px; line-height: 14px; border-radius: 3px;
+  color: #fff; background: rgba(0, 0, 0, 0.55);
+}
+.preview-thumb:hover { border-color: var(--teal, #1b7f6b); }
+.preview-thumb.active,
+.preview-thumb[aria-selected="true"] {
+  border-color: var(--teal, #1b7f6b);
+  box-shadow: 0 0 0 2px var(--teal-50, rgba(27, 127, 107, 0.18));
+}
 @media (max-width: 720px) {
   .preview-head { padding: 8px 10px; gap: 8px; }
   .preview-title { font-size: 13px; }
@@ -698,6 +731,8 @@ body.preview-open { overflow: hidden; }
   .preview-stage { padding: 8px; }
   .preview-scroll { padding: 16px 14px 40px; }
   .preview-foot { padding: 8px 10px; gap: 8px; }
+  .preview-thumbs { padding: 6px 8px; gap: 6px; }
+  .preview-thumb { width: 54px; height: 74px; }
 }
 /* 触摸设备（手机、平板）：「打开所在目录」只对电脑有意义，点了必然被服务端拒掉，
    与其让人白点一次看见报错，不如直接不给这个按钮 */

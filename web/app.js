@@ -3601,6 +3601,8 @@ const previewState = {
   jobId: '',
   name: '',
   kind: '',
+  layout: '',
+  ext: '',
   pages: 0,
   page: 1,
   actual: false,
@@ -3609,6 +3611,10 @@ const previewState = {
   html: '',
   reqSeq: 0,
 };
+
+// 缩略图懒加载：只有滚到看得见的缩略图才去要图，200 页的标书也不会
+// 一开预览就打出 200 个请求
+let previewThumbObserver = null;
 
 function previewButton(jobId) {
   const btn = document.createElement('button');
@@ -3619,13 +3625,15 @@ function previewButton(jobId) {
   return btn;
 }
 
-function previewPageUrl(page) {
+function previewPageUrl(page, widthOverride) {
   const stage = $('previewStage');
   const id = encodeURIComponent(previewState.jobId);
   if (previewState.kind !== 'pdf') return `/api/preview/page?id=${id}`;
   // 按屏幕实际像素要图：手机 390px 宽给 780，桌面给到 1600 就够清楚，
   // 上限 2000 是因为再大对阅读没帮助、只会让首帧更慢。
-  const width = Math.min(2000, Math.max(720, Math.round((stage?.clientWidth || 420) * 2)));
+  const width = widthOverride
+    ? Math.max(80, Math.min(2000, Math.round(widthOverride)))
+    : Math.min(2000, Math.max(720, Math.round((stage?.clientWidth || 420) * 2)));
   return `/api/preview/page?id=${id}&page=${page}&w=${width}`;
 }
 
@@ -3677,6 +3685,87 @@ function showPreviewMedia(kind) {
   }
   el.src = previewPageUrl(1);
   stage.appendChild(el);
+}
+
+/* 缩略图导航条：一条横向胶片，点哪页跳哪页，当前页高亮并自动滚到可见处。
+   只在「多页 PDF」时出现——单张图或一页的文件不需要导航。 */
+function clearPreviewThumbs() {
+  if (previewThumbObserver) {
+    previewThumbObserver.disconnect();
+    previewThumbObserver = null;
+  }
+  const strip = $('previewThumbs');
+  if (!strip) return;
+  strip.innerHTML = '';
+  strip.hidden = true;
+}
+
+function makePreviewThumbs(pages) {
+  const strip = $('previewThumbs');
+  if (!strip) return;
+  clearPreviewThumbs();
+  if (previewState.kind !== 'pdf' || !(pages > 1)) return;
+  strip.hidden = false;
+  strip.setAttribute('aria-label', t('preview.thumbs'));
+
+  for (let i = 1; i <= pages; i += 1) {
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = 'preview-thumb';
+    cell.dataset.page = String(i);
+    cell.setAttribute('role', 'tab');
+    cell.title = `${i} / ${pages}`;
+    const img = document.createElement('img');
+    img.alt = '';
+    img.decoding = 'async';
+    img.dataset.src = previewPageUrl(i, 150);
+    const num = document.createElement('span');
+    num.textContent = String(i);
+    cell.append(img, num);
+    cell.addEventListener('click', () => goPage(i));
+    strip.appendChild(cell);
+  }
+
+  const imgs = Array.from(strip.querySelectorAll('img'));
+  if ('IntersectionObserver' in window) {
+    previewThumbObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        const img = entry.target;
+        if (img.dataset.src && !img.getAttribute('src')) img.src = img.dataset.src;
+        previewThumbObserver.unobserve(img);
+      });
+    }, { root: strip, rootMargin: '200px' });
+    imgs.forEach((img) => previewThumbObserver.observe(img));
+  } else {
+    // 没有 IO 就只加载当前页附近，别一次打满整条
+    imgs.forEach((img, idx) => {
+      if (Math.abs(idx + 1 - previewState.page) <= 6) img.src = img.dataset.src;
+    });
+  }
+  updateThumbActive();
+}
+
+function updateThumbActive() {
+  const strip = $('previewThumbs');
+  if (!strip || strip.hidden) return;
+  strip.querySelectorAll('.preview-thumb').forEach((cell) => {
+    const on = Number(cell.dataset.page) === previewState.page;
+    cell.classList.toggle('active', on);
+    cell.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const active = strip.querySelector('.preview-thumb.active');
+  if (active && active.scrollIntoView) {
+    active.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }
+  // 没有 IO 的兜底路径：翻到远处时补加载附近几张
+  if (!('IntersectionObserver' in window)) {
+    strip.querySelectorAll('.preview-thumb').forEach((cell, idx) => {
+      const img = cell.querySelector('img');
+      if (!img || img.getAttribute('src')) return;
+      if (Math.abs(idx + 1 - previewState.page) <= 6) img.src = img.dataset.src;
+    });
+  }
 }
 
 function renderPreviewText() {
@@ -3749,6 +3838,7 @@ function updatePager() {
   // 阿拉伯语从右往左读，「上一页」在视觉上就该在右边——靠 dir 让浏览器排
   const foot = $('previewFoot');
   if (foot) foot.hidden = previewState.kind !== 'pdf' || pages <= 1;
+  updateThumbActive();
 }
 
 function updateFitLabel() {
@@ -3782,6 +3872,8 @@ async function openPreview(jobId) {
   previewState.jobId = jobId;
   previewState.name = '';
   previewState.kind = '';
+  previewState.layout = '';
+  previewState.ext = '';
   previewState.pages = 0;
   previewState.page = 1;
   previewState.actual = false;
@@ -3789,6 +3881,7 @@ async function openPreview(jobId) {
   previewState.text = '';
   previewState.html = '';
   previewState.reqSeq += 1;
+  clearPreviewThumbs();
 
   $('previewName').textContent = '';
   $('previewFallback').hidden = true;
@@ -3804,6 +3897,14 @@ async function openPreview(jobId) {
   modal.hidden = false;
   document.body.classList.add('preview-open');
 
+  // Word 稿子第一次预览要现场排版，十几秒都可能；等超过一秒半就换成
+  // 「正在排成页面」的说明，别让用户对着一个转不动的圈猜发生了什么
+  const slow = setTimeout(() => {
+    if (modal.hidden) return;
+    const hint = $('previewStage').querySelector('.hint');
+    if (hint) hint.textContent = t('preview.paginating');
+  }, 1500);
+
   let meta = null;
   try {
     const res = await fetch(`/api/preview/meta?id=${encodeURIComponent(jobId)}`);
@@ -3813,12 +3914,17 @@ async function openPreview(jobId) {
       throw new Error(err.error || t('common.error'));
     }
   } catch (err) {
+    clearTimeout(slow);
     stage.innerHTML = '';
     notePreview(`${t('preview.failed')}（${err.message}）`);
     return;
   }
+  clearTimeout(slow);
+  if (modal.hidden) return;
   previewState.name = meta.name || '';
   previewState.kind = meta.kind || 'none';
+  previewState.layout = meta.layout || '';
+  previewState.ext = meta.ext || '';
   previewState.pages = meta.pages || 0;
   $('previewName').textContent = meta.name || '';
   $('previewName').title = meta.name || '';
@@ -3826,8 +3932,11 @@ async function openPreview(jobId) {
   if (meta.kind === 'pdf' || meta.kind === 'image') {
     $('previewFitBtn').hidden = false;
     updateFitLabel();
+    makePreviewThumbs(previewState.pages);
     updatePager();
     showPreviewImage(1);
+    // Word 稿子是现场排出来的版面，说一句来源，免得用户以为文件被改过
+    if (meta.layout === 'pages' && meta.ext && meta.ext !== 'pdf') notePreview(t('preview.docHint'));
     return;
   }
   if (meta.kind === 'audio' || meta.kind === 'video') {
@@ -3840,9 +3949,10 @@ async function openPreview(jobId) {
       $('previewSourceBtn').textContent = t('preview.source');
     }
     showPreviewText();
+    if (meta.layout === 'text') notePreview(t('preview.textFallback'));
     return;
   }
-  // 不认识的产物（压缩包、字体、Office 文档……）：说清怎么办，别给一片空白
+  // 不认识的产物（压缩包、字体、表格……）：说清怎么办，别给一片空白
   stage.innerHTML = '';
   notePreview(t('preview.unsupported'));
 }
@@ -3863,6 +3973,7 @@ function closePreview() {
   stage.innerHTML = '';
   stage.onclick = null;
   $('previewFallback').hidden = true;
+  clearPreviewThumbs();
 }
 
 function refreshPreviewLabels() {
@@ -3870,6 +3981,14 @@ function refreshPreviewLabels() {
   updateFitLabel();
   const src = $('previewSourceBtn');
   if (src) src.textContent = previewState.source ? t('preview.rendered') : t('preview.source');
+  const strip = $('previewThumbs');
+  if (strip && !strip.hidden) {
+    strip.setAttribute('aria-label', t('preview.thumbs'));
+    const pages = previewState.pages || 1;
+    strip.querySelectorAll('.preview-thumb').forEach((cell) => {
+      cell.title = `${cell.dataset.page} / ${pages}`;
+    });
+  }
   if (previewState.kind === 'text' || previewState.kind === 'markdown') renderPreviewText();
   if (previewState.kind === 'pdf' && !$('previewStage').querySelector('img')) {
     updatePager();

@@ -2628,7 +2628,26 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         kind = preview_module.kind_of(path)
         pages = None
-        if kind == "pdf":
+        extra: dict[str, object] = {}
+        if kind == "document":
+            # Word 稿子先排成 PDF 页面（有磁盘缓存），排不了就退成文字；
+            # 两条路都拿不到内容才算真的看不了。
+            pdf, code, detail = preview_module.office_pdf(path)
+            filled = preview_module.pdf_pages(pdf) if pdf is not None else 0
+            if pdf is not None and filled > 0:
+                kind = "pdf"
+                pages = filled
+                extra["layout"] = "pages"
+            else:
+                text = preview_module.office_text(path)
+                if not text:
+                    self._err(415, "http.preview_office_unavailable",
+                              {"reason": (detail or code or "")[:120]})
+                    return
+                kind = "text"
+                extra["layout"] = "text"
+                extra["layout_note"] = code or "preview.office_failed"
+        elif kind == "pdf":
             pages = preview_module.pdf_pages(path) or None
         elif kind == "image":
             pages = 1
@@ -2639,6 +2658,8 @@ class APIHandler(BaseHTTPRequestHandler):
             "size": path.stat().st_size,
             "mime": preview_module.mime_of(path),
             "pages": pages,
+            "ext": path.suffix.lower().lstrip("."),
+            **extra,
         })
 
     def _api_preview_page(self, query: str) -> None:
@@ -2652,6 +2673,14 @@ class APIHandler(BaseHTTPRequestHandler):
             # 图片/音视频原样直出：audio/video 走 Range，手机才能拖动进度条
             self._serve_inline(path, preview_module.mime_of(path))
             return
+        if kind == "document":
+            pdf, code, detail = preview_module.office_pdf(path)
+            if pdf is None:
+                self._err(415, "http.preview_office_unavailable",
+                          {"reason": (detail or code or "")[:120]})
+                return
+            path = pdf
+            kind = "pdf"
         if kind != "pdf":
             self._err(415, "http.preview_unsupported")
             return
@@ -2681,6 +2710,20 @@ class APIHandler(BaseHTTPRequestHandler):
             self._err(404, "http.file_not_found")
             return
         kind = preview_module.kind_of(path)
+        if kind == "document":
+            # 排不了版面的机器上，docx 用抽出来的正文顶替；抽不出才报错
+            text = preview_module.office_text(path)
+            if not text:
+                self._err(415, "http.preview_office_unavailable", {"reason": ""})
+                return
+            self._json(200, {
+                "ok": True,
+                "kind": "text",
+                "name": path.name,
+                "text": text,
+                "truncated": False,
+            })
+            return
         if kind not in ("text", "markdown"):
             self._err(415, "http.preview_unsupported")
             return

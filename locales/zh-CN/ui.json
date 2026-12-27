@@ -896,5 +896,9 @@
   "preview.pageFailed": "这一页没渲染出来，点「下载」用本机软件打开",
   "preview.failed": "预览打不开",
   "preview.unsupported": "这个格式不能在线预览，点「下载」后用对应软件打开",
-  "preview.truncated": "内容太长，这里只显示前面一部分；完整内容请下载。"
+  "preview.truncated": "内容太长，这里只显示前面一部分；完整内容请下载。",
+  "preview.thumbs": "页面缩略图",
+  "preview.paginating": "正在把文档排成页面，第一次要十几秒…",
+  "preview.textFallback": "这台电脑没装 LibreOffice，先按文字看；装上之后可以看真实排版。",
+  "preview.docHint": "Word 文档会先排成页面再显示，翻页与 PDF 一样。"
 }

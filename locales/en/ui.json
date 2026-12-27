@@ -896,5 +896,9 @@
   "preview.pageFailed": "This page did not render — download it and open it locally",
   "preview.failed": "Preview could not be opened",
   "preview.unsupported": "This file type cannot be previewed — download it and open it in the right app",
-  "preview.truncated": "Too long to show in full; only the beginning is shown. Download for everything."
+  "preview.truncated": "Too long to show in full; only the beginning is shown. Download for everything.",
+  "preview.thumbs": "Page thumbnails",
+  "preview.paginating": "Laying the document out into pages — the first time takes a few seconds…",
+  "preview.textFallback": "LibreOffice is not installed here, so this is a text view; install it to see the real layout.",
+  "preview.docHint": "Word files are laid out into pages first; paging works exactly like a PDF."
 }
