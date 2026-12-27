@@ -560,5 +560,8 @@
   "font.install_failed": "Font installation failed: {detail}",
   "font.no_substitute": "No equivalent font found for {font}",
   "font.preflight_failed": "Font check failed: {detail}",
-  "font.installing_busy": "Installing {id}; please wait until it finishes"
+  "font.installing_busy": "Installing {id}; please wait until it finishes",
+  "http.lan_off": "Phone access is off: turn on Settings → Phone access on the computer and restart",
+  "http.lan_scope": "This action is only available on the computer (phones can pick formats, upload, convert and download results)",
+  "http.lan_paired_only": "This phone is not paired yet: open the home page and enter the 6-digit code"
 }

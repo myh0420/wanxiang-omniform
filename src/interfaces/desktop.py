@@ -185,14 +185,28 @@ def main() -> None:
         print("pywebview 未安装：Windows 请运行 安装依赖.bat，macOS/Linux 请运行 bash install.sh")
         sys.exit(1)
 
-    from interfaces.web_api import create_server, start_locale_auto_update
+    from interfaces import lan
+    from interfaces.web_api import create_server, output_root, start_locale_auto_update
 
+    # 手机访问：设置里开着就绑 0.0.0.0，否则只听本机。两个入口走同一条判断，
+    # 免得「命令行能开的手机访问、桌面版开不了」。
+    want_lan = False
+    try:
+        from interfaces.web_api import get_config
+        want_lan = get_config().get("lan_access") is True
+    except Exception:
+        want_lan = False
+    host = "0.0.0.0" if want_lan else "127.0.0.1"
     # 端口交给系统分配：8766 被占时不会静默连到别人的服务
-    server = create_server("127.0.0.1", 0)
+    server = create_server(host, 0)
     port = server.server_address[1]
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()
     start_locale_auto_update()
+    if lan.bound_lan():
+        # 桌面模式没有控制台：链接、口令、二维码都落到输出目录，用户翻得到
+        lan.write_access_file(port, output_root() / "lan-access.txt")
+        lan.write_qr_png(port, output_root() / "lan-access.png")
 
     try:
         webview.create_window(

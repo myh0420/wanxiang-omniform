@@ -32,19 +32,33 @@ def _run_web(args: list[str]) -> None:
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument("--lan", action="store_true",
+                        help="允许同一局域网内的手机访问（随机口令 + 二维码）")
     parsed, _ = parser.parse_known_args(args)
-    run(parsed.host, parsed.port)
+    run(parsed.host, parsed.port, lan_access=parsed.lan)
 
 
 def _run_desktop() -> None:
     import webview
 
-    from interfaces.web_api import create_server, start_locale_auto_update
+    from interfaces import lan
+    from interfaces.web_api import (create_server, get_config, output_root,
+                                    start_locale_auto_update)
 
-    server = create_server("127.0.0.1", 0)     # 端口 0：系统分配，避免 8766 被占时静默错配
+    # 与 interfaces/desktop.py 同一条判断：设置里开着手机访问就绑 0.0.0.0，
+    # 两个桌面入口不能一个能开、一个开不了。
+    try:
+        want_lan = get_config().get("lan_access") is True
+    except Exception:
+        want_lan = False
+    host = "0.0.0.0" if want_lan else "127.0.0.1"
+    server = create_server(host, 0)     # 端口 0：系统分配，避免 8766 被占时静默错配
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     start_locale_auto_update()
+    if lan.bound_lan():
+        lan.write_access_file(port, output_root() / "lan-access.txt")
+        lan.write_qr_png(port, output_root() / "lan-access.png")
     try:
         webview.create_window("万象 OmniForm", f"http://127.0.0.1:{port}",
                               width=1180, height=780, min_size=(900, 600))

@@ -96,3 +96,6 @@ cryptography==51.0.1
 # 压缩归档域：AES 加密 ZIP 的解压（pyzipper，纯 Python，约 36KB）。
 # 标准库 zipfile 只能解 ZipCrypto；pyzipper 复用 py7zr 已带的 pycryptodomex。
 pyzipper==0.4.0
+# 手机访问：把局域网链接画成二维码（segno，纯 Python，MIT，约 60KB）。
+segno==1.6.6
+

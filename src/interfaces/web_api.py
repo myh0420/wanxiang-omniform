@@ -49,6 +49,7 @@ from domain.model import (  # noqa: E402
 )
 from infrastructure import fonts as font_module  # noqa: E402
 from infrastructure import updater as updater_module  # noqa: E402
+from interfaces import lan  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.engines import cache as engine_cache  # noqa: E402
 from infrastructure.engines import fontpack  # noqa: E402
@@ -1473,6 +1474,8 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         parsed = urlparse(self.path)
         route = parsed.path
+        if not self._lan_gate(route, "GET"):
+            return
 
         if route == "/":
             self._serve_file(WEB_DIR / "index.html", "text/html; charset=utf-8")
@@ -1525,6 +1528,16 @@ class APIHandler(BaseHTTPRequestHandler):
             self._api_update_file(parsed.query)
         elif route == "/api/download":
             self._api_download(parsed.query)
+        elif route == "/api/share":
+            self._api_share(parsed.query)
+        elif route == "/api/lan":
+            self._api_lan_view()
+        elif route == "/api/lan/qr.png":
+            png = lan.qr_png(lan.pair_url(self.server.server_address[1]), scale=8)
+            if png:
+                self._send(200, png, "image/png")
+            else:
+                self._err(404, "http.not_found")
         elif route == "/api/job":
             self._api_job(parsed.query)
         else:
@@ -2576,6 +2589,14 @@ class APIHandler(BaseHTTPRequestHandler):
             self._err(403, "http.cross_origin")
             return
         parsed = urlparse(self.path)
+        if not self._lan_gate(parsed.path, "POST"):
+            return
+        if parsed.path == "/api/lan":
+            self._api_lan_toggle()
+            return
+        if parsed.path == "/api/lan/rotate":
+            self._api_lan_rotate()
+            return
         if parsed.path == "/api/engines/install":
             engine_id = parse_qs(parsed.query).get("id", [""])[0]
             self._json(200, engine_manager(engine_id).start_install())
@@ -2968,8 +2989,15 @@ class APIHandler(BaseHTTPRequestHandler):
 
         浏览器跨源 POST 一定带 Origin；rebinding 场景下 Host 会是攻击者域名。
         非浏览器客户端（curl / 测试）通常不带 Origin，按本地访问放行。
+
+        开启手机访问后，本机的局域网 IP（192.168.x.x 这类）也算同源——但只认
+        「本机自己的地址」，攻击者域名解析到本机仍会被挡。口令校验在
+        `_lan_gate` 里，是另一道门。
         """
         host = (self.headers.get("Host") or "").strip().lower()
+        local_names = {"127.0.0.1", "localhost", "[::1]", "::1"}
+        if lan.bound_lan():
+            local_names |= set(lan.lan_ipv4())
         if host:
             if host.startswith("["):
                 hostname = host.split("]")[0] + "]"
@@ -2977,7 +3005,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 hostname = host.rsplit(":", 1)[0]
             else:
                 hostname = host
-            if hostname not in ("127.0.0.1", "localhost", "[::1]", "::1"):
+            if hostname not in local_names:
                 return False
         origin = (self.headers.get("Origin") or "").strip().lower()
         if origin:
@@ -2987,9 +3015,127 @@ class APIHandler(BaseHTTPRequestHandler):
                 f"http://localhost:{port}",
                 f"http://[::1]:{port}",
             }
+            if lan.bound_lan():
+                allowed |= {f"http://{ip}:{port}" for ip in lan.lan_ipv4()}
             if origin not in allowed:
                 return False
         return True
+
+    # ------------------------------------------------------------ 手机访问闸门
+
+    def _lan_gate(self, route: str, method: str) -> bool:
+        """非本机请求先过这道门：配对页 → 口令换 cookie → 白名单。
+
+        返回 True 表示继续处理；返回 False 表示已经回过包（配对页 / 401 / 403）。
+        """
+        host = (self.headers.get("Host") or "").split(":")[0].strip().lower()
+        if host.startswith("[") or lan.is_loopback(host):
+            return True
+        # 绑的是局域网地址才算真开着；只改了设置没重启，按未开启处理，别让人白试
+        if not lan.bound_lan():
+            self._err(403, "http.lan_off")
+            return False
+        ip = str(self.client_address[0]) if self.client_address else ""
+        token = lan.cookie_value(self)
+        if token and lan.session_ok(ip, token):
+            if lan.allow_method(route, method):
+                return True
+            self._err(403, "http.lan_scope")
+            return False
+
+        qs = parse_qs(urlparse(self.path).query)
+        given = (qs.get("t") or [""])[0].strip()
+        if method == "GET" and given:
+            if lan.locked_out(ip):
+                self._send_pair_page("locked")
+                return False
+            session = lan.try_pair(ip, given)
+            if not session:
+                self._send_pair_page("wrong")
+                return False
+            target = route or "/"
+            if qs.get("t"):
+                rest = {k: v for k, v in qs.items() if k != "t"}
+                pairs = "&".join(f"{k}={v[0]}" for k, v in rest.items() if v)
+                target = f"{target}?{pairs}" if pairs else target
+            self._send(
+                303, b"",
+                "text/plain; charset=utf-8",
+                {
+                    "Location": target,
+                    "Set-Cookie": f"{lan.COOKIE_NAME}={session}; Path=/; "
+                                  "HttpOnly; SameSite=Lax; Max-Age=604800",
+                },
+            )
+            return False
+        if method == "GET" and route == "/":
+            self._send_pair_page("")
+            return False
+        self._err(401, "http.lan_paired_only")
+        return False
+
+    def _send_pair_page(self, error: str) -> None:
+        self._send(200, lan.pair_page(error), "text/html; charset=utf-8")
+
+    def _api_lan_view(self) -> None:
+        port = self.server.server_address[1]
+        self._json(200, lan.snapshot(port))
+
+    def _api_lan_toggle(self) -> None:
+        """开关只认本机：手机侧改监听地址等于给自己开门。"""
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        if length > 65536:
+            self._drain_body(length)
+            self._err(413, "http.upload_too_large", {"limit": 1})
+            return
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        try:
+            wanted = json.loads(raw.decode("utf-8") or "{}").get("enabled")
+        except (ValueError, UnicodeDecodeError):
+            self._err(400, "http.options_invalid")
+            return
+        if not isinstance(wanted, bool):
+            self._err(400, "http.options_invalid")
+            return
+        cfg = get_config()
+        cfg.set("lan_access", wanted)
+        lan.set_enabled(wanted)
+        if wanted:
+            # 开启时换新口令，之前发出去的旧口令立刻作废
+            lan.rotate_code()
+        self._api_lan_view()
+
+    def _api_lan_rotate(self) -> None:
+        lan.rotate_code()
+        self._api_lan_view()
+
+    def _api_share(self, query: str) -> None:
+        """取件：给手机一个能直接点开的产物下载地址 + 二维码。"""
+        qs = parse_qs(query)
+        jid = qs.get("id", [""])[0]
+        job = get_service().status(jid) if jid else None
+        if job is None:
+            self._err(404, "http.unknown_job")
+            return
+        path = output_path_of(job)
+        port = self.server.server_address[1]
+        active = lan.bound_lan()
+        url = ""
+        if active and path:
+            ips = lan.lan_ipv4()
+            if ips:
+                url = (f"http://{ips[0]}:{port}/api/download"
+                       f"?id={jid}&t={lan.code()}")
+        self._json(200, {
+            "job": jid,
+            "name": Path(path).name if path else "",
+            "path": path,
+            "size": Path(path).stat().st_size if path and Path(path).is_file() else 0,
+            "url": url,
+            "qr": lan.qr_data_uri(url) if url else "",
+            "code": lan.code() if active else "",
+            "active": active,
+        })
 
     def _receive_parts(self, reader: _MultipartReader, batch_dir: Path):
         """把 multipart 各段落盘/取值，返回 (字段, 源文件列表, 相对路径映射)。"""
@@ -3076,6 +3222,13 @@ def create_server(host: str = "127.0.0.1", port: int = 8766) -> ThreadingHTTPSer
         apply_font_overrides()
     except Exception:
         pass
+    # 手机访问：记住本次真正绑在哪，并让开关状态与设置一致。
+    # 设置里开着却没绑 0.0.0.0（改完没重启）时，snapshot 会如实报 requires_restart。
+    try:
+        lan.note_bind(host)
+        lan.set_enabled(get_config().get("lan_access") is True)
+    except Exception:
+        pass
     return ThreadingHTTPServer((host, port), APIHandler)
 
 
@@ -3117,7 +3270,9 @@ def warmup_in_background() -> threading.Thread:
     return thread
 
 
-def run(host: str = "127.0.0.1", port: int = 8766) -> None:
+def run(host: str = "127.0.0.1", port: int = 8766, lan_access: bool = False) -> None:
+    if lan_access:
+        host = "0.0.0.0"        # 开关一开就走局域网，命令行与桌面壳共用这条分支
     try:
         server = create_server(host, port)
     except OSError as exc:
@@ -3125,7 +3280,15 @@ def run(host: str = "127.0.0.1", port: int = 8766) -> None:
         print(f"原因：{exc}", flush=True)
         print("请关闭占用该端口的程序，或修改 web_api.py 中的默认端口。", flush=True)
         raise SystemExit(1) from exc
-    print(f"万象 OmniForm Web 服务已启动：http://{host}:{port}", flush=True)
+    actual = server.server_address[1]
+    print(f"万象 OmniForm Web 服务已启动：http://127.0.0.1:{actual}", flush=True)
+    if lan.bound_lan():
+        print(f"手机访问口令：{lan.code()}", flush=True)
+        for url in lan.urls(actual):
+            print(f"手机访问地址：{url}", flush=True)
+        saved = lan.write_access_file(actual, output_root() / "lan-access.txt")
+        if saved:
+            print(f"链接与口令已写入：{saved}", flush=True)
     # 先服务、后预热：引擎探针要跑外部命令，同步跑会让首屏白等十几秒。
     warmup_in_background()
     try:
@@ -3141,5 +3304,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="万象 OmniForm Web 服务")
     parser.add_argument("--host", default="127.0.0.1", help="监听地址（默认仅本机）")
     parser.add_argument("--port", type=int, default=8766, help="端口（默认 8766）")
+    parser.add_argument("--lan", action="store_true",
+                        help="允许同一局域网内的手机访问（随机口令 + 二维码）")
     args = parser.parse_args()
-    run(args.host, args.port)
+    run(args.host, args.port, lan_access=args.lan)

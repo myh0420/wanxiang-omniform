@@ -13,6 +13,7 @@ const state = {
   localePackFromCatalog: false,
   localeCatalog: null,        // 最近一次在线目录结果，用于语言切换后重算提示
   pendingPreset: null,  // 从预设页套用后，等文件选好再自动选中目标
+  lan: null,            // /api/lan 快照：开关状态、口令、地址、二维码
 };
 
 const ARCHIVE_OUTPUTS = ['zip', '7z', 'tar', 'tar.gz', 'tar.xz', 'tar.bz2',
@@ -299,6 +300,24 @@ function targetHint(item) {
   return '';
 }
 
+/* 点选的目标是什么：一行说明摆在 chip 区下面。
+   桌面靠 hover 看说明，手机上没有任何悬停，只能靠这一行。 */
+function renderTargetHintLine(target) {
+  const line = $('targetHintLine');
+  if (!line) return;
+  const ext = String(target || '');
+  if (!ext) {
+    line.textContent = '';
+    line.hidden = true;
+    return;
+  }
+  const item = (state.targetItems || []).find(it => String(it.ext) === ext) || { ext };
+  const hint = targetHint(item);
+  // 只写说明本身：上面那个 chip 已经写着目标名，再拼一遍就成了「Markdown — Markdown…」
+  line.textContent = hint;
+  line.hidden = !hint;
+}
+
 function syncProfileOptions(target) {
   const sel = $('profile');
   const isWebm = target === 'webm';
@@ -319,6 +338,8 @@ function selectTarget(target) {
   state.selectedTarget = target;
   document.querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
   chip.classList.add('selected');
+  // 触摸屏没有 hover：选中后把这一项的一句话原文摆在下面
+  renderTargetHintLine(target);
   // 图片显示质量滑块，视频显示编码预设，ZIP/7Z/解压显示密码框（可留空），其他隐藏
   $('qualityRow').hidden = !['png', 'jpg', 'webp', 'gif', 'tiff', 'bmp', 'heic', 'avif'].includes(target);
   $('sizeRow').hidden = !IMAGE_TARGETS.includes(target);
@@ -1912,6 +1933,8 @@ function refreshDynamicLabels() {
   if (!state.targets.length && state.reason) renderTargets();
   refreshSettingsLabels();
   refreshTaskErrors();
+  // 手机访问那块的状态句也是拼出来的，切语言要跟着换
+  renderLan();
   // 历史行里的时间戳由 Intl 按当前语言生成，切换语言后重画一次。
   if ($('page-history') && !$('page-history').hidden) loadHistory();
 }
@@ -1945,6 +1968,8 @@ function refreshTargetsText() {
   });
   // 浮层里存的是上一门语言的句子，切完直接收起来，下次悬停重算
   hideChipTip();
+  // chip 下面那行说明也要跟着换语言
+  renderTargetHintLine(state.selectedTarget);
 }
 
 /* 切语言后向服务端重取失败原因：后端按 Accept-Language 返回对应语言。 */
@@ -2139,6 +2164,15 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
       const revealTarget = revealPayload(id, where);
       if (revealTarget.job_id || revealTarget.path) {
         actions.appendChild(revealButton(revealTarget));
+      }
+      // 产物要拿到手机上：开一张二维码，手机扫码直接下载
+      if (!isDir) {
+        const shareBtn = document.createElement('button');
+        shareBtn.type = 'button';
+        shareBtn.className = 'ghost-btn task-share';
+        shareBtn.textContent = t('task.share');
+        shareBtn.addEventListener('click', () => openShare(id));
+        actions.appendChild(shareBtn);
       }
       card.appendChild(actions);
     }
@@ -2620,6 +2654,8 @@ async function loadSettings() {
     }
     renderUpdateState(s);
     renderEngines(s.engines || []);
+    // 设置页每次进来都取一次最新快照：开关刚点完、刚重启，这里都要对上
+    loadLan();
     if ((s.engines || []).some(e =>
       ['downloading', 'verifying', 'extracting'].includes(e.state))) {
       startEnginePolling();
@@ -3342,6 +3378,9 @@ document.querySelectorAll('.quick-card').forEach(card => {
   try { await window.i18nReady; } catch (err) { /* 语言包失败也继续启动 */ }
   state.lang = (window.OmniI18n && window.OmniI18n.code) || window.OMNI_LANG || 'zh-CN';
   refreshDynamicLabels();
+  bindLanControls();
+  bindShareControls();
+  loadLan();
   try {
     const res = await fetch('/api/settings');
     const s = await res.json();
@@ -3353,6 +3392,188 @@ document.querySelectorAll('.quick-card').forEach(card => {
     $('engineDot').className = `dot ${allReady ? 'teal' : 'amber'}`;
   } catch (err) { /* 静态打开时没有本地服务 */ }
 })();
+
+/* ---------- 手机访问：开关、口令、二维码 ---------- */
+async function loadLan() {
+  try {
+    const res = await fetch('/api/lan');
+    if (!res.ok) return;
+    state.lan = await res.json();
+  } catch (err) {
+    return;             // 静态打开页面时没有本地服务，不报错
+  }
+  renderLan();
+}
+
+function renderLan() {
+  const info = state.lan;
+  const toggle = $('lanToggle');
+  if (toggle && info) toggle.checked = !!info.enabled;
+  const hint = $('lanHint');
+  const card = $('lanCard');
+  if (!hint || !card) return;
+  const active = Boolean(info && info.active);
+  // 提示句以「真的能用吗」为准：卡片已经给出地址，就不能同时说「已关闭」
+  if (!info) {
+    hint.textContent = '';
+  } else if (active) {
+    hint.textContent = t('settings.lanOn');
+  } else if (info.enabled) {
+    // 设置开着但没绑上（改完没重启）：这时候手机一定连不上，要说清楚
+    hint.textContent = t('settings.lanRestart');
+  } else {
+    hint.textContent = t('settings.lanOff');
+  }
+  card.hidden = !active;
+  if (!active) return;
+  const codeEl = $('lanCode');
+  if (codeEl) codeEl.textContent = info.code;
+  const qr = $('lanQr');
+  if (qr) {
+    if (info.qr) {
+      qr.src = info.qr;
+      qr.hidden = false;
+    } else {
+      qr.hidden = true;      // 没装 segno：退回手输地址 + 口令
+    }
+  }
+  const urls = $('lanUrls');
+  if (urls) {
+    urls.textContent = info.urls && info.urls.length
+      ? `${t('settings.lanUrls')}${info.urls.join('   ·   ')}`
+      : t('settings.lanNoUrl');
+  }
+  const copy = $('lanCopyBtn');
+  if (copy) copy.disabled = !(info.urls && info.urls.length);
+}
+
+async function lanPost(path) {
+  const res = await fetch(path, { method: 'POST' });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+function bindLanControls() {
+  const toggle = $('lanToggle');
+  if (toggle) {
+    toggle.addEventListener('change', async () => {
+      const wanted = toggle.checked;
+      try {
+        const res = await fetch('/api/lan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: wanted }),
+        });
+        if (!res.ok) {
+          toggle.checked = !wanted;      // 手机上改不了：回滚开关，别显示成功
+          const data = await res.json().catch(() => ({}));
+          const hint = $('lanHint');
+          if (hint) hint.textContent = data.error || t('settings.lanScope');
+          return;
+        }
+        state.lan = await res.json();
+        renderLan();
+      } catch (err) {
+        toggle.checked = !wanted;
+      }
+    });
+  }
+  const rotate = $('lanRotateBtn');
+  if (rotate) {
+    rotate.addEventListener('click', async () => {
+      const data = await lanPost('/api/lan/rotate');
+      if (!data) return;
+      state.lan = data;
+      renderLan();
+      rotate.textContent = t('settings.lanRotated');
+      setTimeout(() => { rotate.textContent = t('settings.lanRotate'); }, 1800);
+    });
+  }
+  const copy = $('lanCopyBtn');
+  if (copy) {
+    copy.addEventListener('click', async () => {
+      const url = state.lan && state.lan.urls && state.lan.urls[0];
+      if (!url) return;
+      const ok = await copyText(url);
+      copy.textContent = ok ? t('settings.lanCopied') : t('settings.lanCopyFailed');
+      setTimeout(() => { copy.textContent = t('settings.lanCopy'); }, 1800);
+    });
+  }
+}
+
+/* ---------- 手机取件：把产物变成一张能扫的码 ---------- */
+function humanSize(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  let v = n;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  return `${i === 0 ? v : v.toFixed(1)} ${units[i]}`;
+}
+
+async function openShare(jobId) {
+  const modal = $('shareModal');
+  if (!modal) return;
+  let data = null;
+  try {
+    const res = await fetch(`/api/share?id=${encodeURIComponent(jobId)}`);
+    if (res.ok) data = await res.json();
+  } catch (err) { data = null; }
+  if (!data) {
+    $('shareName').textContent = t('share.failed');
+    $('shareNote').textContent = '';
+    modal.hidden = false;
+    return;
+  }
+  $('shareName').textContent = data.name
+    ? `${t('share.file')}${data.name}`
+    : t('share.noFile');
+  const qr = $('shareQr');
+  const url = $('shareUrl');
+  const size = $('shareSize');
+  const note = $('shareNote');
+  const active = Boolean(data.active);
+  if (active && data.url) {
+    if (qr) {
+      qr.src = data.qr || '';
+      qr.hidden = !data.qr;
+    }
+    if (url) url.textContent = data.url;
+    if (size) size.textContent = data.size ? humanSize(data.size) : '';
+    if (note) note.textContent = t('share.hint');
+  } else {
+    if (qr) qr.hidden = true;
+    if (url) url.textContent = '';
+    if (size) size.textContent = '';
+    if (note) note.textContent = t('share.needLan');
+  }
+  modal.hidden = false;
+}
+
+function bindShareControls() {
+  const modal = $('shareModal');
+  if (!modal) return;
+  const close = () => { modal.hidden = true; };
+  $('shareClose')?.addEventListener('click', close);
+  $('shareDone')?.addEventListener('click', close);
+  modal.addEventListener('click', (event) => {
+    if (event.target === modal) close();
+  });
+  $('shareCopyBtn')?.addEventListener('click', async () => {
+    const text = $('shareUrl')?.textContent || '';
+    if (!text) return;
+    const btn = $('shareCopyBtn');
+    const ok = await copyText(text);
+    if (btn) {
+      btn.textContent = ok ? t('share.copied') : t('share.copyFailed');
+      setTimeout(() => { btn.textContent = t('share.copy'); }, 1800);
+    }
+  });
+}
 
 document.addEventListener('omniform:languagechange', (event) => {
   state.lang = event.detail.code;

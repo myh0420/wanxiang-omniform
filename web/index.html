@@ -84,6 +84,8 @@
             <ul class="selected-list" id="selectedList" hidden></ul>
             <div class="target-row">
               <label data-i18n="label.target">转换为</label>
+              <!-- 触摸屏没有 hover：点选后把这一项的一句话说明摆在这里 -->
+              <p class="target-hint" id="targetHintLine" hidden></p>
               <div class="target-chips" id="targetChips"></div>
             </div>
             <div class="chip-tip" id="chipTip" role="tooltip" hidden></div>
@@ -923,6 +925,28 @@
           </div>
           <p class="hint" id="outputHint"></p>
 
+          <h2 class="panel-title" data-i18n="settings.lan">手机访问</h2>
+          <label class="check-label" for="lanToggle">
+            <input type="checkbox" id="lanToggle">
+            <span data-i18n="settings.lanEnable">允许同一局域网内的手机打开（改完需重启程序）</span>
+          </label>
+          <p class="hint" id="lanHint"></p>
+          <div class="lan-card" id="lanCard" hidden>
+            <img class="lan-qr" id="lanQr" alt="" width="148" height="148">
+            <div class="lan-info">
+              <p class="lan-code"><span data-i18n="settings.lanCode">口令</span>
+                <b id="lanCode">------</b></p>
+              <p class="hint" id="lanUrls"></p>
+              <div class="btn-row">
+                <button class="ghost-btn" id="lanRotateBtn" type="button"
+                        data-i18n="settings.lanRotate">换口令</button>
+                <button class="ghost-btn" id="lanCopyBtn" type="button"
+                        data-i18n="settings.lanCopy">复制链接</button>
+              </div>
+              <p class="hint" data-i18n="settings.lanScope">手机侧只能选格式、传文件、转换、取件；改设置与装引擎仍需在电脑上操作。</p>
+            </div>
+          </div>
+
           <h2 class="panel-title" data-i18n="settings.language">界面语言</h2>
           <select id="languageSelect" class="select-input narrow"></select>
 
@@ -1045,6 +1069,35 @@
       <div class="font-modal-foot">
         <button class="ghost-btn" id="fontModalAnyway" type="button" data-i18n="font.convertAnyway">按默认转换</button>
         <button class="primary-btn" id="fontModalApply" type="button" data-i18n="font.applyAndConvert">应用并开始转换</button>
+      </div>
+    </div>
+  </div>
+  <!-- 手机取件：扫一下就拿到产物，不用在手机上再找一遍文件 -->
+  <div class="modal-backdrop" id="shareModal" hidden>
+    <div class="font-modal share-modal" role="dialog" aria-modal="true"
+         aria-labelledby="shareTitle">
+      <div class="font-modal-head">
+        <h3 id="shareTitle" data-i18n="share.title">手机取件</h3>
+        <button class="font-modal-close" id="shareClose" type="button" aria-label="close">×</button>
+      </div>
+      <div class="font-modal-body">
+        <p class="font-modal-desc" id="shareName"></p>
+        <div class="share-body">
+          <img class="lan-qr" id="shareQr" alt="" width="172" height="172">
+          <div class="lan-info">
+            <p class="hint" id="shareUrl"></p>
+            <p class="hint" id="shareSize"></p>
+            <div class="btn-row">
+              <button class="ghost-btn" id="shareCopyBtn" type="button"
+                      data-i18n="share.copy">复制链接</button>
+            </div>
+          </div>
+        </div>
+        <p class="font-modal-note" id="shareNote" data-i18n="share.hint">手机连同一个 Wi-Fi，扫码即可下载；链接 7 天内有效。</p>
+      </div>
+      <div class="font-modal-foot">
+        <button class="primary-btn" id="shareDone" type="button"
+                data-i18n="share.close">知道了</button>
       </div>
     </div>
   </div>
