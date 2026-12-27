@@ -1,6 +1,8 @@
 const state = {
   entries: [],          // { file, rel }，rel 为相对路径（文件夹保留目录结构）
   targets: [],
+  targetItems: [],      // /api/targets 的结构化结果：{ ext, category, tool }，用于分组
+  expandedGroups: new Set(),  // 已展开的组（切文件不清空：重选文件不用再点一次）
   selectedTarget: null,
   sourceExt: null,      // 第一个文件的扩展名，用于标注“同格式重新编码”
   jobs: new Map(),
@@ -31,6 +33,26 @@ const MEDIA_ORDER = ['mp4', 'mkv', 'webm', 'mov', 'avi', 'wmv', 'flv', 'ts',
                      'mp3', 'wav', 'flac', 'm4a', 'alac', 'ogg', 'aac', 'opus', 'wma',
                      'aiff', 'mka', 'amr', 'ac3', 'eac3', 'dts', 'wv',
                      'frames', 'storyboard'];
+
+/* 目标格式区的分组规则。常用清单只决定「排在最前面的是谁」，不声明能力：
+   不在这张表里的格式照旧出现在它所属的组里，一个都不会少。
+   分组键（document / image / …）来自后端注册表的 category，前端不猜扩展名。 */
+const COMMON_TARGETS = ['pdf', 'docx', 'xlsx', 'pptx', 'png', 'jpg',
+                        'mp4', 'mp3', 'zip', '7z', 'txt', 'md'];
+const GROUP_ORDER = ['common', 'document', 'image', 'data', 'media',
+                     'subtitle', 'archive', 'font', 'other'];
+const GROUP_TITLE = {
+  common: 'ui.group.common',
+  document: 'cat.document',
+  image: 'cat.image',
+  data: 'cat.data',
+  media: 'cat.media',
+  subtitle: 'cat.subtitle',
+  archive: 'cat.archive',
+  font: 'cat.font',
+  other: 'ui.group.other',
+};
+const GROUP_PREVIEW = 8;    // 每组先露 8 个，其余折在「展开全部」后面
 function t(key, params, fallback) {
   if (window.OmniI18n) return window.OmniI18n.t(key, params, fallback);
   if (window.t) return window.t(key, params, fallback);
@@ -47,7 +69,9 @@ function num(value, options) {
 }
 
 function targetLabel(target) {
-  return t(`ui.target.${target}`, null, target);
+  // 没有自然语言名时才退回扩展名，退回时用大写：DOCX、ZIP 看着像格式名，
+  // 小写 docx 像变量名。有了词条就照词条原样显示（Markdown 不该被压成 MARKDOWN）。
+  return t(`ui.target.${target}`, null, String(target).toUpperCase());
 }
 
 // 合并类任务：多文件要一起提交，不能拆成每文件一个任务
@@ -208,10 +232,14 @@ async function addEntries(newEntries) {
     const res = await fetch(`/api/targets?ext=${encodeURIComponent(ext)}&count=${state.entries.length}`);
     const data = await res.json();
     state.targets = sortTargets(data.targets || []);
+    state.targetItems = Array.isArray(data.items) && data.items.length
+      ? data.items
+      : state.targets.map(ext => ({ ext, category: null, tool: '-' in String(ext) }));
     state.reason = data.reason || null;
     renderTargets();
   } catch (err) {
     state.targets = [];
+    state.targetItems = [];
     state.reason = t('ui.targets.queryFailed');
     renderTargets();
   }
@@ -223,6 +251,52 @@ function sortTargets(list) {
     const ia = MEDIA_ORDER.indexOf(a), ib = MEDIA_ORDER.indexOf(b);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
   });
+}
+
+/* 把目标拆成「常用 + 各自所属域」几组。
+   分组键来自后端 category；常用组按 COMMON_TARGETS 的书写顺序排，
+   其余组保持注册表给的顺序（后端已经按「能直接转的在前」排过）。 */
+function groupTargets(items) {
+  const groups = new Map();
+  const common = new Set(COMMON_TARGETS);
+  items.forEach(item => {
+    const ext = String(item.ext || '');
+    if (!ext) return;
+    const key = common.has(ext.toLowerCase()) ? 'common' : (item.category || 'other');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ ...item, ext });
+  });
+  const head = groups.get('common');
+  if (head) {
+    head.sort((a, b) => COMMON_TARGETS.indexOf(a.ext.toLowerCase())
+                      - COMMON_TARGETS.indexOf(b.ext.toLowerCase()));
+  }
+  return GROUP_ORDER.filter(key => groups.has(key)).map(key => ({
+    key,
+    titleKey: GROUP_TITLE[key] || GROUP_TITLE.other,
+    items: groups.get(key),
+  }));
+}
+
+/* 悬停／聚焦时给这一项的一句说明：优先逐项文案，缺了退到所属域的一句话。
+   两者都没有就不显示——宁可没有提示，也不给一句「这是 PDF」。 */
+function hasText(key) {
+  return Boolean(window.OmniI18n && typeof window.OmniI18n.has === 'function'
+                 && window.OmniI18n.has(key));
+}
+
+/* 读屏用的完整名：格式名 + 一句说明。分隔符按语言给（阿拉伯语用「،」）。 */
+function targetAriaLabel(label, hint) {
+  const sep = String(state.lang || '').toLowerCase().startsWith('ar') ? '، ' : '：';
+  return `${label}${sep}${hint}`;
+}
+
+function targetHint(item) {
+  const ext = String(item.ext || '').toLowerCase();
+  if (ext && hasText(`ui.tip.${ext}`)) return t(`ui.tip.${ext}`);
+  const cat = String(item.category || '');
+  if (cat && hasText(`ui.catHint.${cat}`)) return t(`ui.catHint.${cat}`);
+  return '';
 }
 
 function syncProfileOptions(target) {
@@ -670,6 +744,93 @@ function selectTarget(target) {
   return true;
 }
 
+/* 一个目标就是一个圆角按钮：点它选目标，鼠标移上去（或键盘聚焦）给一句说明。 */
+function makeTargetChip(item) {
+  const target = String(item.ext);
+  const chip = document.createElement('button');
+  chip.type = 'button';
+  chip.className = 'chip';
+  let label = targetLabel(target);
+  if (target === state.sourceExt && !window.OmniI18n?.has?.(`ui.target.${target}`)) {
+    const suffix = IMAGE_TARGETS.includes(target)
+      ? t('ui.targets.reencode.image')
+      : t('ui.targets.reencode.media');
+    label = String(target).toUpperCase() + suffix;
+  }
+  chip.textContent = label;
+  chip.dataset.target = target;
+  // 记下所属域：切换语言时要用它重算「本域一句话」的兜底说明
+  chip.dataset.category = String(item.category || '');
+  const hint = targetHint(item);
+  if (hint) {
+    chip.dataset.tip = hint;
+    chip.setAttribute('aria-label', targetAriaLabel(label, hint));
+  }
+  chip.addEventListener('click', () => selectTarget(target));
+  bindChipTip(chip);
+  return chip;
+}
+
+/* ---------- 目标格式的悬停说明 ---------- */
+let chipTipTimer = null;
+
+function chipTipEl() {
+  let el = $('chipTip');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'chipTip';
+    el.className = 'chip-tip';
+    el.hidden = true;
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+function bindChipTip(chip) {
+  chip.addEventListener('mouseenter', () => showChipTip(chip));
+  chip.addEventListener('mouseleave', hideChipTip);
+  chip.addEventListener('focus', () => showChipTip(chip));
+  chip.addEventListener('blur', hideChipTip);
+}
+
+function showChipTip(chip) {
+  const text = chip.dataset.tip;
+  if (!text) return;
+  clearTimeout(chipTipTimer);
+  // 250ms 后才弹：沿着一排格式划过去时，不会被一串浮层追着跑
+  chipTipTimer = setTimeout(() => {
+    if (!chip.isConnected) return;
+    const el = chipTipEl();
+    el.textContent = text;
+    el.hidden = false;
+    el.style.opacity = '0';
+    const rect = chip.getBoundingClientRect();
+    const pad = 8;
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    let left = rect.left + rect.width / 2 - width / 2;
+    left = Math.max(pad, Math.min(left, window.innerWidth - width - pad));
+    let top = rect.bottom + 8;
+    // 下方放不下就翻到上方，再不行贴边——浮层永远不跑到窗口外
+    if (top + height > window.innerHeight - pad) {
+      top = Math.max(pad, rect.top - height - 8);
+    }
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
+    el.style.opacity = '1';
+  }, 250);
+}
+
+function hideChipTip() {
+  clearTimeout(chipTipTimer);
+  const el = $('chipTip');
+  if (!el) return;
+  el.style.opacity = '0';
+  el.hidden = true;
+}
+
+window.addEventListener('scroll', hideChipTip, true);
+
 function renderTargets() {
   const box = $('targetChips');
   box.innerHTML = '';
@@ -771,20 +932,51 @@ function renderTargets() {
     $('startBtn').disabled = true;
     return;
   }
-  state.targets.forEach(target => {
-    const chip = document.createElement('button');
-    chip.className = 'chip';
-    let label = targetLabel(target);
-    if (target === state.sourceExt && !window.OmniI18n?.has?.(`ui.target.${target}`)) {
-      const suffix = IMAGE_TARGETS.includes(target)
-        ? t('ui.targets.reencode.image')
-        : t('ui.targets.reencode.media');
-      label = String(target).toUpperCase() + suffix;
+  const groups = groupTargets(state.targetItems.length
+    ? state.targetItems
+    : state.targets.map(ext => ({ ext, category: null, tool: '-' in String(ext) })));
+  groups.forEach(group => {
+    const wrap = document.createElement('div');
+    wrap.className = `chip-group${group.key === 'common' ? ' is-common' : ''}`;
+    // 记下分组键与标题词条：切语言时按这两个值原地换文字，不重建 DOM
+    wrap.dataset.group = group.key;
+    wrap.dataset.titleKey = group.titleKey;
+    const head = document.createElement('div');
+    head.className = 'chip-group-head';
+    head.textContent = t(group.titleKey, null, group.key);
+    const row = document.createElement('div');
+    row.className = 'chip-group-chips';
+    const hidden = [];
+    group.items.forEach((item, index) => {
+      const chip = makeTargetChip(item);
+      if (index >= GROUP_PREVIEW) {
+        chip.hidden = true;
+        chip.classList.add('chip-extra');
+        hidden.push(chip);
+      }
+      row.appendChild(chip);
+    });
+    wrap.append(head, row);
+    if (hidden.length) {
+      // 折叠只切 DOM 的显示，不重渲染：已选目标与填好的参数都不会被冲掉
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'chip chip-more';
+      more.setAttribute('aria-expanded', 'false');
+      const rest = () => t('ui.targets.expand', { count: hidden.length },
+                           `展开全部（还有 ${hidden.length} 个）`);
+      more.textContent = rest();
+      more.addEventListener('click', () => {
+        const open = more.getAttribute('aria-expanded') === 'true';
+        hidden.forEach(chip => { chip.hidden = open; });
+        more.setAttribute('aria-expanded', String(!open));
+        more.textContent = open ? rest() : t('ui.targets.collapse', null, '收起');
+        // 展开/收起都会让 chip 换位，浮层留着就会指着错的地方
+        hideChipTip();
+      });
+      row.appendChild(more);
     }
-    chip.textContent = label;
-    chip.dataset.target = target;
-    chip.addEventListener('click', () => selectTarget(target));
-    box.appendChild(chip);
+    box.appendChild(wrap);
   });
   $('startBtn').disabled = true;
 
@@ -1716,6 +1908,7 @@ function refreshDynamicLabels() {
   document.querySelectorAll('.task-arrow[data-job-target]').forEach(el => {
     el.textContent = `→ ${targetLabel(el.dataset.jobTarget)}`;
   });
+  refreshTargetsText();
   if (!state.targets.length && state.reason) renderTargets();
   refreshSettingsLabels();
   refreshTaskErrors();
@@ -1723,7 +1916,38 @@ function refreshDynamicLabels() {
   if ($('page-history') && !$('page-history').hidden) loadHistory();
 }
 
-/* 语言切换后向服务端重取失败原因：后端按 Accept-Language 返回对应语言。 */
+/* 切换语言／数字体系时把目标区文字重刷一遍。
+   只改文字与属性，不重建节点：已选目标、展开状态、填好的参数都保住。 */
+function refreshTargetsText() {
+  document.querySelectorAll('#targetChips .chip-group').forEach(wrap => {
+    const head = wrap.querySelector('.chip-group-head');
+    if (head && wrap.dataset.titleKey) {
+      head.textContent = t(wrap.dataset.titleKey, null, wrap.dataset.group || '');
+    }
+    const more = wrap.querySelector('.chip-more');
+    if (more) {
+      const rest = wrap.querySelectorAll('.chip-extra').length;
+      const open = more.getAttribute('aria-expanded') === 'true';
+      more.textContent = open
+        ? t('ui.targets.collapse', null, '收起')
+        : t('ui.targets.expand', { count: rest }, `展开全部（还有 ${rest} 个）`);
+    }
+    wrap.querySelectorAll('.chip[data-target]').forEach(chip => {
+      const hint = targetHint({ ext: chip.dataset.target, category: chip.dataset.category });
+      if (hint) {
+        chip.dataset.tip = hint;
+        chip.setAttribute('aria-label', targetAriaLabel(chip.textContent, hint));
+      } else {
+        delete chip.dataset.tip;
+        chip.removeAttribute('aria-label');
+      }
+    });
+  });
+  // 浮层里存的是上一门语言的句子，切完直接收起来，下次悬停重算
+  hideChipTip();
+}
+
+/* 切语言后向服务端重取失败原因：后端按 Accept-Language 返回对应语言。 */
 async function refreshTaskErrors() {
   const cards = [...document.querySelectorAll('.task-card[data-job-id]')];
   await Promise.all(cards.map(async (card) => {

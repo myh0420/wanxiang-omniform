@@ -1556,8 +1556,24 @@ class APIHandler(BaseHTTPRequestHandler):
         # 压缩对所有普通文件都成立；不再按 count 隐藏，否则单文件的 gz/xz/bz2
         # 和 zip/7z 在网页端永远选不到。
         targets = [t.ext for t in fmt_targets]
+        # 分组元数据：类别来自注册表，格式与工具按 id 形状区分——扩展名不可能带连字符，
+        # 带连字符的是 pdf-split / zip-split 这类伪操作（产物是目录或必须带参数）。
+        # 这里只透传注册表事实并去重，不硬编码任何扩展名，前端据此分组与置顶。
+        items: list[dict[str, object]] = []
+        seen_ext: set[str] = set()
+        for fmt in fmt_targets:
+            key = str(fmt.ext).lower()
+            if key in seen_ext:
+                continue
+            seen_ext.add(key)
+            items.append({
+                "ext": fmt.ext,
+                "category": fmt.category,
+                "tool": "-" in str(fmt.ext),
+            })
         self._json(200, {
             "targets": sorted(set(targets)),
+            "items": items,
             "category": "folder" if is_folder else src.category,
             "reason": None if targets else self._t("http.no_targets"),
         })
