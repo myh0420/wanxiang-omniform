@@ -1364,14 +1364,16 @@ def job_view(svc, job_id: str, locale: str | None = None) -> dict | None:
         # 诊断串：失败时给一行可直接粘贴的键值，成功任务没有
         "diagnostics": (_diagnostics(job_id, job)
                         if status == "failed" else None),
-        "canceled": status == "failed" and (
-            job.error_code == "common.canceled" or job.error == "已取消"),
+        "canceled": (status == "failed" and (
+            job.error_code == "common.canceled" or job.error == "已取消")),
         # 服务端自动重试：attempt 为当前第几次执行，retrying 只在重试等待/执行中为 True
         "attempt": job.attempt,
         "max_attempts": job.max_attempts,
         "retrying": status == "running" and (job.attempt > 1 or bool(job.error)),
-        # 只有音视频引擎接入了取消点；其他域任务通常秒级完成，界面不显示取消按钮
-        "cancelable": job.target_format.category == MEDIA,
+        # 排队中的任务任何域都能撤（撤掉就整个不跑）；已经在跑的只有音视频能中断，
+        # 文档类通常秒级完成，不再为它做「中途打断」的假按钮。
+        "cancelable": status in ("pending", "running") and (
+            status == "pending" or job.target_format.category == MEDIA),
     }
 
 
@@ -1949,6 +1951,11 @@ class APIHandler(BaseHTTPRequestHandler):
         if event is None:
             self._json(200, {"job_id": jid, "canceled": False,
                              "reason": self._t("http.cancel_unsupported")})
+            return
+        if job.status == "running" and job.target_format.category != MEDIA:
+            # 已经在跑的文档任务没有中断点，说了算「取消成功」会骗人
+            self._json(200, {"job_id": jid, "canceled": False,
+                             "reason": self._t("http.cancel_too_late")})
             return
         event.set()
         self._json(200, {"job_id": jid, "canceled": True,

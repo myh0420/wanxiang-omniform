@@ -97,6 +97,29 @@ $('folderBtn').addEventListener('click', (e) => {
   e.stopPropagation();
   folderInput.click();
 });
+
+/* 拍照上传：只在触摸设备上露出来。
+   手机点「选择文件」要翻相册，拍卷子/拍纸质稿时直接调相机少一层。
+   拍完的图走同一条 addEntries，目标格式照旧在下面选。 */
+const cameraInput = $('cameraInput');
+const cameraBtn = $('cameraBtn');
+const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+if (cameraBtn && !coarse) {
+  const wrap = cameraBtn.closest('.cam-only');
+  if (wrap) wrap.remove();
+} else if (cameraBtn && cameraInput) {
+  cameraBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    cameraInput.click();
+  });
+  cameraInput.addEventListener('change', (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    addEntries(files.map(pick));
+    showToast(t('drop.cameraAdded', { n: num(files.length) }));
+    cameraInput.value = '';
+  });
+}
 dropzone.addEventListener('click', (e) => {
   if (e.target.closest('button, input')) return;
   fileInput.click();
@@ -1479,6 +1502,7 @@ async function submitJob(tid, entries, target, savedPayload) {
       const cancelBtn = card.querySelector('.cancel-btn');
       if (cancelBtn && data.cancelable && data.status !== 'done' && data.status !== 'failed') {
         cancelBtn.hidden = false;
+        updateCancelAll();      // 有一张卡能取消了，「全部取消」就该露出来
       }
     }
     if (data.status === 'done') {
@@ -1889,9 +1913,11 @@ function addTaskCard(id, filename, target) {
     try {
       const res = await fetch(`/api/cancel?id=${encodeURIComponent(jid)}`, { method: 'POST' });
       const data = await res.json();
-      if (!data.canceled) {
-        cancelBtn.textContent = data.reason || '—';
-      }
+      // 按钮上塞长句会把卡片撑变形，原因改成一句提示
+      cancelBtn.disabled = false;
+      cancelBtn.textContent = t('task.cancel');
+      if (!data.canceled) showToast(data.reason || t('task.nothingToCancel'));
+      else updateCancelAll();
     } catch (err) {
       cancelBtn.disabled = false;
       cancelBtn.textContent = t('task.cancel');
@@ -2081,6 +2107,7 @@ function resetTaskCard(id) {
   card.querySelectorAll('.download-link, .retry-btn').forEach(el => el.remove());
   const cancel = card.querySelector('.cancel-btn');
   if (cancel) cancel.hidden = true;
+  updateCancelAll();
 }
 
 /* 「打开所在目录」按钮：payload 传 job_id（任务自己的产物）或 path（输出目录） */
@@ -2133,6 +2160,7 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
   if (track) track.style.display = 'none';
   const cancelBtn = card.querySelector('.cancel-btn');
   if (cancelBtn) cancelBtn.hidden = true;
+  updateCancelAll();
   card.querySelectorAll('.retry-btn').forEach(el => el.remove());
 
   if (status === 'done') {
@@ -2317,6 +2345,56 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
 function updateTaskCount() {
   const n = document.querySelectorAll('.task-card').length;
   $('taskCount').textContent = num(n);
+  updateCancelAll();
+}
+
+/* 「全部取消」只在队列里确实还有在跑/排队的任务时露出来。
+   已完成的卡片取消按钮是 hidden 的，这里按同一批判断。 */
+function updateCancelAll() {
+  const btn = $('cancelAllBtn');
+  if (!btn) return;
+  const live = Array.from(document.querySelectorAll('.task-card')).filter((card) => {
+    const cancel = card.querySelector('.cancel-btn');
+    return card.dataset.jobId && cancel && !cancel.hidden;
+  });
+  btn.hidden = live.length === 0;
+  btn.disabled = false;
+  const label = t('task.cancelAll');
+  // 词条还没加载完时 t() 会把 key 原样吐回来，别把 key 显示给用户
+  if (label && label.indexOf('task.') !== 0) btn.textContent = label;
+}
+
+/* 一次性把队列里还在跑的都停掉：网络盘上误拖了 200 个文件时，
+   一个个点取消点不过来。串行发请求，失败的跳过，最后给一句回声。 */
+async function cancelAllTasks() {
+  const btn = $('cancelAllBtn');
+  const cards = Array.from(document.querySelectorAll('.task-card')).filter((card) => {
+    const cancel = card.querySelector('.cancel-btn');
+    return card.dataset.jobId && cancel && !cancel.hidden && !cancel.disabled;
+  });
+  if (!cards.length) {
+    showToast(t('task.nothingToCancel'));
+    updateCancelAll();
+    return;
+  }
+  if (btn) btn.disabled = true;
+  let stopped = 0;
+  for (const card of cards) {
+    try {
+      const res = await fetch(`/api/cancel?id=${encodeURIComponent(card.dataset.jobId)}`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (data.canceled) stopped += 1;
+    } catch (_) {
+      /* 单个失败不影响其余，最后按总数回报 */
+    }
+  }
+  const message = stopped === cards.length
+    ? t('task.canceledSome', { n: num(stopped), total: num(cards.length) })
+    : t('task.canceledSomeRunning', { n: num(stopped), total: num(cards.length) });
+  showToast(message);
+  updateCancelAll();
 }
 
 /* 复制到剪贴板：127.0.0.1 属于安全上下文，优先用异步 API；不行再退回 textarea */
@@ -2428,6 +2506,7 @@ async function loadHistory() {
     const items = data.items || [];
     renderHistoryStats(data.stats);
     toggleHistoryExport(items.length > 0);
+    $('historyTools').hidden = items.length === 0;
     if (!items.length) {
       box.innerHTML = `<p class="hint">${t('history.empty')}</p>`;
       return;
@@ -2513,12 +2592,69 @@ async function loadHistory() {
         });
       }
       box.appendChild(row);
+      // 搜索用的底稿：文件名、格式、存到哪、备注、错误都放进去，
+      // 用户找「上次那份教材」时打关键词就行，不用逐条读
+      row.dataset.status = ok ? 'done' : 'failed';
+      row.dataset.search = [
+        it.source, it.target, it.output, it.output_path,
+        it.note && it.note.text, it.error,
+      ].filter(Boolean).join(' ').toLowerCase();
     }
   } catch (err) {
     box.innerHTML = `<p class="hint">${t('common.error')}: ${escapeHtml(err.message)}</p>`;
   }
 }
 $('historyRefresh').addEventListener('click', loadHistory);
+
+/* 历史里翻东西：按关键词过一遍已经渲染好的行，不重新请求。
+   关键词命中范围是文件名、目标格式、存放位置、备注与错误原因——
+   用户记得的往往是「那份教材」或「D:\稿子」，不是 job id。 */
+function filterHistory() {
+  const box = $('historyList');
+  if (!box) return;
+  const query = ($('historySearch').value || '').trim().toLowerCase();
+  const mode = $('historyFilter').value || 'all';
+  const rows = Array.from(box.querySelectorAll('.history-row'));
+  let shown = 0;
+  rows.forEach((row) => {
+    const matchText = !query || (row.dataset.search || '').includes(query);
+    const matchState = mode === 'all' || row.dataset.status === mode;
+    const show = matchText && matchState;
+    row.hidden = !show;
+    if (show) shown += 1;
+  });
+
+  const total = rows.length;
+  const count = $('historyCount');
+  if (count) {
+    count.textContent = query || mode !== 'all'
+      ? t('history.matched', { shown: num(shown), total: num(total) })
+      : '';
+  }
+
+  // 全被过滤掉时得说一句，不然一片空白像加载失败
+  let note = $('historyNoMatch');
+  if (!note) {
+    note = document.createElement('p');
+    note.className = 'hint history-nomatch';
+    note.id = 'historyNoMatch';
+    box.appendChild(note);
+  }
+  if (total && shown === 0) {
+    note.textContent = t('history.noMatch');
+    note.hidden = false;
+  } else {
+    note.hidden = true;
+  }
+}
+
+let historyFilterTimer = null;
+$('historySearch').addEventListener('input', () => {
+  clearTimeout(historyFilterTimer);
+  historyFilterTimer = setTimeout(filterHistory, 140);
+});
+$('historyFilter').addEventListener('change', filterHistory);
+$('cancelAllBtn')?.addEventListener('click', cancelAllTasks);
 
 /* ---------- 格式预设 ---------- */
 async function loadPresets() {
@@ -3550,6 +3686,36 @@ document.querySelectorAll('.quick-card').forEach(card => {
   });
 });
 
+/* ---------- 贴上去就投 ----------
+   从资源管理器复制文件、或截完图直接 Ctrl+V，比拖一遍省事。
+   只有剪贴板里真有文件才接管，纯文本粘贴照旧交给输入框。 */
+document.addEventListener('paste', (event) => {
+  const data = event.clipboardData;
+  if (!data) return;
+  const files = [];
+  for (const item of Array.from(data.items || [])) {
+    if (item.kind !== 'file') continue;
+    const file = item.getAsFile ? item.getAsFile() : null;
+    if (file) files.push(file);
+  }
+  if (!files.length) {
+    for (const file of Array.from(data.files || [])) files.push(file);
+  }
+  if (!files.length) return;      // 纯文本：不拦，正常粘贴
+  const target = event.target;
+  // 在输入框里粘贴文件没有意义，但截图往输入框贴是常见动作，所以只放过纯文本输入
+  if (target && (target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+    if (!event.clipboardData.types.includes('Files')) return;
+  }
+  event.preventDefault();
+  showPage('home');
+  addEntries(files.map(pick));
+  dropzone.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  dropzone.classList.add('dragover');
+  setTimeout(() => dropzone.classList.remove('dragover'), 600);
+  showToast(t('drop.pasted', { n: num(files.length) }));
+});
+
 /* ---------- 启动 ---------- */
 (async function boot() {
   try { await window.i18nReady; } catch (err) { /* 语言包失败也继续启动 */ }
@@ -3950,6 +4116,98 @@ function scrollHitIntoView(hit) {
   const offset = wrap.offsetTop + hit.y * img.clientHeight
     + (hit.h * img.clientHeight) / 2 - stage.clientHeight / 2;
   stage.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
+}
+
+let toastTimer = null;
+
+/* 一句话确认：复制成功、全部取消、粘贴投递这类动作做完给个回声。
+   两秒多自己走，不拦点击也不占正文位置。 */
+function showToast(message) {
+  const box = $('toast');
+  if (!box) return;
+  box.textContent = message;
+  box.hidden = false;
+  requestAnimationFrame(() => box.classList.add('show'));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    box.classList.remove('show');
+    setTimeout(() => {
+      if (!box.classList.contains('show')) box.hidden = true;
+    }, 220);
+  }, 2400);
+}
+
+/* 当前页文字层拼回一段可读文本：y 一变就换行，顺序沿用 PDF 的读取顺序 */
+function previewPageText() {
+  const layer = previewState.layer;
+  const spans = (layer && layer.spans) || [];
+  if (!spans.length) return '';
+  const lines = [];
+  let line = '';
+  let lastY = null;
+  spans.forEach((span) => {
+    if (lastY !== null && Math.abs(span.y - lastY) > 0.006) {
+      if (line) lines.push(line);
+      line = '';
+    }
+    line += span.t;
+    lastY = span.y;
+  });
+  if (line) lines.push(line);
+  return lines.join('\n').trim();
+}
+
+function legacyCopy(text) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.top = '-1000px';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  // iOS 上 select() 之后还要 setSelectionRange，否则复制出空串
+  if (typeof area.setSelectionRange === 'function') {
+    area.setSelectionRange(0, text.length);
+  }
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch (_) {
+    ok = false;
+  }
+  area.remove();
+  return ok;
+}
+
+/* 手机上长按选字很难用鼠标那样拖，给一个「整页拿走」的按钮。
+   局域网是 http，不是安全上下文，clipboard API 常常不可用，退回 execCommand。 */
+async function copyPreviewPageText() {
+  const text = previewPageText();
+  if (!text) {
+    showToast(t('preview.copyEmpty'));
+    return;
+  }
+  try {
+    let done = false;
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        done = true;
+      } catch (_) {
+        // 窗口没聚焦、权限被拒都会抛，退回老办法再试一次
+        done = false;
+      }
+    }
+    if (!done) done = legacyCopy(text);
+    if (!done) {
+      showToast(t('preview.copyFailed'));
+      return;
+    }
+    showToast(t('preview.copied', { chars: num(text.length) }));
+  } catch (err) {
+    showToast(t('preview.copyFailed'));
+  }
 }
 
 function previewSearchBarOpen() {
@@ -4420,6 +4678,7 @@ async function openPreview(jobId) {
   $('previewSourceBtn').hidden = true;
   $('previewFitBtn').hidden = true;
   $('previewSearchBtn').hidden = true;
+  $('previewCopyText').hidden = true;
   $('previewSearchBar').hidden = true;
   const dl = $('previewDownload');
   if (dl) dl.href = `/api/download?id=${encodeURIComponent(jobId)}`;
@@ -4467,6 +4726,7 @@ async function openPreview(jobId) {
     updateFitLabel();
     // 页面图上的字，浏览器自带的 Ctrl+F 找不到，得有自己的查找入口
     $('previewSearchBtn').hidden = meta.kind !== 'pdf';
+    $('previewCopyText').hidden = meta.kind !== 'pdf';
     makePreviewThumbs(previewState.pages);
     updatePager();
     showPreviewImage(1);
@@ -4518,6 +4778,7 @@ function closePreview() {
   $('previewFallback').hidden = true;
   $('previewSearchBar').hidden = true;
   $('previewSearchBtn').hidden = true;
+  $('previewCopyText').hidden = true;
   clearTimeout(previewSearchTimer);
   resetPreviewSearch();
   previewState.layerSeq += 1;
@@ -4532,6 +4793,8 @@ function refreshPreviewLabels() {
   if (src) src.textContent = previewState.source ? t('preview.rendered') : t('preview.source');
   const find = $('previewSearchBtn');
   if (find) find.textContent = t('preview.search');
+  const copyBtn = $('previewCopyText');
+  if (copyBtn) copyBtn.textContent = t('preview.copyPage');
   const findInput = $('previewSearchInput');
   if (findInput) findInput.placeholder = t('preview.searchPlaceholder');
   updatePreviewSearchUI();
@@ -4574,6 +4837,7 @@ function bindPreviewControls() {
   });
 
   $('previewSearchBtn')?.addEventListener('click', previewSearchBarOpen);
+  $('previewCopyText')?.addEventListener('click', copyPreviewPageText);
   $('previewSearchInput')?.addEventListener('input', schedulePreviewSearch);
   $('previewSearchInput')?.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;

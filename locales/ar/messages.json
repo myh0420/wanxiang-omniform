@@ -596,5 +596,6 @@
   "verify.missing": "المخرج ليس في مكانه المتوقع؛ ربما نُقل أو حُذف.",
   "http.bad_subdirs": "قاعدة مجلدات غير مدعومة: {value}",
   "http.bad_conflict": "سياسة تعارض أسماء غير مدعومة: {value}",
-  "http.bad_history_limit": "عدد السجلات المحفوظة غير صالح: {value}"
+  "http.bad_history_limit": "عدد السجلات المحفوظة غير صالح: {value}",
+  "http.cancel_too_late": "هذه المهمة قيد التشغيل — لا يمكن مقاطعة تحويلات المستندات في منتصفها"
 }

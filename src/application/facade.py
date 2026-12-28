@@ -50,10 +50,16 @@ class ConversionService:
     def convert(self, sources: list[Path], target: Format,
                 preset: dict | None = None,
                 language: str | None = None) -> str:
-        retry_preset = {k: v for k, v in (preset or {}).items()
+        preset = dict(preset or {})
+        retry_preset = {k: v for k, v in preset.items()
                         if k != "cancel_event"}
+        # 每个任务都挂取消标志：排队中被撤就能整个跳过，音视频在跑也能中途中断。
+        # retry_preset 在挂之前算好，重试时不会再复用上一个任务的标志。
+        if "cancel_event" not in preset:
+            import threading
+            preset["cancel_event"] = threading.Event()
         job = Job(sources=list(sources), target_format=target,
-                  preset=preset or {}, retry_preset=retry_preset,
+                  preset=preset, retry_preset=retry_preset,
                   language=language or "zh-CN")
         try:
             src = self.detector.detect(job.primary_source)

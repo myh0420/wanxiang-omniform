@@ -52,7 +52,7 @@ Batch files queue together; long jobs can be cancelled; transient failures (file
 
 The viewer is a full-screen layer with paging, swipe, keyboard paging, fit-to-screen vs actual size, and a source toggle for Markdown.
 
-The text on a page image is not painted shut: **you can drag-select and copy it like a web page**; hit **Find** in the top right (or just press `Ctrl+F`) to search the whole document, with matches highlighted and previous / next hopping across pages.
+The text on a page image is not painted shut: **you can drag-select and copy it like a web page**; hit **Find** in the top right (or just press `Ctrl+F`) to search the whole document, with matches highlighted and previous / next hopping across pages. Dragging to select is painful on a phone, so the toolbar also has **Copy page** — one tap takes the whole page, line by line.
 
 | Output | How it previews |
 | --- | --- |
@@ -80,7 +80,7 @@ Preview resolves a *job id* to its artifact and refuses anything outside the out
 
 Enable **Phone access** in settings, then scan the QR code from a phone on the same Wi-Fi and enter the 6-digit code.
 
-- The phone can pick formats, upload files, start conversions, watch progress and fetch results.
+- The phone can pick formats, upload files, shoot a photo straight into the drop zone (no trip through the gallery), start conversions, watch progress and fetch results.
 - The phone cannot change settings or install engines — those stay on the desktop.
 - Files are still converted only on this computer; the phone is a remote and a pickup window, nothing is relayed through a server.
 

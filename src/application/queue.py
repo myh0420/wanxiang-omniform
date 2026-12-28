@@ -109,6 +109,10 @@ class JobQueue:
                 self._futures.pop(jid, None)
 
     def _run(self, jid: str, job: Job, converter: Converter) -> Result:
+        # 排队期间被撤掉的：直接终态，不必再占一个 worker 跑一遍
+        event = job.preset.get("cancel_event") if isinstance(job.preset, dict) else None
+        if event is not None and event.is_set():
+            return self._finish_canceled(jid, job)
         job.status = "running"
         if job.started_at is None:
             # 只记第一次：自动重试的等待时间也要算进总耗时，否则「用时」会偏乐观
@@ -170,6 +174,24 @@ class JobQueue:
         with self._lock:
             self._prune_locked()      # 结束后再清一次，常驻服务不会拖着一堆旧任务
         return result
+
+    def _finish_canceled(self, jid: str, job: Job) -> Result:
+        """排队中就被撤掉的任务：给终态，但不写历史。
+
+        取消是用户自己的决定，不该混进「转换历史」里去污染成功/失败统计；
+        但界面上仍要给出终态与原因，所以按 failed + common.canceled 落，
+        前端和接口层早就在按这个错误码认「取消」。
+        """
+        job.status = "failed"
+        job.error = "已取消"
+        job.error_code = "common.canceled"
+        job.error_params = {}
+        job.progress = 0.0
+        job.finished_at = time.time()
+        self.bus.emit(Events.FAILED, job_id=jid, job=job, error=job.error)
+        with self._lock:
+            self._prune_locked()
+        return Result.failure("已取消", code="common.canceled")
 
     def _skip_result(self, job: Job) -> Result | None:
         """同名「跳过」档：目标名已经有货，就整个任务不跑，直接指向现成文件。

@@ -1468,3 +1468,68 @@ html[data-theme="dark"] .task-verify {
   color: var(--ink-3);
 }
 
+
+/* 轻提示：复制成功、全部取消、粘贴投递这类「做完了」的一句话确认。
+   底部居中浮一条，两秒半自己走，不占正文位置也不拦点击。 */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translate(-50%, 8px);
+  z-index: 60;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgba(26, 26, 25, 0.92);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+}
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+@media (max-width: 720px) {
+  .toast { bottom: 20px; font-size: 12px; padding: 8px 14px; }
+}
+
+/* 拍照入口只在触摸设备上出现：鼠标端点「选择文件」就够了，
+   手机端多一个直接调相机的入口，省掉翻相册。 */
+@media (pointer: fine) {
+  .cam-only { display: none; }
+}
+
+/* 「全部取消」挤在队列标题右边：只有存在可取消任务时才出现 */
+.taskbar-cancel-all {
+  margin-left: auto;
+  margin-right: 8px;
+  font-size: 11px;
+}
+
+/* 历史搜索条：关键词 + 状态筛选 + 命中数，一行放不下就折 */
+.history-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.history-tools .text-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.history-tools .select-input {
+  flex: 0 0 auto;
+}
+.history-count {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .history-tools { flex-wrap: wrap; }
+  .history-tools .select-input { flex: 1 1 auto; }
+}

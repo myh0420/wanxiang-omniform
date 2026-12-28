@@ -70,10 +70,11 @@
               </svg>
             </div>
             <div class="drop-title" data-i18n="drop.title">把文件或文件夹拖到这里</div>
-            <div class="drop-sub"><span data-i18n="drop.sub">或</span> <button class="link-btn" id="browseBtn" data-i18n="btn.browse">点击选择文件</button> <span data-i18n="common.comma">、</span> <button class="link-btn" id="folderBtn" data-i18n="btn.folder">选择文件夹</button></div>
+            <div class="drop-sub"><span data-i18n="drop.sub">或</span> <button class="link-btn" id="browseBtn" data-i18n="btn.browse">点击选择文件</button> <span data-i18n="common.comma">、</span> <button class="link-btn" id="folderBtn" data-i18n="btn.folder">选择文件夹</button><span class="cam-only"> <span data-i18n="common.comma">、</span> <button class="link-btn" id="cameraBtn" data-i18n="btn.camera">拍照</button></span></div>
             <div class="drop-hint" id="dropHint" hidden></div>
             <input type="file" id="fileInput" multiple hidden>
             <input type="file" id="folderInput" webkitdirectory multiple hidden>
+            <input type="file" id="cameraInput" accept="image/*" capture="environment" multiple hidden>
           </div>
 
           <div class="convert-panel" id="convertPanel" hidden>
@@ -912,6 +913,16 @@
             </div>
           </div>
           <div class="history-stats" id="historyStats" hidden></div>
+          <div class="history-tools" id="historyTools" hidden>
+            <input class="text-input" id="historySearch" type="search"
+                   data-i18n-placeholder="history.searchPlaceholder">
+            <select class="select-input" id="historyFilter">
+              <option value="all" data-i18n="history.filterAll">全部</option>
+              <option value="done" data-i18n="history.filterDone">只看完成</option>
+              <option value="failed" data-i18n="history.filterFailed">只看失败</option>
+            </select>
+            <span class="hint history-count" id="historyCount"></span>
+          </div>
           <div class="history-list" id="historyList"></div>
         </section>
       </div>
@@ -1100,6 +1111,8 @@
       <div class="taskbar-head">
         <h2 class="section-title" data-i18n="task.title">任务队列</h2>
         <span class="task-count" id="taskCount">0</span>
+        <button class="link-btn taskbar-cancel-all" id="cancelAllBtn" type="button"
+                data-i18n="task.cancelAll" hidden>全部取消</button>
       </div>
       <div class="task-list" id="taskList">
         <div class="empty-state" id="emptyState">
@@ -1167,6 +1180,8 @@
       <div class="preview-head">
         <div class="preview-title" id="previewName"></div>
         <div class="preview-tools">
+          <button class="ghost-btn" id="previewCopyText" type="button"
+                  data-i18n="preview.copyPage" hidden>复制本页</button>
           <button class="ghost-btn" id="previewSearchBtn" type="button"
                   data-i18n="preview.search" hidden>查找</button>
           <button class="ghost-btn" id="previewSourceBtn" type="button"
@@ -1207,6 +1222,7 @@
       <p class="preview-fallback hint" id="previewFallback" hidden></p>
     </div>
   </div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <script src="/i18n.js"></script>
   <script src="/app.js"></script>
 </body>

@@ -596,5 +596,6 @@
   "verify.missing": "产物没有落在预期位置，可能已被移动或删除。",
   "http.bad_subdirs": "不支持的目录规则：{value}",
   "http.bad_conflict": "不支持的同名策略：{value}",
-  "http.bad_history_limit": "历史保留条数不合法：{value}"
+  "http.bad_history_limit": "历史保留条数不合法：{value}",
+  "http.cancel_too_late": "这个任务已经在跑了，文档类没法中途打断，让它跑完"
 }
