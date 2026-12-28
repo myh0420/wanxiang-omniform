@@ -62,8 +62,8 @@ class OutputStorage:
     # 输出目录规则：none 全平铺；date 按日期分目录；source 按源文件夹名分目录；
     # type 按格式域分目录（英文目录名，跨平台不乱码）
     SUBDIR_RULES = ("none", "date", "source", "type")
-    # 同名处理：rename 自动加 -1/-2；overwrite 覆盖同名文件
-    CONFLICT_RULES = ("rename", "overwrite")
+    # 同名处理：rename 自动加 -1/-2；overwrite 覆盖同名文件；skip 已有同名就整件跳过
+    CONFLICT_RULES = ("rename", "overwrite", "skip")
 
     def __init__(self, default_dir: Path, subdirs: str = "none",
                  conflict: str = "rename") -> None:
@@ -224,6 +224,47 @@ class OutputStorage:
             return directory
         return directory
 
+    @staticmethod
+    def _target_name(source: Path, target_ext: str, name: str | None) -> str:
+        """产物主名：显式给了 name 就用它，压缩类要先把双扩展名剥掉。"""
+        if name:
+            return name
+        if target_ext.lower() in ("tar.gz", "tar.xz", "tar.bz2", "tar.zst"):
+            return _archive_stem(source.name) or source.stem
+        return source.stem
+
+    def _plan_directory(self, source: Path, out_dir: Path | None,
+                        category: str, target_ext: str) -> Path:
+        directory = out_dir or _OUTPUT_DIR_OVERRIDE.get() or self.default_dir
+        if not out_dir and _OUTPUT_DIR_OVERRIDE.get() is None:
+            directory = self._rule_dir(directory, source, category, target_ext)
+        return directory
+
+    def skip_target(self, source: Path, target_ext: str,
+                    out_dir: Path | None = None, name: str | None = None,
+                    category: str = "") -> Path | None:
+        """跳过模式预判：按当前命名规则算出目标名，已经有同名的就不再转换。
+
+        命中返回那个已存在的路径（队列据此把任务记成「跳过」并指向现成文件），
+        没命中返回 None 让正常流程继续。判断口径与 plan_output 一致，但**不带
+        -1/-2 分支**——跳过就是跳过，不该另造一个新名字。
+
+        只对文件产物生效：目录产物永远改名（覆盖一个已有文件夹等于毁掉里面）。
+        进程内已预约的同名也算命中：另一个任务正要写它，这里再写就是抢。
+        """
+        if self.conflict != "skip":
+            return None
+        if Path(source).is_dir():       # 目录产物永远改名：跳过一个文件夹等于跳过整批内容
+            return None
+        directory = self._plan_directory(source, out_dir, category, target_ext)
+        stem = self._target_name(source, target_ext, name)
+        candidate = Path(directory) / f"{stem}.{target_ext}"
+        with self._reserve_lock:
+            key = self._reserve_key(candidate)
+            if candidate.exists() or key in self._reserved:
+                return candidate
+        return None
+
     def plan_output(self, source: Path, target_ext: str,
                     out_dir: Path | None = None,
                     name: str | None = None,
@@ -232,17 +273,12 @@ class OutputStorage:
 
         name：显式指定输出文件名（不含扩展名），用于压缩包命名。
         category：格式域，仅在「按类型分目录」规则下用得到。
+        跳过模式（skip）在这里等价于改名：不覆盖任何已有文件。真正的「整件跳过」
+        由队列在动手前判定（见 skip_target），走到这里说明目标名本来就空着。
         """
-        directory = out_dir or _OUTPUT_DIR_OVERRIDE.get() or self.default_dir
-        if not out_dir and _OUTPUT_DIR_OVERRIDE.get() is None:
-            directory = self._rule_dir(directory, source, category, target_ext)
+        directory = self._plan_directory(source, out_dir, category, target_ext)
         directory.mkdir(parents=True, exist_ok=True)
-        if name:
-            stem = name
-        elif target_ext.lower() in ("tar.gz", "tar.xz", "tar.bz2", "tar.zst"):
-            stem = _archive_stem(source.name) or source.stem
-        else:
-            stem = source.stem
+        stem = self._target_name(source, target_ext, name)
         with self._reserve_lock:
             candidate = directory / f"{stem}.{target_ext}"
             if self.conflict == "overwrite":
@@ -316,3 +352,7 @@ class OutputStorage:
                 if self._available_locked(candidate):
                     return candidate
                 i += 1
+
+
+# 模块级别名：设置页与接口层校验用得到，单一来源仍是类属性
+CONFLICT_RULES = OutputStorage.CONFLICT_RULES

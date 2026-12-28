@@ -51,7 +51,8 @@ ROOT = BASE_ROOT     # 打包后是 exe 所在目录的上一级；源码运行�
 
 
 def build_service(max_jobs: int = 0, job_retries: int | None = None,
-                  max_hops: int | None = None) -> ConversionService:
+                  max_hops: int | None = None,
+                  verify: bool | None = None) -> ConversionService:
     """组装并返回 ConversionService。
 
     max_jobs：任务表保留上限（0 = 不限）。Web/桌面常驻服务传小值避免无限增长，
@@ -59,6 +60,7 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
     输出目录优先读 data/config.json 的 output_dir（设置页写入），没有定制时用
     「文档/OmniForm/output」（见 default_output_root）。
     job_retries / max_hops 未显式传入时读同一个配置文件的 job_retries、max_hops。
+    verify：True/False 强制开关产物抽检；None 表示跟随设置页（CLI `--no-verify` 传 False）。
     """
     cfg = build_config()
     if job_retries is None:
@@ -126,7 +128,7 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
                              history=HistoryStore(_history_path(),
                                                   limit=_config_int(cfg, "history_limit",
                                                                     500, 20, 5000)),
-                             verifier=_verifier_for(cfg))
+                             verifier=None if verify is False else _verifier_for(cfg))
 
 
 def _verifier_for(cfg: ConfigStore):

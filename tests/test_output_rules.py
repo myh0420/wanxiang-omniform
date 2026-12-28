@@ -1,8 +1,8 @@
-"""输出目录规则与同名冲突（1.64.0）。
+"""输出目录规则与同名冲突（1.64.0，1.65.0 补跳过档）。
 
-四档目录规则（平铺/按日期/按源文件夹/按类型）+ 两档同名策略（改名/覆盖）。
-这里钉的是「规则只在没显式指定输出目录时生效」和「覆盖删不掉时退回改名」
-这两条容易写反的行为。
+四档目录规则（平铺/按日期/按源文件夹/按类型）+ 三档同名策略（改名/覆盖/跳过）。
+这里钉的是「规则只在没显式指定输出目录时生效」、「覆盖删不掉时退回改名」
+和「跳过只预判不改名、且目录产物永不跳过」这几条容易写反的行为。
 """
 
 from __future__ import annotations
@@ -114,6 +114,55 @@ def main() -> int:
         check("构造非法值退回默认",
               (store2.subdirs, store2.conflict) == ("none", "rename"),
               (store2.subdirs, store2.conflict))
+
+        # 11. 跳过档（1.65.0）：同名已存在就整件跳过，不改名不覆盖
+        skip_out = tmp / "skip"
+        skip_store = OutputStorage(skip_out, conflict="skip")
+        check("跳过档可被 set_rules 接受", skip_store.conflict == "skip",
+              skip_store.conflict)
+        check("目标名空着时不预判跳过",
+              skip_store.skip_target(source, "docx", category="document") is None)
+        (skip_out / "季度报告.docx").write_bytes(b"old")
+        hit = skip_store.skip_target(source, "docx", category="document")
+        check("目标名已存在则命中跳过", hit == skip_out / "季度报告.docx", hit)
+        check("跳过预判不改名（不是 -1）",
+              skip_store.skip_target(source, "docx", category="document").name
+              == "季度报告.docx")
+        # 改名/覆盖两档不该触发跳过预判
+        skip_store.set_rules(conflict="rename")
+        check("改名档不预判跳过",
+              skip_store.skip_target(source, "docx", category="document") is None)
+        skip_store.set_rules(conflict="overwrite")
+        check("覆盖档不预判跳过",
+              skip_store.skip_target(source, "docx", category="document") is None)
+
+        # 12. 跳过档下 plan_output 仍按改名走，绝不覆盖已有文件
+        skip_store.set_rules(conflict="skip")
+        still_old = (skip_out / "季度报告.docx").read_bytes()
+        planned = skip_store.plan_output(source, "docx", category="document")
+        check("跳过档 plan_output 不覆盖", planned.name == "季度报告-1.docx",
+              planned.name)
+        check("已有产物字节未变",
+              (skip_out / "季度报告.docx").read_bytes() == still_old)
+        skip_store.release_reservation(planned)
+
+        # 13. 显式 name（压缩包命名）参与跳过判定
+        (skip_out / "打包.zip").write_bytes(b"zip")
+        named = skip_store.skip_target(source, "zip", name="打包", category="archive")
+        check("显式输出名参与跳过判定", named == skip_out / "打包.zip", named)
+        # 目录产物永远不跳过：跳一个文件夹等于丢掉里面整批内容
+        check("目录源不预判跳过",
+              skip_store.skip_target(src_dir, "zip", category="archive") is None)
+
+        # 14. 按源文件夹分目录时，跳过判定跟着规则走
+        nested = skip_out / "源文件夹"
+        nested.mkdir(parents=True, exist_ok=True)
+        (nested / "季度报告.docx").write_bytes(b"old")
+        skip_store.set_rules(subdirs="source")
+        dated = skip_store.skip_target(source, "docx", category="document")
+        check("按源文件夹分目录时判到子目录",
+              dated == nested / "季度报告.docx", dated)
+        skip_store.set_rules(subdirs="none")
 
         print(f"\ntest_output_rules：{checks} 项通过")
         return 0

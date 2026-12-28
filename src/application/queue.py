@@ -42,7 +42,8 @@ class JobQueue:
     def __init__(self, registry, bus: EventBus, detector, max_workers: int = 4,
                  max_jobs: int = 0, retry_attempts: int = 1,
                  retry_delay: float = 0.5, retry_max_delay: float = 4.0,
-                 history=None, start_seq: int = 0, verifier=None) -> None:
+                 history=None, start_seq: int = 0, verifier=None,
+                 storage=None) -> None:
         self.registry = registry
         self.bus = bus
         self.detector = detector
@@ -54,6 +55,8 @@ class JobQueue:
         self.history = history
         # 产物抽检器：签名同 infrastructure.verify.verify_output，None 表示不验
         self.verifier = verifier
+        # 输出目录策略的持有者：只用来在动手前判「同名冲突＝跳过」
+        self.storage = storage
         # 序号接历史最大值往上走：重启后不会再把新任务叫成 job-1 撞上历史里的 job-1
         self._seq = max(0, int(start_seq))
         self._pools: dict[str, ThreadPoolExecutor] = {
@@ -117,7 +120,7 @@ class JobQueue:
         for attempt in range(1, max_attempts + 1):
             job.attempt = attempt
             try:
-                result = converter.convert(job)
+                result = self._skip_result(job) or converter.convert(job)
             except Exception as exc:            # 插件抛穿时也要落一个终态，不能永远 running
                 result = Result.failure(
                     f"{type(exc).__name__}: {exc}",
@@ -167,6 +170,37 @@ class JobQueue:
         with self._lock:
             self._prune_locked()      # 结束后再清一次，常驻服务不会拖着一堆旧任务
         return result
+
+    def _skip_result(self, job: Job) -> Result | None:
+        """同名「跳过」档：目标名已经有货，就整个任务不跑，直接指向现成文件。
+
+        为什么在队列这一层判：插件内部命名规则太多（分目录、-split、合并 PDF），
+        逐个改不现实；这里只按「同源同名同扩展名」这一公开规则预判，判不准就正常
+        转换——退化方向是「照旧转」，不会把该转的跳掉。
+
+        返回的 Result 仍是 ok：用户要的产物本来就在那儿，标成失败反而让他拿不到路径。
+        跳过属于「有话说」而不是「出错」，所以走 note 不走 error，抽检也会照常跑一遍。
+        """
+        if self.storage is None:
+            return None
+        # 只对「单源文件」启用：多源合并（多图合 PDF、多文件打包）的输出名不等于
+        # 任何一个源的 stem，跳过会把用户刚改的参数连带吞掉，一律照旧转换。
+        if len(job.sources) != 1:
+            return None
+        target = job.target_format
+        name = job.preset.get("output_name") if job.preset else None
+        try:
+            hit = self.storage.skip_target(
+                job.primary_source, target.ext,
+                name=str(name) if name else None,
+                category=target.category,
+            )
+        except Exception:            # 预判失败就照旧转换，不能因此把任务弄挂
+            return None
+        if hit is None:
+            return None
+        return Result.success(hit, note_code="job.skipped",
+                              note_params={"name": hit.name})
 
     def _verify_job(self, job: Job) -> None:
         """成功后再抽检一遍产物；不合格只挂标记，不改「完成」这个结论。

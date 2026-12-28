@@ -52,6 +52,7 @@ from infrastructure import updater as updater_module  # noqa: E402
 from interfaces import lan  # noqa: E402
 from interfaces import preview as preview_module  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
+from infrastructure.storage import CONFLICT_RULES  # noqa: E402
 from infrastructure.engines import cache as engine_cache  # noqa: E402
 from infrastructure.engines import fontpack  # noqa: E402
 from infrastructure.engines.manager import (  # noqa: E402
@@ -523,7 +524,7 @@ def _output_subdirs(cfg) -> str:
 
 def _conflict_rule(cfg) -> str:
     value = str(cfg.get("conflict") or "rename")
-    return value if value in ("rename", "overwrite") else "rename"
+    return value if value in CONFLICT_RULES else "rename"
 
 
 def _history_limit(cfg) -> int:
@@ -2179,7 +2180,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 svc.storage.set_rules(subdirs=raw)
         if "conflict" in data:
             raw = str(data.get("conflict") or "rename")
-            if raw not in ("rename", "overwrite"):
+            if raw not in CONFLICT_RULES:
                 self._err(400, "http.bad_conflict", {"value": raw})
                 return
             cfg.set("conflict", raw)

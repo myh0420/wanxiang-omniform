@@ -110,7 +110,7 @@ Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases
 
 **macOS / Linux**: `bash install.sh`, then `启动-桌面版.sh` / `启动-网页版.sh`, or `.venv/bin/python src/interfaces/cli.py ...`. The Linux desktop shell needs system WebKit (`libwebkit2gtk-4.1-0`); the browser and CLI entries do not.
 
-Outputs go to **`OmniForm/output` under your own profile** by default (`Documents\OmniForm\output`, falling back to your home folder when Documents is not writable, and only then to the program data folder) — never inside the install directory, so upgrades, uninstalls and cache cleanup leave them alone. Change it on the settings page, or override per run with `-o/--output`. Existing files are never overwritten — same names get `-1`, `-2`.
+Outputs go to **`OmniForm/output` under your own profile** by default (`Documents\OmniForm\output`, falling back to your home folder when Documents is not writable, and only then to the program data folder) — never inside the install directory, so upgrades, uninstalls and cache cleanup leave them alone. Change it on the settings page, or override per run with `-o/--output`. Existing files are never overwritten by default — same names get `-1`, `-2` (you can switch to overwrite, or to skip-when-already-there, on the settings page).
 
 ## 🗂️ Capability overview
 

@@ -60,6 +60,7 @@
   "job.route_step_failed": "第 {index} 步 {src} → {dst} 失败：{detail}",
   "job.route_failed": "多跳转换失败：{detail}",
   "job.exception": "转换异常：{detail}",
+  "job.skipped": "同名文件已存在，已跳过转换：{name}",
   "retry.job_missing": "任务不存在或已被清理",
   "retry.not_failed": "任务当前状态为 {status}，只有失败任务可以重试",
   "retry.canceled": "已取消的任务不自动重跑",

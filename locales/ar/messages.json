@@ -60,6 +60,7 @@
   "job.route_step_failed": "فشلت الخطوة {index} ({src} → {dst}): {detail}",
   "job.route_failed": "فشل التحويل متعدد الخطوات: {detail}",
   "job.exception": "خطأ في التحويل: {detail}",
+  "job.skipped": "يوجد ملف بالاسم نفسه، تم تخطي التحويل: {name}",
   "retry.job_missing": "المهمة غير موجودة أو نُظّفت بالفعل",
   "retry.not_failed": "المهمة حاليًا {status}؛ يمكن إعادة محاولة المهام الفاشلة فقط",
   "retry.canceled": "المهام الملغاة لا تُعاد محاولتها تلقائيًا.",

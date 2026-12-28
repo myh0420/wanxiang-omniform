@@ -392,10 +392,11 @@ def _mark_output(watcher: FolderWatcher, output: Path | None) -> None:
 
 
 def _service_from_args(args):
-    """CLI 统一组装入口：允许临时覆盖配置里的重试次数和路由跳数。"""
+    """CLI 统一组装入口：允许临时覆盖配置里的重试次数、路由跳数与产物抽检。"""
     return build_service(
         job_retries=getattr(args, "job_retries", None),
         max_hops=getattr(args, "max_hops", None),
+        verify=False if getattr(args, "no_verify", False) else None,
     )
 
 
@@ -1376,6 +1377,8 @@ def main() -> None:
                         help="路由最多几跳（默认读配置，缺省 3）")
     p_conv.add_argument("--job-retries", type=int, default=None,
                         help="瞬时失败自动重试次数（默认读配置，缺省 1）")
+    p_conv.add_argument("--no-verify", action="store_true",
+                        help="本次不抽检产物结构（默认按设置页的「转完自动校验」开关）")
     p_conv.add_argument("--language", default=None,
                         help="产物命名与完成/失败提示语言，如 zh-CN / en / ar")
     p_conv.add_argument("--json", action="store_true",
@@ -2090,6 +2093,8 @@ def main() -> None:
                          help="路由最多几跳（默认读配置，缺省 3）")
     p_watch.add_argument("--job-retries", type=int, default=None,
                          help="单个任务瞬时失败自动重试次数（默认读配置，缺省 1）")
+    p_watch.add_argument("--no-verify", action="store_true",
+                         help="本次不抽检产物结构（默认按设置页的「转完自动校验」开关）")
     p_watch.add_argument("--language", default=None,
                          help="产物命名与完成/失败提示语言，如 zh-CN / en / ar")
     p_watch.add_argument("--retries", type=int, default=3,

@@ -60,6 +60,7 @@
   "job.route_step_failed": "Step {index} ({src} → {dst}) failed: {detail}",
   "job.route_failed": "Multi-step conversion failed: {detail}",
   "job.exception": "Conversion error: {detail}",
+  "job.skipped": "A file with the same name already exists, conversion skipped: {name}",
   "retry.job_missing": "Task not found or already cleaned up",
   "retry.not_failed": "The task is currently {status}; only failed tasks can be retried",
   "retry.canceled": "Canceled tasks are not retried automatically",

@@ -42,7 +42,7 @@ class ConversionService:
                               retry_attempts=job_retries,
                               retry_delay=retry_delay,
                               history=history, start_seq=start_seq,
-                              verifier=verifier)
+                              verifier=verifier, storage=storage)
         self.planner = RoutePlanner(registry, max_hops=min(8, max(1, int(max_hops))))
         self._rejected: dict[str, Job] = {}
 
