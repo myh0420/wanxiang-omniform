@@ -144,7 +144,7 @@ def main() -> int:
         real_engine = doc_engine.DocumentEngine
 
         class NoEngine:
-            def convert_office_to_pdf(self, job, src, output):
+            def convert_office_to(self, job, src, output, target_ext):
                 from domain.model import Result
 
                 return Result.failure(
@@ -152,6 +152,9 @@ def main() -> int:
                     code="engine.libreoffice_missing",
                     params={"label": "docx → pdf"},
                 )
+
+            def convert_office_to_pdf(self, job, src, output):
+                return self.convert_office_to(job, src, output, "pdf")
 
         # 先把这个产物的缓存清掉，否则会直接命中而不走引擎
         for p in cache_files():

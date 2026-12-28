@@ -900,5 +900,9 @@
   "preview.thumbs": "页面缩略图",
   "preview.paginating": "正在把文档排成页面，第一次要十几秒…",
   "preview.textFallback": "这台电脑没装 LibreOffice，先按文字看；装上之后可以看真实排版。",
-  "preview.docHint": "Word 文档会先排成页面再显示，翻页与 PDF 一样。"
+  "preview.docHint": "Word 文档会先排成页面再显示，翻页与 PDF 一样。",
+  "preview.sheetNoData": "这个工作表没有内容。",
+  "preview.sheetTruncated": "只显示前 {rows} 行（共 {total} 行）、{cols} 列（共 {colsTotal} 列），完整内容请下载。",
+  "preview.sheetHint": "表格按行列显示，宽表可以左右滑动。",
+  "preview.slideHint": "演示文稿会先排成页面再显示，页码与原文件一致。"
 }

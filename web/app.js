@@ -3687,8 +3687,8 @@ function showPreviewMedia(kind) {
   stage.appendChild(el);
 }
 
-/* 缩略图导航条：一条横向胶片，点哪页跳哪页，当前页高亮并自动滚到可见处。
-   只在「多页 PDF」时出现——单张图或一页的文件不需要导航。 */
+/* 缩略图导航条：宽屏是左侧竖排的一列小页面，手机上退化成底部横条。
+   点哪页跳哪页，当前页高亮并自动滚到可见处；只在多页 PDF 时出现。 */
 function clearPreviewThumbs() {
   if (previewThumbObserver) {
     previewThumbObserver.disconnect();
@@ -3755,8 +3755,14 @@ function updateThumbActive() {
     cell.setAttribute('aria-selected', on ? 'true' : 'false');
   });
   const active = strip.querySelector('.preview-thumb.active');
-  if (active && active.scrollIntoView) {
-    active.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  if (active) {
+    // 手算滚动位置，不用 scrollIntoView：那个会连外层页面一起滚，弹层里会「跳」
+    const vertical = strip.scrollHeight > strip.clientHeight + 4;
+    if (vertical) {
+      strip.scrollTop = Math.max(0, active.offsetTop - strip.clientHeight / 2 + active.clientHeight / 2);
+    } else {
+      strip.scrollLeft = Math.max(0, active.offsetLeft - strip.clientWidth / 2 + active.clientWidth / 2);
+    }
   }
   // 没有 IO 的兜底路径：翻到远处时补加载附近几张
   if (!('IntersectionObserver' in window)) {
@@ -3766,6 +3772,101 @@ function updateThumbActive() {
       if (Math.abs(idx + 1 - previewState.page) <= 6) img.src = img.dataset.src;
     });
   }
+}
+
+/* 表格预览：按行列拼 HTML 表。值全部走 textContent，产物里的任何内容都当字符。 */
+function showPreviewSheet() {
+  const stage = $('previewStage');
+  stage.className = 'preview-stage doc sheet';
+  stage.onclick = null;
+  const scroll = document.createElement('div');
+  scroll.className = 'preview-scroll';
+  stage.innerHTML = '';
+  stage.appendChild(scroll);
+  const hint = document.createElement('p');
+  hint.className = 'hint';
+  hint.textContent = t('common.loading');
+  scroll.appendChild(hint);
+  notePreview(t('preview.sheetHint'));
+
+  fetch(`/api/preview?id=${encodeURIComponent(previewState.jobId)}`)
+    .then((res) => (res.ok ? res.json() : res.json().then((e) => Promise.reject(new Error(e.error || t('common.error'))))))
+    .then((data) => {
+      scroll.innerHTML = '';
+      const sheets = data.sheets || [];
+      if (!sheets.length) {
+        hint.textContent = t('preview.sheetNoData');
+        scroll.appendChild(hint);
+        return;
+      }
+      sheets.forEach((sheet) => {
+        const title = document.createElement('h3');
+        title.className = 'sheet-name';
+        title.textContent = sheet.name || '';
+        scroll.appendChild(title);
+        if (!sheet.rows || !sheet.rows.length) {
+          const empty = document.createElement('p');
+          empty.className = 'hint';
+          empty.textContent = t('preview.sheetNoData');
+          scroll.appendChild(empty);
+          return;
+        }
+        const wrap = document.createElement('div');
+        wrap.className = 'sheet-wrap';
+        const table = document.createElement('table');
+        table.className = 'preview-sheet';
+        const width = Math.max(...sheet.rows.map((r) => r.length));
+        const thead = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        headRow.appendChild(document.createElement('th'));   // 左上角空着给行号
+        for (let c = 0; c < width; c += 1) {
+          const th = document.createElement('th');
+          th.textContent = c < 26
+            ? String.fromCharCode(65 + c)
+            : `${String.fromCharCode(65 + Math.floor(c / 26) - 1)}${String.fromCharCode(65 + (c % 26))}`;
+          headRow.appendChild(th);
+        }
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+        const tbody = document.createElement('tbody');
+        sheet.rows.forEach((row, idx) => {
+          const tr = document.createElement('tr');
+          const num = document.createElement('th');
+          num.className = 'row-no';
+          num.textContent = String(idx + 1);
+          tr.appendChild(num);
+          for (let c = 0; c < width; c += 1) {
+            const td = document.createElement('td');
+            const text = row[c] == null ? '' : String(row[c]);
+            td.textContent = text;
+            // 数字、日期、英文短值整块显示，别在「2026-12-21」中间换行
+            if (text && text.length <= 12 && !/[\u4e00-\u9fff]/.test(text)) {
+              td.className = 'tight';
+            }
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        scroll.appendChild(wrap);
+        if (sheet.truncated) {
+          const cut = document.createElement('p');
+          cut.className = 'hint';
+          cut.textContent = t('preview.sheetTruncated', {
+            rows: Math.min(sheet.rows_total || sheet.rows.length, sheet.rows.length),
+            total: sheet.rows_total || sheet.rows.length,
+            cols: width,
+            colsTotal: sheet.cols_total || width,
+          });
+          scroll.appendChild(cut);
+        }
+      });
+      if (data.truncated) notePreview(t('preview.truncated'));
+    })
+    .catch((err) => {
+      hint.textContent = `${t('common.error')}: ${err.message}`;
+    });
 }
 
 function renderPreviewText() {
@@ -3935,12 +4036,20 @@ async function openPreview(jobId) {
     makePreviewThumbs(previewState.pages);
     updatePager();
     showPreviewImage(1);
-    // Word 稿子是现场排出来的版面，说一句来源，免得用户以为文件被改过
-    if (meta.layout === 'pages' && meta.ext && meta.ext !== 'pdf') notePreview(t('preview.docHint'));
+    // Word / 演示文稿是现场排出来的版面，说一句来源，免得用户以为文件被改过
+    if (meta.layout === 'pages' && meta.ext && meta.ext !== 'pdf') {
+      const key = ['ppt', 'pptx', 'odp'].includes(meta.ext)
+        ? 'preview.slideHint' : 'preview.docHint';
+      notePreview(t(key));
+    }
     return;
   }
   if (meta.kind === 'audio' || meta.kind === 'video') {
     showPreviewMedia(meta.kind);
+    return;
+  }
+  if (meta.kind === 'sheet') {
+    showPreviewSheet();
     return;
   }
   if (meta.kind === 'text' || meta.kind === 'markdown') {

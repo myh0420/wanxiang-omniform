@@ -41,9 +41,15 @@ AUDIO_EXTS = {
     ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".oga", ".opus", ".wma", ".aiff",
 }
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".m4v", ".ogv", ".mkv"}
-# Word 家族与同类富文本文档：先由 LibreOffice 排成 PDF 页面再逐页渲染。
-# 刻意不含 pptx/xlsx——它们要谈「一页屏幕装得下多少」，混进来会把翻页语义搞乱。
-OFFICE_EXTS = {".docx", ".doc", ".odt", ".rtf", ".wps", ".dotx", ".dot", ".ott"}
+# Word 家族与演示文稿：先由 LibreOffice 排成 PDF 页面再逐页渲染。
+# 演示文稿天然是「一页一张」，翻页语义与文档一致，所以共用同一条路。
+DOC_EXTS = {".docx", ".doc", ".odt", ".rtf", ".wps", ".dotx", ".dot", ".ott"}
+SLIDE_EXTS = {".pptx", ".ppt", ".odp"}
+OFFICE_EXTS = DOC_EXTS | SLIDE_EXTS
+# 表格：xlsx 系由 openpyxl 直读（不占 LibreOffice、秒开）；老 xls / ods
+# 先让 LibreOffice 转成 xlsx 再按表格看——转 PDF 会被打印区域切得七零八落。
+SHEET_EXTS = {".xlsx", ".xlsm", ".xls", ".ods"}
+SHEET_NATIVE = {".xlsx", ".xlsm"}
 
 MIME_BY_EXT = {
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -82,10 +88,11 @@ _office_locks_guard = threading.Lock()
 
 
 def kind_of(path: Path) -> str:
-    """产物属于哪一类预览：pdf / image / text / markdown / audio / video / document / none。
+    """产物属于哪一类预览：pdf / image / text / markdown / audio / video / document / sheet / none。
 
-    document 表示「得先排版成页面」的富文本（docx 等）：能排就按 PDF 逐页看，
-    排不了（没装 LibreOffice）就退成文字预览。
+    document 表示「得先排版成页面」的富文本与演示文稿（docx、pptx 等）：能排就按
+    PDF 逐页看，排不了（没装 LibreOffice）就退成文字预览。
+    sheet 表示表格：直接按行列读出来渲染成 HTML 表，不转页面。
     """
     ext = path.suffix.lower()
     if ext in PDF_EXTS:
@@ -96,6 +103,8 @@ def kind_of(path: Path) -> str:
         return "markdown"
     if ext in OFFICE_EXTS:
         return "document"
+    if ext in SHEET_EXTS:
+        return "sheet"
     if ext in TEXT_EXTS:
         return "text"
     if ext in AUDIO_EXTS:
@@ -276,7 +285,8 @@ def _clear_stale_profile_lock(profile: Path) -> None:
 def _prune_office_cache(cache_dir: Path) -> None:
     """只留最近用过的若干份，别让预览缓存把磁盘吃满。"""
     try:
-        files = [p for p in cache_dir.glob("*.pdf") if p.is_file()]
+        files = [p for p in cache_dir.iterdir()
+                 if p.is_file() and p.suffix.lower() in (".pdf", ".xlsx")]
     except OSError:
         return
     if len(files) <= OFFICE_PDF_KEEP:
@@ -289,11 +299,11 @@ def _prune_office_cache(cache_dir: Path) -> None:
             pass
 
 
-def office_pdf(path: Path) -> tuple[Path | None, str | None, str | None]:
-    """把 docx / odt / rtf 排成 PDF 页面供预览。返回 (缓存 PDF, 错误码, 原因)。
+def office_convert(path: Path, target_ext: str) -> tuple[Path | None, str | None, str | None]:
+    """把富文本产物交给 LibreOffice 转成 target_ext（pdf / xlsx）。返回 (缓存文件, 错误码, 原因)。
 
-    不抛异常：排不出来是常见情况（机器上没装 LibreOffice），调用方据此降级成
-    文字预览，而不是给用户一个 500。
+    不抛异常：转不出来是常见情况（机器上没装 LibreOffice），调用方据此降级，
+    而不是给用户一个 500。同一份源文件、同一个目标格式，第二次直接命中磁盘缓存。
     """
     try:
         stat = path.stat()
@@ -305,13 +315,13 @@ def office_pdf(path: Path) -> tuple[Path | None, str | None, str | None]:
     cache_dir = _office_cache_dir()
     cache_dir.mkdir(parents=True, exist_ok=True)
     key = _office_key(path)
-    target = cache_dir / f"{key}.pdf"
+    target = cache_dir / f"{key}.{target_ext.lower()}"
 
     if target.is_file() and target.stat().st_size > 0:
         os.utime(target, None)  # 续命，供 LRU 排序
         return target, None, None
 
-    with _office_lock(key):
+    with _office_lock(f"{key}.{target_ext.lower()}"):
         # 双检：等锁期间别的请求可能已经排好了
         if target.is_file() and target.stat().st_size > 0:
             os.utime(target, None)
@@ -324,10 +334,10 @@ def office_pdf(path: Path) -> tuple[Path | None, str | None, str | None]:
         from domain.model import DOCUMENT, Format, Job
         from infrastructure.engines.document import DocumentEngine
 
-        tmp = cache_dir / f"{key}.part{os.getpid()}{threading.get_ident()}.pdf"
-        job = Job(sources=[path], target_format=Format("pdf", DOCUMENT))
+        tmp = cache_dir / f"{key}.part{os.getpid()}{threading.get_ident()}.{target_ext.lower()}"
+        job = Job(sources=[path], target_format=Format(target_ext, DOCUMENT))
         try:
-            res = DocumentEngine().convert_office_to_pdf(job, path, tmp)
+            res = DocumentEngine().convert_office_to(job, path, tmp, target_ext)
         except Exception as exc:  # 引擎层任何意外都降级，不让预览把整个请求打挂
             tmp.unlink(missing_ok=True)
             return None, "preview.office_failed", str(exc)[:200]
@@ -345,6 +355,117 @@ def office_pdf(path: Path) -> tuple[Path | None, str | None, str | None]:
             return None, "preview.office_failed", str(exc)[:200]
         _prune_office_cache(cache_dir)
         return target, None, None
+
+
+def office_pdf(path: Path) -> tuple[Path | None, str | None, str | None]:
+    """把 docx / pptx 等排成 PDF 页面供预览。"""
+    return office_convert(path, "pdf")
+
+
+def office_xlsx(path: Path) -> tuple[Path | None, str | None, str | None]:
+    """把老 xls / ods 转成 xlsx，交给同一套表格读取逻辑。"""
+    return office_convert(path, "xlsx")
+
+
+# ---------------------------------------------------------------- 表格（xlsx 等）
+#
+# 表格不转页面：按行列读出来拼成 HTML 表更实用——能滚、能横着看宽表、不用等
+# LibreOffice。上限按「人是来看结果的、不是来翻底稿的」定：300 行 × 40 列，
+# 超出就明说截断了，而不是把十万行塞进浏览器。
+MAX_SHEET_ROWS = 300
+MAX_SHEET_COLS = 40
+MAX_SHEETS = 8
+
+
+def _cell_text(value: object) -> str:
+    """单元格 → 纯文本。日期按 ISO，浮点去掉浮点误差尾巴，超长截断。"""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, float):
+        if value != 0 and abs(value) >= 1e-12 and float(value).is_integer():
+            return str(int(value))
+        return f"{value:.10g}"
+    try:
+        from datetime import date, datetime, time
+
+        if isinstance(value, datetime):
+            stamp = value.strftime("%Y-%m-%d %H:%M:%S")
+            # 零点的时间没信息量，只留日期（用 endswith 判断，别用 rstrip：
+            # rstrip(" 00:00:00") 是按字符集剥，会把 "14:30:00" 剥成 "14:3"）
+            if stamp.endswith(" 00:00:00"):
+                return stamp[:10]
+            return stamp
+        if isinstance(value, date):
+            return value.strftime("%Y-%m-%d")
+        if isinstance(value, time):
+            return value.strftime("%H:%M:%S")
+    except Exception:
+        pass
+    return str(value)[:200]
+
+
+def read_sheet(path: Path) -> tuple[list[dict], bool]:
+    """读表格产物（先看后缀决定要不要先转 xlsx）。返回 (工作表列表, 是否截断)。
+
+    每项：{name, rows: [[文本, ...], ...], rows_total, cols_total, truncated}
+    """
+    if path.suffix.lower() not in SHEET_NATIVE:
+        converted, _code, _detail = office_xlsx(path)
+        if converted is None:
+            return [], False
+        path = converted
+
+    try:
+        from openpyxl import load_workbook
+    except Exception:
+        return [], False
+    try:
+        wb = load_workbook(str(path), read_only=True, data_only=True)
+    except Exception:
+        return [], False
+
+    out: list[dict] = []
+    truncated_any = False
+    try:
+        for sheet in wb.worksheets[:MAX_SHEETS]:
+            rows: list[list[str]] = []
+            rows_total = int(sheet.max_row or 0)
+            cols_total = int(sheet.max_column or 0)
+            for row in sheet.iter_rows(max_row=MAX_SHEET_ROWS,
+                                       max_col=MAX_SHEET_COLS,
+                                       values_only=True):
+                rows.append([_cell_text(v) for v in row])
+            # 末尾的空行、右侧的空列没有信息量，留着只会撑出一片空白
+            while rows and not any(cell.strip() for cell in rows[-1]):
+                rows.pop()
+            width = max((len(r) for r in rows), default=0)
+            last = -1
+            for r in rows:
+                for i, cell in enumerate(r):
+                    if cell.strip() and i > last:
+                        last = i
+            if width and last < 0:
+                rows = []
+            elif width and last + 1 < width:
+                for r in rows:
+                    del r[last + 1:]
+            truncated = rows_total > MAX_SHEET_ROWS or cols_total > MAX_SHEET_COLS
+            truncated_any = truncated_any or truncated
+            out.append({
+                "name": sheet.title,
+                "rows": rows,
+                "rows_total": rows_total,
+                "cols_total": cols_total,
+                "truncated": truncated,
+            })
+    finally:
+        try:
+            wb.close()
+        except Exception:
+            pass
+    return out, truncated_any
 
 
 def _heading_level(para) -> int:

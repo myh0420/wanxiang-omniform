@@ -10175,8 +10175,11 @@ section.epub-chapter + section.epub-chapter {
         env = os.environ.copy()
         env["TEMP"] = env["TMP"] = env["TMPDIR"] = str(workdir)
         # HTML/TXT 由 Writer/Web 载入，直接写 docx 需要显式指定导出过滤器；
-        # 只写 "docx" 会报 "no export filter"。
-        convert_to = "docx:MS Word 2007 XML" if target_ext == "docx" else target_ext
+        # 只写 "docx" 会报 "no export filter"。xlsx 同理（Calc 的过滤器名单独给）。
+        convert_to = {
+            "docx": "docx:MS Word 2007 XML",
+            "xlsx": "xlsx:Calc MS Excel 2007 XML",
+        }.get(target_ext, target_ext)
         cmd = [
             str(exe),
             "--headless", "--norestore", "--nolockcheck", "--nodefault",

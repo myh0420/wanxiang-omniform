@@ -900,5 +900,9 @@
   "preview.thumbs": "Page thumbnails",
   "preview.paginating": "Laying the document out into pages — the first time takes a few seconds…",
   "preview.textFallback": "LibreOffice is not installed here, so this is a text view; install it to see the real layout.",
-  "preview.docHint": "Word files are laid out into pages first; paging works exactly like a PDF."
+  "preview.docHint": "Word files are laid out into pages first; paging works exactly like a PDF.",
+  "preview.sheetNoData": "This sheet is empty.",
+  "preview.sheetTruncated": "Showing the first {rows} of {total} rows and {cols} of {colsTotal} columns. Download for the rest.",
+  "preview.sheetHint": "The sheet is shown by rows and columns; swipe sideways for wide tables.",
+  "preview.slideHint": "The deck is laid out as pages first; page numbers match the original."
 }

@@ -198,19 +198,21 @@ def main() -> int:
         ok(status == 200 and img == raw, "图片按原字节直出（不解码重编码）")
         ok(head.get("Accept-Ranges") == "bytes", "图片响应带 Accept-Ranges")
 
-        print("\n=== 5. 不支持的格式 ===")
+        print("\n=== 5. 表格与不支持的格式 ===")
         status, body, _ = call("127.0.0.1", port, "GET",
                                f"/api/preview/meta?id={xlsx_jid}")
         xmeta = json.loads(body)
-        ok(xmeta["kind"] == "none", "xlsx kind=none", str(xmeta))
+        ok(xmeta["kind"] == "sheet", "xlsx kind=sheet（表格能看）", str(xmeta))
         status, body, _ = call("127.0.0.1", port, "GET",
                                f"/api/preview/page?id={xlsx_jid}")
-        ok(status == 415, "xlsx 页图 → 415", str(status))
+        ok(status == 415, "xlsx 页图 → 415（表格不排页面）", str(status))
         ok(json.loads(body).get("error_code") == "http.preview_unsupported",
            "错误码 http.preview_unsupported")
         status, body, _ = call("127.0.0.1", port, "GET",
                                f"/api/preview?id={xlsx_jid}")
-        ok(status == 415, "xlsx 文本 → 415")
+        xdata = json.loads(body)
+        ok(status == 200 and xdata.get("kind") == "sheet",
+           "xlsx 文本接口给表格数据", str(status))
 
         print("\n=== 6. 伪造与越权 ===")
         status, body, _ = call("127.0.0.1", port, "GET",

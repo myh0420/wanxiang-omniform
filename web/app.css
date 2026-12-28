@@ -597,6 +597,88 @@ body.preview-open { overflow: hidden; }
   padding: 0;
   background: var(--surface);
 }
+/* 表格预览：原样按行列显示，不排成页面。宽表横向滚、表头和行号吸边，
+   让人在手机上也能一列一列对着看，而不是把 300 行挤成一坨。 */
+.preview-stage.sheet {
+  display: block;
+  padding: 0;
+  background: var(--surface);
+}
+.preview-stage.sheet .preview-scroll {
+  max-width: none;
+  padding: 16px 16px 40px;
+  overflow-x: auto;
+}
+.sheet-name {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.sheet-name:first-child { margin-top: 0; }
+.sheet-wrap { display: inline-block; min-width: 100%; }
+table.preview-sheet {
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+table.preview-sheet th,
+table.preview-sheet td {
+  border: 1px solid #e8e5de;
+  padding: 4px 8px;
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-wrap;
+  /* 只在真放不下时断，不要用 word-break 把「2026-12-21」和「1268」切开 */
+  overflow-wrap: anywhere;
+  word-break: normal;
+  /* 四五个汉字放得下，别把「声纹追凶」挤成两行；更宽的列自然由内容撑开 */
+  min-width: 84px;
+}
+/* 纯数字、日期、英文短值整块显示：手机上被压成一列碎字最难看 */
+table.preview-sheet .tight { white-space: nowrap; }
+table.preview-sheet thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f4f2ec;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  min-width: 0;
+}
+table.preview-sheet thead th:first-child { z-index: 3; min-width: 34px; }
+table.preview-sheet .row-no {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: #f4f2ec;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  min-width: 34px;
+}
+table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
+/* 宽屏把表摆在中间：表本身按内容宽，两侧留白对称，别一边贴墙一边空一大片。
+   手机上不这样做——表比屏幕宽时居中会让 A 列和行号一开始就被切在左边外面。 */
+@media (min-width: 721px) {
+  .sheet-wrap {
+    display: block;
+    width: fit-content;
+    /* 基础规则里有 min-width: 100%，不放开就撑满、居中等于没做 */
+    min-width: 0;
+    margin-inline: auto;
+  }
+  /* 表居中之后表名也跟着居中，否则标题贴左、表在中间，看着像没对齐 */
+  .sheet-name { text-align: center; }
+}
 .preview-scroll {
   max-width: 900px;
   margin: 0 auto;
@@ -690,8 +772,22 @@ body.preview-open { overflow: hidden; }
   font-size: 13px;
   border-top: 1px solid #f0e0c0;
 }
+/* 正文 + 缩略图导航。窄屏上下排（正文在上、缩略图条在下），
+   宽屏左右排（缩略图在左侧竖着排一列），宽屏能腾出纵向高度给页面本身。 */
+.preview-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.preview-body > .preview-stage {
+  /* 横排时舞台要能被压缩，否则长图会把缩略图条挤出屏幕 */
+  min-width: 0;
+}
 /* 缩略图导航条：横着排的一列小页面，点哪页跳哪页。
-   放在正文与页码栏之间；只在多页 PDF 时出现（见 app.js makePreviewThumbs）。 */
+   窄屏在正文下方横排；宽屏改到左侧竖排（见下方 min-width:721px 段）。
+   只在多页 PDF 时出现（见 app.js makePreviewThumbs）。 */
 .preview-thumbs {
   flex: 0 0 auto; display: flex; gap: 8px; align-items: center;
   padding: 8px 12px; overflow-x: auto; overscroll-behavior-x: contain;
@@ -722,6 +818,27 @@ body.preview-open { overflow: hidden; }
 .preview-thumb[aria-selected="true"] {
   border-color: var(--teal, #1b7f6b);
   box-shadow: 0 0 0 2px var(--teal-50, rgba(27, 127, 107, 0.18));
+}
+@media (min-width: 721px) {
+  /* 宽屏：缩略图站到正文左边，竖排一列，像阅读器的页面导轨 */
+  .preview-body { flex-direction: row; }
+  .preview-thumbs {
+    order: -1;
+    flex: 0 0 116px;
+    width: 116px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 10px 8px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    border-top: 0;
+    border-inline-end: 1px solid var(--line);
+  }
+  .preview-thumbs::-webkit-scrollbar { width: 6px; height: 6px; }
+  .preview-thumb { width: 88px; height: 118px; }
 }
 @media (max-width: 720px) {
   .preview-head { padding: 8px 10px; gap: 8px; }

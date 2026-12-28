@@ -2710,6 +2710,20 @@ class APIHandler(BaseHTTPRequestHandler):
             self._err(404, "http.file_not_found")
             return
         kind = preview_module.kind_of(path)
+        if kind == "sheet":
+            # 表格按行列读出来给前端拼 HTML 表；xls/ods 先转 xlsx，转不了就明说
+            sheets, truncated = preview_module.read_sheet(path)
+            if not sheets:
+                self._err(415, "http.preview_office_unavailable", {"reason": ""})
+                return
+            self._json(200, {
+                "ok": True,
+                "kind": "sheet",
+                "name": path.name,
+                "sheets": sheets,
+                "truncated": truncated,
+            })
+            return
         if kind == "document":
             # 排不了版面的机器上，docx 用抽出来的正文顶替；抽不出才报错
             text = preview_module.office_text(path)
