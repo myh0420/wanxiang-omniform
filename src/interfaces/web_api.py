@@ -99,7 +99,12 @@ from infrastructure.updater import (  # noqa: E402
     spawn_update_helper,
     version_from_installer_name,
 )
-from paths import EXTERNAL_LOCALES_DIR, LOCALES_DIR, RESOURCE_ROOT  # noqa: E402
+from paths import (  # noqa: E402
+    EXTERNAL_LOCALES_DIR,
+    LOCALES_DIR,
+    RESOURCE_ROOT,
+    default_output_root,
+)
 from version import __version__  # noqa: E402
 
 WEB_DIR = RESOURCE_ROOT / "web"        # 打包后前端在 _internal/web
@@ -117,7 +122,10 @@ BRAND_FILES = {
     "logo-lockup-horizontal.png": "image/png",
     "logo.ico": "image/x-icon",
 }
-DEFAULT_OUTPUT_DIR = ROOT / "data" / "output"
+DEFAULT_OUTPUT_DIR = default_output_root()
+# 1.64.0 以前的内置默认输出目录（软件安装目录里的 data/output）。老用户的历史记录、
+# 产物都还在这里，「下载 / 预览 / 打开所在目录」的白名单必须继续放行，否则老记录全打不开。
+LEGACY_OUTPUT_DIR = ROOT / "data" / "output"
 LOCALE_SERVICE = LocaleService()
 UPLOAD_ROOT = ROOT / ".runtime" / "temp" / "uploads"
 # 失败任务的上传副本先移到这里，页面刷新后仍可点“重试”；超过 TTL 自动清理
@@ -180,9 +188,9 @@ def output_root() -> Path:
 
 
 def output_roots() -> list[Path]:
-    """允许「打开所在目录」的根：当前输出目录 + 内置默认目录（解析后去重）。"""
+    """允许「打开所在目录」的根：当前输出目录 + 内置默认 + 老版本的默认（兼容旧历史）。"""
     roots: list[Path] = []
-    for candidate in (output_root(), DEFAULT_OUTPUT_DIR):
+    for candidate in (output_root(), DEFAULT_OUTPUT_DIR, LEGACY_OUTPUT_DIR):
         try:
             resolved = Path(candidate).resolve()
         except OSError:

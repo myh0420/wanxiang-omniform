@@ -389,6 +389,22 @@ body {
 }
 
 .form-grid.two { grid-template-columns: 1fr auto; }
+/* 设置页「输出目录」：输入框吃掉剩余宽度，选择/保存按内容固定宽度。
+   以前是 form-grid.two + 三键按钮行，按钮一行太宽把输入框挤剩一半、保存被拉成扁长条 */
+.output-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.output-row .primary-btn { padding-inline: 24px; white-space: nowrap; }
+.output-open { margin-top: 10px; margin-bottom: 26px; }
+/* 抽检开关紧跟在「同名策略」说明之后，给一点呼吸空间，别贴着上一段 */
+#page-settings .hint + .check-label { margin-top: 20px; }
+@media (max-width: 620px) {
+  .output-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .output-row .primary-btn { grid-column: 1 / -1; }
+}
 /* 设置页「成对的两个控件」：等宽两列，窄屏退单列 */
 .form-grid.pairs { grid-template-columns: 1fr 1fr; }
 

@@ -106,7 +106,7 @@
 
 **macOS / Linux**：`bash install.sh` 之后跑 `启动-桌面版.sh` / `启动-网页版.sh`，或 `.venv/bin/python src/interfaces/cli.py ...`。Linux 桌面版依赖系统 WebKit（`libwebkit2gtk-4.1-0`），网页版与命令行无此要求。
 
-产物默认落在 `data/output/`，可用 `-o/--output` 改；同名文件自动加 `-1`、`-2`，不覆盖原文件。
+产物默认落在你自己的目录 **`OmniForm/output`**（有「文档」就是 `文档\OmniForm\output`，文档不可写时退到用户主目录，再不行才退到程序数据目录）——不再塞进软件安装目录，升级、卸载、清缓存都不会碰到它。设置页可以改成任意目录，命令行用 `-o/--output` 覆盖；同名文件自动加 `-1`、`-2`，不覆盖原文件。
 
 ## 🗂️ 能力速览
 
@@ -235,13 +235,13 @@ web/                 三入口共用的前端界面
 scripts/             引擎检查、打包、发版、文档生成
 packaging/           PyInstaller 配置与 Inno Setup 脚本
 tools/               内置 FFmpeg / UnRAR / 按需下载的 LibreOffice
-data/output/         转换产物
+data/                配置、转换历史、日志（不含产物）
 .runtime/            临时文件与缓存
 ```
 
 ## 📌 硬约束
 
-- 所有产物、依赖、缓存只落工程目录内；启动脚本把 `TEMP` / `TMP` 重定向到 `.runtime/temp`。
+- 依赖、缓存、日志只落工程目录内；启动脚本把 `TEMP` / `TMP` 重定向到 `.runtime/temp`。转换产物默认落用户目录的 `OmniForm/output`（见上文），不随程序卸载消失。
 - 不改系统环境变量、不写注册表。
 - 端口 8766 起（避开常见服务占用的 8765），被占用时自动顺延。
 

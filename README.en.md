@@ -110,7 +110,7 @@ Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases
 
 **macOS / Linux**: `bash install.sh`, then `启动-桌面版.sh` / `启动-网页版.sh`, or `.venv/bin/python src/interfaces/cli.py ...`. The Linux desktop shell needs system WebKit (`libwebkit2gtk-4.1-0`); the browser and CLI entries do not.
 
-Outputs go to `data/output/` by default; `-o/--output` overrides it. Existing files are never overwritten — same names get `-1`, `-2`.
+Outputs go to **`OmniForm/output` under your own profile** by default (`Documents\OmniForm\output`, falling back to your home folder when Documents is not writable, and only then to the program data folder) — never inside the install directory, so upgrades, uninstalls and cache cleanup leave them alone. Change it on the settings page, or override per run with `-o/--output`. Existing files are never overwritten — same names get `-1`, `-2`.
 
 ## 🗂️ Capability overview
 
@@ -226,7 +226,7 @@ tools/               bundled FFmpeg / UnRAR, on-demand LibreOffice
 
 ## 📌 Hard constraints
 
-- All artifacts, dependencies and caches stay inside the project directory; launchers redirect `TEMP` / `TMP` to `.runtime/temp`.
+- Dependencies, caches and logs stay inside the project directory; launchers redirect `TEMP` / `TMP` to `.runtime/temp`. Converted files go to `OmniForm/output` in your own profile (see above) and survive uninstalls.
 - No system environment variables are modified and nothing is written to the registry.
 - Port 8766 onwards, falling back when busy.
 

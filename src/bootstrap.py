@@ -33,7 +33,7 @@ from infrastructure.engines.tabular import DataEngine  # noqa: E402
 from infrastructure.engines.text import TextEngine  # noqa: E402
 from infrastructure.job_history import HistoryStore  # noqa: E402
 from infrastructure.storage import OutputStorage  # noqa: E402
-from paths import BASE_ROOT  # noqa: E402
+from paths import BASE_ROOT, default_output_root  # noqa: E402
 from plugins.archive import ArchiveConverter  # noqa: E402
 from plugins.data import DataConverter  # noqa: E402
 from plugins.document import DocumentConverter  # noqa: E402
@@ -56,7 +56,8 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
 
     max_jobs：任务表保留上限（0 = 不限）。Web/桌面常驻服务传小值避免无限增长，
     CLI 保持默认，批量转换后仍能回查每个任务的结果。
-    输出目录优先读 data/config.json 的 output_dir（设置页写入），不可用时回落到 data/output。
+    输出目录优先读 data/config.json 的 output_dir（设置页写入），没有定制时用
+    「文档/OmniForm/output」（见 default_output_root）。
     job_retries / max_hops 未显式传入时读同一个配置文件的 job_retries、max_hops。
     """
     cfg = build_config()
@@ -162,15 +163,31 @@ def _history_path() -> Path:
     return ROOT / "data" / "history.jsonl"
 
 
+def _legacy_output_dir() -> Path:
+    """1.64.0 以前的内置默认输出：软件安装目录里的 `data/output`。"""
+    return ROOT / "data" / "output"
+
+
 def _configured_output_dir() -> Path:
-    """读取设置里的输出目录；不存在或不可写就回落默认目录，不让启动失败。"""
-    default = ROOT / "data" / "output"
+    """读设置里的输出目录。
+
+    默认值在 1.64.0 改成用户目录（文档/OmniForm/output，文档不可写会一路回退）：
+    以前默认落在软件安装目录里，装到 Program Files 时不可写、便携版又跟着安装目录
+    被卸载清理。配置里若还存着旧的内置默认值（老版本首次启动写进去的那条），按新
+    默认处理；旧目录里的产物不搬也不删，历史记录里的路径照样能打开。
+    """
+    default = default_output_root()
     try:
         raw = build_config().get("output_dir")
         if raw:
             path = Path(str(raw)).expanduser()
-            path.mkdir(parents=True, exist_ok=True)
-            return path
+            try:
+                stale = path.resolve() == _legacy_output_dir().resolve()
+            except OSError:
+                stale = False
+            if not stale:
+                path.mkdir(parents=True, exist_ok=True)
+                return path
     except OSError:
         pass
     return default

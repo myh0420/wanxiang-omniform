@@ -175,7 +175,7 @@
   "history.kind.unknown": "未归类",
   "error_action.retarget": "换目标格式重选 →",
   "settings.output": "输出目录",
-  "settings.outputHint": "留空则使用默认目录：",
+  "settings.outputHint": "留空则使用默认目录（不在软件安装目录，升级或卸载都不影响）：",
   "placeholder.output": "例如 D:\\output",
   "settings.pickDir": "选择…",
   "settings.save": "保存",

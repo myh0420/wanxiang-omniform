@@ -915,15 +915,15 @@
       <div class="page" id="page-settings" hidden>
         <section class="panel">
           <h2 class="panel-title" data-i18n="settings.output">输出目录</h2>
-          <div class="form-grid two">
+          <div class="output-row">
             <input id="outputDir" class="text-input" data-i18n-placeholder="placeholder.output" placeholder="例如 D:\output">
-            <div class="btn-row">
-              <button class="ghost-btn" id="pickOutputBtn" type="button" data-i18n="settings.pickDir">选择…</button>
-              <button class="primary-btn" id="saveOutputBtn" data-i18n="settings.save">保存</button>
-              <button class="ghost-btn" id="openOutputBtn" type="button" data-i18n="task.openDir">打开所在目录</button>
-            </div>
+            <button class="ghost-btn" id="pickOutputBtn" type="button" data-i18n="settings.pickDir">选择…</button>
+            <button class="primary-btn" id="saveOutputBtn" data-i18n="settings.save">保存</button>
           </div>
           <p class="hint" id="outputHint"></p>
+          <div class="btn-row output-open">
+            <button class="ghost-btn" id="openOutputBtn" type="button" data-i18n="task.openDir">打开所在目录</button>
+          </div>
 
           <h2 class="panel-title" data-i18n="settings.outputRules">输出命名与分目录</h2>
           <div class="form-grid pairs">

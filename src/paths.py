@@ -93,6 +93,97 @@ LOCALES_DIR = RESOURCE_ROOT / "locales"
 EXTERNAL_LOCALES_DIR = BASE_ROOT / "data" / "locales"
 
 
+def documents_dir() -> Path:
+    """用户「文档」目录。
+
+    Windows 的「文档」可能被 OneDrive 或组策略重定向（实际路径不再是
+    `%USERPROFILE%\\Documents`），所以先问系统要已知文件夹；问不到再退回
+    `~/Documents`，最后退回 `$HOME`，保证总能返回一个存在的目录。
+    """
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _GUID(ctypes.Structure):
+                _fields_ = [
+                    ("Data1", wintypes.DWORD),
+                    ("Data2", wintypes.WORD),
+                    ("Data3", wintypes.WORD),
+                    ("Data4", ctypes.c_ubyte * 8),
+                ]
+
+            # FOLDERID_Documents = {FDD39AD0-238F-46AF-ADB4-6C85480369C7}
+            folder = _GUID(
+                0xFDD39AD0, 0x238F, 0x46AF,
+                (ctypes.c_ubyte * 8)(0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7),
+            )
+            buf = ctypes.c_wchar_p()
+            code = ctypes.windll.shell32.SHGetKnownFolderPath(
+                ctypes.byref(folder), 0, None, ctypes.byref(buf))
+            if code == 0 and buf.value:
+                found = Path(buf.value)
+                ctypes.windll.ole32.CoTaskMemFree(ctypes.cast(buf, ctypes.c_void_p))
+                if found.is_dir():
+                    return found
+        except Exception:
+            pass
+    candidate = Path.home() / "Documents"
+    if candidate.is_dir():
+        return candidate
+    return Path.home()
+
+
+def _ensure_dir(path: Path) -> bool:
+    """能不能真在这个目录里建文件（顺带把探针删掉）。
+
+    只看 `is_dir()` 不够：有的机器「文档」目录存在却是重定向残留（只读、
+    或指向已经不存在的目标），`mkdir` 直接 WinError 2。
+    """
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".omniform-write-probe"
+        probe.write_text("probe", encoding="utf-8")
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+        return True
+    except OSError:
+        return False
+
+
+def default_output_root() -> Path:
+    """默认输出目录：文档下的 `OmniForm/output`，文档不可写就一路往下退。
+
+    以前默认是 `BASE_ROOT/data/output`，也就是软件安装目录里面：装到
+    `Program Files` 时那目录不可写（程序只能把数据挤到 `%LOCALAPPDATA%`），
+    便携版则跟着安装目录一起被卸载或被清理掉，用户更是想不到去程序目录里找
+    转换结果。改成用户自己的目录更符合「转出来的文件是我的东西」，但「文档」
+    并不总是可写（重定向残留、组策略、OneDrive 断链），所以按可写性逐个试：
+    文档 → 用户主目录 → 本地应用数据 → 程序数据目录（兜底）。可用
+    `OMNIFORM_OUTPUT` 覆盖（测试用）。
+    """
+    override = os.environ.get("OMNIFORM_OUTPUT", "").strip()
+    if override:
+        return Path(override).expanduser()
+    candidates = [documents_dir() / "OmniForm" / "output"]
+    candidates.append(Path.home() / "OmniForm" / "output")
+    if sys.platform.startswith("win"):
+        candidates.append(_local_appdata_root() / "output")
+    elif sys.platform.startswith("linux"):
+        candidates.append(_xdg_data_home() / "output")
+    else:
+        candidates.append(
+            Path.home() / "Library" / "Application Support" / "OmniForm" / "output")
+    # 兜底：BASE_ROOT 本身就是「可写根」，一定拿得到。
+    candidates.append(BASE_ROOT / "data" / "output")
+    for candidate in candidates:
+        if _ensure_dir(candidate):
+            return candidate
+    return candidates[-1]
+
+
 def tool_roots() -> list[Path]:
     """返回可能包含 `tools/` 的根，按“可写覆盖包内”的顺序去重。"""
     roots: list[Path] = []
