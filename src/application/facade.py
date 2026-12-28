@@ -25,7 +25,7 @@ class ConversionService:
                  bus: EventBus, max_workers: int = 4,
                  max_jobs: int = 0, storage=None, max_hops: int = 3,
                  job_retries: int = 1, retry_delay: float = 0.5,
-                 history=None) -> None:
+                 history=None, verifier=None) -> None:
         self.detector = detector
         self.registry = registry
         self.bus = bus
@@ -41,7 +41,8 @@ class ConversionService:
         self.queue = JobQueue(registry, bus, detector, max_workers, max_jobs,
                               retry_attempts=job_retries,
                               retry_delay=retry_delay,
-                              history=history, start_seq=start_seq)
+                              history=history, start_seq=start_seq,
+                              verifier=verifier)
         self.planner = RoutePlanner(registry, max_hops=min(8, max(1, int(max_hops))))
         self._rejected: dict[str, Job] = {}
 

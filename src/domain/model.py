@@ -77,6 +77,10 @@ class Job:
     # 例如 xls 行超上限被自动拆成多张工作表，用户得知道产物为什么多了两张表。
     note_code: str | None = None
     note_params: dict[str, Any] = field(default_factory=dict)
+    # 产物抽检结果（不是错误）：转完再验一遍结构，坏了就别装作完成。
+    # 只有转换成功且抽检不合格时才填；通过或没验都是 None。
+    verify_code: str | None = None
+    verify_params: dict[str, Any] = field(default_factory=dict)
     attempt: int = 0              # 当前第几次执行（1 基；服务端自动重试用）
     max_attempts: int = 1
     retry_preset: dict[str, Any] = field(default_factory=dict)

@@ -567,5 +567,12 @@
   "http.preview_unsupported": "This file type cannot be previewed here — download it and open it in the right app",
   "http.preview_page_range": "Page out of range (this file has {pages} pages)",
   "http.preview_office_unavailable": "This document could not be laid out into pages: {reason}. Download it and open it in Word.",
-  "preview.office_no_engine": "LibreOffice is not available on this computer, so the Word file cannot be laid out into pages. Read the text here, or download it and open it in Word."
+  "preview.office_no_engine": "LibreOffice is not available on this computer, so the Word file cannot be laid out into pages. Read the text here, or download it and open it in Word.",
+  "verify.broken": "Output failed the structure check ({detail}). Open it before relying on it.",
+  "verify.empty": "The output is an empty file — the conversion did not write anything.",
+  "verify.empty_container": "The archive or document contains no entries.",
+  "verify.missing": "The output is not where it should be; it may have been moved or deleted.",
+  "http.bad_subdirs": "Unsupported folder rule: {value}",
+  "http.bad_conflict": "Unsupported name-conflict policy: {value}",
+  "http.bad_history_limit": "Invalid history limit: {value}"
 }

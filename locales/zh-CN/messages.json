@@ -567,5 +567,12 @@
   "http.preview_unsupported": "这个格式不能在线预览，请下载后用对应软件打开",
   "http.preview_page_range": "页码超出范围（这份文件共 {pages} 页）",
   "http.preview_office_unavailable": "没法把这份文档排成页面：{reason}。可以点「下载」后用 Word 打开。",
-  "preview.office_no_engine": "这台电脑没有 LibreOffice，没法把 Word 文档排成页面；先按文字看，或点「下载」后用 Word 打开。"
+  "preview.office_no_engine": "这台电脑没有 LibreOffice，没法把 Word 文档排成页面；先按文字看，或点「下载」后用 Word 打开。",
+  "verify.broken": "产物结构校验未通过（{detail}），建议打开确认后再使用。",
+  "verify.empty": "产物是空文件，转换可能没有真正写入内容。",
+  "verify.empty_container": "压缩包或文档里没有任何条目。",
+  "verify.missing": "产物没有落在预期位置，可能已被移动或删除。",
+  "http.bad_subdirs": "不支持的目录规则：{value}",
+  "http.bad_conflict": "不支持的同名策略：{value}",
+  "http.bad_history_limit": "历史保留条数不合法：{value}"
 }

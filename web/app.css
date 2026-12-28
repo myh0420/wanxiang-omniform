@@ -389,6 +389,12 @@ body {
 }
 
 .form-grid.two { grid-template-columns: 1fr auto; }
+/* 设置页「成对的两个控件」：等宽两列，窄屏退单列 */
+.form-grid.pairs { grid-template-columns: 1fr 1fr; }
+
+/* 设置页跨块的标题：紧跟提示文字时要拉开距离，否则读着像上一段的尾巴 */
+#page-settings .hint + .panel-title,
+#page-settings .check-label + .panel-title { margin-top: 26px; }
 .select-input.narrow { max-width: 200px; }
 .hint { font-size: 12px; color: var(--ink-3); margin: 8px 0 0; line-height: 1.6; }
 
@@ -426,7 +432,7 @@ body {
 }
 
 .preset-row { grid-template-columns: 1fr 1.2fr auto auto; }
-.history-row { grid-template-columns: 1.4fr 1fr 80px auto; }
+.history-row { grid-template-columns: minmax(240px, 1.5fr) minmax(130px, 1fr) 64px minmax(200px, 340px); }
 .engine-row { grid-template-columns: 12px 120px 95px 1fr auto; }
 
 .locale-list {
@@ -495,6 +501,7 @@ html.i18n-loading body { visibility: hidden; }
 
 @media (max-width: 900px) {
   .form-grid { grid-template-columns: 1fr; }
+  .form-grid.pairs { grid-template-columns: 1fr; }
   .preset-row, .history-row, .engine-row, .locale-row { grid-template-columns: 1fr; }
 }
 
@@ -1016,6 +1023,37 @@ table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-dim, #6b7280);
+}
+
+/* 产物抽检没过：要压过正文颜色，但别用红色渲染成「失败」，产物是真存在的 */
+.task-verify {
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8a5a00;
+  background: #fff6e0;
+  border-left: 3px solid #e0a11b;
+}
+
+html[data-theme="dark"] .task-verify {
+  color: #f3d08a;
+  background: rgba(224, 161, 27, 0.14);
+  border-left-color: #d99a1c;
+}
+
+/* 历史行是四列网格：插进去的说明/警告挂在 .history-main 里面（见 app.js），
+   这里只管它在该列内的排版，别让长路径把整行挤坏 */
+.history-main .task-note,
+.history-main .task-verify { font-weight: 400; }
+.history-action { min-width: 0; }
+/* 历史行里的产物路径：一行截断 + 悬停看全文，不让长路径把四列挤变形 */
+.history-action .output-path {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 340px;
 }
 
 /* 高级参数：JSON 要能看清引号与括号，等宽字体比正文更合适 */

@@ -508,6 +508,108 @@ def start_locale_auto_update() -> None:
                      daemon=True).start()
 
 
+def _output_subdirs(cfg) -> str:
+    value = str(cfg.get("output_subdirs") or "none")
+    return value if value in ("none", "date", "source", "type") else "none"
+
+
+def _conflict_rule(cfg) -> str:
+    value = str(cfg.get("conflict") or "rename")
+    return value if value in ("rename", "overwrite") else "rename"
+
+
+def _history_limit(cfg) -> int:
+    try:
+        value = int(cfg.get("history_limit", 500))
+    except (TypeError, ValueError):
+        value = 500
+    return min(5000, max(20, value))
+
+
+def housekeeping_view() -> dict:
+    """历史与缓存的体量与位置：设置页「清理」区直接展示这些数字。"""
+    from infrastructure.maintenance import dir_usage, human_size
+
+    svc = get_service()
+    store = getattr(svc, "history_store", None)
+    history_path = Path(getattr(store, "path", "")) if store is not None else None
+    history_bytes, history_rows = (dir_usage(history_path)
+                                  if history_path is not None else (0, 0))
+    # 历史行数按文件里实际行数算，dir_usage 给的是「文件数」=1，这里单独数
+    if history_path is not None and history_path.is_file():
+        try:
+            history_rows = sum(1 for line in
+                               history_path.read_text(encoding="utf-8",
+                                                      errors="replace").splitlines()
+                               if line.strip())
+        except OSError:
+            history_rows = 0
+
+    entries = []
+    for key, path in _cache_dirs().items():
+        size, _files = dir_usage(path)
+        entries.append({
+            "key": key,
+            "path": str(path),
+            "bytes": size,
+            "size": human_size(size),
+            "exists": Path(path).exists(),
+        })
+    total = sum(item["bytes"] for item in entries)
+    return {
+        "history_path": str(history_path) if history_path else "",
+        "history_bytes": history_bytes,
+        "history_size": human_size(history_bytes),
+        "history_rows": history_rows,
+        "caches": entries,
+        "cache_bytes": total,
+        "cache_size": human_size(total),
+    }
+
+
+def _cache_dirs() -> dict[str, Path]:
+    """可重建的缓存目录：键给界面做文案，值给清理用。"""
+    base = Path(ROOT)
+    return {
+        "preview": base / ".runtime" / "preview_pdf",
+        "temp": base / ".runtime" / "temp",
+        "downloads": base / "data" / "downloads",
+        "route": Path(output_root()) / ".route-tmp",
+    }
+
+
+def cache_cleanup() -> dict:
+    """清掉缓存与临时文件；历史单独一个入口，不在这里顺手删。"""
+    from infrastructure.maintenance import clear_dir, human_size
+
+    freed = 0
+    detail = []
+    for key, path in _cache_dirs().items():
+        size, removed = clear_dir(path)
+        freed += size
+        detail.append({"key": key, "bytes": size, "removed": removed})
+    return {"freed_bytes": freed, "freed": human_size(freed), "items": detail}
+
+
+def history_cleanup() -> dict:
+    """清空转换历史文件；本次进程里的任务列表不受影响。"""
+    svc = get_service()
+    store = getattr(svc, "history_store", None)
+    if store is None:
+        return {"cleared": 0}
+    path = Path(getattr(store, "path", ""))
+    rows = 0
+    try:
+        if path.is_file():
+            rows = sum(1 for line in path.read_text(encoding="utf-8",
+                                                    errors="replace").splitlines()
+                       if line.strip())
+            path.unlink()
+    except OSError:
+        return {"cleared": 0}
+    return {"cleared": rows}
+
+
 def settings_view() -> dict:
     cfg = get_config()
     current = output_root()
@@ -538,6 +640,12 @@ def settings_view() -> dict:
         "update_previous": previous.name if previous else "",
         "engines": engine_status_cached(),
         "limits": {"max_upload_mb": MAX_UPLOAD_MB},
+        # 产物抽检 / 输出规则 / 历史与缓存卫生（1.64.0）
+        "verify_output": cfg.get("verify_output", True) is not False,
+        "output_subdirs": _output_subdirs(cfg),
+        "conflict": _conflict_rule(cfg),
+        "history_limit": _history_limit(cfg),
+        "housekeeping": housekeeping_view(),
     }
 
 
@@ -936,6 +1044,26 @@ def _note_text(job, locale: str | None) -> dict | None:
     }
 
 
+def _verify_text(job, locale: str | None) -> dict | None:
+    """产物抽检的提示：转成功了但抽检不合格时给一行黄字。
+
+    与 note 分开两路：note 是「产物多了两张表」这类正常说明，
+    verify 是「这个文件结构不对」的警告，前端要按警告样式渲染。
+    """
+    code = getattr(job, "verify_code", None)
+    if not code:
+        return None
+    params = {key: value for key, value in (job.verify_params or {}).items()
+              if isinstance(value, (str, int, float, bool))}
+    target = LOCALE_SERVICE.normalize(locale) if locale else LOCALE_SERVICE.default
+    text = LOCALE_SERVICE.translate(target, code, params or None, fallback=None)
+    return {
+        "code": code,
+        "text": text or "",
+        "params": params,
+    }
+
+
 def _duration_of(job) -> float | None:
     """实际耗时（秒）：第一次开始执行到结束，含自动重试的等待。
 
@@ -1144,6 +1272,8 @@ def job_view(svc, job_id: str, locale: str | None = None) -> dict | None:
         "error_params": dict(job.error_params) if status == "failed" and job.error_params else None,
         # 成功任务的补充说明（如 xls 被拆成多张表）：失败任务本来就有 error，不给 note
         "note": _note_text(job, locale) if status == "done" else None,
+        # 产物抽检：只有「转换成功但结构不对」时才出现，独立于 note
+        "verify": _verify_text(job, locale) if status == "done" else None,
         "error_kind": _kind_of(job.error_code) if status == "failed" else None,
         "error_kind_text": (_kind_text(job.error_code, locale)
                             if status == "failed" else None),
@@ -1660,6 +1790,16 @@ class APIHandler(BaseHTTPRequestHandler):
         self._json(200, {"ok": True, "path": str(target),
                          "opened": str(opened)})
 
+    def _api_clear_cache(self) -> None:
+        """清缓存：只清可重建的目录，产物和已装语言包一个都不碰。"""
+        result = cache_cleanup()
+        self._json(200, {"ok": True, **result, "housekeeping": housekeeping_view()})
+
+    def _api_clear_history(self) -> None:
+        """清空转换历史（磁盘那份）；本次运行的任务列表还在内存里，不受影响。"""
+        result = history_cleanup()
+        self._json(200, {"ok": True, **result, "housekeeping": housekeeping_view()})
+
     def _api_pick_output_dir(self) -> None:
         """弹系统目录选择框，只回选中的路径，不落盘（保存仍走 /api/settings）。
 
@@ -1777,6 +1917,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 "output_path": output_path_of(job),
                 "is_dir": bool(out is not None and out.is_dir()),
                 "note": _note_text(job, self.locale) if job.status == "done" else None,
+                "verify": (_verify_text(job, self.locale)
+                           if job.status == "done" else None),
                 "error": localized_job_error(job, self.locale),
                 "error_code": job.error_code if job.status == "failed" else None,
                 "error_params": (dict(job.error_params)
@@ -2016,6 +2158,38 @@ class APIHandler(BaseHTTPRequestHandler):
                 self._err(400, "http.confirm_unsigned")
                 return
             cfg.set("allow_unsigned_updates", enabled)
+        if "verify_output" in data:
+            cfg.set("verify_output", data.get("verify_output") is not False)
+        if "output_subdirs" in data:
+            raw = str(data.get("output_subdirs") or "none")
+            if raw not in ("none", "date", "source", "type"):
+                self._err(400, "http.bad_subdirs", {"value": raw})
+                return
+            cfg.set("output_subdirs", raw)
+            svc = get_service()
+            if svc.storage is not None:
+                svc.storage.set_rules(subdirs=raw)
+        if "conflict" in data:
+            raw = str(data.get("conflict") or "rename")
+            if raw not in ("rename", "overwrite"):
+                self._err(400, "http.bad_conflict", {"value": raw})
+                return
+            cfg.set("conflict", raw)
+            svc = get_service()
+            if svc.storage is not None:
+                svc.storage.set_rules(conflict=raw)
+        if "history_limit" in data:
+            try:
+                limit = int(data.get("history_limit"))
+            except (TypeError, ValueError):
+                self._err(400, "http.bad_history_limit",
+                          {"value": data.get("history_limit")})
+                return
+            limit = min(5000, max(20, limit))
+            cfg.set("history_limit", limit)
+            store = getattr(get_service(), "history_store", None)
+            if store is not None:
+                store.limit = limit
         self._json(200, settings_view())
         if cfg.get("locale_auto_update") is True:
             start_locale_auto_update()
@@ -2847,6 +3021,12 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/settings/pick-dir":
             self._api_pick_output_dir()
+            return
+        if parsed.path == "/api/settings/clear-cache":
+            self._api_clear_cache()
+            return
+        if parsed.path == "/api/settings/clear-history":
+            self._api_clear_history()
             return
         if parsed.path == "/api/reveal":
             self._api_reveal()

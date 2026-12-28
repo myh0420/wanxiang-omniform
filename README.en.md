@@ -26,6 +26,7 @@
 - **Everything runs locally.** No upload, no queue, no network needed — it works offline.
 - **One engine, three front ends**: desktop window, browser UI, and CLI. A phone on the same Wi-Fi can act as a remote.
 - **Preview before download**: PDF, images, audio/video, Markdown, Word, PowerPoint and Excel all open in an in-app viewer.
+- **Outputs are checked after each job**: a structure pass (PDF page count, Office package integrity, media duration…) flags anything off right on the task card. Outputs can be filed by date, source folder or kind, and same-name files renamed or overwritten as you choose.
 
 The live capability list is generated from code by `scripts/gen_capabilities.py` — see [docs/能力矩阵.md](docs/能力矩阵.md).
 
@@ -152,6 +153,8 @@ The web UI binds to localhost and enforces same-origin: `Host` must be `127.0.0.
 | Archive entries | 200000 | `OMNIFORM_MAX_EXTRACT_ENTRIES` |
 
 Uploads and downloads stream in 1 MB chunks and are never held in memory as a whole; CSV/TSV/XLSX writers prefix cells starting with `=`, `+`, `@` so Excel does not treat them as formulas.
+
+"Clear cache" in settings only removes the preview layout cache, the temp folder, downloaded engine packages and `.route-tmp`. Conversion outputs, installed language packs and your own files are never touched, and files that are in use are skipped rather than failing the cleanup.
 
 ## ⌨️ CLI
 

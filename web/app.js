@@ -1051,7 +1051,8 @@ async function pollJob(tid, jid) {
     if (data.status === 'done') {
       updateTaskCard(tid, 'done', data.output, null, data.is_dir,
                      null, null, null, data.duration, null, data.typical,
-                     data.output_path, data.note && data.note.text);
+                     data.output_path, data.note && data.note.text,
+                     data.verify && data.verify.text);
       return;
     }
     if (data.status === 'failed') {
@@ -1483,7 +1484,8 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (data.status === 'done') {
       updateTaskCard(tid, 'done', data.output, null, data.is_dir,
                      null, null, null, data.duration, null, data.typical,
-                     data.output_path, data.note && data.note.text);
+                     data.output_path, data.note && data.note.text,
+                     data.verify && data.verify.text);
       return;
     }
     if (data.status === 'failed') {
@@ -2122,7 +2124,8 @@ async function revealPath(payload, btn) {
 }
 
 function updateTaskCard(id, status, output, error, isDir, kind, kindText, action,
-                        duration, diagnostics, typical, outputPath, noteText) {
+                        duration, diagnostics, typical, outputPath, noteText,
+                        verifyText) {
   const s = $(`status-${id}`);
   const card = $(`task-${id}`);
   if (!s || !card) return;
@@ -2184,6 +2187,14 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
       note.className = 'task-note';
       note.textContent = noteText;
       card.appendChild(note);
+    }
+    // 产物抽检没过：状态仍是完成（产物真在磁盘上），但要把「打开看过再说」说清楚
+    if (verifyText) {
+      card.querySelectorAll('.task-verify').forEach(el => el.remove());
+      const warn = document.createElement('div');
+      warn.className = 'task-verify';
+      warn.textContent = `⚠ ${verifyText}`;
+      card.appendChild(warn);
     }
     appendDuration(card, duration, typical);
   } else if (error === '已取消' || error === 'Canceled') {
@@ -2277,7 +2288,8 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
               if (data.status === 'done') {
                 updateTaskCard(id, 'done', data.output, null, data.is_dir,
                                null, null, null, data.duration, null, data.typical,
-                               data.output_path, data.note && data.note.text);
+                               data.output_path, data.note && data.note.text,
+                               data.verify && data.verify.text);
                 return;
               }
               if (data.status === 'failed') {
@@ -2431,8 +2443,17 @@ async function loadHistory() {
         const note = document.createElement('div');
         note.className = 'task-note';
         note.textContent = it.note.text;
+        // 挂在主标题里面而不是同级：history-row 是四列网格，
+        // 同级插入会变成一个新的网格单元，把时间和状态顶到右边
         const main = row.querySelector('.history-main');
-        if (main && main.after) main.after(note);
+        if (main) main.appendChild(note);
+      }
+      if (ok && it.verify && it.verify.text) {
+        const warn = document.createElement('div');
+        warn.className = 'task-verify';
+        warn.textContent = `⚠ ${it.verify.text}`;
+        const main = row.querySelector('.history-main');
+        if (main) main.appendChild(warn);
       }
       const retry = row.querySelector('.history-retry');
       // 完成的记录要交代「东西存哪了」：目录名只有一层，光看名字找不到盘上位置
@@ -2621,6 +2642,31 @@ function startEnginePolling() {
   }, 1500);
 }
 
+function renderHousekeeping(info) {
+  if ($('historyUsage')) {
+    $('historyUsage').textContent = t('settings.historyRows', {
+      rows: num(info.history_rows || 0),
+      size: info.history_size || '0 B',
+    });
+  }
+  if ($('cacheUsage')) {
+    $('cacheUsage').textContent = t('settings.cacheUsage', {
+      size: info.cache_size || '0 B',
+    });
+  }
+  if ($('historyLimitSelect') && info.history_limit) {
+    const value = String(info.history_limit);
+    const select = $('historyLimitSelect');
+    if (![...select.options].some(opt => opt.value === value)) {
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = value;
+      select.appendChild(opt);
+    }
+    select.value = value;
+  }
+}
+
 async function loadSettings() {
   try {
     const res = await fetch('/api/settings');
@@ -2638,6 +2684,11 @@ async function loadSettings() {
       : (window.OmniI18n?.code || s.language || s.default_language || 'zh-CN');
     $('languageSelect').value = activeLanguage;
     $('limitHint').textContent = t('settings.limitValue', { mb: s.limits.max_upload_mb });
+    // 输出规则 / 抽检开关 / 历史与缓存（1.64.0）
+    if ($('subdirsSelect')) $('subdirsSelect').value = s.output_subdirs || 'none';
+    if ($('conflictSelect')) $('conflictSelect').value = s.conflict || 'rename';
+    if ($('verifyToggle')) $('verifyToggle').checked = s.verify_output !== false;
+    renderHousekeeping({ ...(s.housekeeping || {}), history_limit: s.history_limit });
     $('updateVersion').textContent = t('settings.updateCurrentValue', { version: s.version || '—' });
     $('allowUnsigned').checked = !!s.allow_unsigned_updates;
     $('allowUnsignedHint').textContent = s.allow_unsigned_updates
@@ -3304,6 +3355,81 @@ $('allowUnsigned').addEventListener('change', async (e) => {
     box.disabled = false;
   }
 });
+
+/* 输出规则：改完立即生效，不用点保存 —— 下拉本身就是「设定」 */
+async function saveRule(body, hintEl) {
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || t('common.error'));
+    state.settings = data;
+    if (hintEl) hintEl.textContent = t('settings.saved');
+  } catch (err) {
+    if (hintEl) hintEl.textContent = err.message;
+  }
+}
+
+if ($('subdirsSelect')) {
+  $('subdirsSelect').addEventListener('change', () => {
+    saveRule({ output_subdirs: $('subdirsSelect').value }, $('outputHint'));
+  });
+}
+if ($('conflictSelect')) {
+  $('conflictSelect').addEventListener('change', () => {
+    saveRule({ conflict: $('conflictSelect').value }, $('outputHint'));
+  });
+}
+if ($('verifyToggle')) {
+  $('verifyToggle').addEventListener('change', () => {
+    saveRule({ verify_output: $('verifyToggle').checked }, $('outputHint'));
+  });
+}
+if ($('historyLimitSelect')) {
+  $('historyLimitSelect').addEventListener('change', async () => {
+    await saveRule({ history_limit: Number($('historyLimitSelect').value) });
+    loadSettings();
+  });
+}
+if ($('clearHistoryBtn')) {
+  $('clearHistoryBtn').addEventListener('click', async () => {
+    if (!window.confirm(t('settings.historyClearConfirm'))) return;
+    const btn = $('clearHistoryBtn');
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/settings/clear-history', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || t('common.error'));
+      $('historyUsage').textContent = t('settings.historyCleared', { rows: num(data.cleared || 0) });
+      renderHousekeeping(data.housekeeping || {});
+      loadHistory();
+    } catch (err) {
+      $('historyUsage').textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+if ($('clearCacheBtn')) {
+  $('clearCacheBtn').addEventListener('click', async () => {
+    const btn = $('clearCacheBtn');
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/settings/clear-cache', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || t('common.error'));
+      $('cacheUsage').textContent = t('settings.cacheCleared', { size: data.freed || '0 B' });
+      renderHousekeeping(data.housekeeping || {});
+    } catch (err) {
+      $('cacheUsage').textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
 
 /* 弹系统目录选择框：网页版拿不到真实路径，只能由本机后端弹窗
    （Linux 无图形会话或没装 tkinter 时后端会报错，此时退回手填） */

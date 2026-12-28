@@ -21,6 +21,33 @@ _ARCHIVE_SUFFIXES = (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tgz", ".txz
                      ".zip", ".7z", ".rar", ".tar",
                      ".gz", ".xz", ".bz2", ".zst", ".br", ".lz4")
 
+# 按类型分目录时用的文件夹名（英文，跨平台不乱码）；域优先，扩展名兜底
+_DOMAIN_FOLDERS = {
+    "image": "images", "document": "documents", "media": "media",
+    "data": "data", "archive": "archives", "subtitle": "subtitles",
+    "font": "fonts",
+}
+
+_EXT_FOLDERS = {
+    **{ext: "images" for ext in (
+        "png jpg jpeg webp gif bmp tif tiff tga ppm pgm pcx dds jp2 jxl "
+        "heic heif avif exr hdr ico").split()},
+    **{ext: "documents" for ext in (
+        "pdf docx doc docm pptx pptm odt ods odp rtf txt html htm md epub "
+        "vsdx eml msg").split()},
+    **{ext: "media" for ext in (
+        "mp4 mkv mov avi wmv flv ts mxf m2ts webm mp3 wav flac aac m4a ogg "
+        "opus wma aiff alac amr ac3 dts mka").split()},
+    **{ext: "data" for ext in (
+        "csv tsv json jsonl xlsx xlsm xls ods parquet orc dbf sqlite avro "
+        "yaml yml toml ini properties xml").split()},
+    **{ext: "archives" for ext in (
+        "zip 7z tar tar.gz tgz tar.xz txz tar.bz2 tar.zst gz xz bz2 zst br "
+        "lz4 rar").split()},
+    **{ext: "subtitles" for ext in "srt vtt ass ttml sbv sami lrc".split()},
+    **{ext: "fonts" for ext in "ttf otf woff woff2".split()},
+}
+
 
 def _archive_stem(name: str) -> str:
     """解压目录名：去掉复合压缩后缀，如 foo.tar.gz → foo。"""
@@ -32,9 +59,18 @@ def _archive_stem(name: str) -> str:
 
 
 class OutputStorage:
-    def __init__(self, default_dir: Path) -> None:
+    # 输出目录规则：none 全平铺；date 按日期分目录；source 按源文件夹名分目录；
+    # type 按格式域分目录（英文目录名，跨平台不乱码）
+    SUBDIR_RULES = ("none", "date", "source", "type")
+    # 同名处理：rename 自动加 -1/-2；overwrite 覆盖同名文件
+    CONFLICT_RULES = ("rename", "overwrite")
+
+    def __init__(self, default_dir: Path, subdirs: str = "none",
+                 conflict: str = "rename") -> None:
         self.default_dir = default_dir
         self.default_dir.mkdir(parents=True, exist_ok=True)
+        self.subdirs = subdirs if subdirs in self.SUBDIR_RULES else "none"
+        self.conflict = conflict if conflict in self.CONFLICT_RULES else "rename"
         # 同一进程里的并发任务（Web 线程池）必须原子地“占住”输出名：
         # 只靠 exists() 检查会出现两个线程同时选中同一个文件名的竞态。
         self._reserve_lock = threading.Lock()
@@ -156,14 +192,50 @@ class OutputStorage:
         finally:
             _OUTPUT_DIR_OVERRIDE.reset(token)
 
+    def set_rules(self, subdirs: str | None = None,
+                  conflict: str | None = None) -> None:
+        """设置页改规则后热更新，不必重启服务。"""
+        if subdirs in self.SUBDIR_RULES:
+            self.subdirs = subdirs
+        if conflict in self.CONFLICT_RULES:
+            self.conflict = conflict
+
+    def _rule_dir(self, directory: Path, source: Path,
+                  category: str, target_ext: str) -> Path:
+        """按规则给输出目录加一层子目录；规则为 none 时原样返回。
+
+        规则只在「没有显式指定输出目录」时生效：插件自己给了 out_dir，
+        说明它清楚该往哪放（如转图分目录），不该再套一层。
+        """
+        if self.subdirs == "none":
+            return directory
+        try:
+            if self.subdirs == "date":
+                return directory / time.strftime("%Y-%m-%d")
+            if self.subdirs == "source":
+                parent = Path(source).parent
+                name = parent.name or parent.drive.strip(":\\/") or "root"
+                return directory / name
+            if self.subdirs == "type":
+                folder = _DOMAIN_FOLDERS.get(str(category or "")) \
+                    or _EXT_FOLDERS.get(target_ext.lower().lstrip("."), "other")
+                return directory / folder
+        except OSError:
+            return directory
+        return directory
+
     def plan_output(self, source: Path, target_ext: str,
                     out_dir: Path | None = None,
-                    name: str | None = None) -> Path:
-        """生成输出路径；同名自动加 -1、-2，不覆盖。
+                    name: str | None = None,
+                    category: str = "") -> Path:
+        """生成输出路径；同名按冲突策略处理（默认自动加 -1、-2，不覆盖）。
 
         name：显式指定输出文件名（不含扩展名），用于压缩包命名。
+        category：格式域，仅在「按类型分目录」规则下用得到。
         """
         directory = out_dir or _OUTPUT_DIR_OVERRIDE.get() or self.default_dir
+        if not out_dir and _OUTPUT_DIR_OVERRIDE.get() is None:
+            directory = self._rule_dir(directory, source, category, target_ext)
         directory.mkdir(parents=True, exist_ok=True)
         if name:
             stem = name
@@ -173,14 +245,27 @@ class OutputStorage:
             stem = source.stem
         with self._reserve_lock:
             candidate = directory / f"{stem}.{target_ext}"
+            if self.conflict == "overwrite":
+                self._drop_existing_locked(candidate)
             if self._available_locked(candidate):
                 return candidate
             i = 1
             while True:
                 candidate = directory / f"{stem}-{i}.{target_ext}"
+                if self.conflict == "overwrite":
+                    self._drop_existing_locked(candidate)
                 if self._available_locked(candidate):
                     return candidate
                 i += 1
+
+    @staticmethod
+    def _drop_existing_locked(candidate: Path) -> None:
+        """覆盖模式下先删同名文件；删不掉（被占用）就走改名分支。"""
+        try:
+            if candidate.is_file() or candidate.is_symlink():
+                candidate.unlink()
+        except OSError:
+            pass
 
     def _available_locked(self, candidate: Path) -> bool:
         """锁内调用：磁盘不存在、同进程未预约，且能拿到跨进程文件锁。
@@ -209,12 +294,16 @@ class OutputStorage:
 
     def plan_output_dir(self, source: Path,
                         out_dir: Path | None = None,
-                        suffix: str = "") -> Path:
+                        suffix: str = "",
+                        category: str = "") -> Path:
         """解压/拆分类输出目录：同名自动加 -1、-2，不覆盖已有目录。
 
         suffix：给目录名加后缀（如 PDF 拆分用 -split、逐页转图用 -pages）。
+        目录产物永远走改名分支：覆盖一个已有文件夹等于毁掉里面的东西。
         """
         directory = out_dir or _OUTPUT_DIR_OVERRIDE.get() or self.default_dir
+        if not out_dir and _OUTPUT_DIR_OVERRIDE.get() is None:
+            directory = self._rule_dir(directory, source, category, "")
         directory.mkdir(parents=True, exist_ok=True)
         stem = _archive_stem(source.name) + suffix
         with self._reserve_lock:

@@ -925,6 +925,48 @@
           </div>
           <p class="hint" id="outputHint"></p>
 
+          <h2 class="panel-title" data-i18n="settings.outputRules">输出命名与分目录</h2>
+          <div class="form-grid pairs">
+            <select id="subdirsSelect" class="text-input" data-i18n-aria-label="settings.subdirs">
+              <option value="none" data-i18n="settings.subdirs.none"></option>
+              <option value="date" data-i18n="settings.subdirs.date"></option>
+              <option value="source" data-i18n="settings.subdirs.source"></option>
+              <option value="type" data-i18n="settings.subdirs.type"></option>
+            </select>
+            <select id="conflictSelect" class="text-input" data-i18n-aria-label="settings.conflict">
+              <option value="rename" data-i18n="settings.conflict.rename"></option>
+              <option value="overwrite" data-i18n="settings.conflict.overwrite"></option>
+            </select>
+          </div>
+          <p class="hint" data-i18n="settings.conflictHint"></p>
+
+          <label class="check-label" for="verifyToggle">
+            <input type="checkbox" id="verifyToggle">
+            <span data-i18n="settings.verifyOutput">转换后自动校验产物</span>
+          </label>
+          <p class="hint" data-i18n="settings.verifyOutputHint"></p>
+
+          <h2 class="panel-title" data-i18n="settings.housekeeping">历史与缓存</h2>
+          <p class="hint" id="historyUsage"></p>
+          <p class="hint" data-i18n="settings.historyLimit">保留条数</p>
+          <div class="form-grid pairs">
+            <select id="historyLimitSelect" class="text-input" data-i18n-aria-label="settings.historyLimit">
+              <option value="100">100</option>
+              <option value="200">200</option>
+              <option value="500">500</option>
+              <option value="1000">1000</option>
+              <option value="5000">5000</option>
+            </select>
+            <div class="btn-row">
+              <button class="ghost-btn" id="clearHistoryBtn" type="button" data-i18n="settings.historyClear">清空历史</button>
+            </div>
+          </div>
+          <p class="hint" id="cacheUsage"></p>
+          <div class="btn-row">
+            <button class="ghost-btn" id="clearCacheBtn" type="button" data-i18n="settings.cacheClear">清理缓存</button>
+          </div>
+          <p class="hint" data-i18n="settings.cacheHint"></p>
+
           <h2 class="panel-title" data-i18n="settings.lan">手机访问</h2>
           <label class="check-label" for="lanToggle">
             <input type="checkbox" id="lanToggle">

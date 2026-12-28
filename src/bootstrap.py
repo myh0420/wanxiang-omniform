@@ -65,7 +65,9 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
     if max_hops is None:
         max_hops = _config_int(cfg, "max_hops", 3, 1, 8)
     detector = HeaderDetector()
-    storage = OutputStorage(_configured_output_dir())
+    storage = OutputStorage(_configured_output_dir(),
+                            subdirs=str(cfg.get("output_subdirs") or "none"),
+                            conflict=str(cfg.get("conflict") or "rename"))
     bus = EventBus()
     registry = ConverterRegistry()
 
@@ -120,7 +122,22 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
     return ConversionService(detector, registry, bus, max_jobs=max_jobs,
                              storage=storage, max_hops=max_hops,
                              job_retries=job_retries,
-                             history=HistoryStore(_history_path()))
+                             history=HistoryStore(_history_path(),
+                                                  limit=_config_int(cfg, "history_limit",
+                                                                    500, 20, 5000)),
+                             verifier=_verifier_for(cfg))
+
+
+def _verifier_for(cfg: ConfigStore):
+    """产物抽检开关：默认开，用户可在设置页关掉（关闭时返回 None）。
+
+    返回的是可调用对象而不是布尔，queue 只需判断「有没有校验器」。
+    """
+    if cfg.get("verify_output", True) is False:
+        return None
+    from infrastructure.verify import verify_output
+
+    return verify_output
 
 
 def _config_int(cfg: ConfigStore, key: str, default: int,

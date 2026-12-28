@@ -567,5 +567,12 @@
   "http.preview_unsupported": "لا يمكن معاينة هذا النوع هنا — نزّله وافتحه بالتطبيق المناسب",
   "http.preview_page_range": "رقم الصفحة خارج النطاق (عدد صفحات هذا الملف {pages})",
   "http.preview_office_unavailable": "تعذّر تنسيق هذا المستند إلى صفحات: {reason}. نزّله وافتحه في Word.",
-  "preview.office_no_engine": "LibreOffice غير متوفّر على هذا الحاسوب، لذا لا يمكن تنسيق ملف Word إلى صفحات. اقرأ النص هنا، أو نزّله وافتحه في Word."
+  "preview.office_no_engine": "LibreOffice غير متوفّر على هذا الحاسوب، لذا لا يمكن تنسيق ملف Word إلى صفحات. اقرأ النص هنا، أو نزّله وافتحه في Word.",
+  "verify.broken": "فشل فحص بنية المخرج ({detail})؛ افتحه وتأكد منه قبل الاعتماد عليه.",
+  "verify.empty": "المخرج ملف فارغ؛ يبدو أن التحويل لم يكتب أي محتوى.",
+  "verify.empty_container": "لا توجد أي عناصر داخل الأرشيف أو المستند.",
+  "verify.missing": "المخرج ليس في مكانه المتوقع؛ ربما نُقل أو حُذف.",
+  "http.bad_subdirs": "قاعدة مجلدات غير مدعومة: {value}",
+  "http.bad_conflict": "سياسة تعارض أسماء غير مدعومة: {value}",
+  "http.bad_history_limit": "عدد السجلات المحفوظة غير صالح: {value}"
 }

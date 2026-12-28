@@ -42,7 +42,7 @@ class JobQueue:
     def __init__(self, registry, bus: EventBus, detector, max_workers: int = 4,
                  max_jobs: int = 0, retry_attempts: int = 1,
                  retry_delay: float = 0.5, retry_max_delay: float = 4.0,
-                 history=None, start_seq: int = 0) -> None:
+                 history=None, start_seq: int = 0, verifier=None) -> None:
         self.registry = registry
         self.bus = bus
         self.detector = detector
@@ -52,6 +52,8 @@ class JobQueue:
         self.retry_max_delay = max(self.retry_delay, float(retry_max_delay))
         # 历史落盘者：None 表示不记（CLI 一次性进程没必要）
         self.history = history
+        # 产物抽检器：签名同 infrastructure.verify.verify_output，None 表示不验
+        self.verifier = verifier
         # 序号接历史最大值往上走：重启后不会再把新任务叫成 job-1 撞上历史里的 job-1
         self._seq = max(0, int(start_seq))
         self._pools: dict[str, ThreadPoolExecutor] = {
@@ -153,6 +155,7 @@ class JobQueue:
             job.error_params = {}
             job.note_code = result.note_code
             job.note_params = dict(result.note_params or {})
+            self._verify_job(job)
             self.bus.emit(Events.DONE, job_id=jid, job=job, result=result)
         else:
             job.status = "failed"
@@ -164,6 +167,24 @@ class JobQueue:
         with self._lock:
             self._prune_locked()      # 结束后再清一次，常驻服务不会拖着一堆旧任务
         return result
+
+    def _verify_job(self, job: Job) -> None:
+        """成功后再抽检一遍产物；不合格只挂标记，不改「完成」这个结论。
+
+        不翻转状态是有意的：产物确实生成了，用户要能打开、能定位；
+        把它变成失败反而拿不到路径。界面上用 ⚠ 单独提示「打开看过再说」。
+        """
+        if self.verifier is None or job.output is None:
+            return
+        try:
+            code, params = self.verifier(job.output, job.target_format.ext,
+                                         job.target_format.category)
+        except Exception:          # 校验器自身出错：沉默，绝不据此判失败
+            return
+        if not code:
+            return
+        job.verify_code = code
+        job.verify_params = dict(params or {})
 
     def _record_history(self, jid: str, job: Job) -> None:
         """终态落盘，重启后历史页还能看到；写失败不影响本次结果。"""
@@ -186,6 +207,8 @@ class JobQueue:
                 "error_params": dict(job.error_params or {}),
                 "note_code": job.note_code,
                 "note_params": dict(job.note_params or {}),
+                "verify_code": job.verify_code,
+                "verify_params": dict(job.verify_params or {}),
             })
         except Exception:            # 磁盘满、路径被删……都只丢历史，不改转换结论
             pass
