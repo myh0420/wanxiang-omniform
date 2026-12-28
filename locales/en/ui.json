@@ -158,6 +158,8 @@
   "presets.saved": "Saved",
   "presets.applied": "Switched to Home. Pick the target format to continue.",
   "history.title": "History",
+  "history.reportMd": "Export report .md",
+  "history.reportCsv": "Export report .csv",
   "history.empty": "No finished tasks yet.",
   "history.source": "Source",
   "history.target": "Target",

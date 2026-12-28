@@ -2408,6 +2408,17 @@ function renderHistoryStats(stats) {
   box.hidden = false;
 }
 
+function toggleHistoryExport(hasItems) {
+  // 没有记录就不给导出：点下去只会拿到一份「这一批没有任务」的空报告
+  const lang = encodeURIComponent((window.OmniI18n && window.OmniI18n.code) || 'zh-CN');
+  for (const [id, fmt] of [['historyReportMd', 'md'], ['historyReportCsv', 'csv']]) {
+    const el = $(id);
+    if (!el) continue;
+    el.hidden = !hasItems;
+    el.href = `/api/history/report?format=${fmt}&limit=200&lang=${lang}`;
+  }
+}
+
 async function loadHistory() {
   const box = $('historyList');
   box.innerHTML = `<p class="hint">${t('common.loading')}</p>`;
@@ -2416,6 +2427,7 @@ async function loadHistory() {
     const data = await res.json();
     const items = data.items || [];
     renderHistoryStats(data.stats);
+    toggleHistoryExport(items.length > 0);
     if (!items.length) {
       box.innerHTML = `<p class="hint">${t('history.empty')}</p>`;
       return;

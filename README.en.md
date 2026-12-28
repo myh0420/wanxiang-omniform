@@ -26,7 +26,8 @@
 - **Everything runs locally.** No upload, no queue, no network needed — it works offline.
 - **One engine, three front ends**: desktop window, browser UI, and CLI. A phone on the same Wi-Fi can act as a remote.
 - **Preview before download**: PDF, images, audio/video, Markdown, Word, PowerPoint and Excel all open in an in-app viewer.
-- **Outputs are checked after each job**: a structure pass (PDF page count, Office package integrity, media duration…) flags anything off right on the task card. Outputs can be filed by date, source folder or kind, and same-name files renamed or overwritten as you choose.
+- **Outputs are checked after each job**: a structure pass (PDF page count, Office package integrity, media duration…) flags anything off right on the task card. Outputs can be filed by date, source folder or kind, and same-name files renamed, overwritten or skipped as you choose.
+- **Batches come with a report**: a CLI batch ends with a succeeded/skipped/failed summary and can `--report` it to md, csv or json; the history page exports the same report in one click — ready to hand in, paste into a chat, or archive.
 
 The live capability list is generated from code by `scripts/gen_capabilities.py` — see [docs/能力矩阵.md](docs/能力矩阵.md).
 

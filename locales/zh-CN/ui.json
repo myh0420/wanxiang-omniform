@@ -158,6 +158,8 @@
   "presets.saved": "已保存",
   "presets.applied": "已切换到主页，选择目标格式即可看到效果。",
   "history.title": "转换历史",
+  "history.reportMd": "导出报告 .md",
+  "history.reportCsv": "导出报告 .csv",
   "history.empty": "还没有已结束的任务。",
   "history.source": "源文件",
   "history.target": "目标",

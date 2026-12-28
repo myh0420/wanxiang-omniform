@@ -158,6 +158,8 @@
   "presets.saved": "تم الحفظ",
   "presets.applied": "تم الانتقال إلى الرئيسية. اختر صيغة الهدف للمتابعة.",
   "history.title": "السجل",
+  "history.reportMd": "تصدير التقرير .md",
+  "history.reportCsv": "تصدير التقرير .csv",
   "history.empty": "لا توجد مهام مكتملة بعد.",
   "history.source": "المصدر",
   "history.target": "الهدف",

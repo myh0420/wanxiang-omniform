@@ -869,8 +869,88 @@ def cmd_convert(args) -> None:
             "results": [_result_row(jid, job) for jid, job in jobs],
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+    # 批量报告：一个文件时逐条完成行已经够看，只有多个源（或明确要报告文件）
+    # 才值得再出一次汇总——否则每次单文件转换都多两行噪音。
+    report_path = getattr(args, "report", None)
+    if len(jobs) > 1 or report_path:
+        batch = build_report(jobs, language)
+        if not as_json:
+            _print_batch_summary(batch, language)
+        if report_path:
+            saved = batch.save(Path(report_path), report_labels(language))
+            print(_cli_text(language, "cli.report_saved",
+                            f"报告已写入 {saved}", path=str(saved)))
     if failed:
         sys.exit(1)
+
+
+def _print_batch_summary(batch, language: str) -> None:
+    """汇总一行 + 失败逐条：成功/跳过的逐条行前面已经打过了。"""
+    s = batch.summary()
+    print(_cli_text(
+        language, "cli.batch_summary",
+        f"共 {s['total']} 个：成功 {s['done']}、跳过 {s['skipped']}、"
+        f"失败 {s['failed']}；总用时 {s['duration']} 秒",
+        total=s["total"], done=s["done"], skipped=s["skipped"],
+        failed=s["failed"], duration=s["duration"]))
+    for row in batch.rows:
+        if row.kind != "failed":
+            continue
+        print("  " + _cli_text(
+            language, "cli.batch_failed",
+            f"失败：{row.source} → {row.detail}",
+            source=row.source, reason=row.detail))
+
+
+def build_report(jobs, language: str):
+    """把 (job_id, job) 列表拍成报告；失败原因按界面语言渲染成一句话。"""
+    from infrastructure.report import Report, row_from_job
+
+    rows = []
+    for jid, job in jobs:
+        if job is None:
+            rows.append(row_from_job(jid, None,
+                                     _cli_text(language, "cli.batch_missing",
+                                               "任务不存在或已被清理")))
+            continue
+        detail = ""
+        if job.status == "failed":
+            detail = _failure_text(language, job, job.error or "")
+        elif getattr(job, "note_code", None) == "job.skipped":
+            detail = _cli_text(
+                language, "job.skipped",
+                f"同名文件已存在，已跳过转换：{Path(job.output).name if job.output else ''}",
+                name=Path(job.output).name if job.output else "")
+        rows.append(row_from_job(jid, job, detail))
+    return Report(rows=rows)
+
+
+def report_labels(language: str) -> dict:
+    """报告里的表头与统计句：与界面同语言，缺词条时退回中文。"""
+    keys = {
+        "title": "report.title", "generated": "report.generated",
+        "summary": "report.summary", "empty": "report.empty",
+        "col_source": "report.col_source", "col_target": "report.col_target",
+        "col_status": "report.col_status", "col_output": "report.col_output",
+        "col_duration": "report.col_duration", "col_detail": "report.col_detail",
+        "status_done": "report.status_done",
+        "status_skipped": "report.status_skipped",
+        "status_failed": "report.status_failed",
+        "status_canceled": "report.status_canceled",
+    }
+    fallback = {
+        "title": "批量转换报告", "generated": "生成时间：{time}",
+        "summary": "共 {total} 个任务：成功 {done}、跳过 {skipped}、"
+                   "失败 {failed}；总用时 {duration} 秒",
+        "empty": "这一批没有任务。",
+        "col_source": "源文件", "col_target": "目标", "col_status": "状态",
+        "col_output": "产物", "col_duration": "用时", "col_detail": "说明",
+        "status_done": "成功", "status_skipped": "跳过",
+        "status_failed": "失败", "status_canceled": "未完成",
+    }
+    return {name: _cli_text(language, key, fallback[name])
+            for name, key in keys.items()}
 
 
 def cmd_locales_check(args) -> None:
@@ -1383,6 +1463,9 @@ def main() -> None:
                         help="产物命名与完成/失败提示语言，如 zh-CN / en / ar")
     p_conv.add_argument("--json", action="store_true",
                         help="以 JSON 输出结果（含用时与错误码），便于脚本消费")
+    p_conv.add_argument("--report", default=None, metavar="PATH",
+                        help="把这一批的汇总报告写成文件（.md / .csv / .json，"
+                             "按扩展名选格式）；多文件转换时也会在终端打一行汇总")
     p_conv.add_argument(
         "--option", action="append", default=[], metavar="KEY=VALUE",
         help="透传引擎参数，可重复；如 --option xml_array_marker=true "

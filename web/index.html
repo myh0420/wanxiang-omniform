@@ -905,7 +905,11 @@
         <section class="panel">
           <div class="panel-head">
             <h2 class="panel-title" data-i18n="history.title">转换历史</h2>
-            <button class="link-btn" id="historyRefresh" data-i18n="common.refresh">刷新</button>
+            <div class="panel-tools">
+              <a class="link-btn" id="historyReportMd" hidden href="/api/history/report?format=md&limit=200" download data-i18n="history.reportMd">导出报告 .md</a>
+              <a class="link-btn" id="historyReportCsv" hidden href="/api/history/report?format=csv&limit=200" download data-i18n="history.reportCsv">导出报告 .csv</a>
+              <button class="link-btn" id="historyRefresh" data-i18n="common.refresh">刷新</button>
+            </div>
           </div>
           <div class="history-stats" id="historyStats" hidden></div>
           <div class="history-list" id="historyList"></div>

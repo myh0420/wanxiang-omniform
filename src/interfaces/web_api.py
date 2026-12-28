@@ -1081,6 +1081,51 @@ def _duration_of(job) -> float | None:
     return elapsed_seconds(job.started_at, job.finished_at)
 
 
+REPORT_LABELS = {
+    "title": ("report.title", "批量转换报告"),
+    "generated": ("report.generated", "生成时间：{time}"),
+    "summary": ("report.summary",
+                "共 {total} 个任务：成功 {done}、跳过 {skipped}、失败 {failed}；"
+                "总用时 {duration} 秒"),
+    "empty": ("report.empty", "这一批没有任务。"),
+    "col_source": ("report.col_source", "源文件"),
+    "col_target": ("report.col_target", "目标"),
+    "col_status": ("report.col_status", "状态"),
+    "col_output": ("report.col_output", "产物"),
+    "col_duration": ("report.col_duration", "用时"),
+    "col_detail": ("report.col_detail", "说明"),
+    "status_done": ("report.status_done", "成功"),
+    "status_skipped": ("report.status_skipped", "跳过"),
+    "status_failed": ("report.status_failed", "失败"),
+    "status_canceled": ("report.status_canceled", "未完成"),
+}
+
+
+def report_labels(locale: str | None) -> dict:
+    """报告的表头与统计句：与界面同语言，缺词条时退回中文。"""
+    target = LOCALE_SERVICE.normalize(locale) if locale else LOCALE_SERVICE.default
+    return {
+        name: LOCALE_SERVICE.translate(target, key, None, fallback=fallback) or fallback
+        for name, (key, fallback) in REPORT_LABELS.items()
+    }
+
+
+def _history_report(limit: int, locale: str | None):
+    """把历史记录拍成一份批量报告（新的在前，与历史页顺序一致）。"""
+    from infrastructure.report import Report, row_from_job
+
+    rows = []
+    for jid, job in get_service().history(limit):
+        detail = ""
+        if job.status == "failed":
+            detail = localized_job_error(job, locale)
+        elif getattr(job, "note_code", None):
+            detail = (_note_text(job, locale) or {}).get("text", "")
+        rows.append(row_from_job(jid, job, detail))
+    return Report(rows=rows)
+
+
+
 # 引擎探针冷启动实测要 8 秒（各可选附加包都要 import 一遍），暖了也要 0.7 秒，
 # 所以它只能待在后台线程里；请求线程最多读一眼缓存，永远不阻塞。
 _ENGINE_SNAPSHOT: tuple[float, str] = (0.0, "")
@@ -1639,6 +1684,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._api_targets(parsed.query)
         elif route == "/api/history":
             self._api_history(parsed.query)
+        elif route == "/api/history/report":
+            self._api_history_report(parsed.query)
         elif route == "/api/presets":
             self._json(200, {"presets": get_config().get("presets", [])})
         elif route == "/api/settings":
@@ -1958,6 +2005,33 @@ class APIHandler(BaseHTTPRequestHandler):
             })
         self._json(200, {"items": items,
                           "stats": _history_stats(items, self.locale)})
+
+    def _api_history_report(self, query: str) -> None:
+        """把当前历史导成一份报告文件：md / csv，按查询参数选。
+
+        走下载而不是在页面里渲染：报告是给「交差、贴群、存档」用的，
+        能存成文件比能看更重要；手机端也能直接点下载。
+        """
+        qs = parse_qs(query)
+        fmt = (qs.get("format", ["md"])[0] or "md").lower()
+        if fmt not in ("md", "csv"):
+            self._err(400, "http.bad_report_format", {"value": fmt})
+        try:
+            limit = int(qs.get("limit", ["200"])[0] or 200)
+        except ValueError:
+            limit = 200
+        limit = max(1, min(500, limit))
+        report = _history_report(limit, self.locale)
+        text = report.render(fmt, report_labels(self.locale))
+        if fmt == "csv":
+            text = "\ufeff" + text                     # Excel 认 UTF-8 要靠这个头
+        name = time.strftime(f"omniform-report-%Y%m%d-%H%M%S.{fmt}")
+        self._send(
+            200, text.encode("utf-8"),
+            "text/csv; charset=utf-8" if fmt == "csv"
+            else "text/markdown; charset=utf-8",
+            extra_headers={"Content-Disposition":
+                           f'attachment; filename="{name}"'})
 
     def _read_json(self, limit: int = 64 * 1024) -> dict:
         length = int(self.headers.get("Content-Length", 0) or 0)
