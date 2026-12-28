@@ -920,6 +920,11 @@
   "settings.conflict.skip": "Skip (if a file with the same name exists, skip it — no rename, no overwrite)",
   "settings.conflictHint": "Overwrite deletes the old file first; if it is locked (open or being previewed) the app falls back to renaming instead of failing. Skip does not convert at all and treats the existing same-name file as this run's result (handy when re-running the same batch).",
   "settings.housekeeping": "History and cache",
+  "settings.notifyTitle": "Desktop alerts",
+  "settings.notifyDone": "Notify me when a job finishes",
+  "settings.closeToTray": "Keep running in the tray when the window closes",
+  "settings.trayHint": "Alerts pop only when the window is not in front, so watching a task card stays quiet. After closing the window the app stays in the tray — right-click the tray icon to reopen it or quit.",
+  "settings.trayMissing": "This build has no tray component (pystray is missing), so the two options below do nothing and closing the window quits.",
   "settings.historyRows": "History: {rows} entries ({size})",
   "settings.historyLimit": "Entries kept",
   "settings.historyClear": "Clear history",
@@ -930,5 +935,14 @@
   "settings.cacheCleared": "Freed {size}",
   "settings.cacheHint": "Only preview cache, temp files and downloads are removed; outputs and installed language packs stay.",
   "settings.verifyOutput": "Check outputs after converting",
-  "settings.verifyOutputHint": "A quick structure check (PDF pages, Office package integrity, media duration…) marks problems on the task card; turning it off saves a little time."
+  "settings.verifyOutputHint": "A quick structure check (PDF pages, Office package integrity, media duration…) marks problems on the task card; turning it off saves a little time.",
+  "tray.show": "Show window",
+  "tray.output": "Open output folder",
+  "tray.quit": "Quit",
+  "notify.done": "Conversion finished",
+  "notify.failed": "Conversion failed",
+  "notify.skipped": "Skipped",
+  "notify.exists": "an output with the same name already exists",
+  "notify.multi": "{n} files",
+  "notify.verify": "structure check raised a warning"
 }

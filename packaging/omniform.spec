@@ -34,6 +34,26 @@ if sys.platform.startswith("linux"):
     except ImportError:
         pass
 
+# 托盘：pystray 按平台动态 import 后端模块，静态分析看不到 —— 显式列出来，
+# 否则打包版会出现「源码能挂托盘、安装版没有」。缺 pystray 就整块不加。
+_TRAY_PLATFORMS = {
+    "win32": ["pystray._win32"],
+    "darwin": ["pystray._darwin"],
+}
+TRAY_HIDDEN: list[str] = []
+try:
+    import pystray  # noqa: F401
+    TRAY_HIDDEN = ["pystray", *_TRAY_PLATFORMS.get(sys.platform, [])]
+    if sys.platform.startswith("linux"):
+        TRAY_HIDDEN += ["pystray._xorg"]
+        try:
+            import gi  # noqa: F401
+            TRAY_HIDDEN += ["pystray._appindicator"]
+        except ImportError:
+            pass
+except ImportError:
+    pass
+
 a = Analysis(
     [str(ROOT / "src" / "launcher.py")],
     pathex=[str(ROOT / "src")],
@@ -43,6 +63,7 @@ a = Analysis(
            (str(ROOT / "src" / "resources"), "resources")],
     hiddenimports=[
         *PLATFORM_HIDDEN,
+        *TRAY_HIDDEN,
         "pillow_heif",
         "OpenEXR",
         "Imath",

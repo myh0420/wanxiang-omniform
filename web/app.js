@@ -2679,8 +2679,29 @@ function renderHousekeeping(info) {
   }
 }
 
-async function loadSettings() {
-  try {
+// 桌面提醒：托盘与完成通知只有桌面壳里有。浏览器打开时整块隐藏，
+// 不留「点了没反应」的空开关；桌面壳里 pystray 缺失时也禁用并说明原因。
+function renderDesktopAlerts(s) {
+  const block = $('desktopAlerts');
+  if (!block) return;
+  block.hidden = !s.desktop_shell;
+  if (!s.desktop_shell) return;
+  const ready = s.tray_available === true;
+  const notify = $('notifyToggle');
+  const tray = $('trayToggle');
+  if (notify) {
+    notify.checked = s.notify_done !== false;
+    notify.disabled = !ready;
+  }
+  if (tray) {
+    tray.checked = s.close_to_tray !== false;
+    tray.disabled = !ready;
+  }
+  const hint = $('trayHint');
+  if (hint) hint.textContent = t(ready ? 'settings.trayHint' : 'settings.trayMissing');
+}
+
+async function loadSettings() {  try {
     const res = await fetch('/api/settings');
     state.settings = await res.json();
     const s = state.settings;
@@ -2700,6 +2721,7 @@ async function loadSettings() {
     if ($('subdirsSelect')) $('subdirsSelect').value = s.output_subdirs || 'none';
     if ($('conflictSelect')) $('conflictSelect').value = s.conflict || 'rename';
     if ($('verifyToggle')) $('verifyToggle').checked = s.verify_output !== false;
+    renderDesktopAlerts(s);
     renderHousekeeping({ ...(s.housekeeping || {}), history_limit: s.history_limit });
     $('updateVersion').textContent = t('settings.updateCurrentValue', { version: s.version || '—' });
     $('allowUnsigned').checked = !!s.allow_unsigned_updates;
@@ -3398,6 +3420,18 @@ if ($('conflictSelect')) {
 if ($('verifyToggle')) {
   $('verifyToggle').addEventListener('change', () => {
     saveRule({ verify_output: $('verifyToggle').checked }, $('outputHint'));
+  });
+}
+// 桌面提醒：两个复选框各自即时落库，桌面壳的回调每次现读配置，改动下一单
+// 就生效，不必重启程序
+if ($('notifyToggle')) {
+  $('notifyToggle').addEventListener('change', () => {
+    saveRule({ notify_done: $('notifyToggle').checked }, $('trayHint'));
+  });
+}
+if ($('trayToggle')) {
+  $('trayToggle').addEventListener('change', () => {
+    saveRule({ close_to_tray: $('trayToggle').checked }, $('trayHint'));
   });
 }
 if ($('historyLimitSelect')) {

@@ -920,6 +920,11 @@
   "settings.conflict.skip": "跳过（已有同名文件就直接跳过，不改名也不覆盖）",
   "settings.conflictHint": "覆盖会先删掉同名旧文件；旧文件被占用（正在打开/预览）时自动退回改名，不会报错丢失产物。跳过则连转换都不做，直接把已有的同名文件当成本次结果（批量重跑同一批文件时用它省时间）。",
   "settings.housekeeping": "历史与缓存",
+  "settings.notifyTitle": "桌面提醒",
+  "settings.notifyDone": "任务完成时弹通知",
+  "settings.closeToTray": "关闭窗口时缩到托盘继续跑",
+  "settings.trayHint": "通知只在窗口不在前台时弹，正看着任务卡不会打扰你；关闭窗口后程序留在托盘，右键托盘图标可打开窗口或退出。",
+  "settings.trayMissing": "这个版本没带托盘组件（pystray 未安装），下面两项不生效，关闭窗口即退出。",
   "settings.historyRows": "历史记录：{rows} 条（{size}）",
   "settings.historyLimit": "保留条数",
   "settings.historyClear": "清空历史",
@@ -930,5 +935,14 @@
   "settings.cacheCleared": "已释放 {size}",
   "settings.cacheHint": "只清预览排版缓存、临时文件与下载缓存；转换产物和已装语言包不动。",
   "settings.verifyOutput": "转换后自动校验产物",
-  "settings.verifyOutputHint": "转完抽检结构（PDF 页数、Office 包完整性、音视频时长…），不对就在任务卡上标出来；关掉可省一点时间。"
+  "settings.verifyOutputHint": "转完抽检结构（PDF 页数、Office 包完整性、音视频时长…），不对就在任务卡上标出来；关掉可省一点时间。",
+  "tray.show": "显示主窗口",
+  "tray.output": "打开输出目录",
+  "tray.quit": "退出",
+  "notify.done": "转换完成",
+  "notify.failed": "转换失败",
+  "notify.skipped": "已跳过",
+  "notify.exists": "同名产物已存在",
+  "notify.multi": "{n} 个文件",
+  "notify.verify": "产物抽检有告警"
 }

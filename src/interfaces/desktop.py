@@ -1,6 +1,8 @@
 """桌面壳入口：pywebview 加载同一套 web/ 界面。
 
-三种入口共用同一个 ConversionService 与前端资源，只是壳不同。
+三种入口共用同一个 ConversionService 与前端资源，只是壳不同。桌面壳额外挂
+一层托盘与完成通知（见 infrastructure/tray.py）：转完缩在后台也能知道好了，
+点关闭也不会把正在跑的任务一起关掉。
 """
 from __future__ import annotations
 
@@ -178,6 +180,140 @@ def start_ui(webview, icon: Path | None, title: str = WINDOW_TITLE) -> None:
     webview.start(on_started, **kwargs)
 
 
+def tray_labels() -> dict[str, str]:
+    """托盘菜单与通知文案：跟随界面语言，语言包取不到就中文兜底。"""
+    from infrastructure import tray
+    from interfaces.web_api import LOCALE_SERVICE, get_config
+
+    try:
+        lang = LOCALE_SERVICE.normalize(get_config().get("language"), allow_auto=True)
+    except Exception:
+        lang = None
+
+    def text(key: str, fallback: str) -> str:
+        try:
+            return LOCALE_SERVICE.translate(lang, key, None, fallback=fallback) or fallback
+        except Exception:
+            return fallback
+
+    return tray.labels_for(
+        text("notify.done", "转换完成"),
+        text("notify.failed", "转换失败"),
+        text("notify.skipped", "已跳过"),
+        text("notify.exists", "同名产物已存在"),
+        text("notify.multi", "{n} 个文件"),
+        text("tray.show", "显示主窗口"),
+        text("tray.output", "打开输出目录"),
+        text("tray.quit", "退出"),
+        text("notify.verify", "产物抽检有告警"),
+    )
+
+
+def start_tray(window):
+    """挂托盘、接完成通知。返回 controller（没 pystray 时返回 None）。
+
+    两件事都在「有没有 pystray」上分叉：没有就什么都不做，桌面版照旧 —— 关闭
+    窗口即退出，转完不弹气泡。有了才额外提供缩到托盘和终态通知。
+
+    设置项每次回调现读配置，不缓存：用户在设置页关掉通知，下一个任务立刻
+    不弹，不必重启。
+    """
+    from infrastructure import tray
+    from interfaces.web_api import get_config, get_service
+
+    if not tray.available():
+        return None
+
+    title = WINDOW_TITLE
+
+    def show_window() -> None:
+        try:
+            window.show()
+        except Exception:
+            pass
+        tray.bring_to_front(title)      # show() 只管可见，Windows 上不会自己置前
+
+    def open_output() -> None:
+        try:
+            from interfaces.web_api import output_root
+            from infrastructure.reveal import open_in_file_manager
+
+            open_in_file_manager(output_root())
+        except Exception as exc:
+            print(f"[托盘] 打开输出目录失败：{exc}", file=sys.stderr, flush=True)
+
+    def quit_app() -> None:
+        try:
+            window.destroy()
+        except Exception:
+            pass
+
+    controller = tray.TrayController(
+        title=title,
+        icon_path=window_icon(),
+        labels=tray_labels(),
+        on_show=show_window,
+        on_open_output=open_output,
+        on_quit=quit_app,
+    )
+    if not controller.start():
+        return None
+
+    # 点关闭 = 缩到托盘。正在转的音视频不会跟着窗口一起被杀掉；托盘菜单里有「退出」。
+    def on_closing() -> bool:
+        if get_config().get("close_to_tray", True) is False:
+            return True                 # 允许关闭，退回旧行为
+        try:
+            window.hide()
+        except Exception:
+            return True
+        return False                    # pywebview：返回 False 取消本次关闭
+
+    try:
+        window.events.closing += on_closing
+    except Exception as exc:
+        print(f"[托盘] 关闭拦截至未生效：{exc}", file=sys.stderr, flush=True)
+
+    def notify_allowed() -> bool:
+        return get_config().get("notify_done", True) is not False
+
+    def on_done(job_id=None, job=None, result=None) -> None:
+        if job is None or not notify_allowed():
+            return
+        if tray.window_is_foreground(title):
+            return                      # 用户正看着任务卡，别再弹一个
+        heading, body = tray.done_text(job, result, tray_labels())
+        controller.notify(heading, body)
+
+    def on_failed(job_id=None, job=None, error=None) -> None:
+        if job is None or not notify_allowed():
+            return
+        if tray.window_is_foreground(title):
+            return
+        detail = ""
+        try:
+            from interfaces.web_api import LOCALE_SERVICE, localized_job_error
+
+            lang = LOCALE_SERVICE.normalize(get_config().get("language"), allow_auto=True)
+            detail = localized_job_error(job, lang) or ""
+        except Exception:
+            detail = ""
+        heading, body = tray.done_text(job, None, tray_labels(),
+                                       error=detail or error or "")
+        controller.notify(heading, body)
+
+    try:
+        svc = get_service()
+        from application.events import Events
+
+        svc.subscribe(Events.DONE, on_done)
+        svc.subscribe(Events.FAILED, on_failed)
+    except Exception as exc:
+        print(f"[托盘] 完成通知未接上：{exc}", file=sys.stderr, flush=True)
+
+    return controller
+
+
 def main() -> None:
     try:
         import webview
@@ -185,8 +321,12 @@ def main() -> None:
         print("pywebview 未安装：Windows 请运行 安装依赖.bat，macOS/Linux 请运行 bash install.sh")
         sys.exit(1)
 
+    import interfaces.web_api as web_api
     from interfaces import lan
     from interfaces.web_api import create_server, output_root, start_locale_auto_update
+
+    # 告诉接口层「现在是桌面壳」：设置页据此显示托盘/通知开关，纯网页模式则隐藏
+    web_api.DESKTOP_SHELL = True
 
     # 手机访问：设置里开着就绑 0.0.0.0，否则只听本机。两个入口走同一条判断，
     # 免得「命令行能开的手机访问、桌面版开不了」。
@@ -209,14 +349,19 @@ def main() -> None:
         lan.write_qr_png(port, output_root() / "lan-access.png")
 
     try:
-        webview.create_window(
+        window = webview.create_window(
             WINDOW_TITLE,
             f"http://127.0.0.1:{port}",
             width=1180,
             height=780,
             min_size=(900, 600),
         )
-        start_ui(webview, window_icon())
+        controller = start_tray(window)
+        try:
+            start_ui(webview, window_icon())
+        finally:
+            if controller is not None:
+                controller.stop()
     finally:
         server.shutdown()
         server.server_close()

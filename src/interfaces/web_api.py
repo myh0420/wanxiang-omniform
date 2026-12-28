@@ -53,6 +53,10 @@ from interfaces import lan  # noqa: E402
 from interfaces import preview as preview_module  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.storage import CONFLICT_RULES  # noqa: E402
+
+# 由桌面壳启动时置 True：区分「桌面窗口里跑的接口」与「浏览器直接打开的接口」。
+# 托盘、关闭到托盘这些只在桌面壳里有意义，网页版不该看到这些开关。
+DESKTOP_SHELL = False
 from infrastructure.engines import cache as engine_cache  # noqa: E402
 from infrastructure.engines import fontpack  # noqa: E402
 from infrastructure.engines.manager import (  # noqa: E402
@@ -535,6 +539,20 @@ def _history_limit(cfg) -> int:
     return min(5000, max(20, value))
 
 
+def tray_available() -> bool:
+    """桌面壳有没有托盘组件（pystray 装没装）。
+
+    设置页靠这个把两块开关分成「能开」和「只能看说明」两态：装了才有托盘，
+    没装就直说，不留一个点了没反应的复选框。
+    """
+    try:
+        from infrastructure import tray
+
+        return tray.available()
+    except Exception:
+        return False
+
+
 def housekeeping_view() -> dict:
     """历史与缓存的体量与位置：设置页「清理」区直接展示这些数字。"""
     from infrastructure.maintenance import dir_usage, human_size
@@ -655,6 +673,12 @@ def settings_view() -> dict:
         "conflict": _conflict_rule(cfg),
         "history_limit": _history_limit(cfg),
         "housekeeping": housekeeping_view(),
+        # 桌面壳的托盘与完成通知（1.65.0）：网页版只回 desktop_shell=false，
+        # 前端据此整块隐藏，不让浏览器用户看到无效开关。
+        "desktop_shell": DESKTOP_SHELL,
+        "tray_available": DESKTOP_SHELL and tray_available(),
+        "notify_done": cfg.get("notify_done", True) is not False,
+        "close_to_tray": cfg.get("close_to_tray", True) is not False,
     }
 
 
@@ -2273,6 +2297,11 @@ class APIHandler(BaseHTTPRequestHandler):
             store = getattr(get_service(), "history_store", None)
             if store is not None:
                 store.limit = limit
+        # 桌面壳的托盘与完成通知：只存布尔，读取在桌面壳的回调里每次现取
+        if "notify_done" in data:
+            cfg.set("notify_done", data.get("notify_done") is not False)
+        if "close_to_tray" in data:
+            cfg.set("close_to_tray", data.get("close_to_tray") is not False)
         self._json(200, settings_view())
         if cfg.get("locale_auto_update") is True:
             start_locale_auto_update()

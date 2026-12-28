@@ -28,6 +28,7 @@
 - **Preview before download**: PDF, images, audio/video, Markdown, Word, PowerPoint and Excel all open in an in-app viewer.
 - **Outputs are checked after each job**: a structure pass (PDF page count, Office package integrity, media duration…) flags anything off right on the task card. Outputs can be filed by date, source folder or kind, and same-name files renamed, overwritten or skipped as you choose.
 - **Batches come with a report**: a CLI batch ends with a succeeded/skipped/failed summary and can `--report` it to md, csv or json; the history page exports the same report in one click — ready to hand in, paste into a chat, or archive.
+- **It tells you when it is done, and closing the window does not stop it**: the desktop build sits in the tray and only pops a system notification when the window is not in front, saying finished / skipped / failed separately. Closing the window just hides it — a running transcode keeps going, and the tray menu brings the window back or quits. Both switches live in Settings → Desktop alerts and apply from the next job on.
 
 The live capability list is generated from code by `scripts/gen_capabilities.py` — see [docs/能力矩阵.md](docs/能力矩阵.md).
 
@@ -110,6 +111,8 @@ Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases
 | CLI | `.venv\Scripts\python.exe src\interfaces\cli.py convert photo.jpg webp -q 85` | For scripts and scheduled jobs |
 
 **macOS / Linux**: `bash install.sh`, then `启动-桌面版.sh` / `启动-网页版.sh`, or `.venv/bin/python src/interfaces/cli.py ...`. The Linux desktop shell needs system WebKit (`libwebkit2gtk-4.1-0`); the browser and CLI entries do not.
+
+The desktop tray and finish notifications come from `pystray` (listed in `requirements.txt`). If it cannot be installed the app still starts: the settings page says plainly that this build has no tray component, closing the window quits, and everything else works as before.
 
 Outputs go to **`OmniForm/output` under your own profile** by default (`Documents\OmniForm\output`, falling back to your home folder when Documents is not writable, and only then to the program data folder) — never inside the install directory, so upgrades, uninstalls and cache cleanup leave them alone. Change it on the settings page, or override per run with `-o/--output`. Existing files are never overwritten by default — same names get `-1`, `-2` (you can switch to overwrite, or to skip-when-already-there, on the settings page).
 

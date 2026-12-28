@@ -23,6 +23,12 @@ OpenEXR==3.5.5; python_version >= "3.11"
 # Windows 下经 pythonnet / clr_loader 调用；macOS 用 Cocoa，Linux 用 GTK。
 pywebview==6.2.1
 
+# 桌面壳：托盘图标与完成通知（src/infrastructure/tray.py）。
+# Windows 走 Shell_NotifyIcon（Win10/11 显示为 toast），Linux 走 X11/AppIndicator，
+# macOS 走 PyObjC；纯 Python，只有 Windows 需要额外的 pywin32（pystray 会自动拉）。
+# 装不上也不影响启动：tray.available() 为 False，托盘与通知整块跳过。
+pystray==0.19.5
+
 # 文档域：PDF -> DOCX（src/infrastructure/engines/document.py）
 # 传递依赖较多：PyMuPDF、pymupdf_layout、numpy、opencv-python-headless、
 # fonttools、python-docx、lxml、fire、PyYAML、onnxruntime 等，约 130MB，首次安装较慢。

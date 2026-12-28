@@ -951,6 +951,19 @@
           </label>
           <p class="hint" data-i18n="settings.verifyOutputHint"></p>
 
+          <div id="desktopAlerts" hidden>
+            <h2 class="panel-title" data-i18n="settings.notifyTitle">桌面提醒</h2>
+            <label class="check-label" for="notifyToggle">
+              <input type="checkbox" id="notifyToggle">
+              <span data-i18n="settings.notifyDone">任务完成时弹通知</span>
+            </label>
+            <label class="check-label" for="trayToggle">
+              <input type="checkbox" id="trayToggle">
+              <span data-i18n="settings.closeToTray">关闭窗口时缩到托盘继续跑</span>
+            </label>
+            <p class="hint" id="trayHint" data-i18n="settings.trayHint"></p>
+          </div>
+
           <h2 class="panel-title" data-i18n="settings.housekeeping">历史与缓存</h2>
           <p class="hint" id="historyUsage"></p>
           <p class="hint" data-i18n="settings.historyLimit">保留条数</p>
