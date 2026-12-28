@@ -3774,6 +3774,15 @@ function updateThumbActive() {
   }
 }
 
+/* 表格底部那行提示别撒谎：宽度够的时候根本没得滑，就别写「可以左右滑动」。 */
+function updateSheetHint() {
+  const scroll = document.querySelector('#previewStage .preview-scroll');
+  if (!scroll) return;
+  if (!scroll.querySelector('table.preview-sheet')) return;
+  const wide = scroll.scrollWidth > scroll.clientWidth + 1;
+  notePreview(t(wide ? 'preview.sheetScrollHint' : 'preview.sheetHint'));
+}
+
 /* 表格预览：按行列拼 HTML 表。值全部走 textContent，产物里的任何内容都当字符。 */
 function showPreviewSheet() {
   const stage = $('previewStage');
@@ -3863,6 +3872,8 @@ function showPreviewSheet() {
         }
       });
       if (data.truncated) notePreview(t('preview.truncated'));
+      // 等一帧让表格真正排版落地，再决定提示里要不要提「左右滑动」
+      requestAnimationFrame(() => requestAnimationFrame(updateSheetHint));
     })
     .catch((err) => {
       hint.textContent = `${t('common.error')}: ${err.message}`;
@@ -4099,6 +4110,7 @@ function refreshPreviewLabels() {
     });
   }
   if (previewState.kind === 'text' || previewState.kind === 'markdown') renderPreviewText();
+  if (previewState.kind === 'sheet') updateSheetHint();
   if (previewState.kind === 'pdf' && !$('previewStage').querySelector('img')) {
     updatePager();
   }
@@ -4147,6 +4159,12 @@ function bindPreviewControls() {
     const forward = rtl ? dx > 0 : dx < 0;
     goPage(previewState.page + (forward ? 1 : -1));
   }, { passive: true });
+
+  // 转屏 / 拉窗口后表格可能从「要滑」变成「不用滑」，提示跟着改
+  window.addEventListener('resize', () => {
+    if (modal.hidden) return;
+    if (previewState.kind === 'sheet') updateSheetHint();
+  });
 
   document.addEventListener('keydown', (event) => {
     if (modal.hidden) return;

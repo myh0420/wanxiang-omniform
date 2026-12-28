@@ -903,6 +903,7 @@
   "preview.docHint": "Word 文档会先排成页面再显示，翻页与 PDF 一样。",
   "preview.sheetNoData": "这个工作表没有内容。",
   "preview.sheetTruncated": "只显示前 {rows} 行（共 {total} 行）、{cols} 列（共 {colsTotal} 列），完整内容请下载。",
-  "preview.sheetHint": "表格按行列显示，宽表可以左右滑动。",
-  "preview.slideHint": "演示文稿会先排成页面再显示，页码与原文件一致。"
+  "preview.sheetHint": "表格按行列显示。",
+  "preview.slideHint": "演示文稿会先排成页面再显示，页码与原文件一致。",
+  "preview.sheetScrollHint": "表格按行列显示，宽表可以左右滑动。"
 }
