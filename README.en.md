@@ -201,7 +201,7 @@ They are paginated through LibreOffice first, then cached under `.runtime/previe
 .venv\Scripts\python.exe -m pytest tests\test_smoke.py   :: fast subset
 ```
 
-Architecture, layering and design patterns: [docs/架构设计.md](docs/架构设计.md). Four layers (interface / application / domain / infrastructure) with dependency inversion; the domain layer imports no third-party library. After changing a format, run `python scripts/gen_capabilities.py --check` to catch documentation drift.
+Four layers (interface / application / domain / infrastructure) with dependency inversion; the domain layer imports no third-party library. After changing a format, run `python scripts/gen_capabilities.py --check` to catch documentation drift. Architecture notes, the format-gap roadmap and the split-archive interoperability checklist are internal maintainer records and stay out of the public repository.
 
 ## 📦 Packaging and releases
 
@@ -235,9 +235,9 @@ tools/               bundled FFmpeg / UnRAR, on-demand LibreOffice
 | --- | --- |
 | [Capability matrix](docs/能力矩阵.md) | Every input and its reachable targets, generated from code |
 | [CLI manual](docs/命令行手册.md) | All subcommands, flags and per-domain examples (Chinese) |
-| [Architecture](docs/架构设计.md) | Layering, design patterns, the reasoning behind each batch (Chinese) |
-| [Gaps and roadmap](docs/格式转换缺口与路线图.md) | What is intentionally not supported, and why (Chinese) |
 | [Changelog](CHANGELOG.md) | What each release fixed and how it was verified (Chinese) |
+
+Architecture notes, the format-gap roadmap and the split-archive interoperability checklist are kept locally by the maintainer and are not published in the repository.
 
 ## 🔤 Docs language policy
 

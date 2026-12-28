@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable
 MATRIX = ROOT / "docs" / "能力矩阵.md"
-GAPS = ROOT / "docs" / "格式转换缺口与路线图.md"
+GAPS = ROOT / "docs" / "private" / "格式转换缺口与路线图.md"
 
 failures: list[str] = []
 
@@ -50,11 +50,16 @@ def main() -> int:
     ]:
         check(f"矩阵包含 {why}", token in text, token)
 
-    gaps = GAPS.read_text(encoding="utf-8")
-    for bad in ["扫描 PDF OCR | 未实现", "均匀抽帧/缩略图拼版未做"]:
-        check(f"缺口文档不再写过时结论：{bad}", bad not in gaps, bad)
-    for good in ["pdf-ocr", "frames", "storyboard"]:
-        check(f"缺口文档写明已实现：{good}", good in gaps, good)
+    # 缺口文档是维护者内部记录，不进公开仓库：外面 clone 下来没有这个文件，
+    # 那就跳过这组检查，而不是让套件因为缺文件崩掉。
+    if not GAPS.is_file():
+        print(f"[skip] 缺口文档不在本机（{GAPS}），跳过缺口一致性检查")
+    else:
+        gaps = GAPS.read_text(encoding="utf-8")
+        for bad in ["扫描 PDF OCR | 未实现", "均匀抽帧/缩略图拼版未做"]:
+            check(f"缺口文档不再写过时结论：{bad}", bad not in gaps, bad)
+        for good in ["pdf-ocr", "frames", "storyboard"]:
+            check(f"缺口文档写明已实现：{good}", good in gaps, good)
 
     total = len(failures)
     print(f"\n{'能力矩阵文档测试全部通过' if total == 0 else f'{total} 项失败'}")

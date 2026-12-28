@@ -212,13 +212,13 @@ set OMNIFORM_SUITE_SET=fast
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-架构与设计模式见 [docs/架构设计.md](docs/架构设计.md)：四层（入口 / 应用服务 / 领域 / 基础设施）、依赖倒置，领域层不 import 第三方库。改格式后跑 `python scripts/gen_capabilities.py --check` 能发现文档与代码是否脱节。
+分四层（入口 / 应用服务 / 领域 / 基础设施），依赖倒置，领域层不 import 第三方库。改格式后跑 `python scripts/gen_capabilities.py --check` 能发现文档与代码是否脱节。架构推演、路线图与分卷互认实测属于内部维护记录，不随仓库公开。
 
 ## 📦 打包与发版
 
 三平台发版已经进 CI：仓库 → **Actions → Release → Run workflow**，填版本号即可。`release.yml` 并行构建 Windows（Inno Setup）、Linux（AppImage / deb / tar.gz）、macOS（dmg / zip），再由 Windows runner 汇总上传到发布仓库并生成三平台签名清单。仓库 Secrets 需要 `RELEASE_TOKEN` 与 `UPDATE_SIGNING_KEY_PEM`；取消勾选 `publish` 就只出包不发布。
 
-本机手动打包、签名、清单生成与回滚的完整步骤见 [docs/架构设计.md](docs/架构设计.md) 与 `scripts/`；打包配置在 `packaging/omniform.spec`。
+本机手动打包、签名、清单生成与回滚的步骤在 `scripts/` 里有对应脚本；打包配置在 `packaging/omniform.spec`。
 
 ## 🗺️ 目录
 
@@ -250,10 +250,9 @@ data/output/         转换产物
 | --- | --- |
 | [能力矩阵](docs/能力矩阵.md) | 每种输入能转到哪些目标，脚本生成 |
 | [命令行手册](docs/命令行手册.md) | 全部子命令、参数与按域示例 |
-| [架构设计](docs/架构设计.md) | 四层结构、设计模式、每一批改动的来龙去脉 |
-| [格式转换缺口与路线图](docs/格式转换缺口与路线图.md) | 暂时不做的是什么、为什么 |
-| [分卷压缩跨平台校验清单](docs/分卷压缩跨平台校验清单.md) | 7-Zip / WinRAR / 本工具的分卷互认实测 |
 | [更新日志](CHANGELOG.md) | 每个版本解决了什么问题、怎么验证的 |
+
+架构推演、格式缺口路线图、分卷压缩跨平台校验清单属于内部维护记录，只随源码本地保存，不在仓库里公开。
 
 ## ⚖️ 许可
 

@@ -56,7 +56,7 @@ im.save("packaging/omniform.icns", format="ICNS",
 
 ## 接入点
 
-改完图之后，程序里有这些位置会用（细节见 `docs/架构设计.md` 的 20.34）：
+改完图之后，程序里有这些位置会用（细节见内部架构记录的第 20.34 节）：
 
 - `src/interfaces/web_api.py`：`/favicon.ico` 与 `/brand/<白名单>`
 - `web/index.html` / `web/app.css`：侧栏品牌区、设置页「关于」
