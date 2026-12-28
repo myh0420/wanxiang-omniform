@@ -969,10 +969,12 @@ table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
   .preview-thumb { width: 88px; height: 118px; }
 }
 @media (max-width: 720px) {
-  .preview-head { padding: 8px 10px; gap: 8px; }
+  /* 按钮多了会顶到标题：允许整体折到第二行，标题仍占满首行 */
+  .preview-head { padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
   .preview-title { font-size: 13px; }
-  .preview-tools { gap: 6px; }
-  .preview-tools .ghost-btn { padding: 4px 8px; font-size: 12px; }
+  .preview-tools { gap: 6px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+  /* 按钮不许被压窄：宁可折成两行，也别把「适合屏幕」挤成「适合」 */
+  .preview-tools .ghost-btn { padding: 4px 8px; font-size: 12px; flex: 0 0 auto; white-space: nowrap; }
   .preview-stage { padding: 8px; }
   .preview-scroll { padding: 16px 14px 40px; }
   .preview-foot { padding: 8px 10px; gap: 8px; }

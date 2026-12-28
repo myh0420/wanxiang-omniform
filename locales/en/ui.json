@@ -970,5 +970,14 @@
   "history.noMatch": "No matching records",
   "task.nothingToCancel": "Nothing to cancel right now",
   "task.canceledSome": "Stopped {n} of {total}",
-  "task.canceledSomeRunning": "Stopped {n} of {total} — the rest are already running and will finish"
+  "task.canceledSomeRunning": "Stopped {n} of {total} — the rest are already running and will finish",
+  "preview.exportText": "Export text",
+  "preview.exporting": "Collecting the whole text…",
+  "preview.exported": "Exported {chars} characters",
+  "preview.exportedPages": "Exported {chars} characters across {pages} pages",
+  "preview.exportedSheets": "Exported {chars} characters from {sheets} sheets",
+  "preview.exportPartial": "Exported {chars} characters (capped — only the beginning fits)",
+  "preview.exportFailed": "Export did not go through",
+  "preview.exportNoteText": "LibreOffice is missing here, so this is the extracted body text — headers, footers and images are not included.",
+  "preview.exportHint": "Export the whole thing as .txt, pages stitched in order"
 }

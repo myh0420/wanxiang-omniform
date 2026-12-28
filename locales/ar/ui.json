@@ -970,5 +970,14 @@
   "history.noMatch": "لا توجد سجلات مطابقة",
   "task.nothingToCancel": "لا يوجد ما يمكن إلغاؤه الآن",
   "task.canceledSome": "أُوقف {n} من {total}",
-  "task.canceledSomeRunning": "أُوقف {n} من {total} — الباقي قيد التشغيل وسيكتمل"
+  "task.canceledSomeRunning": "أُوقف {n} من {total} — الباقي قيد التشغيل وسيكتمل",
+  "preview.exportText": "تصدير النص",
+  "preview.exporting": "جارٍ تجميع النص الكامل…",
+  "preview.exported": "تم تصدير {chars} حرفًا",
+  "preview.exportedPages": "تم تصدير {chars} حرفًا عبر {pages} صفحة",
+  "preview.exportedSheets": "تم تصدير {chars} حرفًا من {sheets} ورقة عمل",
+  "preview.exportPartial": "تم تصدير {chars} حرفًا (بلغ الحد الأقصى — البداية فقط)",
+  "preview.exportFailed": "لم يتم التصدير",
+  "preview.exportNoteText": "LibreOffice غير مثبّت هنا، لذا هذا نص المتن المستخرج فقط — دون رؤوس الصفحات وتذييلاتها والصور.",
+  "preview.exportHint": "تصدير الملف كاملًا بصيغة .txt، صفحة تلو الأخرى"
 }

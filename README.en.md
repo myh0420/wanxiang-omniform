@@ -52,7 +52,7 @@ Batch files queue together; long jobs can be cancelled; transient failures (file
 
 The viewer is a full-screen layer with paging, swipe, keyboard paging, fit-to-screen vs actual size, and a source toggle for Markdown.
 
-The text on a page image is not painted shut: **you can drag-select and copy it like a web page**; hit **Find** in the top right (or just press `Ctrl+F`) to search the whole document, with matches highlighted and previous / next hopping across pages. Dragging to select is painful on a phone, so the toolbar also has **Copy page** — one tap takes the whole page, line by line.
+The text on a page image is not painted shut: **you can drag-select and copy it like a web page**; hit **Find** in the top right (or just press `Ctrl+F`) to search the whole document, with matches highlighted and previous / next hopping across pages. Dragging to select is painful on a phone, so the toolbar also has **Copy page** — one tap takes the whole page, line by line. For the whole document (proofreading, plagiarism check, archive), **Export text** drops a `.txt` next to nothing: PDFs page by page, spreadsheets as TSV, named after the product so double-clicking opens it in Notepad.
 
 | Output | How it previews |
 | --- | --- |

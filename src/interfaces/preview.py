@@ -464,13 +464,19 @@ def _office_lock(key: str) -> threading.Lock:
 
 
 def _soffice_running() -> bool:
-    """有没有活着的 soffice 进程。判断不了就当它在跑——宁可多等，不删别人的锁。"""
+    """有没有活着的 soffice 进程。判断不了就当它在跑——宁可多等，不删别人的锁。
+
+    tasklist 在中文 Windows 上按 GBK 输出（「信息: 没有运行的任务匹配…」），
+    严格按 UTF-8 解码会在读线程里抛异常、stdout 直接变成 None，于是「明明在跑」
+    被判成没跑，接着误删正在用的 profile 锁。这里必须给 errors="replace"。
+    """
     try:
         if os.name == "nt":
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             out = subprocess.run(
                 ["tasklist", "/FI", "IMAGENAME eq soffice.bin", "/NH"],
-                capture_output=True, text=True, timeout=15, creationflags=flags,
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=15, creationflags=flags,
             )
             return "soffice.bin" in (out.stdout or "").lower()
         out = subprocess.run(
@@ -697,11 +703,13 @@ def _heading_level(para) -> int:
     return 0
 
 
-def office_text(path: Path) -> str:
+def office_text(path: Path, limit: int = TEXT_MAX_CHARS) -> str:
     """把 docx 正文抽成 Markdown，给「机器上没装 LibreOffice」的情况兜底。
 
     只认 docx / dotx（python-docx 的射程）；odt / rtf 抽不了就返回空串。
     段落顺序按 body 里的实际顺序走，表格才不会全跑到末尾。
+
+    limit 是字符上限：预览只给前面一屏，导出全文时调用方会传大得多的值。
     """
     if path.suffix.lower() not in (".docx", ".dotx"):
         return ""
@@ -746,7 +754,7 @@ def office_text(path: Path) -> str:
             continue
         out.append(line)
         used += len(line)
-        if used > TEXT_MAX_CHARS:
+        if used > limit:
             out.append("…（正文过长，只显示前面一部分）")
             break
     return "\n\n".join(out)
@@ -873,3 +881,175 @@ def render_markdown(text: str) -> str:
             i += 1
         out.append("<p>" + _inline(html.escape(" ".join(buf))) + "</p>")
     return "\n".join(out)
+
+
+# ---------------------------------------------------------------- 整份导出纯文本
+#
+# 「复制本页」只解决一页；整份稿子要拿到别处（送校对、查重、喂翻译、存档），
+# 得一次拿完。这里只管抽取，落盘/下载交给调用方：同一份逻辑将来 CLI 也能用。
+# 上限比预览宽松得多——预览是一屏，导出是一份文件。
+
+EXPORT_MAX_CHARS = 4_000_000
+EXPORT_MAX_PAGES = 3_000
+
+
+def _read_full_text(path: Path) -> tuple[str, bool]:
+    """按上限读整个文本文件。编码顺序与 read_text 一致，但不在 20 万字处截断。
+
+    上限按字节卡，所以切断点可能落在多字节字符中间：解码失败时逐字节回退，
+    最多退三次（UTF-8 与 GB18030 的单字都不超过 3 字节）；再不行才用 latin-1
+    兜底，绝不能因为尾巴上半个字就让整份文件变成乱码。
+    """
+    limit = EXPORT_MAX_CHARS * 4
+    with open(path, "rb") as fh:
+        raw = fh.read(limit + 1)
+    truncated = len(raw) > limit
+    raw = raw[:limit]
+    text = ""
+    for enc in ("utf-8-sig", "utf-8", "gb18030"):
+        probe = raw
+        for _ in range(4):
+            try:
+                text = probe.decode(enc)
+                break
+            except UnicodeDecodeError:
+                probe = probe[:-1]
+        if text:
+            break
+    if not text:
+        text = raw.decode("latin-1", errors="replace")
+    if len(text) > EXPORT_MAX_CHARS:
+        text = text[:EXPORT_MAX_CHARS]
+        truncated = True
+    return text.replace("\r\n", "\n").replace("\r", "\n"), truncated
+
+
+def _page_plain_lines(page) -> list[str]:
+    """一页的纯文本行：按 span 的实际横向位置拼，行内顺序才不会因 span 乱序打乱。
+
+    旋转页照样能取字——导出只要文本，不需要坐标，比预览的透明层宽松。
+    """
+    try:
+        data = page.get_text("dict")
+    except Exception:
+        return []
+    lines: list[str] = []
+    for block in data.get("blocks") or []:
+        if block.get("type") not in (0, None):
+            continue
+        for line in block.get("lines") or []:
+            spans = [s for s in line.get("spans") or [] if (s.get("text") or "").strip()]
+            if not spans:
+                continue
+            spans.sort(key=lambda s: (s.get("bbox") or (0, 0, 0, 0))[0])
+            text = _fold("".join(s.get("text") or "" for s in spans)).rstrip()
+            if text:
+                lines.append(text)
+    return lines
+
+
+def _pdf_full_text(path: Path) -> tuple[int, str, bool]:
+    """逐页拼全文。返回 (参与拼装的页数, 文本, 是否被上限截断)。"""
+    try:
+        import fitz
+    except Exception as exc:  # pragma: no cover - 打包版一定有
+        raise ValueError("pyMuPDF missing") from exc
+    try:
+        doc = fitz.open(path)
+    except Exception as exc:
+        raise ValueError("cannot open pdf") from exc
+    pages = 0
+    used = 0
+    truncated = False
+    chunks: list[str] = []
+    with doc:
+        total = int(doc.page_count)
+        for index in range(min(total, EXPORT_MAX_PAGES)):
+            try:
+                lines = _page_plain_lines(doc[index])
+            except Exception:
+                lines = []
+            pages += 1
+            block = "\n".join(lines).strip("\n")
+            if block:
+                chunks.append(block)
+                used += len(block)
+            # 到量就停：剩下的页不再解析，省得一本 800 页的书卡住请求
+            if used >= EXPORT_MAX_CHARS:
+                truncated = True
+                break
+        if total > EXPORT_MAX_PAGES:
+            truncated = True
+    text = "\n\n".join(chunks)
+    if len(text) > EXPORT_MAX_CHARS:
+        text = text[:EXPORT_MAX_CHARS]
+        truncated = True
+    return pages, text, truncated
+
+
+def document_text(path: Path) -> dict:
+    """整份产物抽成纯文本。不认识、抽不出内容都抛 ValueError。
+
+    返回 {text, pages, sheets, truncated, note}：
+    - pages / sheets 只用来写提示（「已导出 12 页」「3 个工作表」），不影响 text；
+    - note 是词条键：排版引擎缺失时退回抽正文，得让用的人知道版面信息没了。
+    表格按 TSV：制表符分隔、一行一条记录，Excel 粘回去就能对成表。
+    """
+    kind = kind_of(path)
+    text = ""
+    pages = 0
+    sheets = 0
+    truncated = False
+    note = ""
+
+    if kind in ("text", "markdown"):
+        text, truncated = _read_full_text(path)
+    elif kind == "sheet":
+        books, cut = read_sheet(path)
+        if not books:
+            raise ValueError("sheet unreadable")
+        sheets = len(books)
+        chunks: list[str] = []
+        for book in books:
+            rows = book.get("rows") or []
+            if not rows:
+                continue
+            if len(books) > 1:
+                chunks.append(f"===== {book.get('name') or 'Sheet'} =====")
+            width = max(len(row) for row in rows)
+            for row in rows:
+                cells = [
+                    (cell or "").replace("\t", " ").replace("\r", " ").replace("\n", " ").strip()
+                    for cell in row
+                ]
+                cells += [""] * (width - len(cells))
+                chunks.append("\t".join(cells).rstrip())
+            chunks.append("")
+        text = "\n".join(chunks).strip("\n")
+        truncated = truncated or bool(cut)
+    elif kind in ("pdf", "document"):
+        if kind == "pdf":
+            pdf: Path | None = path
+            detail = ""
+        else:
+            pdf, _code, detail = office_pdf(path)
+        if pdf is not None:
+            pages, text, truncated = _pdf_full_text(pdf)
+        else:
+            # 排不了版面：docx 还能用 python-docx 抽正文，其余（pptx/odt/rtf）真没辙
+            text = office_text(path, limit=EXPORT_MAX_CHARS)
+            if not text:
+                raise ValueError("office layout unavailable: " + (detail or ""))
+            note = "preview.exportNoteText"
+    else:
+        raise ValueError("unsupported kind: " + kind)
+
+    if not text.strip():
+        raise ValueError("no text")
+    return {
+        "text": text,
+        "pages": pages,
+        "sheets": sheets,
+        "truncated": truncated,
+        "note": note,
+    }

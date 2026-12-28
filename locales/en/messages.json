@@ -597,5 +597,7 @@
   "http.bad_subdirs": "Unsupported folder rule: {value}",
   "http.bad_conflict": "Unsupported name-conflict policy: {value}",
   "http.bad_history_limit": "Invalid history limit: {value}",
-  "http.cancel_too_late": "This one is already running — document conversions can't be interrupted mid-way"
+  "http.cancel_too_late": "This one is already running — document conversions can't be interrupted mid-way",
+  "http.export_failed": "Export failed: {reason}",
+  "http.preview_no_text": "There is no extractable text in this file (probably scans or pure images), so a full-text export is impossible"
 }

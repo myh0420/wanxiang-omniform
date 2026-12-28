@@ -3947,6 +3947,7 @@ const previewState = {
   source: false,
   text: '',
   html: '',
+  exportNote: '',
   reqSeq: 0,
   // 文本层与查找：PDF/Word/PPT 预览显示的是页面图，浏览器自带 Ctrl+F 找不到
   // 上面的字。后端按页宽高归一化给出文字块与命中矩形，这里按百分比铺回去。
@@ -4210,9 +4211,56 @@ async function copyPreviewPageText() {
   }
 }
 
+/* 整份导出 .txt：后端逐页拼好直接顶下来，前端只管落盘与回报字数。
+   和「复制本页」是两个尺度——一页靠剪贴板，一份靠下载，长文档才不会卡住主线程。 */
+async function exportPreviewText() {
+  const jobId = previewState.jobId;
+  if (!jobId) return;
+  const btn = $('previewExportText');
+  const label = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = t('preview.exporting');
+  }
+  try {
+    const res = await fetch(`/api/preview/export-text?id=${encodeURIComponent(jobId)}`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || t('common.error'));
+    }
+    const blob = await res.blob();
+    const chars = Number(res.headers.get('X-Export-Chars') || 0);
+    const pages = Number(res.headers.get('X-Export-Pages') || 0);
+    const sheets = Number(res.headers.get('X-Export-Sheets') || 0);
+    const cut = res.headers.get('X-Export-Truncated') === '1';
+    // 文件名跟着产物走（PDF→PDF 全文.txt），下拉文件夹里一眼认得出是谁
+    const stem = (previewState.name || 'export').replace(/\.[^.]+$/, '');
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${stem}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    // 立刻 revoke 会让部分浏览器下到空文件，留给 GC 稍后处理
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    if (cut) showToast(t('preview.exportPartial', { chars: num(chars) }));
+    else if (sheets) showToast(t('preview.exportedSheets', { chars: num(chars), sheets: num(sheets) }));
+    else if (pages > 1) showToast(t('preview.exportedPages', { chars: num(chars), pages: num(pages) }));
+    else showToast(t('preview.exported', { chars: num(chars) }));
+    if (previewState.exportNote) notePreview(t(previewState.exportNote));
+  } catch (err) {
+    showToast(`${t('preview.exportFailed')}：${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = label || t('preview.exportText');
+    }
+  }
+}
+
 function previewSearchBarOpen() {
   const bar = $('previewSearchBar');
-  if (!bar) return;
   bar.hidden = false;
   const input = $('previewSearchInput');
   if (input) {
@@ -4679,6 +4727,8 @@ async function openPreview(jobId) {
   $('previewFitBtn').hidden = true;
   $('previewSearchBtn').hidden = true;
   $('previewCopyText').hidden = true;
+  $('previewExportText').hidden = true;
+  previewState.exportNote = '';
   $('previewSearchBar').hidden = true;
   const dl = $('previewDownload');
   if (dl) dl.href = `/api/download?id=${encodeURIComponent(jobId)}`;
@@ -4720,6 +4770,11 @@ async function openPreview(jobId) {
   previewState.pages = meta.pages || 0;
   $('previewName').textContent = meta.name || '';
   $('previewName').title = meta.name || '';
+  // 「导出全文」只要有字可拿就给：PDF、文字、Markdown、表格都行；
+  // 图片/音视频没有文本层，给了按钮只会点一次失望一次
+  $('previewExportText').hidden = !['pdf', 'text', 'markdown', 'sheet'].includes(meta.kind);
+  $('previewExportText').title = t('preview.exportHint');
+  previewState.exportNote = meta.layout === 'text' ? 'preview.exportNoteText' : '';
 
   if (meta.kind === 'pdf' || meta.kind === 'image') {
     $('previewFitBtn').hidden = false;
@@ -4779,6 +4834,8 @@ function closePreview() {
   $('previewSearchBar').hidden = true;
   $('previewSearchBtn').hidden = true;
   $('previewCopyText').hidden = true;
+  $('previewExportText').hidden = true;
+  previewState.exportNote = '';
   clearTimeout(previewSearchTimer);
   resetPreviewSearch();
   previewState.layerSeq += 1;
@@ -4795,6 +4852,11 @@ function refreshPreviewLabels() {
   if (find) find.textContent = t('preview.search');
   const copyBtn = $('previewCopyText');
   if (copyBtn) copyBtn.textContent = t('preview.copyPage');
+  const exportBtn = $('previewExportText');
+  if (exportBtn) {
+    exportBtn.textContent = t('preview.exportText');
+    exportBtn.title = t('preview.exportHint');
+  }
   const findInput = $('previewSearchInput');
   if (findInput) findInput.placeholder = t('preview.searchPlaceholder');
   updatePreviewSearchUI();
@@ -4838,6 +4900,7 @@ function bindPreviewControls() {
 
   $('previewSearchBtn')?.addEventListener('click', previewSearchBarOpen);
   $('previewCopyText')?.addEventListener('click', copyPreviewPageText);
+  $('previewExportText')?.addEventListener('click', exportPreviewText);
   $('previewSearchInput')?.addEventListener('input', schedulePreviewSearch);
   $('previewSearchInput')?.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;

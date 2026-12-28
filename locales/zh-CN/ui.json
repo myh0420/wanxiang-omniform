@@ -970,5 +970,14 @@
   "history.noMatch": "没有匹配的记录",
   "task.nothingToCancel": "现在没有可取消的任务",
   "task.canceledSome": "已取消 {n} / {total} 个",
-  "task.canceledSomeRunning": "已取消 {n} / {total} 个，其余已经在跑、会跑完"
+  "task.canceledSomeRunning": "已取消 {n} / {total} 个，其余已经在跑、会跑完",
+  "preview.exportText": "导出全文",
+  "preview.exporting": "正在整理全文…",
+  "preview.exported": "已导出 {chars} 个字",
+  "preview.exportedPages": "已导出 {chars} 个字、{pages} 页",
+  "preview.exportedSheets": "已导出 {chars} 个字、{sheets} 个工作表",
+  "preview.exportPartial": "已导出 {chars} 个字（超过上限，只到前面一部分）",
+  "preview.exportFailed": "没能导出",
+  "preview.exportNoteText": "这台电脑没装 LibreOffice，导出的是抽出来的正文，页眉页脚和图片不在里面。",
+  "preview.exportHint": "整份导出成 .txt，一页页拼好"
 }

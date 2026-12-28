@@ -1749,6 +1749,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._api_preview_layer(parsed.query)
         elif route == "/api/preview/search":
             self._api_preview_search(parsed.query)
+        elif route == "/api/preview/export-text":
+            self._api_preview_export_text(parsed.query)
         elif route == "/api/preview":
             self._api_preview_text(parsed.query)
         elif route == "/api/share":
@@ -3119,6 +3121,53 @@ class APIHandler(BaseHTTPRequestHandler):
         if kind == "markdown":
             payload["html"] = preview_module.render_markdown(text)
         self._json(200, payload)
+
+    def _api_preview_export_text(self, query: str) -> None:
+        """整份导出纯文本：直接把 .txt 顶给浏览器下载。
+
+        和「复制本页」不同，这条路不受一页的限制；抽不出字（扫描 PDF、纯图产物）
+        就明说，不给一个空文件让用户以为导出成功了。
+        """
+        path = self._preview_path(query)
+        if path is None:
+            self._err(404, "http.file_not_found")
+            return
+        try:
+            payload = preview_module.document_text(path)
+        except ValueError as exc:
+            reason = str(exc)
+            if reason.startswith("no text"):
+                self._err(415, "http.preview_no_text")
+            elif "unavailable" in reason:
+                self._err(415, "http.preview_office_unavailable", {"reason": reason[:120]})
+            else:
+                self._err(415, "http.preview_unsupported")
+            return
+        except Exception as exc:  # pragma: no cover - 兜底不让 500 打到前端
+            self._err(415, "http.export_failed", {"reason": str(exc)[:120]})
+            return
+        text = payload.get("text") or ""
+        body = ("\ufeff" + text).encode("utf-8")
+        name = path.stem + ".txt"
+        from urllib.parse import quote
+        ascii_name = name.encode("ascii", "ignore").decode().strip() or "text.txt"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Disposition",
+                         f'attachment; filename="{ascii_name}"; '
+                         f"filename*=UTF-8''{quote(name, safe='')}")
+        # 让前端能说清「拿了多少」而不必先下载再数：页数/表数/截断与否走这几个头
+        self.send_header("X-Export-Chars", str(len(text)))
+        self.send_header("X-Export-Pages", str(int(payload.get("pages") or 0)))
+        self.send_header("X-Export-Sheets", str(int(payload.get("sheets") or 0)))
+        self.send_header("X-Export-Truncated", "1" if payload.get("truncated") else "0")
+        self.send_header("Access-Control-Expose-Headers",
+                         "X-Export-Chars, X-Export-Pages, X-Export-Sheets, "
+                         "X-Export-Truncated, Content-Disposition")
+        self.end_headers()
+        self.wfile.write(body)
 
     def _serve_inline(self, path: Path, mime: str) -> None:
         """带 Range 的内联文件流：音视频要能拖进度，图片要能直接显示。"""
