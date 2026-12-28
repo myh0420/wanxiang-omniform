@@ -52,6 +52,8 @@ Batch files queue together; long jobs can be cancelled; transient failures (file
 
 The viewer is a full-screen layer with paging, swipe, keyboard paging, fit-to-screen vs actual size, and a source toggle for Markdown.
 
+The text on a page image is not painted shut: **you can drag-select and copy it like a web page**; hit **Find** in the top right (or just press `Ctrl+F`) to search the whole document, with matches highlighted and previous / next hopping across pages.
+
 | Output | How it previews |
 | --- | --- |
 | PDF, images | Page-by-page rendering, vertical thumbnail strip for jumping |
@@ -63,6 +65,10 @@ The viewer is a full-screen layer with paging, swipe, keyboard paging, fit-to-sc
 <p align="center"><img src="docs/images/preview-pdf.png" alt="PDF preview" width="860"></p>
 
 *On wide screens the thumbnails sit in a vertical strip on the left — click one to jump; narrow screens fold it to a bottom bar.*
+
+<p align="center"><img src="docs/images/preview-find.png" alt="Find inside a preview" width="860"></p>
+
+*The find bar spans the row under the title: matches get an amber block and the current one an extra outline, with “n of m” counting and cross-page hopping.*
 
 <p align="center"><img src="docs/images/preview-sheet.png" alt="Spreadsheet preview" width="860"></p>
 

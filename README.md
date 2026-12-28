@@ -48,6 +48,8 @@
 
 预览是全屏层，支持翻页、左右滑动、键盘翻页、适合屏幕 / 原始大小两档、Markdown 看源码。
 
+页面图上的字不是「死图」：**可以像网页一样拖选、复制**；点右上「查找」或直接按 `Ctrl+F`，就在整份文档里找词，命中处高亮、上一个 / 下一个跨页跳。
+
 | 产物 | 预览方式 |
 | --- | --- |
 | PDF、图片 | 逐页 / 原图渲染，左侧竖排缩略图跳页 |
@@ -59,6 +61,10 @@
 <p align="center"><img src="docs/images/preview-pdf.png" alt="PDF 预览" width="860"></p>
 
 *宽屏下缩略图竖排在左，点一格跳到那一页；窄屏自动收成底部横条。*
+
+<p align="center"><img src="docs/images/preview-find.png" alt="预览里查找" width="860"></p>
+
+*查找条铺在标题下面，命中处标橙块、当前那处再描一圈边；计数写着「第几处 / 共几处」，跨页也能一路点下去。*
 
 <p align="center"><img src="docs/images/preview-sheet.png" alt="表格预览" width="860"></p>
 

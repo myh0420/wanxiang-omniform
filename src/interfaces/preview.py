@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import threading
+import unicodedata
 from pathlib import Path
 
 # 能直接给 <img> 的图片（浏览器原生支持，含打包版里常见的几种）
@@ -191,6 +192,220 @@ def render_pdf_page(path: Path, page: int, width: int = 1240,
         data = pix.tobytes("jpeg", jpg_quality=max(50, min(95, quality)))
     _remember(key, data, thumb)
     return data, "image/jpeg"
+
+
+# 单页文本块上限：叠层是为了「能选中复制」，不是做全文索引，超过这个数
+# 说明这页基本是一整块图或超密排版，给前 2500 个已经够用。
+TEXT_LAYER_MAX_SPANS = 2500
+SEARCH_MAX_HITS = 500
+
+
+# 字体把整字当成「部首字符」嵌进来时的对照表。这类字符在 Unicode 里分两种：
+# 康熙部首（2F00–2FDF）NFKC 会自动折回汉字；而 CJK 部首补充区（2E80–2EFF）
+# 里的「⺠」(U+2EA0)、「⻛」(U+2EDB) 这些，NFKC 原样返回，只能自己认。
+# 只收确信的常用项：少折一个字只是搜索弱一点，折错一个字就是把原文改错。
+_RADICAL_FOLD = {
+    "⺠": "民", "⺟": "母", "⺩": "王", "⺮": "竹", "⺼": "肉", "⺾": "草",
+    "⺗": "心", "⺘": "手", "⺡": "水", "⺣": "火", "⺨": "犬", "⺬": "示",
+    "⺭": "礻", "⺷": "羊", "⺹": "老", "⺿": "草", "⻂": "衣", "⻃": "西",
+    "⻄": "西", "⻅": "见", "⻆": "角", "⻈": "讠", "⻊": "足", "⻋": "车",
+    "⻌": "辶", "⻍": "辶", "⻎": "辶", "⻏": "阝", "⻐": "钅", "⻓": "长",
+    "⻔": "门", "⻖": "阝", "⻗": "雨", "⻘": "青", "⻙": "韦", "⻚": "页",
+    "⻛": "风", "⻜": "飞", "⻝": "食", "⻟": "食", "⻠": "食", "⻢": "马",
+    "⻣": "骨", "⻤": "鬼", "⻥": "鱼", "⻦": "鸟", "⻧": "卤", "⻨": "麦",
+    "⻩": "黄", "⻪": "黾", "⻫": "齐", "⻬": "齐", "⻭": "齿", "⻮": "齿",
+    "⻯": "龙", "⻰": "龙", "⻱": "龟", "⻲": "龟", "⻳": "龟",
+}
+
+
+def _fold(text: str) -> str:
+    """把 PDF 里常见的「部首形态」字符折成正常汉字。
+
+    不少中文字体把「人」写成（⼈ U+2F08）、「民」写成（⺠ U+2EA0），肉眼一样，
+    但复制出来搜「人民」搜不到。
+
+    两步：先查 _RADICAL_FOLD（覆盖 NFKC 不认的那批），再对 CJK 部首与兼容表意
+    区做 NFKC。范围之外一个字都不动 —— 全角标点（，。：）和圈号（①②③）整篇
+    NFKC 会被改成半角数字，那是把原文改坏，不是修 bug。
+    """
+    if not text:
+        return ""
+    folded = []
+    for ch in text:
+        mapped = _RADICAL_FOLD.get(ch)
+        if mapped:
+            folded.append(mapped)
+            continue
+        code = ord(ch)
+        if 0x2E80 <= code <= 0x2FDF or 0xF900 <= code <= 0xFAFF:
+            norm = unicodedata.normalize("NFKC", ch)
+            folded.append(norm if len(norm) == 1 else ch)
+        else:
+            folded.append(ch)
+    return "".join(folded)
+
+
+def _union_boxes(boxes: list[tuple[float, float, float, float]]):
+    """把一串字符的 bbox 合成一个矩形；占位符（0 宽）不参与。"""
+    xs = [(box[0], box[2]) for box in boxes if box[2] > box[0]]
+    ys = [(box[1], box[3]) for box in boxes if box[3] > box[1]]
+    if not xs or not ys:
+        return None
+    return (min(x[0] for x in xs), min(y[0] for y in ys),
+            max(x[1] for x in xs), max(y[1] for y in ys))
+
+
+def _page_chars(page) -> tuple[str, list[tuple[float, float, float, float]]]:
+    """逐字符折叠，拼成一条可搜索的串，同时记住每个字符的位置。
+
+    行末塞一个 \\n 占位：跨行不该被当成同一个词。占位字符的 bbox 是 0 宽，
+    合并矩形时会自动跳过。
+    """
+    parts: list[str] = []
+    boxes: list[tuple[float, float, float, float]] = []
+    data = page.get_text("rawdict")
+    for block in data.get("blocks") or []:
+        for line in block.get("lines") or []:
+            for span in line.get("spans") or []:
+                for ch in span.get("chars") or []:
+                    raw = ch.get("c") or ""
+                    parts.append(_fold(raw) or "\ufffd")
+                    boxes.append(tuple(ch.get("bbox") or (0.0, 0.0, 0.0, 0.0)))
+            parts.append("\n")
+            boxes.append((0.0, 0.0, 0.0, 0.0))
+    return "".join(parts), boxes
+
+
+def _search_page_folded(page, query: str) -> list[tuple[float, float, float, float]]:
+    """按折叠后的字符找词，返回字符级矩形（search_for 找不到时的兜底）。"""
+    text, boxes = _page_chars(page)
+    needle = _fold(query)
+    if not text or not needle:
+        return []
+    hits = []
+    start = 0
+    while len(hits) < 200:
+        index = text.find(needle, start)
+        if index < 0:
+            break
+        rect = _union_boxes(boxes[index:index + len(needle)])
+        if rect:
+            hits.append(rect)
+        start = index + max(1, len(needle))
+    return hits
+
+
+def pdf_text_layer(path: Path, page: int) -> dict:
+    """PDF 某一页的文本块（坐标按页面宽高归一化），给前端叠「可选字」透明层。
+
+    归一化后前端不用关心 pt 与渲染宽度的换算：百分比直接套到图片上即可。
+    旋转页（rotation % 360 != 0）的取字坐标系与可见页不同，这里返回空块让
+    前端退成只读图 —— 叠一层错位的文字比没有更糟。
+    """
+    try:
+        import fitz
+    except Exception as exc:  # pragma: no cover - 打包版一定有
+        raise ValueError("pyMuPDF missing") from exc
+    try:
+        doc = fitz.open(path)
+    except Exception as exc:
+        raise ValueError("cannot open pdf") from exc
+    with doc:
+        if page < 1 or page > doc.page_count:
+            raise IndexError(f"page {page} out of 1..{doc.page_count}")
+        page_obj = doc[page - 1]
+        rect = page_obj.rect
+        base = {
+            "page": page,
+            "width": round(rect.width, 2),
+            "height": round(rect.height, 2),
+        }
+        rotation = int(page_obj.rotation or 0) % 360
+        if rotation:
+            return {**base, "rotation": rotation, "spans": [], "truncated": False}
+        width = max(1.0, float(rect.width))
+        height = max(1.0, float(rect.height))
+        try:
+            data = page_obj.get_text("dict")
+        except Exception:
+            return {**base, "rotation": 0, "spans": [], "truncated": False}
+        spans: list[dict] = []
+        for block in data.get("blocks") or []:
+            for line in block.get("lines") or []:
+                for span in line.get("spans") or []:
+                    text = span.get("text") or ""
+                    if not text.strip():
+                        continue
+                    x0, y0, x1, y1 = span.get("bbox") or (0, 0, 0, 0)
+                    spans.append({
+                        "x": round((x0 - rect.x0) / width, 5),
+                        "y": round((y0 - rect.y0) / height, 5),
+                        "w": round((x1 - x0) / width, 5),
+                        "h": round((y1 - y0) / height, 5),
+                        "s": round(float(span.get("size") or 0) / height, 5),
+                        "t": _fold(text) or text,
+                    })
+                    if len(spans) >= TEXT_LAYER_MAX_SPANS:
+                        return {**base, "rotation": 0, "spans": spans, "truncated": True}
+        return {**base, "rotation": 0, "spans": spans, "truncated": False}
+
+
+def pdf_search(path: Path, query: str) -> dict:
+    """全篇找关键字，返回每页命中的矩形（与文本层同一套归一化坐标）。
+
+    PyMuPDF 的 search_for 中文与拉丁都认；命中超过 SEARCH_MAX_HITS 就停，
+    并用 truncated 说明还有没数完的页，避免一本 500 页的书把响应撑爆。
+    """
+    query = (query or "").strip()
+    if not query:
+        return {"query": "", "pages": [], "total": 0, "truncated": False}
+    try:
+        import fitz
+    except Exception as exc:  # pragma: no cover
+        raise ValueError("pyMuPDF missing") from exc
+    try:
+        doc = fitz.open(path)
+    except Exception as exc:
+        raise ValueError("cannot open pdf") from exc
+    hits: list[dict] = []
+    total = 0
+    truncated = False
+    with doc:
+        for index in range(doc.page_count):
+            page_obj = doc[index]
+            if int(page_obj.rotation or 0) % 360:
+                continue                    # 旋转页取字坐标不同，跳过（宁可少命中）
+            rect = page_obj.rect
+            width = max(1.0, float(rect.width))
+            height = max(1.0, float(rect.height))
+            try:
+                raw_hits = page_obj.search_for(query)
+            except Exception:
+                raw_hits = []
+            hit_boxes = [(rect_hit.x0, rect_hit.y0, rect_hit.x1, rect_hit.y1)
+                         for rect_hit in raw_hits]
+            if not hit_boxes:
+                # 原样搜不到时按折叠字符再搜一遍：有些中文字体把「人」存成康熙
+                # 部首（⼈），用户搜「人民」本来一个也搜不到
+                hit_boxes = _search_page_folded(page_obj, query)
+            if not hit_boxes:
+                continue
+            items = []
+            for x0, y0, x1, y1 in hit_boxes:
+                items.append([
+                    round((x0 - rect.x0) / width, 5),
+                    round((y0 - rect.y0) / height, 5),
+                    round((x1 - x0) / width, 5),
+                    round((y1 - y0) / height, 5),
+                ])
+                total += 1
+                if total >= SEARCH_MAX_HITS:
+                    truncated = True
+                    break
+            hits.append({"page": index + 1, "rects": items})
+            if truncated:
+                break
+    return {"query": query, "pages": hits, "total": total, "truncated": truncated}
 
 
 def read_text(path: Path) -> tuple[str, bool]:

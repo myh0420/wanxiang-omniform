@@ -3782,6 +3782,11 @@ const previewState = {
   text: '',
   html: '',
   reqSeq: 0,
+  // 文本层与查找：PDF/Word/PPT 预览显示的是页面图，浏览器自带 Ctrl+F 找不到
+  // 上面的字。后端按页宽高归一化给出文字块与命中矩形，这里按百分比铺回去。
+  layerSeq: 0,
+  layer: null,
+  search: { q: '', term: '', pages: [], total: 0, index: -1, loading: false, seq: 0 },
 };
 
 // 缩略图懒加载：只有滚到看得见的缩略图才去要图，200 页的标书也不会
@@ -3823,24 +3828,261 @@ function showPreviewImage(page) {
   const stage = $('previewStage');
   stage.className = `preview-stage${previewState.actual ? ' actual' : ''}`;
   const hint = previewLoading(t('preview.loadingPage', { page, pages: previewState.pages || 1 }));
+  const wrap = document.createElement('div');
+  wrap.className = 'preview-page';
+  wrap.dataset.page = String(page);
   const img = document.createElement('img');
   img.alt = previewState.name;
   img.decoding = 'async';
   img.addEventListener('load', () => {
-    if (hint.parentNode === stage) hint.replaceWith(img);
+    if (hint.parentNode === stage) hint.replaceWith(wrap);
+    syncPageMetrics(wrap);
+    decoratePreviewPage(wrap, page);
   });
   img.addEventListener('error', () => {
     if (hint.parentNode === stage) hint.textContent = t('preview.pageFailed');
   });
+  wrap.appendChild(img);
   img.src = previewPageUrl(page);
   stage.onclick = (event) => {
-    // 点图在「适合屏幕 / 原始大小」之间切换：手机上看小字必须能放大
-    if (event.target === stage || event.target.tagName === 'IMG') {
+    // 点图在「适合屏幕 / 原始大小」之间切换：手机上看小字必须能放大。
+    // 落在文字层上的点击留给拖选文字，不去抢。
+    const target = event.target;
+    if (target === stage || target.tagName === 'IMG'
+        || target.classList.contains('preview-page')) {
       previewState.actual = !previewState.actual;
       stage.classList.toggle('actual', previewState.actual);
       updateFitLabel();
+      requestAnimationFrame(() => syncPageMetrics(wrap));
     }
   };
+}
+
+/* 文本层：页面图上铺一层透明真文字，拖一下就能选中并复制（图片本身选不出字）。
+   字号后端给的是「字号 ÷ 页高」的比例，这里乘图片实际高度换算成 px。 */
+function syncPageMetrics(wrap) {
+  if (!wrap) return;
+  const img = wrap.querySelector('img');
+  if (!img || !img.clientHeight) return;
+  wrap.style.setProperty('--page-h', `${img.clientHeight}px`);
+}
+
+function decoratePreviewPage(wrap, page) {
+  paintPreviewHits(wrap, page);
+  loadPreviewLayer(page);
+  const pending = previewState.pendingHit;
+  if (pending && pending.page === page) {
+    previewState.pendingHit = null;
+    requestAnimationFrame(() => scrollHitIntoView(pending));
+  }
+}
+
+async function loadPreviewLayer(page) {
+  if (previewState.kind !== 'pdf') return;
+  const seq = ++previewState.layerSeq;
+  let data = null;
+  try {
+    const res = await fetch(`/api/preview/layer?id=${encodeURIComponent(previewState.jobId)}&page=${page}`);
+    if (!res.ok) return;
+    data = await res.json();
+  } catch (_) {
+    return;   // 取不到文字就只是不能选字，不影响看图
+  }
+  if (seq !== previewState.layerSeq) return;
+  const live = $('previewStage').querySelector('.preview-page');
+  if (!live || live.dataset.page !== String(page)) return;
+  previewState.layer = data;
+  buildTextLayer(live, data);
+  paintPreviewHits(live, page);
+}
+
+function buildTextLayer(wrap, data) {
+  wrap.querySelectorAll('.preview-textlayer').forEach((el) => el.remove());
+  const spans = (data && data.spans) || [];
+  if (!spans.length) return;
+  const layer = document.createElement('div');
+  layer.className = 'preview-textlayer';
+  layer.setAttribute('aria-hidden', 'false');
+  spans.forEach((s) => {
+    const span = document.createElement('span');
+    span.textContent = s.t;
+    span.style.left = `${(s.x * 100).toFixed(3)}%`;
+    span.style.top = `${(s.y * 100).toFixed(3)}%`;
+    span.style.width = `${(s.w * 100).toFixed(3)}%`;
+    span.style.height = `${(s.h * 100).toFixed(3)}%`;
+    span.style.setProperty('--s', String(s.s || 0.02));
+    layer.appendChild(span);
+  });
+  wrap.appendChild(layer);
+}
+
+/* 查找命中：色块按百分比铺在原文字上，当前那处描一圈实边 */
+function paintPreviewHits(wrap, page) {
+  if (!wrap) return;
+  wrap.querySelectorAll('.preview-hit').forEach((el) => el.remove());
+  const flat = previewState.search.flat || [];
+  if (!flat.length) return;
+  const layer = wrap.querySelector('.preview-textlayer');
+  flat.forEach((hit, index) => {
+    if (hit.page !== page) return;
+    const box = document.createElement('div');
+    box.className = `preview-hit${index === previewState.search.index ? ' current' : ''}`;
+    box.style.left = `${(hit.x * 100).toFixed(3)}%`;
+    box.style.top = `${(hit.y * 100).toFixed(3)}%`;
+    box.style.width = `${(hit.w * 100).toFixed(3)}%`;
+    box.style.height = `${(hit.h * 100).toFixed(3)}%`;
+    wrap.appendChild(box);
+  });
+  if (layer) wrap.appendChild(layer);   // 命中块压在图与文字层之间，别挡住选字
+}
+
+function repaintHits() {
+  const wrap = $('previewStage').querySelector('.preview-page');
+  if (wrap) paintPreviewHits(wrap, Number(wrap.dataset.page));
+}
+
+function scrollHitIntoView(hit) {
+  const stage = $('previewStage');
+  const wrap = stage.querySelector('.preview-page');
+  if (!wrap || wrap.dataset.page !== String(hit.page)) return;
+  const img = wrap.querySelector('img');
+  if (!img || !img.clientHeight) return;
+  const offset = wrap.offsetTop + hit.y * img.clientHeight
+    + (hit.h * img.clientHeight) / 2 - stage.clientHeight / 2;
+  stage.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
+}
+
+function previewSearchBarOpen() {
+  const bar = $('previewSearchBar');
+  if (!bar) return;
+  bar.hidden = false;
+  const input = $('previewSearchInput');
+  if (input) {
+    input.focus();
+    input.select();
+  }
+}
+
+function resetPreviewSearch() {
+  const seq = previewState.search.seq || 0;
+  previewState.search = {
+    q: '', term: '', pages: [], flat: [], total: 0, index: -1,
+    loading: false, truncated: false, seq,
+  };
+  previewState.pendingHit = null;
+  const input = $('previewSearchInput');
+  if (input) input.value = '';
+  updatePreviewSearchUI();
+}
+
+function updatePreviewSearchUI() {
+  const count = $('previewSearchCount');
+  if (!count) return;
+  const s = previewState.search;
+  const prev = $('previewSearchPrev');
+  const next = $('previewSearchNext');
+  if (s.loading) count.textContent = t('preview.searchReading');
+  else if (!s.term) count.textContent = '';
+  else if (!s.total) count.textContent = t('preview.searchNone', { q: s.term });
+  else {
+    let text = t('preview.searchCount', { index: s.index + 1, total: num(s.total) });
+    if (s.truncated) text += ` · ${t('preview.searchTruncated')}`;
+    count.textContent = text;
+  }
+  const none = s.loading || !s.total;
+  if (prev) prev.disabled = none;
+  if (next) next.disabled = none;
+}
+
+let previewSearchTimer = null;
+
+function schedulePreviewSearch() {
+  clearTimeout(previewSearchTimer);
+  previewSearchTimer = setTimeout(runPreviewSearch, 380);
+}
+
+async function runPreviewSearch() {
+  if (previewState.kind !== 'pdf') return;
+  const input = $('previewSearchInput');
+  const term = (input?.value || '').trim();
+  const s = previewState.search;
+  if (!term) {
+    s.term = '';
+    s.pages = [];
+    s.flat = [];
+    s.total = 0;
+    s.index = -1;
+    s.truncated = false;
+    updatePreviewSearchUI();
+    repaintHits();
+    $('previewStage').querySelectorAll('.preview-hit').forEach((el) => el.remove());
+    return;
+  }
+  const seq = ++s.seq;
+  s.term = term;
+  s.loading = true;
+  updatePreviewSearchUI();
+  let data = null;
+  try {
+    const url = `/api/preview/search?id=${encodeURIComponent(previewState.jobId)}`
+      + `&q=${encodeURIComponent(term)}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || t('common.error'));
+    }
+    data = await res.json();
+  } catch (err) {
+    if (seq !== s.seq) return;
+    s.loading = false;
+    s.total = 0;
+    s.flat = [];
+    s.pages = [];
+    s.index = -1;
+    updatePreviewSearchUI();
+    notePreview(`${t('preview.searchFailed')}（${err.message}）`);
+    return;
+  }
+  if (seq !== s.seq) return;
+  const flat = [];
+  (data.pages || []).forEach((entry) => {
+    (entry.rects || []).forEach((rect) => {
+      flat.push({ page: entry.page, x: rect[0], y: rect[1], w: rect[2], h: rect[3] });
+    });
+  });
+  s.pages = data.pages || [];
+  s.flat = flat;
+  s.total = data.total || flat.length;
+  s.truncated = !!data.truncated;
+  s.loading = false;
+  s.index = flat.length ? 0 : -1;
+  updatePreviewSearchUI();
+  if (flat.length) gotoSearchHit(0);
+  else repaintHits();
+}
+
+function gotoSearchHit(index) {
+  const flat = previewState.search.flat || [];
+  if (!flat.length) return;
+  const idx = Math.max(0, Math.min(flat.length - 1, index));
+  previewState.search.index = idx;
+  const hit = flat[idx];
+  previewState.pendingHit = hit;
+  if (hit.page !== previewState.page) {
+    goPage(hit.page);           // 换页会重画图，落下时再滚到命中处
+  } else {
+    repaintHits();
+    requestAnimationFrame(() => scrollHitIntoView(hit));
+  }
+  updatePreviewSearchUI();
+}
+
+function stepPreviewSearch(delta) {
+  const flat = previewState.search.flat || [];
+  if (!flat.length) return;
+  const total = flat.length;
+  const next = (previewState.search.index + delta + total) % total;
+  gotoSearchHit(next);
 }
 
 function showPreviewMedia(kind) {
@@ -4165,6 +4407,11 @@ async function openPreview(jobId) {
   previewState.text = '';
   previewState.html = '';
   previewState.reqSeq += 1;
+  previewState.layerSeq += 1;
+  previewState.layer = null;
+  previewState.pendingHit = null;
+  clearTimeout(previewSearchTimer);
+  resetPreviewSearch();
   clearPreviewThumbs();
 
   $('previewName').textContent = '';
@@ -4172,6 +4419,8 @@ async function openPreview(jobId) {
   $('previewFoot').hidden = true;
   $('previewSourceBtn').hidden = true;
   $('previewFitBtn').hidden = true;
+  $('previewSearchBtn').hidden = true;
+  $('previewSearchBar').hidden = true;
   const dl = $('previewDownload');
   if (dl) dl.href = `/api/download?id=${encodeURIComponent(jobId)}`;
   const stage = $('previewStage');
@@ -4216,6 +4465,8 @@ async function openPreview(jobId) {
   if (meta.kind === 'pdf' || meta.kind === 'image') {
     $('previewFitBtn').hidden = false;
     updateFitLabel();
+    // 页面图上的字，浏览器自带的 Ctrl+F 找不到，得有自己的查找入口
+    $('previewSearchBtn').hidden = meta.kind !== 'pdf';
     makePreviewThumbs(previewState.pages);
     updatePager();
     showPreviewImage(1);
@@ -4265,6 +4516,12 @@ function closePreview() {
   stage.innerHTML = '';
   stage.onclick = null;
   $('previewFallback').hidden = true;
+  $('previewSearchBar').hidden = true;
+  $('previewSearchBtn').hidden = true;
+  clearTimeout(previewSearchTimer);
+  resetPreviewSearch();
+  previewState.layerSeq += 1;
+  previewState.layer = null;
   clearPreviewThumbs();
 }
 
@@ -4273,6 +4530,11 @@ function refreshPreviewLabels() {
   updateFitLabel();
   const src = $('previewSourceBtn');
   if (src) src.textContent = previewState.source ? t('preview.rendered') : t('preview.source');
+  const find = $('previewSearchBtn');
+  if (find) find.textContent = t('preview.search');
+  const findInput = $('previewSearchInput');
+  if (findInput) findInput.placeholder = t('preview.searchPlaceholder');
+  updatePreviewSearchUI();
   const strip = $('previewThumbs');
   if (strip && !strip.hidden) {
     strip.setAttribute('aria-label', t('preview.thumbs'));
@@ -4311,6 +4573,20 @@ function bindPreviewControls() {
     renderPreviewText();
   });
 
+  $('previewSearchBtn')?.addEventListener('click', previewSearchBarOpen);
+  $('previewSearchInput')?.addEventListener('input', schedulePreviewSearch);
+  $('previewSearchInput')?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    clearTimeout(previewSearchTimer);
+    const typed = (event.target.value || '').trim();
+    // 输完按回车：词变了就重找，词没变就跳到下一处
+    if (typed !== previewState.search.term) runPreviewSearch();
+    else stepPreviewSearch(event.shiftKey ? -1 : 1);
+  });
+  $('previewSearchPrev')?.addEventListener('click', () => stepPreviewSearch(-1));
+  $('previewSearchNext')?.addEventListener('click', () => stepPreviewSearch(1));
+
   // 手机左右滑动翻页；只在「看得见整页」时有意义，文本与原始大小交给原生滚动
   const stage = $('previewStage');
   let startX = 0;
@@ -4336,15 +4612,26 @@ function bindPreviewControls() {
   window.addEventListener('resize', () => {
     if (modal.hidden) return;
     if (previewState.kind === 'sheet') updateSheetHint();
+    // 图变了尺寸，文字层的字号也要跟着重算（坐标是百分比，不用动）
+    syncPageMetrics($('previewStage').querySelector('.preview-page'));
   });
 
   document.addEventListener('keydown', (event) => {
     if (modal.hidden) return;
+    // Ctrl+F / ⌘F：接管成「在这份文档里找」。页面图上的字，浏览器原生查找
+    // 一个也找不到，不拦下来只会让人以为这份文件不可搜
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f'
+        && previewState.kind === 'pdf') {
+      event.preventDefault();
+      previewSearchBarOpen();
+      return;
+    }
     if (event.key === 'Escape') {
       closePreview();
       return;
     }
     if (previewState.kind !== 'pdf') return;
+    if (event.target === $('previewSearchInput')) return;   // 输字时方向键归输入框
     const rtl = document.documentElement.dir === 'rtl';
     if (event.key === 'ArrowRight') goPage(previewState.page + (rtl ? -1 : 1));
     else if (event.key === 'ArrowLeft') goPage(previewState.page + (rtl ? 1 : -1));

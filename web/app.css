@@ -610,6 +610,28 @@ body.preview-open { overflow: hidden; }
 .preview-tools { flex: 0 0 auto; display: flex; gap: 8px; }
 .preview-tools .ghost-btn { padding: 5px 10px; font-size: 13px; }
 .preview-tools .ghost-btn:disabled { opacity: 0.5; }
+/* 查找条：整行铺在标题下面，手机上也能单手输入；命中计数跟着输入框走 */
+.preview-searchbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.preview-searchbar .text-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+.preview-search-count {
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.preview-searchbar .ghost-btn { padding: 5px 10px; font-size: 13px; }
 .preview-stage {
   flex: 1 1 auto;
   min-height: 0;
@@ -631,11 +653,65 @@ body.preview-open { overflow: hidden; }
   border-radius: 4px;
   box-shadow: 0 2px 16px rgba(0, 0, 0, 0.16);
 }
+/* 页面 + 可选字层：图片外面包一层 wrap，透明文字按百分比坐标铺在图片上。
+   不选的时候看不见，拖一下就能选中真文字并复制——图片本身是选不出来的。 */
+.preview-page {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  line-height: 0;
+  max-width: min(100%, 1080px);
+  background: #fff;
+  border-radius: 4px;
+  box-shadow: 0 2px 16px rgba(0, 0, 0, 0.16);
+}
+.preview-page > img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+.preview-textlayer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.preview-textlayer span {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  line-height: 1;
+  overflow: hidden;
+  cursor: text;
+  /* 字号靠 --page-h（图片实际高度）换算：后端给的是「字号 / 页高」的比例 */
+  font-size: calc(var(--page-h, 0px) * var(--s, 0.02));
+  font-family: -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+}
+.preview-textlayer span::selection {
+  background: rgba(37, 99, 235, 0.30);
+  color: transparent;
+}
+/* 搜索命中：半透明色块盖在原文上，当前那处再用实边圈出来 */
+.preview-hit {
+  position: absolute;
+  background: rgba(255, 214, 10, 0.42);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.preview-hit.current {
+  background: rgba(249, 115, 22, 0.50);
+  box-shadow: 0 0 0 1px rgba(194, 65, 12, 0.85);
+}
 /* 「原始大小」：不压缩，靠容器滚动，点图回到适合屏幕 */
 .preview-stage.actual {
   justify-content: flex-start;
 }
 .preview-stage.actual > img { max-width: none; cursor: zoom-out; }
+.preview-stage.actual .preview-page { max-width: none; }
+.preview-stage.actual .preview-page > img { max-width: none; cursor: zoom-out; }
 .preview-stage.media {
   align-items: center;
   background: #14140f;

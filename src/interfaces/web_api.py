@@ -1743,6 +1743,10 @@ class APIHandler(BaseHTTPRequestHandler):
             self._api_preview_meta(parsed.query)
         elif route == "/api/preview/page":
             self._api_preview_page(parsed.query)
+        elif route == "/api/preview/layer":
+            self._api_preview_layer(parsed.query)
+        elif route == "/api/preview/search":
+            self._api_preview_search(parsed.query)
         elif route == "/api/preview":
             self._api_preview_text(parsed.query)
         elif route == "/api/share":
@@ -2947,6 +2951,76 @@ class APIHandler(BaseHTTPRequestHandler):
             "ext": path.suffix.lower().lstrip("."),
             **extra,
         })
+
+    def _preview_pdf(self, path: Path) -> tuple[Path | None, str, str]:
+        """预览用的 PDF：本身就是 PDF 就原样，Word/PPT 先排成 PDF（带磁盘缓存）。
+
+        第二个返回值是失败时的错误码，第三个是给人看的补充原因（排版引擎的原话）。
+        """
+        kind = preview_module.kind_of(path)
+        if kind == "pdf":
+            return path, "", ""
+        if kind == "document":
+            pdf, code, detail = preview_module.office_pdf(path)
+            if pdf is None:
+                return None, "http.preview_office_unavailable", detail or code or ""
+            return pdf, "", ""
+        return None, "http.preview_unsupported", ""
+
+    def _preview_pdf_error(self, code: str, reason: str) -> None:
+        self._err(415, code or "http.preview_unsupported",
+                  {"reason": reason[:120]} if reason else None)
+
+    def _api_preview_layer(self, query: str) -> None:
+        """一页的文本块，前端拿去铺透明层：能选中、能复制，搜索也有了落点。"""
+        path = self._preview_path(query)
+        if path is None:
+            self._err(404, "http.file_not_found")
+            return
+        qs = parse_qs(query)
+        try:
+            page = int((qs.get("page") or ["1"])[0])
+        except ValueError:
+            page = 1
+        pdf, code, detail = self._preview_pdf(path)
+        if pdf is None:
+            self._preview_pdf_error(code, detail)
+            return
+        try:
+            layer = preview_module.pdf_text_layer(pdf, page)
+        except IndexError:
+            self._err(400, "http.preview_page_range",
+                      {"pages": preview_module.pdf_pages(pdf) or 0})
+            return
+        except ValueError:
+            self._err(415, "http.preview_unsupported")
+            return
+        self._json(200, {"ok": True, "name": path.name, **layer})
+
+    def _api_preview_search(self, query: str) -> None:
+        """全篇找词：返回每页命中的矩形，前端负责高亮与跳页。"""
+        path = self._preview_path(query)
+        if path is None:
+            self._err(404, "http.file_not_found")
+            return
+        qs = parse_qs(query)
+        term = (qs.get("q") or [""])[0]
+        if not term.strip():
+            self._err(400, "http.preview_search_empty")
+            return
+        if len(term) > 80:
+            self._err(400, "http.preview_search_too_long", {"max": 80})
+            return
+        pdf, code, detail = self._preview_pdf(path)
+        if pdf is None:
+            self._preview_pdf_error(code, detail)
+            return
+        try:
+            found = preview_module.pdf_search(pdf, term)
+        except ValueError:
+            self._err(415, "http.preview_unsupported")
+            return
+        self._json(200, {"ok": True, "name": path.name, **found})
 
     def _api_preview_page(self, query: str) -> None:
         path = self._preview_path(query)

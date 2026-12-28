@@ -1167,6 +1167,8 @@
       <div class="preview-head">
         <div class="preview-title" id="previewName"></div>
         <div class="preview-tools">
+          <button class="ghost-btn" id="previewSearchBtn" type="button"
+                  data-i18n="preview.search" hidden>查找</button>
           <button class="ghost-btn" id="previewSourceBtn" type="button"
                   data-i18n="preview.source" hidden>看源码</button>
           <button class="ghost-btn" id="previewFitBtn" type="button"
@@ -1175,6 +1177,16 @@
           <button class="ghost-btn" id="previewClose" type="button"
                   data-i18n="preview.close">关闭</button>
         </div>
+      </div>
+      <div class="preview-searchbar" id="previewSearchBar" hidden>
+        <input id="previewSearchInput" class="text-input" type="search"
+               data-i18n-placeholder="preview.searchPlaceholder"
+               data-i18n-aria-label="preview.search" aria-label="查找" placeholder="在这份文档里找…">
+        <span class="preview-search-count" id="previewSearchCount"></span>
+        <button class="ghost-btn" id="previewSearchPrev" type="button"
+                data-i18n="preview.searchPrev">上一个</button>
+        <button class="ghost-btn" id="previewSearchNext" type="button"
+                data-i18n="preview.searchNext">下一个</button>
       </div>
       <div class="preview-body">
         <div class="preview-stage" id="previewStage"></div>

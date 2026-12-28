@@ -587,6 +587,8 @@
   "http.preview_unsupported": "لا يمكن معاينة هذا النوع هنا — نزّله وافتحه بالتطبيق المناسب",
   "http.preview_page_range": "رقم الصفحة خارج النطاق (عدد صفحات هذا الملف {pages})",
   "http.preview_office_unavailable": "تعذّر تنسيق هذا المستند إلى صفحات: {reason}. نزّله وافتحه في Word.",
+  "http.preview_search_empty": "أدخل نصًا للبحث عنه",
+  "http.preview_search_too_long": "الكلمة طويلة جدًا — {max} حرفًا كحد أقصى",
   "preview.office_no_engine": "LibreOffice غير متوفّر على هذا الحاسوب، لذا لا يمكن تنسيق ملف Word إلى صفحات. اقرأ النص هنا، أو نزّله وافتحه في Word.",
   "verify.broken": "فشل فحص بنية المخرج ({detail})؛ افتحه وتأكد منه قبل الاعتماد عليه.",
   "verify.empty": "المخرج ملف فارغ؛ يبدو أن التحويل لم يكتب أي محتوى.",
