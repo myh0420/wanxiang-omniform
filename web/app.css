@@ -432,7 +432,11 @@ body {
 }
 
 .preset-row { grid-template-columns: 1fr 1.2fr auto auto; }
-.history-row { grid-template-columns: minmax(240px, 1.5fr) minmax(130px, 1fr) 64px minmax(200px, 340px); }
+/* 两行式：第一行 标题 / 时间 / 状态，第二行整宽给动作（下载、路径、按钮）。
+   以前是四列一行，输出路径一长就把时间挤成三行、按钮顶到面板外 */
+.history-row { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 6px; }
+.history-row .history-meta,
+.history-row .history-status { white-space: nowrap; }
 .engine-row { grid-template-columns: 12px 120px 95px 1fr auto; }
 
 .locale-list {
@@ -498,6 +502,8 @@ body {
 
 /* 语言包加载完成前不闪中文；无脚本时由 noscript 覆盖 */
 html.i18n-loading body { visibility: hidden; }
+
+/* 动作列整行都在第一行下面（见 .history-row 的两行式布局） */
 
 @media (max-width: 900px) {
   .form-grid { grid-template-columns: 1fr; }
@@ -1047,13 +1053,37 @@ html[data-theme="dark"] .task-verify {
    这里只管它在该列内的排版，别让长路径把整行挤坏 */
 .history-main .task-note,
 .history-main .task-verify { font-weight: 400; }
-.history-action { min-width: 0; }
-/* 历史行里的产物路径：一行截断 + 悬停看全文，不让长路径把四列挤变形 */
+
+/* 动作列（下载 / 产物路径 / 打开所在目录 + 预览）：
+   路径独占一行、超长用省略号；两个按钮另起一行，宽度不够时各自换行，
+   任何一格都缩得下去 —— 整行绝不越过面板右边界 */
+.history-action {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.history-action > * { min-width: 0; max-width: 100%; }
+/* 历史里的「下载」要和旁边的两个按钮长得一样，否则一行里三种高度对不齐 */
+.history-action .download-link {
+  margin-top: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+  border: 0.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.history-action .download-link:hover { border-color: var(--teal-500); background: var(--teal-50); }
 .history-action .output-path {
+  /* 排到最后：下载与两个按钮先占一行，路径独占下一行，超长打省略号 */
+  order: 3;
+  flex: 1 0 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 340px;
+  max-width: 100%;
 }
 
 /* 高级参数：JSON 要能看清引号与括号，等宽字体比正文更合适 */
