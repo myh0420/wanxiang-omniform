@@ -94,8 +94,8 @@
 
 | 平台 | 包 | 大小 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64 | [Setup exe](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-Setup-1.66.0.exe) | 208 MB | 内置 FFmpeg 与 UnRAR，装上就能转音视频、解 RAR |
-| Linux x64 | [AppImage](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-linux-x86_64.AppImage) · [deb](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-linux-amd64.deb) · [tar.gz](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-linux-x86_64.tar.gz) | 289 / 250 / 312 MB | AppImage 可在应用内升级；deb 用 `sudo dpkg -i` |
+| Windows x64 | [Setup exe](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-Setup-1.66.0.exe) | 209 MB | 内置 FFmpeg 与 UnRAR，装上就能转音视频、解 RAR |
+| Linux x64 | [AppImage](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-linux-x86_64.AppImage) · [deb](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-linux-amd64.deb) · [tar.gz](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-linux-x86_64.tar.gz) | 290 / 251 / 313 MB | AppImage 可在应用内升级；deb 用 `sudo dpkg -i` |
 | macOS arm64 | [dmg](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-macos-arm64.dmg) · [zip](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-macos-arm64.zip) | 168 / 157 MB | 不含引擎，先 `brew install ffmpeg unrar` |
 
 三个包都**没有代码签名**：Windows 会提示「未知发布者」，macOS 首次需右键 → 打开绕过 Gatekeeper。应用内升级不依赖签名 —— 清单用 Ed25519 签名、安装包与清单里的 SHA-256 逐字节一致才放行，缺的只是操作系统的证书。
