@@ -133,6 +133,7 @@ def parse_item(payload) -> dict:
         "root": str(root),
         "target": target,
         "rules": rules,
+        "preset": str(payload.get("preset") or "").strip()[:40],
         "output": str(output) if output else "",
         "recursive": bool(payload.get("recursive", True)),
         "flatten": bool(payload.get("flatten", False)),
@@ -157,9 +158,13 @@ def _relative_dest(root: Path, src: Path, output: Path | None,
 class WebWatch:
     """一个进程一份监视器：启动后按秒轮询所有监听项。"""
 
-    def __init__(self, config_store, service_factory, base_root: Path) -> None:
+    def __init__(self, config_store, service_factory, base_root: Path,
+                 preset_resolver=None) -> None:
         self._cfg = config_store
         self._service_factory = service_factory
+        # 预设解析器：名字 → (preset dict, 是否找到)。放在 web_api 一侧，
+        # 那边本来就有高级参数校验与 config，watch 不必再依赖一遍。
+        self._preset_resolver = preset_resolver
         self._state_path = Path(base_root) / "data" / "watch-state.json"
         # 可重入：start() 持锁时还会调 view()，普通 Lock 会自己把自己锁死
         self._lock = threading.RLock()
@@ -369,10 +374,15 @@ class WebWatch:
             return
         output = Path(item["output"]) if item["output"] else None
         dest = _relative_dest(root, src, output, item["flatten"])
+        preset, gone = self._preset_for(item)
+        if gone:
+            # 预设被删了不该让整条监视停摆：按默认参数照转，但把这件事说清楚
+            self._emit("error", root=item["root"], source=src.name,
+                       message="preset_gone")
         try:
             dest.mkdir(parents=True, exist_ok=True)
             with svc.storage.use_output_dir(dest):
-                jid = svc.convert_one(src, target, preset={},
+                jid = svc.convert_one(src, target, preset=preset,
                                       language=str(self._cfg.get("language") or "zh-CN"))
         except OSError as exc:
             self._failed(watcher, item, src, str(exc))
@@ -406,6 +416,26 @@ class WebWatch:
                 return job
             time.sleep(0.2)
         return None
+
+    def _preset_for(self, item: dict) -> tuple[dict, bool]:
+        """按名字取预设参数；没套预设就空字典（等于原来的默认参数）。
+
+        返回 (preset, 是否「名字在、但已经找不到」)。名字为空时第二个值是 False：
+        用户根本没套预设，不是异常，不该记一条错误。
+        """
+        name = (item.get("preset") or "").strip()
+        if not name:
+            return {}, False
+        resolver = self._preset_resolver
+        if resolver is None:
+            return {}, True
+        try:
+            preset, found = resolver(name)
+        except Exception:
+            return {}, True
+        if not found or not isinstance(preset, dict):
+            return {}, True
+        return dict(preset), False
 
     def _target_format(self, svc, target_ext: str, src: Path):
         try:

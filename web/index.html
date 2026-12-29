@@ -953,10 +953,15 @@
               <datalist id="watchTargetList"></datalist>
             </div>
             <div class="watch-field">
+              <label class="watch-label" for="watchPreset" data-i18n="watch.lParams">参数（可选）</label>
+              <select id="watchPreset" class="text-input" data-i18n-title="watch.paramsHint"
+                      title="只取预设里的质量、编码档位和高级参数；转成什么格式仍由上面的目标与规则决定。"></select>
+            </div>
+            <div class="watch-field">
               <label class="watch-label" for="watchRules" data-i18n="watch.lRules">分类型规则（可选）</label>
               <input id="watchRules" class="text-input" data-i18n-placeholder="watch.rules" placeholder="如 png=webp, docx=pdf" autocomplete="off">
             </div>
-            <div class="watch-field wide">
+            <div class="watch-field">
               <label class="watch-label" for="watchOutput" data-i18n="watch.lOutput">输出到（留空就放在源文件旁边）</label>
               <input id="watchOutput" class="text-input" data-i18n-placeholder="watch.output" placeholder="如 D:\转好的图" autocomplete="off">
             </div>

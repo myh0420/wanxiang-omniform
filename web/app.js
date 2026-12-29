@@ -2380,7 +2380,7 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
       if (isDir) {
         const el = document.createElement('div');
         el.className = 'download-link';
-        el.textContent = `${t('task.outDir')}：${output}`;
+        el.textContent = `${t('task.outDir')}${t('common.sep')}${output}`;
         actions.appendChild(el);
       } else {
         const a = document.createElement('a');
@@ -2898,7 +2898,7 @@ async function loadPresets() {
           loadPresets();
           loadPinnedQuick();
         } catch (err) {
-          showToast(`${t('common.error')}：${err.message}`);
+          showToast(`${t('common.error')}${t('common.sep')}${err.message}`);
           btn.disabled = false;
         }
       });
@@ -2964,6 +2964,37 @@ function fillWatchTargetHints() {
     .map(v => `<option value="${v}"></option>`).join('');
 }
 
+function watchPresetLabel(p) {
+  // 「名字 · q88 · webp」：只写名字分不清参数，写太多又挤成一行看不懂
+  const bits = [p.name];
+  if (Number.isFinite(Number(p.quality))) bits.push(`q${num(p.quality)}`);
+  if (p.target) bits.push(String(p.target));
+  return bits.join(' · ');
+}
+
+function fillWatchPresetOptions(presets) {
+  const sel = $('watchPreset');
+  if (!sel) return;
+  const keep = sel.value;
+  const rows = Array.isArray(presets) ? presets.filter(p => p && p.name) : [];
+  sel.innerHTML = `<option value="">${escapeHtml(t('watch.presetNone'))}</option>`
+    + rows.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(watchPresetLabel(p))}</option>`).join('');
+  // 轮询会反复重填：用户刚选的那一项要留在原位，不能被刷回默认
+  if (keep && rows.some(p => p.name === keep)) sel.value = keep;
+  else if (keep) sel.value = '';
+}
+
+async function fetchPresetsForWatch() {
+  try {
+    const res = await fetch('/api/presets');
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.presets || [];
+  } catch (err) {
+    return null;
+  }
+}
+
 function watchEventText(e) {
   const name = e.source || '';
   switch (e.kind) {
@@ -2975,6 +3006,11 @@ function watchEventText(e) {
     });
     case 'start': return t('watch.evStart', { count: num(e.message || 0) });
     case 'stop': return t('watch.evStop');
+    case 'error':
+      if (e.message === 'preset_gone') {
+        return t('watch.evPresetGone', { name });
+      }
+      return t('watch.evError', { detail: e.message || name });
     default: return t('watch.evError', { detail: e.message || name });
   }
 }
@@ -3009,6 +3045,7 @@ function renderWatch(data) {
       const meta = [
         item.target ? `${t('watch.to')} ${item.target}` : '',
         rules,
+        item.preset ? t('watch.presetTag', { name: item.preset }) : '',
         item.output ? `${t('watch.out')} ${item.output}` : t('watch.sameDir'),
         item.recursive ? '' : t('watch.topOnly'),
       ].filter(Boolean).join(' · ');
@@ -3067,7 +3104,8 @@ async function fetchWatch() {
 }
 
 async function loadWatch() {
-  const data = await fetchWatch();
+  const [data, presets] = await Promise.all([fetchWatch(), fetchPresetsForWatch()]);
+  if (presets) fillWatchPresetOptions(presets);
   if (data) renderWatch(data);
 }
 
@@ -3097,7 +3135,7 @@ async function saveWatch(items, autoStart) {
     renderWatch(data);
     return data;
   } catch (err) {
-    showToast(`${t('common.error')}：${err.message}`);
+    showToast(`${t('common.error')}${t('common.sep')}${err.message}`);
     return null;
   }
 }
@@ -3122,6 +3160,7 @@ $('watchAddBtn').addEventListener('click', async () => {
     root,
     target,
     rules,
+    preset: $('watchPreset') ? $('watchPreset').value : '',
     output: $('watchOutput').value.trim(),
     recursive: $('watchRecursive').checked,
     flatten: $('watchFlatten').checked,
@@ -3154,7 +3193,7 @@ $('watchToggle').addEventListener('click', async () => {
     renderWatch(data);
     showToast(running ? t('watch.stoppedToast') : t('watch.startedToast'));
   } catch (err) {
-    showToast(`${t('common.error')}：${err.message}`);
+    showToast(`${t('common.error')}${t('common.sep')}${err.message}`);
     btn.disabled = false;
   }
 });
@@ -3183,7 +3222,7 @@ $('watchPickDir').addEventListener('click', async () => {
     }
     if (data.path) $('watchRoot').value = data.path;
   } catch (err) {
-    showToast(`${t('common.error')}：${err.message}`);
+    showToast(`${t('common.error')}${t('common.sep')}${err.message}`);
   } finally {
     btn.disabled = false;
   }
@@ -3491,7 +3530,7 @@ async function loadLocaleCatalog(saveUrl = false) {
       const savedData = await saved.json();
       if (!saved.ok) throw new Error(savedData.error || t('common.error'));
     } catch (err) {
-      if (hint) hint.textContent = `${t('settings.localeCatalogError')}：${err.message}`;
+      if (hint) hint.textContent = `${t('settings.localeCatalogError')}${t('common.sep')}${err.message}`;
       btn.disabled = false;
       btn.textContent = t('settings.localeCatalogCheck');
       return;
@@ -3508,7 +3547,7 @@ async function loadLocaleCatalog(saveUrl = false) {
     renderLocalePacks(data.locales || [], true);
   } catch (err) {
     state.localeCatalog = null;
-    if (hint) hint.textContent = `${t('settings.localeCatalogError')}：${err.message}`;
+    if (hint) hint.textContent = `${t('settings.localeCatalogError')}${t('common.sep')}${err.message}`;
     renderLocalePacks([], false);
   } finally {
     btn.disabled = false;
@@ -3690,7 +3729,7 @@ function renderUpdateAssets() {
       } catch (err) {
         btn.disabled = false;
         btn.textContent = label2;
-        status.textContent = `${t('settings.updateError')}：${err.message}`;
+        status.textContent = `${t('settings.updateError')}${t('common.sep')}${err.message}`;
       } finally {
         stopDownloadPoll();
       }
@@ -3873,7 +3912,7 @@ async function downloadUpdate() {
       status.appendChild(document.createTextNode(' ' + t('settings.updatePortable')));
     }
   } catch (err) {
-    status.textContent = `${t('settings.updateError')}：${err.message}`;
+    status.textContent = `${t('settings.updateError')}${t('common.sep')}${err.message}`;
     btn.textContent = t('settings.updateDownload');
     $('updateRetryBtn').hidden = false;
   } finally {
@@ -3905,7 +3944,7 @@ $('updateBtn').addEventListener('click', async () => {
       if (!res.ok) throw new Error(data.error || t('settings.updateInstallBlocked'));
       status.textContent = t('settings.updateRestarting');
     } catch (err) {
-      status.textContent = `${t('settings.updateInstallBlocked')}：${err.message}`;
+      status.textContent = `${t('settings.updateInstallBlocked')}${t('common.sep')}${err.message}`;
       appendUpdateLink();
       btn.disabled = false;
       btn.textContent = t('settings.updateInstall');
@@ -3933,7 +3972,7 @@ $('updateBtn').addEventListener('click', async () => {
       updateInfo = data;
       updateFile = null;
       updateAssets = data.assets || [];
-      status.textContent = `${t('settings.updateAvailable')}：${data.latest}`;
+      status.textContent = `${t('settings.updateAvailable')}${t('common.sep')}${data.latest}`;
       $('updateHint').textContent = data.notes || '';
       renderUpdateAssets();
       renderUpdateForeign(data);
@@ -3951,7 +3990,7 @@ $('updateBtn').addEventListener('click', async () => {
       $('updateHint').textContent = err.message;
       status.textContent = t('settings.updateNotConfigured');
     } else {
-      status.textContent = `${t('settings.updateError')}：${err.message}`;
+      status.textContent = `${t('settings.updateError')}${t('common.sep')}${err.message}`;
     }
     btn.textContent = t('settings.updateCheck');
     renderUpdateForeign(null);
@@ -3980,7 +4019,7 @@ $('updateRollbackBtn').addEventListener('click', async () => {
     if (!res.ok) throw new Error(data.error || t('settings.updateError'));
     status.textContent = t('settings.updateRestarting');
   } catch (err) {
-    status.textContent = `${t('settings.updateInstallBlocked')}：${err.message}`;
+    status.textContent = `${t('settings.updateInstallBlocked')}${t('common.sep')}${err.message}`;
     btn.disabled = false;
   }
 });
@@ -4125,7 +4164,7 @@ $('pickOutputBtn').addEventListener('click', async () => {
     if (!res.ok) throw new Error(data.error || t('common.error'));
     if (data.path) {
       $('outputDir').value = data.path;
-      $('outputHint').textContent = `${t('settings.saved')}：${data.path}`;
+      $('outputHint').textContent = `${t('settings.saved')}${t('common.sep')}${data.path}`;
       // 选完立刻落盘：用户选了目录却忘了点保存，是最容易再踩一次的坑
       const saved = await fetch('/api/settings', {
         method: 'POST',
@@ -4135,7 +4174,7 @@ $('pickOutputBtn').addEventListener('click', async () => {
       const info = await saved.json();
       if (saved.ok && info.output_dir) {
         $('outputDir').value = info.output_dir;
-        $('outputHint').textContent = `${t('settings.saved')}：${info.output_dir}`;
+        $('outputHint').textContent = `${t('settings.saved')}${t('common.sep')}${info.output_dir}`;
       }
     }
   } catch (err) {
@@ -4165,7 +4204,7 @@ $('saveOutputBtn').addEventListener('click', async () => {
     if (!res.ok) {
       $('outputHint').textContent = data.error || t('common.error');
     } else {
-      $('outputHint').textContent = `${t('settings.saved')}：${data.output_dir}`;
+      $('outputHint').textContent = `${t('settings.saved')}${t('common.sep')}${data.output_dir}`;
       $('outputDir').value = data.output_dir;
     }
   } finally {
@@ -4824,7 +4863,7 @@ async function exportPreviewText() {
     else showToast(t('preview.exported', { chars: num(chars) }));
     if (previewState.exportNote) notePreview(t(previewState.exportNote));
   } catch (err) {
-    showToast(`${t('preview.exportFailed')}：${err.message}`);
+    showToast(`${t('preview.exportFailed')}${t('common.sep')}${err.message}`);
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -4868,7 +4907,7 @@ async function savePreviewPage() {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     showToast(t('preview.savedPage', { name: file }, `已存 ${file}`));
   } catch (err) {
-    showToast(`${t('preview.savePageFailed')}：${err.message}`);
+    showToast(`${t('preview.savePageFailed')}${t('common.sep')}${err.message}`);
   } finally {
     if (btn) {
       btn.disabled = false;

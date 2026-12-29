@@ -990,6 +990,36 @@ _watch = None
 _watch_lock = threading.Lock()
 
 
+def watch_preset(name: str) -> tuple[dict, bool]:
+    """把一个保存过的预设翻成转换参数：名字 → (preset, 是否找到)。
+
+    监视条目只记预设名，参数每次现取——改了预设，正在跑的监视跟着变，
+    不用去监视页重填一遍。目标格式不从这里取：监视条目自己的 target / 规则
+    说了算，预设只贡献质量、编码档位、字体子集和高级参数。
+    """
+    entry = next((p for p in get_config().get("presets", [])
+                  if isinstance(p, dict) and p.get("name") == name), None)
+    if entry is None:
+        return {}, False
+    try:
+        quality = int(entry.get("quality", 85))
+    except (TypeError, ValueError):
+        quality = 85
+    preset: dict = {"quality": max(1, min(100, quality)),
+                    "profile": str(entry.get("profile") or "compat")}
+    font_subset = str(entry.get("font_subset") or "").strip()
+    if font_subset:
+        preset["font_subset"] = font_subset
+    raw_options = str(entry.get("options") or "").strip()
+    if raw_options:
+        try:
+            _apply_options(preset, raw_options)
+        except _OptionsError:
+            # 存的时候验过一遍，能坏只可能是有人手改了 config：退回默认参数
+            return {}, False
+    return preset, True
+
+
 def get_watch():
     """懒加载监视器：一边是配置（config.json 的 watch 段），一边是常驻线程。"""
     global _watch
@@ -997,7 +1027,8 @@ def get_watch():
         with _watch_lock:
             if _watch is None:
                 _watch = watch_module.WebWatch(
-                    get_config(), get_service, ROOT)
+                    get_config(), get_service, ROOT,
+                    preset_resolver=watch_preset)
     return _watch
 
 
