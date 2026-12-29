@@ -1042,5 +1042,8 @@
   "watch.lRoot": "Folder to watch",
   "watch.lTarget": "Convert all to",
   "watch.lRules": "Per-type rules (optional)",
-  "watch.lOutput": "Output to (empty = next to source)"
+  "watch.lOutput": "Output to (empty = next to source)",
+  "settings.perfTitle": "Files converted at once",
+  "settings.perfOption": "{n} at a time",
+  "settings.perfHint": "Only affects single-file conversions such as images, text and sheets; defaults to {def} based on your CPU cores. Audio/video stays at 2 and Office documents at 1 — Office conversion runs through one LibreOffice instance, so a higher number only queues more jobs behind its lock. Takes effect immediately; running conversions are not interrupted."
 }

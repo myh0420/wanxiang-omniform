@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import contextvars
+import os
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
-from threading import Lock
+from threading import Condition, Lock
 
 from domain.model import ARCHIVE, MEDIA, Job, Result
 from domain.ports import Converter
@@ -18,6 +19,20 @@ _DOMAIN_POOLS = {
     "document": 1,     # LibreOffice 已有跨进程锁，多开无益
     ARCHIVE: 2,        # 压缩/解压是磁盘密集
 }
+
+# 「其它」池：图片、文本、数据表、字幕、字体这些都落在这里。
+# 实测 24 张 2400x1800 的图转 webp：1 个 worker 约 23~45 秒，4 个约 9~25 秒，
+# 8 个约 6.5~11.6 秒（Pillow 在 C 层放了 GIL，多开确实并得起来）。
+# 文档类反过来：3 份 xlsx→pdf，1 个 worker 60.7s、2 个 56.0~66.8s，
+# 差异落在噪声里，还要冒 LibreOffice 抢锁的风险，所以那里保持 1。
+FILES_WORKERS_MIN = 1
+FILES_WORKERS_MAX = 16
+
+
+def default_files_workers() -> int:
+    """按核数给个能用的默认值：半核起步，夹在 2~8 之间。"""
+    cpu = os.cpu_count() or 4
+    return max(2, min(8, cpu // 2))
 
 
 # 只自动重试“换一次就可能好”的错误：引擎锁、临时占用、超时。
@@ -40,7 +55,7 @@ _TRANSIENT_ERRORS = (
 
 
 class JobQueue:
-    def __init__(self, registry, bus: EventBus, detector, max_workers: int = 4,
+    def __init__(self, registry, bus: EventBus, detector, max_workers: int | None = None,
                  max_jobs: int = 0, retry_attempts: int = 1,
                  retry_delay: float = 0.5, retry_max_delay: float = 4.0,
                  history=None, start_seq: int = 0, verifier=None,
@@ -65,7 +80,17 @@ class JobQueue:
                                          thread_name_prefix=category[:4])
             for category, size in _DOMAIN_POOLS.items()
         }
-        self._default_pool = ThreadPoolExecutor(max_workers=max_workers)
+        self._default_pool = ThreadPoolExecutor(
+            max_workers=FILES_WORKERS_MAX, thread_name_prefix="files")
+        # 单文件池的「真正同时跑几个」由这个闸门控制，而不是线程池的 max_workers：
+        # ThreadPoolExecutor 往上调立刻见效，往下降却不生效（已开的 worker 线程还在，
+        # 一有空闲就会被唤醒继续干活），用户把 8 调成 2、界面显示 2、实际还跑 8 个。
+        self._files_limit = int(max(FILES_WORKERS_MIN,
+                                    min(FILES_WORKERS_MAX,
+                                        max_workers if max_workers is not None
+                                        else default_files_workers())))
+        self._files_running = 0
+        self._files_gate = Condition()
         self._futures: dict[str, Future] = {}
         self._jobs: dict[str, Job] = {}
         self._lock = Lock()
@@ -81,8 +106,11 @@ class JobQueue:
         self.bus.emit(Events.QUEUED, job_id=jid, job=job)
         # 把提交方的上下文带进工作线程：storage.use_output_dir 这类 contextvar
         # 覆盖（监听文件夹按目录落产物）只有在执行时还看得见才生效。
-        future = pool.submit(contextvars.copy_context().run,
-                             self._run, jid, job, converter)
+        ctx = contextvars.copy_context()
+        if pool is self._default_pool:
+            future = pool.submit(ctx.run, self._run_gated, jid, job, converter)
+        else:
+            future = pool.submit(ctx.run, self._run, jid, job, converter)
         with self._lock:
             self._futures[jid] = future
         return jid
@@ -96,6 +124,35 @@ class JobQueue:
         # attempt 是刚失败的那一次（1 基）：第 1 次失败后等 base，之后指数退避
         return min(self.retry_max_delay,
                    self.retry_delay * (2 ** max(0, attempt - 1)))
+
+    def files_workers(self) -> int:
+        """「单文件」池当前允许同时跑几个。"""
+        return self._files_limit
+
+    def set_files_workers(self, workers) -> int:
+        """运行中调整「单文件」池的并发，返回实际的落定值。
+
+        只改闸门、不重建线程池：重建会把正在跑的转换连同排队中的任务一起丢掉；
+        改闸门则是「已经在跑的做完，新进的按新额度放行」，升和降都立刻生效。
+        """
+        n = max(FILES_WORKERS_MIN, min(FILES_WORKERS_MAX, int(workers)))
+        with self._files_gate:
+            self._files_limit = n
+            self._files_gate.notify_all()
+        return n
+
+    def _run_gated(self, jid: str, job: Job, converter: Converter) -> Result:
+        """单文件池的入口：拿不到名额就在这儿等，不占 CPU 也不占转换引擎。"""
+        with self._files_gate:
+            while self._files_running >= self._files_limit:
+                self._files_gate.wait()
+            self._files_running += 1
+        try:
+            return self._run(jid, job, converter)
+        finally:
+            with self._files_gate:
+                self._files_running -= 1
+                self._files_gate.notify()
 
     def _prune_locked(self) -> None:
         """常驻服务里清理已结束的旧任务，避免任务表无限增长。

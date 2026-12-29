@@ -22,7 +22,7 @@ class ConversionService:
     MAX_REJECTED = 200
 
     def __init__(self, detector: Detector, registry: ConverterRegistry,
-                 bus: EventBus, max_workers: int = 4,
+                 bus: EventBus, max_workers: int | None = None,
                  max_jobs: int = 0, storage=None, max_hops: int = 3,
                  job_retries: int = 1, retry_delay: float = 0.5,
                  history=None, verifier=None) -> None:

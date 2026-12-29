@@ -442,6 +442,15 @@ body {
 /* 设置页「成对的两个控件」：等宽两列，窄屏退单列 */
 .form-grid.pairs { grid-template-columns: 1fr 1fr; }
 
+/* 设置页「同时转换几个文件」：只有一个下拉，别丢进双列网格里左边一格右边空着，
+   也不能让它跟下面那段说明挤在同一行（说明有两三句）。 */
+.perf-row { display: flex; align-items: center; gap: 10px; }
+.perf-row .text-input { width: 200px; flex: 0 0 auto; }
+/* 手机上下拉整行铺开更好点，200px 捏在左边反而难按 */
+@media (max-width: 620px) {
+  .perf-row .text-input { width: 100%; }
+}
+
 /* 设置页跨块的标题：紧跟提示文字时要拉开距离，否则读着像上一段的尾巴 */
 #page-settings .hint + .panel-title,
 #page-settings .check-label + .panel-title { margin-top: 26px; }

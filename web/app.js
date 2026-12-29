@@ -3200,6 +3200,27 @@ function startEnginePolling() {
   }, 1500);
 }
 
+/* 同时转几个文件：只开放单文件池（图片/文本/表格…）。
+   音视频固定 2、Office 文档固定 1，这两个不放进下拉，调了也只会在锁前排队。 */
+function renderFilesWorkers(s) {
+  const select = $('filesWorkersSelect');
+  if (!select || !s) return;
+  const max = Math.max(2, Number(s.files_workers_max) || 16);
+  const current = Math.max(1, Number(s.files_workers) || 1);
+  const steps = [1, 2, 3, 4, 6, 8, 12, 16].filter(n => n <= max);
+  if (!steps.includes(current)) steps.push(current);
+  steps.sort((a, b) => a - b);
+  select.innerHTML = steps
+    .map(n => `<option value="${n}">${t('settings.perfOption', { n: num(n) })}</option>`)
+    .join('');
+  select.value = String(current);
+  if ($('filesWorkersHint')) {
+    $('filesWorkersHint').textContent = t('settings.perfHint', {
+      def: num(s.files_workers_default || current),
+    });
+  }
+}
+
 function renderHousekeeping(info) {
   if ($('historyUsage')) {
     $('historyUsage').textContent = t('settings.historyRows', {
@@ -3267,6 +3288,7 @@ async function loadSettings() {  try {
     if ($('subdirsSelect')) $('subdirsSelect').value = s.output_subdirs || 'none';
     if ($('conflictSelect')) $('conflictSelect').value = s.conflict || 'rename';
     if ($('verifyToggle')) $('verifyToggle').checked = s.verify_output !== false;
+    renderFilesWorkers(s);
     renderDesktopAlerts(s);
     renderHousekeeping({ ...(s.housekeeping || {}), history_limit: s.history_limit });
     $('updateVersion').textContent = t('settings.updateCurrentValue', { version: s.version || '—' });
@@ -3958,6 +3980,15 @@ if ($('subdirsSelect')) {
     saveRule({ output_subdirs: $('subdirsSelect').value }, $('outputHint'));
   });
 }
+if ($('filesWorkersSelect')) {
+  $('filesWorkersSelect').addEventListener('change', async () => {
+    const wanted = Number($('filesWorkersSelect').value);
+    await saveRule({ files_workers: wanted }, $('filesWorkersHint'));
+    // 保存后按服务端实际落定的值回显（越界会被夹到范围内），别只信自己填的
+    if (state.settings) renderFilesWorkers(state.settings);
+    else $('filesWorkersSelect').value = String(wanted);
+  });
+}
 if ($('conflictSelect')) {
   $('conflictSelect').addEventListener('change', () => {
     saveRule({ conflict: $('conflictSelect').value }, $('outputHint'));
@@ -4403,6 +4434,10 @@ document.addEventListener('omniform:languagechange', (event) => {
   loadPinnedQuick();
   // 监视页的状态、事件、统计都是拼出来的，切语言要按当前数据重画一遍
   if (!$('page-watch')?.hidden) loadWatch();
+  // 并发下拉的档位文案也是拼的（含默认值那句话），切语言同样要重画
+  if (state.settings) renderFilesWorkers(state.settings);
+  // 「历史记录 / 缓存占用」两行的数字和单位也是拼的，切语言要按原数据重画
+  if (state.settings?.housekeeping) renderHousekeeping(state.settings.housekeeping);
   // 预览层里的按钮文案与「第 N 页」都不在 data-i18n 扫描范围内，切语言要自己重画
   if (!$('previewModal')?.hidden) refreshPreviewLabels();
 });

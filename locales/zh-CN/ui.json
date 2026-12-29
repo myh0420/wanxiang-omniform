@@ -1042,5 +1042,8 @@
   "watch.lRoot": "要监视的文件夹",
   "watch.lTarget": "统一转成",
   "watch.lRules": "分类型规则（可选）",
-  "watch.lOutput": "输出到（留空就放在源文件旁边）"
+  "watch.lOutput": "输出到（留空就放在源文件旁边）",
+  "settings.perfTitle": "同时转换几个文件",
+  "settings.perfOption": "同时 {n} 个",
+  "settings.perfHint": "只影响图片、文本、表格这类单文件转换，默认 {def} 个（按本机核数自动定）。音视频固定 2 个、Office 文档固定 1 个——Office 转换靠 LibreOffice 单实例，调高只会在它的锁前排更多队。改完立刻生效，正在转的文件不会被打断。"
 }

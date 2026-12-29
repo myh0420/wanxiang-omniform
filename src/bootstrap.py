@@ -16,6 +16,8 @@ if str(SRC) not in sys.path:
 
 from application.events import EventBus  # noqa: E402
 from application.facade import ConversionService  # noqa: E402
+from application.queue import (FILES_WORKERS_MAX, FILES_WORKERS_MIN,  # noqa: E402
+                               default_files_workers)
 from application.registry import ConverterRegistry  # noqa: E402
 from infrastructure.config import ConfigStore  # noqa: E402
 from infrastructure.detector import HeaderDetector  # noqa: E402
@@ -52,7 +54,8 @@ ROOT = BASE_ROOT     # 打包后是 exe 所在目录的上一级；源码运行�
 
 def build_service(max_jobs: int = 0, job_retries: int | None = None,
                   max_hops: int | None = None,
-                  verify: bool | None = None) -> ConversionService:
+                  verify: bool | None = None,
+                  files_workers: int | None = None) -> ConversionService:
     """组装并返回 ConversionService。
 
     max_jobs：任务表保留上限（0 = 不限）。Web/桌面常驻服务传小值避免无限增长，
@@ -67,6 +70,11 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
         job_retries = _config_int(cfg, "job_retries", 1, 0, 5)
     if max_hops is None:
         max_hops = _config_int(cfg, "max_hops", 3, 1, 8)
+    if files_workers is None:
+        # 单文件池（图片/文本/表格…）能同时转几个：设置页可改，没设过就按核数给
+        files_workers = _config_int(cfg, "files_workers",
+                                    default_files_workers(),
+                                    FILES_WORKERS_MIN, FILES_WORKERS_MAX)
     detector = HeaderDetector()
     storage = OutputStorage(_configured_output_dir(),
                             subdirs=str(cfg.get("output_subdirs") or "none"),
@@ -123,6 +131,7 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
     registry.register(FontConverter(detector, font_engine, storage))
 
     return ConversionService(detector, registry, bus, max_jobs=max_jobs,
+                             max_workers=files_workers,
                              storage=storage, max_hops=max_hops,
                              job_retries=job_retries,
                              history=HistoryStore(_history_path(),

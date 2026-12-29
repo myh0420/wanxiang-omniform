@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from application.events import Events  # noqa: E402
 from bootstrap import ROOT, build_config, build_service  # noqa: E402
+from application.queue import FILES_WORKERS_MAX, default_files_workers  # noqa: E402
 from domain.model import (  # noqa: E402
     ARCHIVE,
     MEDIA,
@@ -675,6 +676,12 @@ def settings_view() -> dict:
         "output_subdirs": _output_subdirs(cfg),
         "conflict": _conflict_rule(cfg),
         "history_limit": _history_limit(cfg),
+        # 「同时转几个文件」：只作用在单文件池（图片/文本/表格…）。
+        # 音视频固定 2、文档固定 1（LibreOffice 单实例），这两个不开放给用户调，
+        # 调了也只会在同一把锁前面排队。
+        "files_workers": get_service().queue.files_workers(),
+        "files_workers_default": default_files_workers(),
+        "files_workers_max": FILES_WORKERS_MAX,
         "housekeeping": housekeeping_view(),
         # 桌面壳的托盘与完成通知（1.65.0）：网页版只回 desktop_shell=false，
         # 前端据此整块隐藏，不让浏览器用户看到无效开关。
@@ -2344,6 +2351,15 @@ class APIHandler(BaseHTTPRequestHandler):
             store = getattr(get_service(), "history_store", None)
             if store is not None:
                 store.limit = limit
+        if "files_workers" in data:
+            # 改完立刻生效：队列只动线程池的上限，已经开跑的文件照旧做完
+            try:
+                workers = get_service().queue.set_files_workers(data.get("files_workers"))
+            except (TypeError, ValueError):
+                self._err(400, "http.bad_files_workers",
+                          {"value": data.get("files_workers")})
+                return
+            cfg.set("files_workers", workers)
         # 桌面壳的托盘与完成通知：只存布尔，读取在桌面壳的回调里每次现取
         if "notify_done" in data:
             cfg.set("notify_done", data.get("notify_done") is not False)
