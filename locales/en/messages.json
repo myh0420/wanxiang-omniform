@@ -599,5 +599,7 @@
   "http.bad_history_limit": "Invalid history limit: {value}",
   "http.cancel_too_late": "This one is already running — document conversions can't be interrupted mid-way",
   "http.export_failed": "Export failed: {reason}",
-  "http.preview_no_text": "There is no extractable text in this file (probably scans or pure images), so a full-text export is impossible"
+  "http.preview_no_text": "There is no extractable text in this file (probably scans or pure images), so a full-text export is impossible",
+  "http.preset_missing": "That preset doesn't exist or was deleted",
+  "http.pin_limit": "At most {max} shortcuts can be pinned — unpin one first"
 }

@@ -244,7 +244,7 @@ body {
 .primary-btn svg { width: 16px; height: 16px; }
 
 /* 快捷卡 */
-.quick-section { margin-top: 32px; }
+.quick-section { margin-top: 28px; }
 .section-title { font-size: 13px; font-weight: 500; margin-bottom: 14px; }
 .quick-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
 .quick-card {
@@ -260,6 +260,16 @@ body {
 .cat-dot.green { background: var(--green); }
 .cat-dot.gray { background: var(--gray); }
 .quick-desc { font-size: 11px; color: var(--ink-3); }
+/* 首页「我的快捷」：钉住的预设排在分类卡前面。数量不定，用自动填充的栅格，
+   不做 5 列固定 —— 只钉了 2 个时右边留三个空格子更难看。 */
+.quick-pinned-block { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
+.quick-pinned-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.quick-pinned-head .section-title { margin-bottom: 0; }
+#quickPinned { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.quick-card.is-pinned { border-inline-start: 3px solid var(--teal-500); gap: 2px; }
+.quick-card.is-pinned .quick-arrow { font-size: 11px; color: var(--teal-600); }
+/* 预设行里那枚图钉：钉住时实心，未钉时是空心描边的同一枚 */
+.preset-row .pin.on { color: var(--teal-600); font-weight: 500; }
 
 /* 任务栏 */
 .taskbar {
@@ -479,7 +489,10 @@ body {
   font-size: 13px;
 }
 
-.preset-row { grid-template-columns: 1fr 1.2fr auto auto; }
+/* 预设行：名称 / 参数 / 三个动作。动作单独包一层，加「固定到首页」时
+   不会把「删除」挤到第二行去 */
+.preset-row { grid-template-columns: 1fr 1.2fr auto; }
+.preset-actions { display: flex; align-items: center; gap: 14px; justify-content: flex-end; }
 /* 两行式：第一行 标题 / 时间 / 状态，第二行整宽给动作（下载、路径、按钮）。
    以前是四列一行，输出路径一长就把时间挤成三行、按钮顶到面板外 */
 .history-row { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 6px; }
@@ -557,6 +570,8 @@ html.i18n-loading body { visibility: hidden; }
   .form-grid { grid-template-columns: 1fr; }
   .form-grid.pairs { grid-template-columns: 1fr; }
   .preset-row, .history-row, .engine-row, .locale-row { grid-template-columns: 1fr; }
+  /* 窄屏单列堆下来时，三个动作靠左排，别悬在右边飘着 */
+  .preset-actions { justify-content: flex-start; gap: 16px; }
 }
 
 /* ---------- 手机访问 ---------- */

@@ -150,6 +150,8 @@ BUILTIN_LOCALE_CATALOG = (
 
 # 单个请求的上传体积上限（默认 4GB，可用环境变量调整）
 MAX_UPLOAD_MB = int(os.environ.get("OMNIFORM_MAX_UPLOAD_MB", "4096"))
+# 首页「我的快捷」的容量：超过这个数，快捷区就该改名叫列表了
+PINNED_MAX = 6
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 
 # 可选引擎：Web 进程内共用一个安装器，安装状态跨请求可见
@@ -2345,8 +2347,16 @@ class APIHandler(BaseHTTPRequestHandler):
 
         # 预设除了四件套，也记住「保留字符」和「高级参数」：字体子集这种东西
         # 手打一遍码位很麻烦，存下来下次一键套用才谈得上好用。
+        cfg = get_config()
         entry: dict = {"name": name, "target": target,
                        "quality": quality, "profile": profile}
+        # 「固定在首页」是同名预设的一个属性：重存参数不该把它顺手摘掉，
+        # 所以没传这个字段时沿用旧值。
+        old = next((p for p in cfg.get("presets", [])
+                    if isinstance(p, dict) and p.get("name") == name), None)
+        pinned = data.get("pinned")
+        entry["pinned"] = (pinned is True) if isinstance(pinned, bool) else bool(
+            old and old.get("pinned"))
         font_subset = str(data.get("font_subset") or "").strip()[:200]
         if font_subset:
             entry["font_subset"] = font_subset
@@ -2358,12 +2368,37 @@ class APIHandler(BaseHTTPRequestHandler):
                 self._err(400, exc.code, exc.params)
                 return
             entry["options"] = raw_options[:2000]
-        cfg = get_config()
         presets = [p for p in cfg.get("presets", [])
                    if isinstance(p, dict) and p.get("name") != name]
         presets.insert(0, entry)
         cfg.set("presets", presets[:50])
         self._json(200, {"presets": cfg.get("presets", [])})
+
+    def _api_pin_preset(self) -> None:
+        """把某个预设固定到首页（最多 PINNED_MAX 个）：只动这一位，不碰参数。"""
+        try:
+            data = self._read_json()
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._err(400, "http.request_parse_failed", {"detail": exc})
+            return
+        name = str(data.get("name") or "").strip()
+        want = data.get("pinned") is True
+        cfg = get_config()
+        presets = [p for p in cfg.get("presets", []) if isinstance(p, dict)]
+        target = next((p for p in presets if p.get("name") == name), None)
+        if target is None:
+            self._err(404, "http.preset_missing", {"name": name})
+            return
+        pinned_now = sum(1 for p in presets if p.get("pinned") is True)
+        if want and target.get("pinned") is not True and pinned_now >= PINNED_MAX:
+            self._err(400, "http.pin_limit", {"max": PINNED_MAX})
+            return
+        target["pinned"] = want
+        cfg.set("presets", presets)
+        self._json(200, {"presets": presets, "pinned_max": PINNED_MAX})
 
     def _api_delete_preset(self) -> None:
         try:
@@ -3289,6 +3324,9 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/presets/delete":
             self._api_delete_preset()
+            return
+        if parsed.path == "/api/presets/pin":
+            self._api_pin_preset()
             return
         if parsed.path != "/api/convert":
             self._err(404, "http.unknown_route")

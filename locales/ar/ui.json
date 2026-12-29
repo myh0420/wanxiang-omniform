@@ -131,6 +131,7 @@
   "label.password": "كلمة المرور (اختياري)",
   "placeholder.password": "لملفات ZIP/7Z أو فك تشفير PDF؛ اتركه فارغًا إذا لم تكن هناك كلمة مرور",
   "section.quick": "تحويل سريع",
+  "section.myQuick": "اختصاراتي",
   "task.title": "المهام",
   "task.empty": "لا توجد مهام بعد",
   "task.emptySub": "ستظهر التحويلات هنا، وتبقى في السجل بعد إغلاق البرنامج",
@@ -989,5 +990,12 @@
   "preview.savedPage": "تم حفظ {name}",
   "preview.pageFileSuffix": "صفحة {page}",
   "preview.savePageHint": "احفظ هذه الصفحة بصيغة PNG بعرض 2000 بكسل، جاهزة للإرسال",
-  "preview.savePageFailed": "تعذّر حفظ هذه الصفحة"
+  "preview.savePageFailed": "تعذّر حفظ هذه الصفحة",
+  "quick.manage": "إدارة",
+  "quick.pin": "تثبيت في الرئيسية",
+  "quick.unpin": "إلغاء التثبيت",
+  "quick.to": "إلى",
+  "quick.useHint": "«{name}»: نقرة واحدة للتحويل بهذه الإعدادات",
+  "quick.needFile": "أضف ملفًا أولاً حتى يفيد الاختصار",
+  "quick.unsupported": "لا يمكن تحويل هذا الملف إلى {target}، اختر هدفًا آخر"
 }

@@ -131,6 +131,7 @@
   "label.password": "密码（可选）",
   "placeholder.password": "ZIP/7Z 加解密或 PDF 解密时填写，留空表示不加密",
   "section.quick": "快捷转换",
+  "section.myQuick": "我的快捷",
   "task.title": "任务队列",
   "task.empty": "还没有任务",
   "task.emptySub": "转换后会出现在这里；关掉软件也能在「转换历史」里翻到",
@@ -989,5 +990,12 @@
   "preview.savedPage": "已存 {name}",
   "preview.pageFileSuffix": "第 {page} 页",
   "preview.savePageHint": "把这一页存成 PNG（宽 2000 像素），可直接发给别人",
-  "preview.savePageFailed": "没能存下这一页"
+  "preview.savePageFailed": "没能存下这一页",
+  "quick.manage": "管理",
+  "quick.pin": "固定到首页",
+  "quick.unpin": "取消固定",
+  "quick.to": "转为",
+  "quick.useHint": "「{name}」：点一下按这套参数直接转换",
+  "quick.needFile": "先放一个文件进来，快捷卡才有用武之地",
+  "quick.unsupported": "这个文件转不了 {target}，先在格式墙里换一个目标"
 }

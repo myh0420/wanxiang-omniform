@@ -131,6 +131,7 @@
   "label.password": "Password (optional)",
   "placeholder.password": "For ZIP/7Z or PDF decryption; leave empty for none",
   "section.quick": "Quick convert",
+  "section.myQuick": "My shortcuts",
   "task.title": "Tasks",
   "task.empty": "No tasks yet",
   "task.emptySub": "Conversions will appear here — they stay in History after you quit",
@@ -989,5 +990,12 @@
   "preview.savedPage": "Saved {name}",
   "preview.pageFileSuffix": "page {page}",
   "preview.savePageHint": "Save this page as a 2000 px wide PNG, ready to send",
-  "preview.savePageFailed": "Couldn't save this page"
+  "preview.savePageFailed": "Couldn't save this page",
+  "quick.manage": "Manage",
+  "quick.pin": "Pin to home",
+  "quick.unpin": "Unpin",
+  "quick.to": "to",
+  "quick.useHint": "“{name}”: one tap converts with these settings",
+  "quick.needFile": "Drop a file first — then the shortcut has something to do",
+  "quick.unsupported": "This file can't be converted to {target} — pick another target"
 }

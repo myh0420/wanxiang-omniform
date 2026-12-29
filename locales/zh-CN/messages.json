@@ -599,5 +599,7 @@
   "http.bad_history_limit": "历史保留条数不合法：{value}",
   "http.cancel_too_late": "这个任务已经在跑了，文档类没法中途打断，让它跑完",
   "http.export_failed": "导出失败：{reason}",
-  "http.preview_no_text": "这份文件里没有可取的文字（多半是扫描页或纯图），导不出全文"
+  "http.preview_no_text": "这份文件里没有可取的文字（多半是扫描页或纯图），导不出全文",
+  "http.preset_missing": "这个预设不存在或已被删除",
+  "http.pin_limit": "首页最多固定 {max} 个快捷，先取消一个再钉"
 }

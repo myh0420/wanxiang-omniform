@@ -2813,9 +2813,35 @@ async function loadPresets() {
       row.innerHTML = `
         <div class="preset-name">${escapeHtml(p.name)}</div>
         <div class="preset-meta">${escapeHtml(p.target)} · Q${num(p.quality)} · ${escapeHtml(p.profile)}</div>
-        <button class="link-btn apply">${t('presets.apply')}</button>
-        <button class="link-btn delete">${t('presets.delete')}</button>
+        <div class="preset-actions">
+          <button class="link-btn pin${p.pinned ? ' on' : ''}">${escapeHtml(p.pinned ? t('quick.unpin') : t('quick.pin'))}</button>
+          <button class="link-btn apply">${t('presets.apply')}</button>
+          <button class="link-btn delete">${t('presets.delete')}</button>
+        </div>
       `;
+      row.querySelector('.pin').addEventListener('click', async (event) => {
+        const btn = event.currentTarget;
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/presets/pin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: p.name, pinned: !p.pinned }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            // 钉满了要原话回给用户，不然按了没反应像坏了
+            showToast(data.error || t('common.error'));
+            btn.disabled = false;
+            return;
+          }
+          loadPresets();
+          loadPinnedQuick();
+        } catch (err) {
+          showToast(`${t('common.error')}：${err.message}`);
+          btn.disabled = false;
+        }
+      });
       row.querySelector('.apply').addEventListener('click', () => {
         state.pendingPreset = { ...p };
         showPage('home');
@@ -3825,6 +3851,71 @@ document.querySelectorAll('.quick-card').forEach(card => {
   });
 });
 
+/* ---------- 我的快捷：钉在首页的预设 ----------
+   常用目标就那几个（PDF 转 Word、图片压成 webp…），每次都去格式墙里翻一遍太钝。
+   预设页能钉住，首页点一下就把目标、质量、编码参数一起套上并直接开始转。 */
+const QUICK_PINNED_MAX = 6;
+
+async function loadPinnedQuick() {
+  const box = $('quickPinned');
+  const block = $('quickPinnedBlock');
+  if (!box || !block) return;
+  let presets = [];
+  try {
+    const res = await fetch('/api/presets');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    presets = (data.presets || []).filter(p => p && p.pinned === true);
+  } catch (err) {
+    block.hidden = true;
+    return;
+  }
+  box.innerHTML = '';
+  if (!presets.length) {
+    block.hidden = true;
+    return;
+  }
+  presets.slice(0, QUICK_PINNED_MAX).forEach(p => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'quick-card is-pinned';
+    card.dataset.preset = p.name;
+    card.title = t('quick.useHint', { name: p.name, target: p.target },
+                   `点一下按「${p.name}」直接转换`);
+    const name = document.createElement('span');
+    name.className = 'quick-pin-name';
+    name.textContent = p.name;
+    const desc = document.createElement('span');
+    desc.className = 'quick-desc';
+    desc.textContent = `${t('quick.to')} ${p.target}`;
+    card.append(name, desc);
+    card.addEventListener('click', () => usePinnedPreset(p));
+    box.appendChild(card);
+  });
+  block.hidden = false;
+}
+
+function usePinnedPreset(p) {
+  const target = String(p.target || '').trim().toLowerCase();
+  if (!state.entries.length) {
+    showToast(t('quick.needFile'));
+    dropzone.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    dropzone.classList.add('dragover');
+    setTimeout(() => dropzone.classList.remove('dragover'), 600);
+    return;
+  }
+  state.pendingPreset = { ...p };
+  renderTargets();
+  if (state.selectedTarget !== target) {
+    // 这个文件换不成该目标：说清是哪一项不行，别让人以为快捷键坏了
+    showToast(t('quick.unsupported', { target: p.target }));
+    return;
+  }
+  if (!$('startBtn').disabled) $('startBtn').click();
+}
+
+$('quickPinnedManage')?.addEventListener('click', () => showPage('presets'));
+
 /* ---------- 贴上去就投 ----------
    从资源管理器复制文件、或截完图直接 Ctrl+V，比拖一遍省事。
    只有剪贴板里真有文件才接管，纯文本粘贴照旧交给输入框。 */
@@ -3864,6 +3955,7 @@ document.addEventListener('paste', (event) => {
   bindShareControls();
   bindPreviewControls();
   loadLan();
+  loadPinnedQuick();
   try {
     const res = await fetch('/api/settings');
     const s = await res.json();
@@ -4061,6 +4153,9 @@ function bindShareControls() {
 document.addEventListener('omniform:languagechange', (event) => {
   state.lang = event.detail.code;
   refreshDynamicLabels();
+  // 预设页那一列和首页快捷卡都是生成出来的，切语言要各自重画
+  if (!$('page-presets')?.hidden) loadPresets();
+  loadPinnedQuick();
   // 预览层里的按钮文案与「第 N 页」都不在 data-i18n 扫描范围内，切语言要自己重画
   if (!$('previewModal')?.hidden) refreshPreviewLabels();
 });

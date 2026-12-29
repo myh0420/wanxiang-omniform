@@ -77,6 +77,24 @@
             <input type="file" id="cameraInput" accept="image/*" capture="environment" multiple hidden>
           </div>
 
+          <section class="quick-section" id="quickSection">
+            <div class="quick-pinned-block" id="quickPinnedBlock" hidden>
+              <div class="quick-pinned-head">
+                <h2 class="section-title" data-i18n="section.myQuick">我的快捷</h2>
+                <button type="button" class="link-btn" id="quickPinnedManage" data-i18n="quick.manage">管理</button>
+              </div>
+              <div class="quick-grid" id="quickPinned"></div>
+            </div>
+            <h2 class="section-title" data-i18n="section.quick">快捷转换</h2>
+            <div class="quick-grid" id="quickGrid">
+              <button class="quick-card" data-cat="image"><span class="cat-dot blue"></span><span data-i18n="cat.image">图片</span><span class="quick-desc" data-i18n="desc.image">JPG · PNG · WebP</span></button>
+              <button class="quick-card" data-cat="document"><span class="cat-dot purple"></span><span data-i18n="cat.document">文档</span><span class="quick-desc" data-i18n="desc.document">PDF · Word · MD</span></button>
+              <button class="quick-card" data-cat="media"><span class="cat-dot amber"></span><span data-i18n="cat.media">音视频</span><span class="quick-desc" data-i18n="desc.media">MP4 · MP3 · FLAC</span></button>
+              <button class="quick-card" data-cat="data"><span class="cat-dot green"></span><span data-i18n="cat.data">数据</span><span class="quick-desc" data-i18n="desc.data">CSV · Excel · JSON</span></button>
+              <button class="quick-card" data-cat="archive"><span class="cat-dot gray"></span><span data-i18n="cat.archive">压缩</span><span class="quick-desc" data-i18n="desc.archive">ZIP · 7z · TAR</span></button>
+            </div>
+          </section>
+
           <div class="convert-panel" id="convertPanel" hidden>
             <div class="selected-info">
               <span class="selected-count" id="selectedCount">0 个文件</span>
@@ -880,16 +898,6 @@
           </div>
         </section>
 
-        <section class="quick-section">
-          <h2 class="section-title" data-i18n="section.quick">快捷转换</h2>
-          <div class="quick-grid" id="quickGrid">
-            <button class="quick-card" data-cat="image"><span class="cat-dot blue"></span><span data-i18n="cat.image">图片</span><span class="quick-desc" data-i18n="desc.image">JPG · PNG · WebP</span></button>
-            <button class="quick-card" data-cat="document"><span class="cat-dot purple"></span><span data-i18n="cat.document">文档</span><span class="quick-desc" data-i18n="desc.document">PDF · Word · MD</span></button>
-            <button class="quick-card" data-cat="media"><span class="cat-dot amber"></span><span data-i18n="cat.media">音视频</span><span class="quick-desc" data-i18n="desc.media">MP4 · MP3 · FLAC</span></button>
-            <button class="quick-card" data-cat="data"><span class="cat-dot green"></span><span data-i18n="cat.data">数据</span><span class="quick-desc" data-i18n="desc.data">CSV · Excel · JSON</span></button>
-            <button class="quick-card" data-cat="archive"><span class="cat-dot gray"></span><span data-i18n="cat.archive">压缩</span><span class="quick-desc" data-i18n="desc.archive">ZIP · 7z · TAR</span></button>
-          </div>
-        </section>
       </div>
 
       <div class="page" id="page-presets" hidden>
