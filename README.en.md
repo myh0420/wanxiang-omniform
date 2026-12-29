@@ -5,7 +5,7 @@
 <p align="center">Any format in, one click out — a file converter that runs entirely on your machine.</p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.64.0-2f7d63">
+  <img alt="version" src="https://img.shields.io/badge/version-1.66.0-2f7d63">
   <img alt="platform" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-x64%20%2F%20arm64-555555">
   <img alt="python" src="https://img.shields.io/badge/Python-3.10%2B-3776ab">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-2f7d63">
@@ -94,13 +94,13 @@ Enable **Phone access** in settings, then scan the QR code from a phone on the s
 
 ## ⬇️ Download
 
-Current version **1.64.0**. Every package ships with a matching `.sha256` file.
+Current version **1.66.0**. Every package ships with a matching `.sha256` file.
 
 | Platform | Packages | Size | Notes |
 | --- | --- | --- | --- |
-| Windows x64 | [Setup exe](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.64.0/OmniForm-Setup-1.64.0.exe) | 208 MB | Bundles FFmpeg and UnRAR |
-| Linux x64 | [AppImage](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.64.0/OmniForm-1.64.0-linux-x86_64.AppImage) · [deb](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.64.0/OmniForm-1.64.0-linux-amd64.deb) · [tar.gz](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.64.0/OmniForm-1.64.0-linux-x86_64.tar.gz) | 289 / 250 / 312 MB | AppImage self-updates; deb via `sudo dpkg -i` |
-| macOS arm64 | [dmg](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.64.0/OmniForm-1.64.0-macos-arm64.dmg) · [zip](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.64.0/OmniForm-1.64.0-macos-arm64.zip) | 168 / 157 MB | No engines bundled; `brew install ffmpeg unrar` first |
+| Windows x64 | [Setup exe](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-Setup-1.66.0.exe) | 208 MB | Bundles FFmpeg and UnRAR |
+| Linux x64 | [AppImage](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-linux-x86_64.AppImage) · [deb](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-linux-amd64.deb) · [tar.gz](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-linux-x86_64.tar.gz) | 289 / 250 / 312 MB | AppImage self-updates; deb via `sudo dpkg -i` |
+| macOS arm64 | [dmg](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-macos-arm64.dmg) · [zip](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-macos-arm64.zip) | 168 / 157 MB | No engines bundled; `brew install ffmpeg unrar` first |
 
 None of the packages are code-signed: Windows warns about an unknown publisher, and macOS needs right-click → Open the first time. In-app updates do not depend on signing — the manifest is Ed25519-signed and the package must match its SHA-256 byte for byte, which proves who published it and that the bytes are unchanged.
 
