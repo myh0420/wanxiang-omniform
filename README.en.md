@@ -48,6 +48,13 @@ The finished task card looks like this — output path, download, reveal in fold
 
 Batch files queue together; long jobs can be cancelled; transient failures (file locked, engine busy) are retried once by the server, and the card says so.
 
+A few things that save the repeat work:
+
+- **Searchable format wall**: the box at the top matches target name, extension and category — type `pdf` for every PDF tool, or a group name for that group. Hitting results are ranked and tagged "85 of 100 matches"; clear it to get the whole list back.
+- **My shortcuts**: pin a preset from the Presets page and it lands under the drop zone on Home; one click starts converting with those parameters. Six at most.
+- **Folder watch, now in the UI**: add a watch item (folder, target, rules, output folder) and drop a file in — it converts on arrival and lands in that item's output folder. Previously command line only.
+- **Adjustable concurrency**: Settings → "Files converted at once", 1/2/3/4/6/8/12/16, defaulting from your core count (12 cores → 6). Takes effect immediately without interrupting running jobs, and works both up and down (the old implementation only worked upwards). Audio/video stays at 2 and Office documents at 1; the hint says why.
+
 ## 👀 Preview where the file lands
 
 The viewer is a full-screen layer with paging, swipe, keyboard paging, fit-to-screen vs actual size, and a source toggle for Markdown.
