@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -57,17 +58,56 @@ def test_default_output_respects_override(monkeypatch, tmp_path):
     assert paths.default_output_root() == tmp_path / "custom"
 
 
-def test_configured_output_dir_migrates_legacy_default(monkeypatch, tmp_path):
+def test_configured_output_dir_migrates_legacy_default_when_frozen(monkeypatch, tmp_path):
+    """打包版（frozen）：旧内置默认要迁到用户目录，并把新值写回配置。"""
     legacy = bootstrap._legacy_output_dir()
     fresh = tmp_path / "OmniForm" / "output"
+    written: dict[str, object] = {}
+
+    class FakeConfig:
+        def get(self, key, default=None):
+            if key == "output_dir":
+                return written.get("output_dir", str(legacy))
+            return written.get(key, default)
+
+        def set(self, key, value):
+            written[key] = value
+
+    monkeypatch.setattr(bootstrap, "build_config", lambda: FakeConfig())
+    monkeypatch.setattr(bootstrap, "default_output_root", lambda: fresh)
+    monkeypatch.setattr(bootstrap.sys, "frozen", True, raising=False)
+    assert bootstrap._configured_output_dir() == fresh
+    assert written["output_dir"] == str(fresh)
+    assert written["output_dir_migrated"] is True
+
+
+def test_configured_output_dir_keeps_legacy_path_in_source_run(monkeypatch, tmp_path):
+    """源码运行：用户把输出指到 data/output 就照用，不能偷偷换成别处。"""
+    legacy = tmp_path / "install" / "data" / "output"
+    monkeypatch.setattr(bootstrap, "_legacy_output_dir", lambda: legacy)
+    monkeypatch.setattr(bootstrap, "default_output_root", lambda: tmp_path / "fresh")
 
     class FakeConfig:
         def get(self, key, default=None):
             return str(legacy) if key == "output_dir" else default
 
+        def set(self, key, value):
+            raise AssertionError("源码运行不该改写配置")
+
     monkeypatch.setattr(bootstrap, "build_config", lambda: FakeConfig())
-    monkeypatch.setattr(bootstrap, "default_output_root", lambda: fresh)
-    assert bootstrap._configured_output_dir() == fresh
+    monkeypatch.delattr(bootstrap.sys, "frozen", raising=False)
+    assert bootstrap._configured_output_dir() == legacy
+    assert legacy.is_dir()
+
+
+def test_build_config_respects_omniform_config_env(monkeypatch, tmp_path):
+    """端到端脚本用 OMNIFORM_CONFIG 把配置指到临时文件，别污染用户真实配置。"""
+    target = tmp_path / "cfg" / "config.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("OMNIFORM_CONFIG", str(target))
+    store = bootstrap.build_config()
+    store.set("output_dir", str(tmp_path / "out"))
+    assert json.loads(target.read_text(encoding="utf-8"))["output_dir"] == str(tmp_path / "out")
 
 
 def test_configured_output_dir_keeps_user_choice(monkeypatch, tmp_path):
