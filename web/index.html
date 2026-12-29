@@ -1276,7 +1276,7 @@
         <div class="preview-title" id="previewName"></div>
         <div class="preview-tools">
           <button class="ghost-btn" id="previewSavePage" type="button"
-                  data-i18n="preview.savePage" hidden>存本页</button>
+                  data-i18n="preview.savePages" hidden>存页面</button>
           <button class="ghost-btn" id="previewCopyText" type="button"
                   data-i18n="preview.copyPage" hidden>复制本页</button>
           <button class="ghost-btn" id="previewExportText" type="button"
@@ -1301,6 +1301,18 @@
                 data-i18n="preview.searchPrev">上一个</button>
         <button class="ghost-btn" id="previewSearchNext" type="button"
                 data-i18n="preview.searchNext">下一个</button>
+      </div>
+      <div class="preview-savebar" id="previewSaveBar" hidden>
+        <span class="hint" id="previewSaveHint"></span>
+        <input id="previewSaveFrom" class="text-input savebar-num" type="number"
+               min="1" value="1" inputmode="numeric" aria-label="from page">
+        <span class="savebar-dash">–</span>
+        <input id="previewSaveTo" class="text-input savebar-num" type="number"
+               min="1" value="1" inputmode="numeric" aria-label="to page">
+        <button class="ghost-btn" id="previewSaveRange" type="button"
+                data-i18n="preview.saveRange">存这一段</button>
+        <button class="ghost-btn" id="previewSaveAll" type="button"
+                data-i18n="preview.saveAll">存全部</button>
       </div>
       <div class="preview-body">
         <div class="preview-stage" id="previewStage"></div>

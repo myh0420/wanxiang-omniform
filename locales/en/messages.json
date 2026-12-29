@@ -586,6 +586,8 @@
   "http.lan_paired_only": "This phone is not paired yet: open the home page and enter the 6-digit code",
   "http.preview_unsupported": "This file type cannot be previewed here — download it and open it in the right app",
   "http.preview_page_range": "Page out of range (this file has {pages} pages)",
+  "http.preview_pages_bad": "Could not read that page range (the file has {total} pages; try 1-3,7)",
+  "http.preview_pages_too_many": "Up to {max} pages at a time; this file has {pages} pages — save in batches",
   "http.preview_office_unavailable": "This document could not be laid out into pages: {reason}. Download it and open it in Word.",
   "http.preview_search_empty": "Type something to search for",
   "http.preview_search_too_long": "Keyword too long — {max} characters at most",

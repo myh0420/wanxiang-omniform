@@ -25,6 +25,7 @@ API:
 from __future__ import annotations
 
 import json
+import io
 import logging
 import os
 import shutil
@@ -32,6 +33,7 @@ import statistics
 import sys
 import threading
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse, urlencode
@@ -849,6 +851,67 @@ def unsigned_updates_allowed(cfg: dict | None = None) -> bool:
 def _exit_process() -> None:
     """安装助手已接管；硬退出，避免桌面壳或后台线程拖住旧进程。"""
     os._exit(0)
+
+
+# 一次最多打包多少页图：60 页 × 1600px 的 PNG 已经是几十 MB，
+# 再往上用户等的是几十秒的黑屏，不如让他分批。
+PAGE_EXPORT_MAX = 60
+
+
+def _parse_page_spec(spec: str, total: int) -> list[int] | None:
+    """把「1-3,7」解析成 [1,2,3,7]；写法完全认不出来时给 None。
+
+    宽松处理是故意的：手输页码的人会写中文逗号、空格、倒序的 7-3，
+    这些都当成合法输入纠正过来，只有「一个数都没解析出来」才算错。
+    """
+    if not spec:
+        return list(range(1, total + 1))
+    text = (spec.replace("，", ",").replace("、", ",")
+            .replace("－", "-").replace("—", "-").replace("~", "-"))
+    wanted: list[int] = []
+    seen: set[int] = set()
+    found = False
+    for chunk in text.split(","):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        for part in chunk.split():
+            lo: int | None = None
+            hi: int | None = None
+            if "-" in part:
+                left, _, right = part.partition("-")
+                lo = _int_or_none(left)
+                hi = _int_or_none(right)
+                if lo is None and hi is None:
+                    continue
+            else:
+                lo = _int_or_none(part)
+                if lo is None:
+                    continue
+                hi = lo
+            found = True
+            if lo is None:            # 「-5」= 从第 1 页到第 5 页
+                lo = 1
+            if hi is None:            # 「7-」= 从第 7 页到末尾
+                hi = total
+            lo, hi = min(lo, hi), max(lo, hi)
+            for page in range(max(1, lo), min(total, hi) + 1):
+                if page not in seen:
+                    seen.add(page)
+                    wanted.append(page)
+    if not found:
+        return None
+    return wanted
+
+
+def _int_or_none(raw: str) -> int | None:
+    raw = (raw or "").strip()
+    if not raw or not raw.lstrip("+-").isdigit():
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
 
 
 def _rmtree_retry(target: Path, attempts: int = 3) -> bool:
@@ -1878,6 +1941,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._api_preview_meta(parsed.query)
         elif route == "/api/preview/page":
             self._api_preview_page(parsed.query)
+        elif route == "/api/preview/pages":
+            self._api_preview_pages(parsed.query)
         elif route == "/api/preview/layer":
             self._api_preview_layer(parsed.query)
         elif route == "/api/preview/search":
@@ -3309,6 +3374,90 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         # 同一页翻回去不重算：渲染结果在 preview 模块里有界缓存，这里不必再叠 HTTP 缓存
         self._send(200, data, mime)
+
+    def _api_preview_pages(self, query: str) -> None:
+        """把一段页码存成图片打包下载（1-3,7 这种写法）。
+
+        「存本页」一次只能要一页；发一份 40 页的标书给人看，只能一页页点。
+        这里按范围渲染、打成一个 zip 回去：一次点完。
+        """
+        path = self._preview_path(query)
+        if path is None:
+            self._err(404, "http.file_not_found")
+            return
+        kind = preview_module.kind_of(path)
+        if kind == "document":
+            pdf, code, detail = preview_module.office_pdf(path)
+            if pdf is None:
+                self._err(415, "http.preview_office_unavailable",
+                          {"reason": (detail or code or "")[:120]})
+                return
+            path = pdf
+            kind = "pdf"
+        if kind != "pdf":
+            self._err(415, "http.preview_unsupported")
+            return
+        total = preview_module.pdf_pages(path) or 0
+        if total <= 0:
+            self._err(415, "http.preview_unsupported")
+            return
+
+        qs = parse_qs(query)
+        spec = (qs.get("pages") or [""])[0].strip()
+        wanted = _parse_page_spec(spec, total)
+        if wanted is None:
+            self._err(400, "http.preview_pages_bad", {"total": total})
+            return
+        if not wanted:
+            self._err(400, "http.preview_page_range", {"pages": total})
+            return
+        if len(wanted) > PAGE_EXPORT_MAX:
+            self._err(400, "http.preview_pages_too_many",
+                      {"max": PAGE_EXPORT_MAX, "pages": total})
+            return
+
+        try:
+            width = int((qs.get("w") or ["1600"])[0])
+        except ValueError:
+            width = 1600
+        fmt = (qs.get("fmt") or ["png"])[0].strip().lower()
+        fmt = "jpeg" if fmt in ("jpg", "jpeg") else "png"
+        suffix = ".jpg" if fmt == "jpeg" else ".png"
+
+        stem = path.stem or "pages"
+        # 文件名跟着界面语言走：中文界面给「第N页」，别的语言用 page-003
+        try:
+            zh = (self._pick_locale() or "").startswith("zh")
+        except Exception:
+            zh = False
+        buf = io.BytesIO()
+        try:
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                for page in wanted:
+                    data, _mime = preview_module.render_pdf_page(
+                        path, page, width, fmt=fmt)
+                    # 图上都留页码，一个包解开后不用靠文件名猜顺序
+                    name = (f"{stem}-第{page}页{suffix}" if zh
+                            else f"{stem}-page-{page:03d}{suffix}")
+                    zf.writestr(name, data)
+        except IndexError:
+            self._err(400, "http.preview_page_range", {"pages": total})
+            return
+        except ValueError:
+            self._err(415, "http.preview_unsupported")
+            return
+
+        blob = buf.getvalue()
+        display = (f"{stem}-页面图.zip" if zh else f"{stem}-pages.zip")
+        from urllib.parse import quote
+        ascii_name = display.encode("ascii", "ignore").decode().strip() or "pages.zip"
+        self._send(200, blob, "application/zip", extra_headers={
+            "Content-Disposition": (
+                f'attachment; filename="{ascii_name}"; '
+                f"filename*=UTF-8''{quote(display, safe='')}"),
+            # 前端要用它说清「这里面是哪些页」
+            "X-Omni-Pages": ",".join(str(p) for p in wanted),
+        })
 
     def _api_preview_text(self, query: str) -> None:
         path = self._preview_path(query)

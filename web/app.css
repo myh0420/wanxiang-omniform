@@ -745,6 +745,29 @@ body.preview-open { overflow: hidden; }
   white-space: nowrap;
 }
 .preview-searchbar .ghost-btn { padding: 5px 10px; font-size: 13px; }
+/* 存页面：跟查找条同一套整行布局，一次存一段页码而不是只存当前这页 */
+.preview-savebar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.preview-savebar .hint { flex: 0 0 auto; font-size: 12px; }
+.preview-savebar .savebar-num {
+  width: 72px;
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  font-size: 13px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.savebar-dash { color: var(--ink-3); }
+.preview-savebar .ghost-btn { padding: 5px 10px; font-size: 13px; }
+.preview-savebar .ghost-btn:disabled { opacity: 0.5; }
 .preview-stage {
   flex: 1 1 auto;
   min-height: 0;

@@ -2138,7 +2138,9 @@ async function restoreQueue() {
   let restored = 0;
   for (const job of jobs) {
     if (!job || !job.job_id) continue;
-    const tid = `restore-${job.job_id}`;
+    // 卡片 id 直接就用服务端任务号：以前加了个 restore- 前缀当本地占位，
+    // 结果刷新后点「预览」「发到手机」都拿这个假 id 去问服务端，一律 404
+    const tid = job.job_id;
     if ($(`task-${tid}`)) continue;          // 已在队列里就别挂第二张
     addTaskCard(tid, job.filename || t('task.restoredOne'), job.target);
     const card = $(`task-${tid}`);
@@ -4587,6 +4589,7 @@ function humanSize(bytes) {
 async function openShare(jobId) {
   const modal = $('shareModal');
   if (!modal) return;
+  jobId = serverJobId(jobId);          // 接回的卡片带的是本地占位 id
   let data = null;
   try {
     const res = await fetch(`/api/share?id=${encodeURIComponent(jobId)}`);
@@ -4694,12 +4697,21 @@ const previewState = {
 // 一开预览就打出 200 个请求
 let previewThumbObserver = null;
 
+/* 刷新后接回的任务卡用的是本地占位 id（restore-job-1），而服务端只认 job_id：
+   预览、手机取件、取消、重试都要先换成卡片上记着的真实任务号，否则 404。 */
+function serverJobId(id) {
+  if (!id) return '';
+  const card = document.getElementById(`task-${id}`);
+  const real = card && card.dataset.jobId;
+  return real && real !== id ? real : id;
+}
+
 function previewButton(jobId) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'ghost-btn task-preview';
   btn.textContent = t('preview.open');
-  btn.addEventListener('click', () => openPreview(jobId));
+  btn.addEventListener('click', () => openPreview(serverJobId(jobId)));
   return btn;
 }
 
@@ -4993,47 +5005,130 @@ async function exportPreviewText() {
   }
 }
 
+/* 存页面：点按钮先展开一条范围条，而不是当场只存当前这页。
+   一次只存一页时要发给人的场景很常见（一页页点 40 下），所以范围默认
+   就是当前页，想全存或存 1-3 直接改数字。 */
+const PREVIEW_SAVE_MAX = 60;
+
+function saveBarOpen(force) {
+  const bar = $('previewSaveBar');
+  if (!bar) return;
+  const open = force === undefined ? bar.hidden : force;
+  bar.hidden = !open;
+  const btn = $('previewSavePage');
+  if (btn) btn.classList.toggle('active', open);
+  if (!open) return;
+  const total = previewState.pages || 1;
+  const page = Math.min(Math.max(1, previewState.page || 1), total);
+  const from = $('previewSaveFrom');
+  const to = $('previewSaveTo');
+  if (from) { from.max = total; from.value = page; }
+  if (to) { to.max = total; to.value = page; }
+  const hint = $('previewSaveHint');
+  if (hint) hint.textContent = t('preview.saveHint', { pages: num(total) });
+  const all = $('previewSaveAll');
+  if (all) all.textContent = t('preview.saveAll', { pages: num(total) });
+}
+
+function saveBarInputs() {
+  const total = previewState.pages || 1;
+  const rawFrom = parseInt($('previewSaveFrom')?.value, 10);
+  const rawTo = parseInt($('previewSaveTo')?.value, 10);
+  let from = Number.isNaN(rawFrom) ? 1 : rawFrom;
+  let to = Number.isNaN(rawTo) ? from : rawTo;
+  if (from > to) [from, to] = [to, from];
+  from = Math.max(1, Math.min(total, from));
+  to = Math.max(1, Math.min(total, to));
+  return { from, to };
+}
+
 /* 把当前这一页存成 PNG：预览翻页要的是快，用的是按屏宽的 JPEG；
    存下来是要发人、贴进文档的，所以重新按上限 2000 像素要一张无损 PNG。 */
-async function savePreviewPage() {
+async function saveOnePreviewPage(page) {
   const jobId = previewState.jobId;
   if (!jobId) return;
-  const btn = $('previewSavePage');
-  const label = btn ? btn.textContent : '';
-  const page = previewState.page || 1;
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = t('preview.savingPage');
+  const res = await fetch(`/api/preview/page?id=${encodeURIComponent(jobId)}`
+                          + `&page=${page}&w=2000&fmt=png`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || t('common.error'));
   }
+  const blob = await res.blob();
+  const stem = (previewState.name || 'page').replace(/\.[^.]+$/, '');
+  // 文件名里的页码走原生数字：文件名跨平台、跨下载管理器都要认得出
+  const file = `${stem}-${t('preview.pageFileSuffix', { page }, `第 ${page} 页`)}.png`;
+  downloadBlob(blob, file);
+  showToast(t('preview.savedPage', { name: file }, `已存 ${file}`));
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // 立刻 revoke 会让部分浏览器下到空文件，留给 GC 稍后处理
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+async function savePreviewPages(from, to) {
+  const jobId = previewState.jobId;
+  if (!jobId) return;
+  const count = to - from + 1;
+  if (count > PREVIEW_SAVE_MAX) {
+    showToast(t('preview.saveTooMany', { max: num(PREVIEW_SAVE_MAX) }));
+    return;
+  }
+  const busy = [$('previewSaveRange'), $('previewSaveAll'), $('previewSavePage')];
+  const labels = busy.map((b) => (b ? b.textContent : ''));
+  busy.forEach((b) => {
+    if (!b) return;
+    b.disabled = true;
+  });
+  const rangeBtn = $('previewSaveRange');
+  if (rangeBtn && count > 1) rangeBtn.textContent = t('preview.packing', { pages: num(count) });
   try {
-    const res = await fetch(`/api/preview/page?id=${encodeURIComponent(jobId)}`
-                            + `&page=${page}&w=2000&fmt=png`);
+    // 只一页就走单页接口：文件名是「-第3页.png」，不用为一个图开一个 zip
+    if (count === 1) {
+      await saveOnePreviewPage(from);
+      return;
+    }
+    const res = await fetch(`/api/preview/pages?id=${encodeURIComponent(jobId)}`
+                            + `&pages=${from}-${to}&w=1600&fmt=png`);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || t('common.error'));
     }
     const blob = await res.blob();
-    const stem = (previewState.name || 'page').replace(/\.[^.]+$/, '');
-    // 文件名里的页码走原生数字：文件名跨平台、跨下载管理器都要认得出
-    const file = `${stem}-${t('preview.pageFileSuffix', { page },
-                              `第 ${page} 页`)}.png`;
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = file;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    // 立刻 revoke 会让部分浏览器下到空文件，留给 GC 稍后处理
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-    showToast(t('preview.savedPage', { name: file }, `已存 ${file}`));
+    // 服务端会把真正打包进去的页号回在头里（越界的页被夹掉时对得上账）
+    const packed = (res.headers.get('X-Omni-Pages') || '')
+      .split(',').filter(Boolean).length || count;
+    const stem = (previewState.name || 'pages').replace(/\.[^.]+$/, '');
+    const file = `${stem}-${t('preview.pagesFileSuffix', { from, to }, `第${from}-${to}页`)}.zip`;
+    // 先说结果再起下载：有的浏览器一起下载就把页面焦点抢走，提示会看不见
+    showToast(t('preview.savedPages', { pages: num(packed), name: file },
+                `已存 ${packed} 页图`));
+    downloadBlob(blob, file);
   } catch (err) {
     showToast(`${t('preview.savePageFailed')}${t('common.sep')}${err.message}`);
   } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = label || t('preview.savePage');
-    }
+    busy.forEach((b, i) => {
+      if (!b) return;
+      b.disabled = false;
+      if (labels[i]) b.textContent = labels[i];
+    });
+  }
+}
+
+/* 兼容旧入口：命令行/别处若还按「存本页」调用，存的就是当前页 */
+async function savePreviewPage() {
+  const page = previewState.page || 1;
+  try {
+    await saveOnePreviewPage(page);
+  } catch (err) {
+    showToast(`${t('preview.savePageFailed')}${t('common.sep')}${err.message}`);
   }
 }
 
@@ -5478,6 +5573,7 @@ function goPage(page) {
 
 async function openPreview(jobId) {
   const modal = $('previewModal');
+  jobId = serverJobId(jobId);          // 接回的卡片带的是本地占位 id
   if (!modal || !jobId) return;
   previewState.jobId = jobId;
   previewState.name = '';
@@ -5508,7 +5604,8 @@ async function openPreview(jobId) {
   $('previewExportText').hidden = true;
   $('previewSavePage').hidden = true;
   $('previewSavePage').disabled = false;
-  $('previewSavePage').textContent = t('preview.savePage');
+  $('previewSavePage').textContent = t('preview.savePages');
+  saveBarOpen(false);
   previewState.exportNote = '';
   $('previewSearchBar').hidden = true;
   const dl = $('previewDownload');
@@ -5557,7 +5654,8 @@ async function openPreview(jobId) {
   $('previewExportText').title = t('preview.exportHint');
   // 「存本页」只有页面图才有意义：PDF，以及 Word/PPT 排出来的页面（kind 报成 pdf）
   $('previewSavePage').hidden = meta.kind !== 'pdf';
-  $('previewSavePage').title = t('preview.savePageHint');
+  $('previewSavePage').title = t('preview.savePagesHint',
+                                { max: num(PREVIEW_SAVE_MAX) });
   previewState.exportNote = meta.layout === 'text' ? 'preview.exportNoteText' : '';
 
   if (meta.kind === 'pdf' || meta.kind === 'image') {
@@ -5619,13 +5717,20 @@ function closePreview() {
   $('previewSearchBtn').hidden = true;
   $('previewCopyText').hidden = true;
   $('previewExportText').hidden = true;
-  // 存本页可能停在「正在存…」上被关掉：连禁用状态一起复位
+  // 存页面可能停在「正在打包…」上被关掉：连禁用状态一起复位，范围条也收起
   const saveBtn = $('previewSavePage');
   if (saveBtn) {
     saveBtn.hidden = true;
     saveBtn.disabled = false;
-    saveBtn.textContent = t('preview.savePage');
+    saveBtn.textContent = t('preview.savePages');
   }
+  saveBarOpen(false);
+  ['previewSaveRange', 'previewSaveAll'].forEach((id) => {
+    const btn = $(id);
+    if (btn) btn.disabled = false;
+  });
+  const rangeBtn = $('previewSaveRange');
+  if (rangeBtn) rangeBtn.textContent = t('preview.saveRange');
   previewState.exportNote = '';
   clearTimeout(previewSearchTimer);
   resetPreviewSearch();
@@ -5650,9 +5755,19 @@ function refreshPreviewLabels() {
   }
   const saveBtn = $('previewSavePage');
   if (saveBtn) {
-    saveBtn.textContent = t('preview.savePage');
-    saveBtn.title = t('preview.savePageHint');
+    saveBtn.textContent = t('preview.savePages');
+    saveBtn.title = t('preview.savePagesHint', { max: num(PREVIEW_SAVE_MAX) });
   }
+  const saveHint = $('previewSaveHint');
+  if (saveHint && !$('previewSaveBar')?.hidden) {
+    saveHint.textContent = t('preview.saveHint',
+                             { pages: num(previewState.pages || 1) });
+  }
+  const saveAll = $('previewSaveAll');
+  if (saveAll) saveAll.textContent = t('preview.saveAll',
+                                       { pages: num(previewState.pages || 1) });
+  const saveRange = $('previewSaveRange');
+  if (saveRange) saveRange.textContent = t('preview.saveRange');
   const findInput = $('previewSearchInput');
   if (findInput) findInput.placeholder = t('preview.searchPlaceholder');
   updatePreviewSearchUI();
@@ -5697,7 +5812,24 @@ function bindPreviewControls() {
   $('previewSearchBtn')?.addEventListener('click', previewSearchBarOpen);
   $('previewCopyText')?.addEventListener('click', copyPreviewPageText);
   $('previewExportText')?.addEventListener('click', exportPreviewText);
-  $('previewSavePage')?.addEventListener('click', savePreviewPage);
+  // 「存页面」不再是当场存一页：先展开范围条，再选本页 / 这一段 / 全部
+  $('previewSavePage')?.addEventListener('click', () => saveBarOpen());
+  $('previewSaveRange')?.addEventListener('click', () => {
+    const { from, to } = saveBarInputs();
+    savePreviewPages(from, to);
+  });
+  $('previewSaveAll')?.addEventListener('click', () => {
+    savePreviewPages(1, previewState.pages || 1);
+  });
+  // 数字框里回车等于点「存这一段」，手机上少一次点击
+  ['previewSaveFrom', 'previewSaveTo'].forEach((id) => {
+    $(id)?.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      const { from, to } = saveBarInputs();
+      savePreviewPages(from, to);
+    });
+  });
   $('previewSearchInput')?.addEventListener('input', schedulePreviewSearch);
   $('previewSearchInput')?.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;

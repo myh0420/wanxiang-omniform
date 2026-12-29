@@ -47,6 +47,7 @@ MOBILE_GET = {
     "/api/locales",
     # 产物预览：手机上直接翻页看稿、听音频、看视频（只读，且只认任务号反查）
     "/api/preview", "/api/preview/meta", "/api/preview/page",
+    "/api/preview/pages",
 }
 MOBILE_POST = {
     "/api/convert", "/api/cancel", "/api/retry",
