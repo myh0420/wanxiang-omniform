@@ -154,6 +154,8 @@
   "task.copyFailed": "复制失败，请手动选择",
   "task.pending": "排队中",
   "task.running": "进行中",
+  "task.uploading": "上传中 {pct}% · {done}/{total}",
+  "task.starting": "处理中…",
   "task.retrying": "自动重试中",
   "task.download": "下载",
   "task.outDir": "输出文件夹",

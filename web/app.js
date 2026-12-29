@@ -1408,6 +1408,58 @@ function capturePayload(entries, target) {
   };
 }
 
+/* 上传进度：fetch 看不到上传过程。手机传一段视频、桌面传几百 MB 的 PDF 时，
+   卡片一直停在「排队中」、进度条 0%，用户只能猜是不是卡死了。换成 XHR，
+   边传边把进度画到卡片上；传完再交给服务端转换的轮询。 */
+function postForm(url, form, onUpload) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    if (onUpload && xhr.upload) {
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) onUpload(e.loaded, e.total);
+      };
+      xhr.upload.onload = () => onUpload(-1, -1);   // 传完了，等服务端接收入队
+    }
+    xhr.onerror = () => reject(new Error('network'));
+    xhr.onabort = () => reject(new Error('aborted'));
+    xhr.onload = () => {
+      let data = null;
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch (_) { data = null; }
+      resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data });
+    };
+    xhr.send(form);
+  });
+}
+
+/* 上传阶段的进度：和转换进度共用同一条进度条，但文案说清是在传、不是在转 */
+function showUploadProgress(id, loaded, total) {
+  const card = $(`task-${id}`);
+  const s = $(`status-${id}`);
+  if (!card || !s) return;
+  const fill = card.querySelector('.progress-fill');
+  const label = s.querySelector('span:last-child');
+  if (loaded < 0) {                     // 已经发完，等服务端接收入队
+    card.dataset.uploading = '0';
+    delete card.dataset.uploadDone;
+    if (fill) fill.style.width = '100%';
+    if (label && s.classList.contains('running')) label.textContent = t('task.starting');
+    return;
+  }
+  const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(loaded / total * 100))) : 0;
+  card.dataset.uploading = pct >= 100 ? '0' : '1';
+  // 切语言的时侯要靠这三个数把「上传中 x%」按新语言重画，不能只留一句成品文案
+  card.dataset.uploadPct = String(pct);
+  card.dataset.uploadDone = String(loaded);
+  card.dataset.uploadTotal = String(total);
+  if (fill) fill.style.width = pct + '%';
+  if (label && s.classList.contains('running')) {
+    label.textContent = t('task.uploading', {
+      pct: num(pct), done: sizeText(loaded), total: sizeText(total),
+    });
+  }
+}
+
 /* 上传并入队：/api/convert 立即返回 job_id，不再等转换完成 */
 async function submitJob(tid, entries, target, savedPayload) {
   const card = $(`task-${tid}`);
@@ -1626,10 +1678,13 @@ async function submitJob(tid, entries, target, savedPayload) {
     if (payload.fields.volumeSize) form.append('volume_size', payload.fields.volumeSize);
     if (payload.fields.fontSubset) form.append('font_subset', payload.fields.fontSubset);
     if (payload.fields.options) form.append('options', payload.fields.options);
-    const res = await fetch('/api/convert', { method: 'POST', body: form });
-    const data = await res.json();
+    const res = await postForm('/api/convert', form,
+                               (loaded, total) => showUploadProgress(tid, loaded, total));
+    if (card) card.dataset.uploading = '0';
+    const data = res.data || {};
     if (!data.job_id) {
-      updateTaskCard(tid, 'failed', null, data.error || 'Submit failed',
+      updateTaskCard(tid, 'failed', null,
+                     data.error || (res.ok ? 'Submit failed' : `HTTP ${res.status}`),
                      data.is_dir, data.error_kind, data.error_kind_text, data.error_action,
                        data.duration, data.diagnostics);
       return;
@@ -2214,7 +2269,16 @@ function redrawTaskStatusOnly(card, id) {
     done: t('task.done'), failed: t('task.failed'),
     canceled: t('task.canceled'), running: t('task.pending'),
   }[kind] || t('task.pending');
-  s.innerHTML = `<span class="dot ${dot}"></span><span>${escapeHtml(label)}</span>`;
+  // 正在上传的卡不能画成「排队中」：文件还在路上，说排队是骗人
+  const uploading = card && card.dataset.uploading === '1' && card.dataset.uploadTotal;
+  const text = uploading
+    ? t('task.uploading', {
+        pct: num(card.dataset.uploadPct || 0),
+        done: sizeText(card.dataset.uploadDone),
+        total: sizeText(card.dataset.uploadTotal),
+      })
+    : label;
+  s.innerHTML = `<span class="dot ${dot}"></span><span>${escapeHtml(text)}</span>`;
 }
 
 async function redrawTaskCards() {
@@ -2400,6 +2464,7 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
   const s = $(`status-${id}`);
   const card = $(`task-${id}`);
   if (!s || !card) return;
+  card.dataset.uploading = '0';       // 已经有结论了，别再按「上传中」重画
   const track = card.querySelector('.progress-track');
   if (track) track.style.display = 'none';
   const cancelBtn = card.querySelector('.cancel-btn');

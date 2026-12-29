@@ -154,6 +154,8 @@
   "task.copyFailed": "Copy failed",
   "task.pending": "Queued",
   "task.running": "Running",
+  "task.uploading": "Uploading {pct}% · {done}/{total}",
+  "task.starting": "Working…",
   "task.retrying": "Auto-retrying",
   "task.download": "Download",
   "task.outDir": "Output folder",

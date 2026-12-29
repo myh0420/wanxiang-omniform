@@ -851,6 +851,26 @@ def _exit_process() -> None:
     os._exit(0)
 
 
+def _rmtree_retry(target: Path, attempts: int = 3) -> bool:
+    """删目录，失败就短退避重试。
+
+    Windows 上转换刚结束时文件句柄可能还没被引擎进程释放（soffice / ffmpeg
+    退出有几十毫秒的尾巴），一次 rmtree 会留下半个批次目录。以前直接
+    ignore_errors，于是每上传一次就在 .runtime/temp/uploads 里攒一点垃圾。
+    """
+    for i in range(attempts):
+        try:
+            shutil.rmtree(target)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            if i == attempts - 1:
+                return False
+            time.sleep(0.05 * (2 ** i))
+    return False
+
+
 def _safe_rmtree(raw, roots) -> None:
     """只删除指定根目录下的临时目录，避免被 preset 里的任意路径利用。"""
     if not raw:
@@ -860,10 +880,41 @@ def _safe_rmtree(raw, roots) -> None:
         for root in roots:
             base = root.resolve()
             if target != base and base in target.parents and target.is_dir():
-                shutil.rmtree(target, ignore_errors=True)
+                _rmtree_retry(target)
                 return
     except OSError:
         pass
+
+
+# 超过这个岁数的上传批次目录视作「死档」：进程被杀、断电、机器休眠硬关。
+UPLOAD_SWEEP_AGE = 3600.0
+
+
+def _sweep_stale_uploads(max_age: float = UPLOAD_SWEEP_AGE) -> int:
+    """清掉上传目录里的陈旧批次；返回删掉的目录数。
+
+    只碰 batch-* / fontcheck-*，且只碰「一小时没动过」的：正在传的那一批
+    mtime 是刚刚，不会被误删。这条是给崩溃/强退收尾的，正常任务结束会自己清。
+    """
+    root = Path(UPLOAD_ROOT)
+    if not root.is_dir():
+        return 0
+    now = time.time()
+    removed = 0
+    for entry in list(root.iterdir()):
+        if not (entry.name.startswith("batch-")
+                or entry.name.startswith("fontcheck-")):
+            continue
+        try:
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            if now - entry.stat().st_mtime < max_age:
+                continue
+        except OSError:
+            continue
+        if _rmtree_retry(entry):
+            removed += 1
+    return removed
 
 
 def _cleanup_upload(job) -> None:
@@ -1633,6 +1684,19 @@ class APIHandler(BaseHTTPRequestHandler):
         # 静默访问日志，避免刷屏
         pass
 
+    def handle_one_request(self):
+        """读请求行/头这一步也要兜住「客户端先走了」。
+
+        BaseHTTPRequestHandler 只捕 socket.timeout，连接被 RST（手机切走、
+        关标签页、上传到一半断网）时会在 rfile.readline 抛 ConnectionResetError，
+        一路冒到 socketserver 的 handle_error，打一整屏 traceback——日志被刷，
+        看起来像服务端出了故障，其实只是对方先挂了。
+        """
+        try:
+            super().handle_one_request()
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            self.close_connection = True
+
     def _pick_locale(self) -> str:
         """按 查询参数 > X-Omni-Locale > Accept-Language 的顺序取请求语言。"""
         qs = parse_qs(urlparse(self.path).query)
@@ -1671,19 +1735,19 @@ class APIHandler(BaseHTTPRequestHandler):
 
     def _send(self, status: int, body: bytes, content_type: str,
               extra_headers: dict | None = None) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        for key, value in (extra_headers or {}).items():
-            self.send_header(key, value)
-        self.end_headers()
         try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for key, value in (extra_headers or {}).items():
+                self.send_header(key, value)
+            self.end_headers()
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            # 浏览器刷新/关标签时连接已经断了（Windows 上是 WinError 10053）。
-            # 这是客户端行为，不是服务端故障：静默结束本请求，别让
-            # socketserver 打一整屏 traceback 吓人。
+            # 浏览器刷新/关标签/手机切走时连接已经断了（Windows 上是 WinError 10053/10054）。
+            # 写响应失败只是客户端先走了：静默结束本请求，别让 socketserver 打一整屏
+            # traceback。头也可能在 end_headers() 就写不出去，所以整段一起兜。
             self.close_connection = True
 
     def _drain_body(self, length: int, cap: int = 16 * 1024 * 1024) -> None:
@@ -3514,9 +3578,18 @@ class APIHandler(BaseHTTPRequestHandler):
             self._err(413, "http.upload_too_large",
                       {"limit": MAX_UPLOAD_MB})
             return
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            # 用户在上传途中关了页面、手机切走、点了取消：连接先断，请求体读不全。
+            # 这不是「上传数据坏了」，不用回 400、也不用往日志里写堆栈——
+            # 收干净临时目录，把连接关掉就行（响应也送不回去了）。
+            shutil.rmtree(batch_dir, ignore_errors=True)
+            self.close_connection = True
+            return
         except Exception as exc:
             shutil.rmtree(batch_dir, ignore_errors=True)
-            self._err(400, "http.upload_parse_failed", {"detail": exc})
+            # 只把异常类型交出去：原始报文里常带 WinError / 本机路径，
+            # 对用户没有用，还会把内部实现暴露在界面上
+            self._err(400, "http.upload_parse_failed", {"detail": type(exc).__name__})
             return
 
         if not sources:
@@ -4054,6 +4127,11 @@ def create_server(host: str = "127.0.0.1", port: int = 8766) -> ThreadingHTTPSer
     try:
         lan.note_bind(host)
         lan.set_enabled(get_config().get("lan_access") is True)
+    except Exception:
+        pass
+    # 上次被杀/断电留下的半截上传批次，开机扫一次，别让 .runtime/temp 一路涨
+    try:
+        _sweep_stale_uploads()
     except Exception:
         pass
     return ThreadingHTTPServer((host, port), APIHandler)

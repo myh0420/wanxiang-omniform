@@ -154,6 +154,8 @@
   "task.copyFailed": "فشل النسخ",
   "task.pending": "في الانتظار",
   "task.running": "قيد التشغيل",
+  "task.uploading": "جارٍ الرفع {pct}% · {done}/{total}",
+  "task.starting": "جارٍ المعالجة…",
   "task.retrying": "إعادة محاولة تلقائية",
   "task.download": "تنزيل",
   "task.outDir": "مجلد الإخراج",
