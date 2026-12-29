@@ -7,6 +7,7 @@
 - 打包前请确认 requirements.txt 已装好；pdf2docx 的 numpy/opencv 会被带上，
   包体较大（约 300–500MB），这是文档域能力的代价。
 """
+from importlib.util import find_spec
 from pathlib import Path
 import sys
 
@@ -36,23 +37,27 @@ if sys.platform.startswith("linux"):
 
 # 托盘：pystray 按平台动态 import 后端模块，静态分析看不到 —— 显式列出来，
 # 否则打包版会出现「源码能挂托盘、安装版没有」。缺 pystray 就整块不加。
+#
+# 这里只「查装没装」，绝不 import pystray：它的 __init__ 会立刻探测后端，
+# 在没装 AppIndicator typelib 的 Linux 构建机上直接抛
+# ValueError('Namespace AppIndicator3 not available')，抛的不是 ImportError，
+# 会把整个 spec 打断、Linux 包直接构建失败。改成看文件系统。
 _TRAY_PLATFORMS = {
     "win32": ["pystray._win32"],
     "darwin": ["pystray._darwin"],
 }
 TRAY_HIDDEN: list[str] = []
-try:
-    import pystray  # noqa: F401
-    TRAY_HIDDEN = ["pystray", *_TRAY_PLATFORMS.get(sys.platform, [])]
+_TRAY_SPEC = find_spec("pystray")
+if _TRAY_SPEC is not None and _TRAY_SPEC.origin:
+    _have = {p.stem for p in Path(_TRAY_SPEC.origin).parent.glob("*.py")}
+    _wanted = list(_TRAY_PLATFORMS.get(sys.platform, []))
     if sys.platform.startswith("linux"):
-        TRAY_HIDDEN += ["pystray._xorg"]
-        try:
-            import gi  # noqa: F401
-            TRAY_HIDDEN += ["pystray._appindicator"]
-        except ImportError:
-            pass
-except ImportError:
-    pass
+        # X11 后端不依赖 gi；AppIndicator/GTK 后端要先有 PyGObject 才值得打进去。
+        _wanted.append("pystray._xorg")
+        if find_spec("gi") is not None:
+            _wanted += ["pystray._appindicator", "pystray._gtk"]
+    # 后端模块按平台只留实际存在的：Linux 包不该塞 _win32，win 包不该塞 _xorg。
+    TRAY_HIDDEN = ["pystray"] + [m for m in _wanted if m.split(".")[-1] in _have]
 
 a = Analysis(
     [str(ROOT / "src" / "launcher.py")],
