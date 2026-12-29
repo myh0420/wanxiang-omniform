@@ -54,6 +54,7 @@ A few things that save the repeat work:
 - **My shortcuts**: pin a preset from the Presets page and it lands under the drop zone on Home; one click starts converting with those parameters. Six at most.
 - **Folder watch, now in the UI**: add a watch item (folder, target, rules, output folder) and drop a file in — it converts on arrival and lands in that item's output folder. Previously command line only. A watch item can also take a saved preset, so "screenshots in, webp 88 at 1600px out" works unattended; parameters are read at conversion time, so editing the preset updates a running watch.
 - **Adjustable concurrency**: Settings → "Files converted at once", 1/2/3/4/6/8/12/16, defaulting from your core count (12 cores → 6). Takes effect immediately without interrupting running jobs, and works both up and down (the old implementation only worked upwards). Audio/video stays at 2 and Office documents at 1; the hint says why.
+- **Refresh without losing work**: press F5 and the queue still knows what you handed it — running jobs keep reporting progress and can still be cancelled, finished ones are ready to download or open (up to the last 5 within 10 minutes). Same when a phone goes to the background and comes back. Switching language also redraws task cards already on screen, so an English UI no longer keeps a Chinese "queued".
 
 ## 👀 Preview where the file lands
 

@@ -144,6 +144,8 @@
   "task.canceled": "已取消",
   "task.cancel": "取消任务",
   "task.retry": "重试",
+  "task.restored": "从服务端接回 {count} 个任务",
+  "task.restoredOne": "上次的文件",
   "task.duration": "用时 {seconds} 秒",
   "task.durationTypical": "用时 {seconds} 秒（平时约 {median} 秒，{target} ×{count}）",
   "task.durationSlow": "比平时慢 {times} 倍",

@@ -1834,6 +1834,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 self._err(404, "http.not_found")
         elif route == "/api/job":
             self._api_job(parsed.query)
+        elif route == "/api/jobs":
+            self._api_jobs(parsed.query)
         else:
             self._err(404, "http.unknown_route")
 
@@ -1884,6 +1886,30 @@ class APIHandler(BaseHTTPRequestHandler):
             "category": "folder" if is_folder else src.category,
             "reason": None if targets else self._t("http.no_targets"),
         })
+
+    def _api_jobs(self, query: str) -> None:
+        """刷新页面后重建任务队列：没结束的 + 最近一小段已结束的。
+
+        页面本身不落任何存储（不往 localStorage 写任务），所以刷新即失忆。
+        但任务是服务端在跑的，这里把「还在跑」和「刚跑完还没取件」的照 job_view
+        发回去，前端按同样的卡片重挂一遍，进度、取消、下载都不丢。
+        """
+        qs = parse_qs(query)
+        try:
+            recent = float(qs.get("recent", ["600"])[0])
+        except (TypeError, ValueError):
+            recent = 600.0
+        recent = max(0.0, min(recent, 86400.0))
+        svc = get_service()
+        jobs = []
+        for jid, job in svc.queue.restore(recent_seconds=recent):
+            view = job_view(svc, jid, self.locale)
+            if view is None:
+                continue
+            sources = getattr(job, "sources", None) or []
+            view["filename"] = Path(sources[0]).name if sources else ""
+            jobs.append(view)
+        self._json(200, {"jobs": jobs, "count": len(jobs)})
 
     def _api_job(self, query: str) -> None:
         """查询任务实时状态：直接读共享服务里的 Job，进度是活的。"""

@@ -342,6 +342,30 @@ class JobQueue:
         with self._lock:
             return self._jobs.get(jid)
 
+    def restore(self, recent_seconds: float = 600.0,
+                recent_limit: int = 5) -> list[tuple[str, Job]]:
+        """页面刷新后重建队列用：没结束的全给，已结束的只给最近一小段。
+
+        为什么不像 recent() 那样只给结束的：正在排队/正在跑的任务如果刷新一下就
+        从界面上消失，用户既看不到进度、也点不到取消，只能去历史页猜——手机切后台
+        被系统回收再回来就是这个处境。已结束的给一小段是为了还能点下载/取件。
+        """
+        now = time.time()
+        with self._lock:
+            items = list(self._jobs.items())
+        active: list[tuple[str, Job]] = []
+        finished: list[tuple[str, Job]] = []
+        for jid, job in items:
+            if job.status in ("pending", "running"):
+                active.append((jid, job))
+            elif job.status in ("done", "failed"):
+                if now - float(job.created_at or 0.0) <= recent_seconds:
+                    finished.append((jid, job))
+        finished.sort(key=lambda kv: kv[1].created_at, reverse=True)
+        out = active + finished[:max(0, recent_limit)]
+        out.sort(key=lambda kv: kv[1].created_at)      # 最旧的在前，前端依次挂上去
+        return out
+
     def wait_all(self) -> None:
         with self._lock:
             futures = list(self._futures.values())

@@ -144,6 +144,8 @@
   "task.canceled": "Canceled",
   "task.cancel": "Cancel",
   "task.retry": "Retry",
+  "task.restored": "Restored {count} task(s) from the server",
+  "task.restoredOne": "Previous file",
   "task.duration": "Took {seconds}s",
   "task.durationTypical": "{seconds}s (usually {median}s, {target} ×{count})",
   "task.durationSlow": "{times}× slower than usual",

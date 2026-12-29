@@ -41,7 +41,7 @@ _state = {
 
 # 手机侧允许的接口。没列进来的一律 403——宁可手机少个按钮，不让它改设置。
 MOBILE_GET = {
-    "/api/targets", "/api/job", "/api/history", "/api/download",
+    "/api/targets", "/api/job", "/api/jobs", "/api/history", "/api/download",
     "/api/share", "/api/settings", "/api/presets", "/api/fonts",
     "/api/fonts/install/progress", "/api/lan", "/api/lan/qr.png",
     "/api/locales",

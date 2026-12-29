@@ -144,6 +144,8 @@
   "task.canceled": "أُلغي",
   "task.cancel": "إلغاء",
   "task.retry": "إعادة المحاولة",
+  "task.restored": "أُعيدت {count} مهمة من الخادم",
+  "task.restoredOne": "ملف سابق",
   "task.duration": "استغرق {seconds} ث",
   "task.durationTypical": "{seconds} ثانية (عادةً {median} ثانية، {target} ×{count})",
   "task.durationSlow": "أبطأ {times} مرة من المعتاد",

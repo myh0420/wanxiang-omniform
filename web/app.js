@@ -2064,6 +2064,53 @@ function addTaskCard(id, filename, target) {
   updateTaskCount();
 }
 
+/* ---------- 刷新页面后把服务端还在跑/刚跑完的任务挂回来 ----------
+   页面自己不存任务（不往 localStorage 写任务），所以刷新即失忆；但任务是服务端在跑的。
+   这里按 /api/jobs 现取：「排队中 / 在跑」的接着轮询（进度、取消都在），刚跑完的还能
+   取件——手机切后台被系统回收、回来页面重载，就靠这一下把队列接回来。 */
+const RESTORE_RECENT_SECONDS = 600;
+
+async function restoreQueue() {
+  let jobs = [];
+  try {
+    const res = await fetch(`/api/jobs?recent=${RESTORE_RECENT_SECONDS}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    jobs = data.jobs || [];
+  } catch (err) {
+    return;                 // 静态打开页面时没有本地服务
+  }
+  let restored = 0;
+  for (const job of jobs) {
+    if (!job || !job.job_id) continue;
+    const tid = `restore-${job.job_id}`;
+    if ($(`task-${tid}`)) continue;          // 已在队列里就别挂第二张
+    addTaskCard(tid, job.filename || t('task.restoredOne'), job.target);
+    const card = $(`task-${tid}`);
+    if (!card) continue;
+    card.dataset.jobId = job.job_id;         // 取消、重试、手机取件都要它
+    restored += 1;
+    if (job.status === 'pending' || job.status === 'running') {
+      updateTaskProgress(tid, job.progress || 0, job.status,
+                         job.attempt, job.max_attempts, job.retrying);
+      pollJob(tid, job.job_id);              // 不 await：恢复不该挡住页面
+    } else if (job.status === 'done') {
+      updateTaskCard(tid, 'done', job.output, null, !!job.is_dir, null, null, null,
+                     job.duration, null, job.typical, job.output_path,
+                     job.note && job.note.text, job.verify && job.verify.text, false);
+    } else {
+      updateTaskCard(tid, 'failed', null, job.error || t('task.failed'),
+                     !!job.is_dir, job.error_kind, job.error_kind_text,
+                     job.error_action, job.duration, job.diagnostics, null, null,
+                     null, null, !!job.canceled);
+    }
+  }
+  if (restored) {
+    updateTaskCount();
+    showToast(t('task.restored', { count: num(restored) }));
+  }
+}
+
 /* 语言切换后刷新已渲染的动态文案（不重建任务、不丢状态） */
 function refreshDynamicLabels() {
   updateTaskCount();
@@ -2492,15 +2539,15 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
       });
       card.appendChild(retarget);
     }
-    if (state.jobPayloads.has(id)) {
+    if (state.jobPayloads.has(id) || card.dataset.jobId) {
       const retry = document.createElement('button');
       retry.className = 'retry-btn';
       retry.type = 'button';
       retry.textContent = t('task.retry');
       retry.addEventListener('click', async () => {
-        const payload = state.jobPayloads.get(id);
-        if (!payload) return;
+        const payload = state.jobPayloads.get(id) || null;
         const serverId = card.dataset.jobId;
+        if (!payload && !serverId) return;
         resetTaskCard(id);
         if (serverId) {
           try {
@@ -2528,11 +2575,19 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
               await pollJob(id, data.job_id);
               return;
             }
+            // 服务端任务已清理（源临时文件没了）：把原因说出来，别只留一张空壳卡
+            if (!payload) {
+              updateTaskCard(id, 'failed', null, data.error || t('task.failed'),
+                             !!data.is_dir, data.error_kind, data.error_kind_text,
+                             data.error_action, data.duration, data.diagnostics,
+                             null, null, null, null, !!data.canceled);
+              return;
+            }
           } catch (err) {
-            /* 服务端任务已清理或网络失败：回退到本地文件重提 */
+            /* 网络失败：还有本地文件就回退到重提 */
           }
         }
-        await submitJob(id, payload.entries, payload.target, payload);
+        if (payload) await submitJob(id, payload.entries, payload.target, payload);
       });
       card.appendChild(retry);
     }
@@ -4329,6 +4384,7 @@ document.addEventListener('paste', (event) => {
   bindPreviewControls();
   loadLan();
   loadPinnedQuick();
+  restoreQueue();          // 刷新/重开页面：把服务端还在跑的任务接回队列
   try {
     const res = await fetch('/api/settings');
     const s = await res.json();

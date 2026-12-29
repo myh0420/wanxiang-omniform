@@ -163,6 +163,14 @@ def _config_int(cfg: ConfigStore, key: str, default: int,
 
 
 def build_config() -> ConfigStore:
+    """读设置文件：默认 data/config.json；OMNIFORM_CONFIG 可指向别处。
+
+    端到端脚本要真跑一遍转换，又不能把测试用的输出目录、并发数写进用户
+    真实配置，就把配置指到临时文件（OMNIFORM_HISTORY 早就是这个用法）。
+    """
+    override = os.environ.get("OMNIFORM_CONFIG", "").strip()
+    if override:
+        return ConfigStore(Path(override).expanduser())
     return ConfigStore(ROOT / "data" / "config.json")
 
 
@@ -184,21 +192,29 @@ def _configured_output_dir() -> Path:
 
     默认值在 1.64.0 改成用户目录（文档/OmniForm/output，文档不可写会一路回退）：
     以前默认落在软件安装目录里，装到 Program Files 时不可写、便携版又跟着安装目录
-    被卸载清理。配置里若还存着旧的内置默认值（老版本首次启动写进去的那条），按新
-    默认处理；旧目录里的产物不搬也不删，历史记录里的路径照样能打开。
+    被卸载清理。旧目录里的产物不搬也不删，历史记录里的路径照样能打开。
+
+    迁移只在打包版做一次，并把新值写回配置：安装目录随时可能被卸载清理。源码运行
+    时 `data/output` 就在项目里，用户明确指过去就该照用——否则设置页显示 E 盘、
+    产物实际写进用户文档目录，界面上说什么都不算数。迁移过的配置带
+    output_dir_migrated 标记，用户之后再把路径改回来也照样尊重。
     """
     default = default_output_root()
     try:
-        raw = build_config().get("output_dir")
+        cfg = build_config()
+        raw = cfg.get("output_dir")
         if raw:
             path = Path(str(raw)).expanduser()
             try:
-                stale = path.resolve() == _legacy_output_dir().resolve()
+                legacy = path.resolve() == _legacy_output_dir().resolve()
             except OSError:
-                stale = False
-            if not stale:
-                path.mkdir(parents=True, exist_ok=True)
-                return path
+                legacy = False
+            if legacy and getattr(sys, "frozen", False) and not cfg.get("output_dir_migrated"):
+                cfg.set("output_dir", str(default))
+                cfg.set("output_dir_migrated", True)
+                path = default
+            path.mkdir(parents=True, exist_ok=True)
+            return path
     except OSError:
         pass
     return default
