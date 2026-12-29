@@ -31,6 +31,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r="2" fill="currentColor" stroke="none"/></svg>
           <span data-i18n="nav.presets">格式预设</span>
         </button>
+        <button class="nav-item" data-nav="watch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></svg>
+          <span data-i18n="nav.watch">文件夹监视</span>
+        </button>
         <button class="nav-item" data-nav="history">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
           <span data-i18n="nav.history">转换历史</span>
@@ -922,6 +926,63 @@
             <button class="primary-btn" id="presetSaveBtn" data-i18n="presets.save">保存预设</button>
           </div>
           <div class="preset-list" id="presetList"></div>
+        </section>
+      </div>
+
+      <div class="page" id="page-watch" hidden>
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title" data-i18n="watch.title">文件夹监视</h2>
+            <div class="panel-tools">
+              <span class="watch-state" id="watchState">—</span>
+              <button class="primary-btn" id="watchToggle" data-i18n="watch.start">开始监视</button>
+            </div>
+          </div>
+          <p class="hint" data-i18n="watch.intro">放进这些文件夹的新文件会自动按规则转好，不用再一张张拖进来。已有的旧文件不动，只处理新来的。</p>
+          <div class="watch-form">
+            <div class="watch-field wide">
+              <label class="watch-label" for="watchRoot" data-i18n="watch.lRoot">要监视的文件夹</label>
+              <div class="watch-inline">
+                <input id="watchRoot" class="text-input" data-i18n-placeholder="watch.root" placeholder="如 E:\投稿\待转" autocomplete="off">
+                <button class="ghost-btn" id="watchPickDir" data-i18n="watch.pickDir">选择文件夹</button>
+              </div>
+            </div>
+            <div class="watch-field">
+              <label class="watch-label" for="watchTarget" data-i18n="watch.lTarget">统一转成</label>
+              <input id="watchTarget" class="text-input" data-i18n-placeholder="watch.target" placeholder="如 pdf" maxlength="16" list="watchTargetList" autocomplete="off">
+              <datalist id="watchTargetList"></datalist>
+            </div>
+            <div class="watch-field">
+              <label class="watch-label" for="watchRules" data-i18n="watch.lRules">分类型规则（可选）</label>
+              <input id="watchRules" class="text-input" data-i18n-placeholder="watch.rules" placeholder="如 png=webp, docx=pdf" autocomplete="off">
+            </div>
+            <div class="watch-field wide">
+              <label class="watch-label" for="watchOutput" data-i18n="watch.lOutput">输出到（留空就放在源文件旁边）</label>
+              <input id="watchOutput" class="text-input" data-i18n-placeholder="watch.output" placeholder="如 D:\转好的图" autocomplete="off">
+            </div>
+            <div class="watch-opts">
+              <label class="check-label"><input type="checkbox" id="watchRecursive" checked><span data-i18n="watch.recursive">含子文件夹</span></label>
+              <label class="check-label"><input type="checkbox" id="watchFlatten"><span data-i18n="watch.flatten">输出不再分层</span></label>
+              <label class="check-label"><input type="checkbox" id="watchAutoStart"><span data-i18n="watch.autoStart">开机自动监视</span></label>
+            </div>
+            <div class="watch-actions">
+              <button class="primary-btn" id="watchAddBtn" data-i18n="watch.add">添加</button>
+            </div>
+          </div>
+          <div class="watch-list" id="watchList"></div>
+          <p class="hint watch-hint" id="watchHint" hidden></p>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title" data-i18n="watch.events">最近处理</h2>
+            <div class="panel-tools">
+              <span class="hint" id="watchStats"></span>
+              <button class="link-btn" id="watchRefresh" data-i18n="common.refresh">刷新</button>
+            </div>
+          </div>
+          <ul class="watch-events" id="watchEvents"></ul>
+          <p class="hint" id="watchEmpty" data-i18n="watch.empty">还没有自动转换记录。</p>
         </section>
       </div>
 

@@ -601,5 +601,16 @@
   "http.export_failed": "导出失败：{reason}",
   "http.preview_no_text": "这份文件里没有可取的文字（多半是扫描页或纯图），导不出全文",
   "http.preset_missing": "这个预设不存在或已被删除",
-  "http.pin_limit": "首页最多固定 {max} 个快捷，先取消一个再钉"
+  "http.pin_limit": "首页最多固定 {max} 个快捷，先取消一个再钉",
+  "http.watch_no_items": "还没有监视项，先添加一个文件夹",
+  "http.watch_root_missing": "这个文件夹不存在或不是目录：{path}",
+  "http.watch_target_missing": "「{path}」还没给统一目标，也没给分类型规则",
+  "http.watch_ext_invalid": "格式名不合法：{ext}（只写扩展名，如 pdf）",
+  "http.watch_rule_invalid": "规则要写成「源=目标」，这一条不行：{rule}",
+  "http.watch_rules_too_many": "一个文件夹最多配 {max} 条规则",
+  "http.watch_root_dup": "同一个文件夹配了两遍：{path}",
+  "http.watch_items_invalid": "监视项格式不对",
+  "http.watch_items_too_many": "最多监视 {max} 个文件夹",
+  "http.watch_target_unknown": "没有 {ext} 这个目标格式，检查一下拼写",
+  "http.watch_item_invalid": "这条监视项的字段不对：{detail}"
 }

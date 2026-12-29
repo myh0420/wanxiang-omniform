@@ -601,5 +601,16 @@
   "http.export_failed": "Export failed: {reason}",
   "http.preview_no_text": "There is no extractable text in this file (probably scans or pure images), so a full-text export is impossible",
   "http.preset_missing": "That preset doesn't exist or was deleted",
-  "http.pin_limit": "At most {max} shortcuts can be pinned — unpin one first"
+  "http.pin_limit": "At most {max} shortcuts can be pinned — unpin one first",
+  "http.watch_no_items": "No folders to watch yet — add one first",
+  "http.watch_root_missing": "That folder doesn't exist or isn't a directory: {path}",
+  "http.watch_target_missing": "No target or rule given for {path}",
+  "http.watch_ext_invalid": "Invalid format name: {ext} (just the extension, e.g. pdf)",
+  "http.watch_rule_invalid": "Rules look like source=target — this one doesn't: {rule}",
+  "http.watch_rules_too_many": "At most {max} rules per folder",
+  "http.watch_root_dup": "This folder is listed twice: {path}",
+  "http.watch_items_invalid": "Watch entries are malformed",
+  "http.watch_items_too_many": "At most {max} folders can be watched",
+  "http.watch_target_unknown": "No such target format: {ext} — check the spelling",
+  "http.watch_item_invalid": "Bad field in this watch entry: {detail}"
 }

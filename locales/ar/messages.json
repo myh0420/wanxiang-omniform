@@ -601,5 +601,16 @@
   "http.export_failed": "فشل التصدير: {reason}",
   "http.preview_no_text": "لا يوجد نص قابل للاستخراج في هذا الملف (غالبًا صفحات ممسوحة أو صور فقط)، لذا لا يمكن تصدير النص الكامل",
   "http.preset_missing": "هذا الإعداد المسبق غير موجود أو حُذف",
-  "http.pin_limit": "يمكن تثبيت {max} اختصارات كحد أقصى، ألغِ تثبيت واحد أولاً"
+  "http.pin_limit": "يمكن تثبيت {max} اختصارات كحد أقصى، ألغِ تثبيت واحد أولاً",
+  "http.watch_no_items": "لا توجد مجلدات للمراقبة — أضف واحدًا أولاً",
+  "http.watch_root_missing": "هذا المجلد غير موجود أو ليس مجلدًا: {path}",
+  "http.watch_target_missing": "لا يوجد هدف أو قاعدة لـ {path}",
+  "http.watch_ext_invalid": "اسم صيغة غير صالح: {ext} (الامتداد فقط، مثل pdf)",
+  "http.watch_rule_invalid": "القاعدة بالشكل مصدر=هدف — هذه غير صالحة: {rule}",
+  "http.watch_rules_too_many": "بحد أقصى {max} قاعدة لكل مجلد",
+  "http.watch_root_dup": "هذا المجلد مكرر: {path}",
+  "http.watch_items_invalid": "صيغة عناصر المراقبة غير صحيحة",
+  "http.watch_items_too_many": "يمكن مراقبة {max} مجلدات كحد أقصى",
+  "http.watch_target_unknown": "لا توجد صيغة هدف بهذا الاسم: {ext} — تحقق من الكتابة",
+  "http.watch_item_invalid": "حقل غير صالح في عنصر المراقبة: {detail}"
 }

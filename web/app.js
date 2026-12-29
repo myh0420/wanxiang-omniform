@@ -2580,9 +2580,10 @@ function fmtTime(sec) {
 }
 
 /* ---------- 页面切换 ---------- */
-const PAGES = ['home', 'presets', 'history', 'settings'];
+const PAGES = ['home', 'presets', 'watch', 'history', 'settings'];
 
 function showPage(nav) {
+  if (nav !== 'watch') stopWatchPoll();
   PAGES.forEach(p => {
     const el = $(`page-${p}`);
     if (el) el.hidden = p !== nav;
@@ -2595,6 +2596,7 @@ function showPage(nav) {
   if (nav === 'history') loadHistory();
   if (nav === 'settings') loadSettings();
   if (nav === 'presets') loadPresets();
+  if (nav === 'watch') loadWatch();
 }
 
 document.querySelectorAll('.nav-item').forEach(btn => {
@@ -2884,6 +2886,249 @@ $('presetSaveBtn').addEventListener('click', async () => {
   $('presetFontSubset').value = '';
   $('presetOptions').value = '';
   loadPresets();
+});
+
+/* ---------- 文件夹监视 ---------- */
+let watchTimer = null;
+let watchState = { items: [], running: false };
+
+// 目标格式是手打的，给一份常见清单做候选，省得拼错（拼错后端也会拦）
+const WATCH_TARGET_HINTS = [
+  'pdf', 'docx', 'xlsx', 'pptx', 'md', 'txt', 'html', 'csv', 'json',
+  'png', 'jpg', 'webp', 'tif', 'bmp', 'heic', 'gif',
+  'mp4', 'mp3', 'wav', 'flac', 'zip', '7z', 'tar.gz',
+];
+
+function fillWatchTargetHints() {
+  const list = $('watchTargetList');
+  if (!list || list.childElementCount) return;
+  list.innerHTML = WATCH_TARGET_HINTS
+    .map(v => `<option value="${v}"></option>`).join('');
+}
+
+function watchEventText(e) {
+  const name = e.source || '';
+  switch (e.kind) {
+    case 'done': return t('watch.evDone', { name });
+    case 'retry': return t('watch.evRetry', { name, delay: num(e.delay || 0) });
+    case 'giveup': return t('watch.evGiveup', { name });
+    case 'skip': return t('watch.evSkip', {
+      name, reason: t(e.message === 'unsupported' ? 'watch.skipUnsupported' : 'watch.skipNoRule'),
+    });
+    case 'start': return t('watch.evStart', { count: num(e.message || 0) });
+    case 'stop': return t('watch.evStop');
+    default: return t('watch.evError', { detail: e.message || name });
+  }
+}
+
+function renderWatch(data) {
+  if (!data) return;
+  watchState = { items: data.items || [], running: !!data.running };
+  const running = watchState.running;
+  fillWatchTargetHints();
+
+  $('watchState').textContent = running
+    ? t('watch.running', { count: num(watchState.items.length) })
+    : t('watch.stopped');
+  $('watchState').classList.toggle('on', running);
+  const toggle = $('watchToggle');
+  toggle.textContent = running ? t('watch.stop') : t('watch.start');
+  toggle.dataset.i18n = running ? 'watch.stop' : 'watch.start';
+  toggle.classList.toggle('ghost-btn', running);
+  toggle.classList.toggle('primary-btn', !running);
+  toggle.disabled = false;
+
+  const box = $('watchList');
+  if (!watchState.items.length) {
+    box.innerHTML = `<p class="hint">${t('watch.none')}</p>`;
+  } else {
+    box.innerHTML = '';
+    watchState.items.forEach((item, index) => {
+      const row = document.createElement('div');
+      row.className = 'watch-row';
+      const rules = Object.entries(item.rules || {})
+        .map(([src, dst]) => `${src}→${dst}`).join(', ');
+      const meta = [
+        item.target ? `${t('watch.to')} ${item.target}` : '',
+        rules,
+        item.output ? `${t('watch.out')} ${item.output}` : t('watch.sameDir'),
+        item.recursive ? '' : t('watch.topOnly'),
+      ].filter(Boolean).join(' · ');
+      row.innerHTML = `
+        <div class="watch-root">${escapeHtml(item.root)}</div>
+        <div class="watch-meta">${escapeHtml(meta)}</div>
+        <div class="preset-actions">
+          <button class="link-btn delete">${t('presets.delete')}</button>
+        </div>
+      `;
+      row.querySelector('.delete').addEventListener('click', async () => {
+        const items = watchState.items.filter((_, i) => i !== index);
+        await saveWatch(items, $('watchAutoStart').checked);
+      });
+      box.appendChild(row);
+    });
+  }
+
+  const stats = data.stats || {};
+  const statText = (stats.processed || stats.failed || stats.skipped)
+    ? t('watch.stats', {
+        done: num(stats.processed || 0),
+        failed: num(stats.failed || 0),
+        skipped: num(stats.skipped || 0),
+      }) : '';
+  $('watchStats').textContent = statText;
+
+  const events = (data.events || []).slice().reverse();
+  const list = $('watchEvents');
+  list.innerHTML = '';
+  $('watchEmpty').hidden = events.length > 0;
+  for (const e of events) {
+    const li = document.createElement('li');
+    li.className = `watch-event ${e.kind}`;
+    const when = new Date((e.ts || 0) * 1000);
+    const clock = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}:${String(when.getSeconds()).padStart(2, '0')}`;
+    li.innerHTML = `<span class="watch-time">${clock}</span>
+      <span class="watch-text">${escapeHtml(watchEventText(e))}</span>
+      ${e.output ? `<span class="watch-out" title="${escapeHtml(e.output)}">${escapeHtml(String(e.output).split(/[\\/]/).pop())}</span>` : ''}`;
+    list.appendChild(li);
+  }
+
+  $('watchAutoStart').checked = !!data.auto_start;
+  // 只在运行中轮询：停着的时候没必要每 3 秒问一次
+  if (running) startWatchPoll(); else stopWatchPoll();
+}
+
+async function fetchWatch() {
+  try {
+    const res = await fetch('/api/watch');
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (err) {
+    return null;
+  }
+}
+
+async function loadWatch() {
+  const data = await fetchWatch();
+  if (data) renderWatch(data);
+}
+
+function startWatchPoll() {
+  if (watchTimer) return;
+  watchTimer = setInterval(loadWatch, 3000);
+}
+
+function stopWatchPoll() {
+  if (!watchTimer) return;
+  clearInterval(watchTimer);
+  watchTimer = null;
+}
+
+async function saveWatch(items, autoStart) {
+  try {
+    const res = await fetch('/api/watch/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items, auto_start: !!autoStart }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || t('common.error'));
+      return null;
+    }
+    renderWatch(data);
+    return data;
+  } catch (err) {
+    showToast(`${t('common.error')}：${err.message}`);
+    return null;
+  }
+}
+
+$('watchAddBtn').addEventListener('click', async () => {
+  const root = $('watchRoot').value.trim();
+  if (!root) {
+    showToast(t('watch.needRoot'));
+    $('watchRoot').focus();
+    return;
+  }
+  const target = $('watchTarget').value.trim().replace(/^\./, '').toLowerCase();
+  const rules = $('watchRules').value.trim();
+  if (!target && !rules) {
+    showToast(t('watch.needTarget'));
+    $('watchTarget').focus();
+    return;
+  }
+  const btn = $('watchAddBtn');
+  btn.disabled = true;
+  const items = watchState.items.concat([{
+    root,
+    target,
+    rules,
+    output: $('watchOutput').value.trim(),
+    recursive: $('watchRecursive').checked,
+    flatten: $('watchFlatten').checked,
+  }]);
+  const saved = await saveWatch(items, $('watchAutoStart').checked);
+  btn.disabled = false;
+  if (!saved) return;
+  // 加完清掉目录和目标，规则与输出留着：多半要连着加同一套配置的另一个目录
+  $('watchRoot').value = '';
+  $('watchTarget').value = '';
+  showToast(t('watch.added'));
+});
+
+$('watchToggle').addEventListener('click', async () => {
+  const btn = $('watchToggle');
+  btn.disabled = true;
+  const running = watchState.running;
+  try {
+    const res = await fetch(running ? '/api/watch/stop' : '/api/watch/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || t('common.error'));
+      btn.disabled = false;
+      return;
+    }
+    renderWatch(data);
+    showToast(running ? t('watch.stoppedToast') : t('watch.startedToast'));
+  } catch (err) {
+    showToast(`${t('common.error')}：${err.message}`);
+    btn.disabled = false;
+  }
+});
+
+$('watchRefresh').addEventListener('click', loadWatch);
+
+$('watchAutoStart').addEventListener('change', async () => {
+  await saveWatch(watchState.items, $('watchAutoStart').checked);
+});
+
+$('watchPickDir').addEventListener('click', async () => {
+  const btn = $('watchPickDir');
+  btn.disabled = true;
+  try {
+    const title = encodeURIComponent(t('watch.pickDirTitle'));
+    const res = await fetch(`/api/settings/pick-dir?title=${title}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      // 没有图形环境时退回手填，别把整页卡住
+      showToast(data.error || t('common.error'));
+      return;
+    }
+    if (data.path) $('watchRoot').value = data.path;
+  } catch (err) {
+    showToast(`${t('common.error')}：${err.message}`);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 /* ---------- 设置 ---------- */
@@ -4156,6 +4401,8 @@ document.addEventListener('omniform:languagechange', (event) => {
   // 预设页那一列和首页快捷卡都是生成出来的，切语言要各自重画
   if (!$('page-presets')?.hidden) loadPresets();
   loadPinnedQuick();
+  // 监视页的状态、事件、统计都是拼出来的，切语言要按当前数据重画一遍
+  if (!$('page-watch')?.hidden) loadWatch();
   // 预览层里的按钮文案与「第 N 页」都不在 data-i18n 扫描范围内，切语言要自己重画
   if (!$('previewModal')?.hidden) refreshPreviewLabels();
 });

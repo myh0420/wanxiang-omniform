@@ -574,6 +574,86 @@ html.i18n-loading body { visibility: hidden; }
   .preset-actions { justify-content: flex-start; gap: 16px; }
 }
 
+/* ---------- 文件夹监视 ---------- */
+.watch-state { font-size: 12px; color: var(--ink-3); }
+.watch-state.on { color: var(--teal-600); font-weight: 500; }
+.watch-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 18px;
+  align-items: start;
+  margin: 16px 0 6px;
+}
+/* 每格都是「小标签 + 输入框」：填完值以后 placeholder 就没了，
+   没有常驻标签的话，一串路径摆在那儿根本分不清哪个是哪个 */
+.watch-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.watch-field.wide { grid-column: 1 / -1; }
+.watch-label { font-size: 12px; color: var(--ink-3); }
+.watch-inline { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.watch-inline .text-input { flex: 1 1 auto; min-width: 0; }
+.watch-inline .ghost-btn { flex: 0 0 auto; }
+.watch-opts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px 24px; }
+.watch-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+/* 主按钮默认撑满整行，这里是「添加一项」，右对齐留个正常按钮宽度 */
+.watch-actions .primary-btn { width: auto; min-width: 132px; padding-inline: 26px; }
+/* 主按钮默认撑满，放在 panel-tools 里会把「已停止」挤到上一行去 */
+#page-watch .panel-tools .primary-btn { width: auto; padding-inline: 20px; }
+.watch-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.watch-row {
+  display: grid;
+  grid-template-columns: 1.1fr 1.4fr auto;
+  gap: 4px 14px;
+  align-items: center;
+  padding: 11px 14px;
+  background: var(--surface);
+  border: 0.5px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.watch-root {
+  font-size: 13px; font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* 长路径从右边截断，盘符和头两级目录一定看得见 */
+  direction: ltr;
+}
+.watch-meta {
+  font-size: 12px; color: var(--ink-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.watch-hint { margin-top: 10px; }
+.watch-events { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.watch-event {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+}
+.watch-event:nth-child(odd) { background: var(--bg); }
+.watch-time { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.watch-event.done .watch-text { color: var(--ink); }
+.watch-event.retry .watch-text,
+.watch-event.skip .watch-text { color: var(--ink-3); }
+.watch-event.giveup .watch-text,
+.watch-event.error .watch-text { color: var(--red); }
+.watch-out { color: var(--ink-3); font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .watch-form { grid-template-columns: 1fr; }
+  .watch-form > * { grid-column: 1 / -1; }
+  /* 单列时「选择文件夹」挤在长路径右边会把输入框压成一条缝 */
+  .watch-inline { flex-wrap: wrap; }
+  .watch-inline .ghost-btn { width: auto; margin-inline-start: auto; }
+  /* 手机上「添加」是主操作，占整行更好点 */
+  .watch-actions .primary-btn { width: 100%; padding-inline: 0; }
+  .watch-row { grid-template-columns: 1fr; }
+  .watch-row .preset-actions { justify-content: flex-start; }
+  .watch-event { grid-template-columns: auto 1fr; }
+  .watch-out { grid-column: 2; }
+}
+
+
 /* ---------- 手机访问 ---------- */
 .lan-card {
   display: flex; gap: 16px; align-items: flex-start;
@@ -765,7 +845,7 @@ body.preview-open { overflow: hidden; }
   margin: 18px 0 8px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--ink-3);
 }
 .sheet-name:first-child { margin-top: 0; }
 .sheet-wrap { display: inline-block; min-width: 100%; }
@@ -797,7 +877,7 @@ table.preview-sheet thead th {
   top: 0;
   z-index: 2;
   background: #f4f2ec;
-  color: var(--muted);
+  color: var(--ink-3);
   font-size: 11px;
   font-weight: 600;
   text-align: center;
@@ -810,7 +890,7 @@ table.preview-sheet .row-no {
   inset-inline-start: 0;
   z-index: 1;
   background: #f4f2ec;
-  color: var(--muted);
+  color: var(--ink-3);
   font-size: 11px;
   font-weight: 600;
   text-align: center;

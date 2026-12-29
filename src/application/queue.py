@@ -1,6 +1,7 @@
 """任务队列：命令模式 + 并发调度 + 进度事件。"""
 from __future__ import annotations
 
+import contextvars
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
@@ -78,7 +79,10 @@ class JobQueue:
             self._jobs[jid] = job
             self._prune_locked()
         self.bus.emit(Events.QUEUED, job_id=jid, job=job)
-        future = pool.submit(self._run, jid, job, converter)
+        # 把提交方的上下文带进工作线程：storage.use_output_dir 这类 contextvar
+        # 覆盖（监听文件夹按目录落产物）只有在执行时还看得见才生效。
+        future = pool.submit(contextvars.copy_context().run,
+                             self._run, jid, job, converter)
         with self._lock:
             self._futures[jid] = future
         return jid

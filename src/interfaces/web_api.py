@@ -51,6 +51,7 @@ from infrastructure import fonts as font_module  # noqa: E402
 from infrastructure import updater as updater_module  # noqa: E402
 from interfaces import lan  # noqa: E402
 from interfaces import preview as preview_module  # noqa: E402
+from interfaces import web_watch as watch_module  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.storage import CONFLICT_RULES  # noqa: E402
 
@@ -977,6 +978,32 @@ def get_service():
     return _service
 
 
+# ---------------------------------------------------------------- 文件夹监视
+_watch = None
+_watch_lock = threading.Lock()
+
+
+def get_watch():
+    """懒加载监视器：一边是配置（config.json 的 watch 段），一边是常驻线程。"""
+    global _watch
+    if _watch is None:
+        with _watch_lock:
+            if _watch is None:
+                _watch = watch_module.WebWatch(
+                    get_config(), get_service, ROOT)
+    return _watch
+
+
+def start_watch_if_auto() -> None:
+    """开机自启：配置里 auto_start 为真且已有监听项时才拉起。"""
+    try:
+        watcher = get_watch()
+        if watcher.auto_start() and watcher.items():
+            watcher.start()
+    except Exception as exc:            # 自启失败不能挡住服务本身
+        logging.warning("watch auto start failed: %s", exc)
+
+
 # 这些 preset 键由服务端自己塞（上传目录、取消事件、产物命名、源扩展名），
 # 用户在「高级参数」里写它们要么无效、要么能把任务指向奇怪的地方，直接拒绝。
 _INTERNAL_PRESET_KEYS = frozenset({
@@ -1718,6 +1745,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._json(200, {"presets": get_config().get("presets", [])})
         elif route == "/api/settings":
             self._json(200, settings_view())
+        elif route == "/api/watch":
+            self._api_watch_view()
         elif route == "/api/fonts":
             self._json(200, {
                 "catalog": fontpack.catalog_view(),
@@ -1890,7 +1919,7 @@ class APIHandler(BaseHTTPRequestHandler):
         result = history_cleanup()
         self._json(200, {"ok": True, **result, "housekeeping": housekeeping_view()})
 
-    def _api_pick_output_dir(self) -> None:
+    def _api_pick_output_dir(self, query: str = "") -> None:
         """弹系统目录选择框，只回选中的路径，不落盘（保存仍走 /api/settings）。
 
         tkinter 必须在自己的线程里建/毁窗口，而 HTTP 处理线程不能被窗口
@@ -1899,6 +1928,9 @@ class APIHandler(BaseHTTPRequestHandler):
         """
         import threading
 
+        # `?title=` 让别的页面借用同一个对话框（如「选择要监视的文件夹」），
+        # 标题长度截断，避免被塞进奇怪的长串。
+        custom_title = (parse_qs(query).get("title", [""])[0] or "").strip()[:40]
         result: dict[str, str] = {}
 
         def ask() -> None:
@@ -1913,8 +1945,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 except tk.TclError:
                     pass
                 chosen = filedialog.askdirectory(
-                    title=self._t("settings.pickDirTitle",
-                                  fallback="选择输出目录"),
+                    title=custom_title or self._t("settings.pickDirTitle",
+                                                   fallback="选择输出目录"),
                     initialdir=str(output_root()),
                     mustexist=True)
                 root.destroy()
@@ -2415,6 +2447,37 @@ class APIHandler(BaseHTTPRequestHandler):
                    if isinstance(p, dict) and p.get("name") != name]
         cfg.set("presets", presets)
         self._json(200, {"presets": presets})
+
+    # ------------------------------------------------------------ 文件夹监视
+    def _api_watch_view(self) -> None:
+        self._json(200, get_watch().view())
+
+    def _api_watch_save(self) -> None:
+        try:
+            data = self._read_json()
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._err(400, "http.request_parse_failed", {"detail": exc})
+            return
+        auto_start = data.get("auto_start")
+        try:
+            view = get_watch().save_items(
+                data.get("items") or [],
+                auto_start=auto_start if isinstance(auto_start, bool) else None)
+        except watch_module.WatchError as exc:
+            self._err(400, exc.code, exc.params)
+            return
+        self._json(200, view)
+
+    def _api_watch_toggle(self, start: bool) -> None:
+        try:
+            view = get_watch().start() if start else get_watch().stop()
+        except watch_module.WatchError as exc:
+            self._err(400, exc.code, exc.params)
+            return
+        self._json(200, view)
 
     def _update_info(self, platform: str | None = None):
         url = manifest_url()
@@ -3299,7 +3362,7 @@ class APIHandler(BaseHTTPRequestHandler):
             self._api_save_settings()
             return
         if parsed.path == "/api/settings/pick-dir":
-            self._api_pick_output_dir()
+            self._api_pick_output_dir(parsed.query)
             return
         if parsed.path == "/api/settings/clear-cache":
             self._api_clear_cache()
@@ -3327,6 +3390,15 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/presets/pin":
             self._api_pin_preset()
+            return
+        if parsed.path == "/api/watch/save":
+            self._api_watch_save()
+            return
+        if parsed.path == "/api/watch/start":
+            self._api_watch_toggle(True)
+            return
+        if parsed.path == "/api/watch/stop":
+            self._api_watch_toggle(False)
             return
         if parsed.path != "/api/convert":
             self._err(404, "http.unknown_route")
@@ -3942,6 +4014,8 @@ def _warmup() -> None:
         apply_font_overrides()
     except Exception:
         pass
+    # 文件夹监视若设了「开机自动启动」，预热阶段顺手拉起来（没有监听项就算了）
+    start_watch_if_auto()
 
 
 def warmup_in_background() -> threading.Thread:
