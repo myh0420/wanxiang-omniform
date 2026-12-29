@@ -2097,7 +2097,7 @@ function refreshDynamicLabels() {
   refreshTargetsText();
   if (!state.targets.length && state.reason) renderTargets();
   refreshSettingsLabels();
-  refreshTaskErrors();
+  redrawTaskCards();
   // 手机访问那块的状态句也是拼出来的，切语言要跟着换
   renderLan();
   // 历史行里的时间戳由 Intl 按当前语言生成，切换语言后重画一次。
@@ -2139,21 +2139,79 @@ function refreshTargetsText() {
   applyTargetFilter();
 }
 
-/* 切语言后向服务端重取失败原因：后端按 Accept-Language 返回对应语言。 */
-async function refreshTaskErrors() {
-  const cards = [...document.querySelectorAll('.task-card[data-job-id]')];
+/* 切语言后重画已经渲染出来的任务卡：只换文字，不重建卡片、不丢进度、不动上传的文件。
+   卡片里「完成/Canceled」这类状态是本地词条，但错误原因、补充说明、抽检警告、「下一步」
+   按钮文案全是后端按 Accept-Language 渲染好的句子，本地没有词条可翻，所以只能重取。 */
+const TASK_VOLATILE = '.output-path, .task-actions, .task-note, .task-verify,'
+                    + ' .task-duration, .error-hint, .error-action, .retry-btn';
+
+/* 上一轮渲染追加的节点先摘掉：不摘就会越切语言越多份 */
+function stripTaskVolatile(card) {
+  card.querySelectorAll(TASK_VOLATILE).forEach(el => el.remove());
+  const track = card.querySelector('.progress-track');
+  if (track) track.style.display = '';
+  const fill = card.querySelector('.progress-fill');
+  if (fill) fill.style.width = '0%';
+  const cancel = card.querySelector('.cancel-btn');
+  if (cancel) cancel.hidden = true;
+}
+
+/* 服务端已经查不到这个任务（换进程、清理过）：至少把状态行按本地词条重画，
+   错误原因这类后端句子保留原样，不硬编中文。 */
+function redrawTaskStatusOnly(card, id) {
+  const s = $(`status-${id}`);
+  if (!s) return;
+  const kind = (s.className.match(/task-status\s+(\w+)/) || [])[1] || 'running';
+  const dot = { done: 'teal', failed: 'red', canceled: 'gray', running: 'amber' }[kind] || 'amber';
+  const label = {
+    done: t('task.done'), failed: t('task.failed'),
+    canceled: t('task.canceled'), running: t('task.pending'),
+  }[kind] || t('task.pending');
+  s.innerHTML = `<span class="dot ${dot}"></span><span>${escapeHtml(label)}</span>`;
+}
+
+async function redrawTaskCards() {
+  // 不带 data-job-id 的卡也要算进来：卡片是提交前就建好的，服务端回执还没到的那几秒
+  // 它只有「排队中」这一句本地文案，漏掉它就会在英文界面上留一句中文。
+  const cards = [...document.querySelectorAll('.task-card')];
   await Promise.all(cards.map(async (card) => {
     const jid = card.dataset.jobId;
-    if (!jid) return;
+    const id = card.id.replace(/^task-/, '');
+    if (!jid) {
+      redrawTaskStatusOnly(card, id);
+      return;
+    }
+    let data = null;
     try {
       const res = await fetch(`/api/job?id=${encodeURIComponent(jid)}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.status !== 'failed') return;
-      updateTaskCard(card.id.replace(/^task-/, ''), 'failed', null,
-                     data.error || t('task.failed'), false);
-    } catch (err) { /* 服务端任务已清理：保留原文案 */ }
+      if (res.ok) data = await res.json();
+    } catch (err) { data = null; }
+    if (!data) {
+      redrawTaskStatusOnly(card, id);
+      return;
+    }
+    stripTaskVolatile(card);
+    if (data.status === 'pending' || data.status === 'running') {
+      updateTaskProgress(id, data.progress || 0, data.status,
+                         data.attempt, data.max_attempts, data.retrying);
+      return;
+    }
+    if (data.status === 'done') {
+      updateTaskCard(id, 'done', data.output, null, !!data.is_dir,
+                     null, null, null, data.duration, null, data.typical,
+                     data.output_path, data.note && data.note.text,
+                     data.verify && data.verify.text, false);
+      return;
+    }
+    // canceled 用服务端给的布尔位判：阿拉伯语下 error 已被翻成阿拉伯语，
+    // 再拿「已取消 / Canceled」这两个字面量去比对，取消的卡会被画成失败。
+    updateTaskCard(id, 'failed', null, data.error || t('task.failed'),
+                   !!data.is_dir, data.error_kind, data.error_kind_text,
+                   data.error_action, data.duration, data.diagnostics,
+                   null, null, null, null, !!data.canceled);
   }));
+  updateTaskCount();
+  updateCancelAll();
 }
 
 function refreshSettingsLabels() {
@@ -2291,7 +2349,7 @@ async function revealPath(payload, btn) {
 
 function updateTaskCard(id, status, output, error, isDir, kind, kindText, action,
                         duration, diagnostics, typical, outputPath, noteText,
-                        verifyText) {
+                        verifyText, canceled) {
   const s = $(`status-${id}`);
   const card = $(`task-${id}`);
   if (!s || !card) return;
@@ -2364,7 +2422,7 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
       card.appendChild(warn);
     }
     appendDuration(card, duration, typical);
-  } else if (error === '已取消' || error === 'Canceled') {
+  } else if (canceled || error === '已取消' || error === 'Canceled') {
     state.jobPayloads.delete(id);
     s.className = 'task-status canceled';
     s.innerHTML = `<span class="dot gray"></span><span>${t('task.canceled')}</span>`;
