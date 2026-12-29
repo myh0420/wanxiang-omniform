@@ -3061,8 +3061,10 @@ class APIHandler(BaseHTTPRequestHandler):
             width = int((qs.get("w") or ["1240"])[0])
         except ValueError:
             width = 1240
+        # 预览翻页默认 JPEG；「存本页」带 fmt=png 要无损，别的值一律当 JPEG
+        fmt = (qs.get("fmt") or ["jpeg"])[0].strip().lower()
         try:
-            data, mime = preview_module.render_pdf_page(path, page, width)
+            data, mime = preview_module.render_pdf_page(path, page, width, fmt=fmt)
         except IndexError:
             pages = preview_module.pdf_pages(path)
             self._err(400, "http.preview_page_range", {"pages": pages or 0})

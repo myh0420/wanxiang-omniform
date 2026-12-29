@@ -54,6 +54,7 @@ const GROUP_TITLE = {
   other: 'ui.group.other',
 };
 const GROUP_PREVIEW = 8;    // 每组先露 8 个，其余折在「展开全部」后面
+const TARGET_SEARCH_MIN = 12;  // 目标超过这个数才给搜索框：三五个格式直接点更快
 function t(key, params, fallback) {
   if (window.OmniI18n) return window.OmniI18n.t(key, params, fallback);
   if (window.t) return window.t(key, params, fallback);
@@ -974,17 +975,24 @@ function renderTargets() {
   if (!state.targets.length) {
     box.innerHTML = `<span style="font-size:12px;color:var(--ink-3)">${escapeHtml(state.reason || t('ui.targets.unsupported'))}</span>`;
     $('startBtn').disabled = true;
+    const row = $('targetSearchRow');
+    if (row) row.hidden = true;
+    resetTargetFilter();
     return;
   }
   const groups = groupTargets(state.targetItems.length
     ? state.targetItems
     : state.targets.map(ext => ({ ext, category: null, tool: '-' in String(ext) })));
+  // 全局序号：搜索改过顺序后，清空要能按原位还原
+  let chipOrder = 0;
+  let groupOrder = 0;
   groups.forEach(group => {
     const wrap = document.createElement('div');
     wrap.className = `chip-group${group.key === 'common' ? ' is-common' : ''}`;
     // 记下分组键与标题词条：切语言时按这两个值原地换文字，不重建 DOM
     wrap.dataset.group = group.key;
     wrap.dataset.titleKey = group.titleKey;
+    wrap.dataset.order = String(groupOrder++);
     const head = document.createElement('div');
     head.className = 'chip-group-head';
     head.textContent = t(group.titleKey, null, group.key);
@@ -993,6 +1001,9 @@ function renderTargets() {
     const hidden = [];
     group.items.forEach((item, index) => {
       const chip = makeTargetChip(item);
+      // 记住「本来折着」：搜索时会把折着的也放出来，清空时要按原位收回去
+      chip.dataset.folded = index >= GROUP_PREVIEW ? '1' : '';
+      chip.dataset.order = String(chipOrder++);
       if (index >= GROUP_PREVIEW) {
         chip.hidden = true;
         chip.classList.add('chip-extra');
@@ -1014,6 +1025,8 @@ function renderTargets() {
         const open = more.getAttribute('aria-expanded') === 'true';
         hidden.forEach(chip => { chip.hidden = open; });
         more.setAttribute('aria-expanded', String(!open));
+        // 展开状态记在分组上：清空搜索后照这个状态还回去，不会「刚展开又被收起」
+        wrap.dataset.expanded = open ? '' : '1';
         more.textContent = open ? rest() : t('ui.targets.collapse', null, '收起');
         // 展开/收起都会让 chip 换位，浮层留着就会指着错的地方
         hideChipTip();
@@ -1023,6 +1036,12 @@ function renderTargets() {
     box.appendChild(wrap);
   });
   $('startBtn').disabled = true;
+
+  // 目标清单每次都是重建的：搜索框里的词不能留到下一个文件上，
+  // 否则换个文件过来一看只剩两个格式，会以为是清单出问题
+  const searchRow = $('targetSearchRow');
+  if (searchRow) searchRow.hidden = state.targets.length <= TARGET_SEARCH_MIN;
+  resetTargetFilter();
 
   // 预设套用：文件选好后自动选中预设目标
   if (state.pendingPreset) {
@@ -1036,6 +1055,124 @@ function renderTargets() {
     state.pendingPreset = null;
   }
 }
+
+/* ---------- 目标格式搜索 ---------- */
+/* 一个目标能被哪些字搜到：扩展名、界面上的名字、那句悬停说明、所属域。
+   搜「excel」要能出 xlsx，搜「pdf」要能出 pdf 与 pdf-* 那一串工具目标。 */
+function targetSearchText(item) {
+  const ext = String(item.ext || '').toLowerCase();
+  const parts = [ext, String(targetLabel(ext))];
+  if (hasText(`ui.target.${ext}`)) parts.push(String(t(`ui.target.${ext}`)));
+  if (hasText(`ui.tip.${ext}`)) parts.push(String(t(`ui.tip.${ext}`)));
+  const cat = String(item.category || '');
+  if (cat) parts.push(cat, hasText(`ui.catHint.${cat}`) ? String(t(`ui.catHint.${cat}`)) : '');
+  return parts.join(' ').toLowerCase();
+}
+
+/* 命中分两档：名字本身就叫这个（搜 pdf 里的 pdf-merge）算前排，
+   只在说明/分类里提到（docx 的「可转 PDF」）算后排，避免一搜就一排不相干的 */
+function targetSearchRank(item, terms) {
+  const ext = String(item.ext || '').toLowerCase();
+  const head = `${ext} ${String(targetLabel(ext))}`.toLowerCase();
+  return terms.some(term => head.includes(term)) ? 0 : 1;
+}
+
+/* 搜索时按命中档位重排，同档内保持原顺序；没词时按原序号还原 */
+function orderTargetChips(row, terms) {
+  const chips = Array.from(row.querySelectorAll('.chip[data-target]'));
+  if (chips.length < 2) return;
+  const sorted = chips.slice().sort((a, b) =>
+    (Number(a.dataset.rank || 0) - Number(b.dataset.rank || 0))
+    || (Number(a.dataset.order || 0) - Number(b.dataset.order || 0)));
+  if (sorted.every((chip, index) => chip === chips[index])) return;
+  const more = row.querySelector('.chip-more');
+  // 一律插到「展开全部」前面：按钮永远留在行尾
+  sorted.forEach(chip => row.insertBefore(chip, more));
+}
+
+/* 搜索时把「命中更硬」的分组提到前面：搜 pdf 就有 pdf 工具那几排在头里，
+   全是「可转 PDF」的组垫后；清空按原序号还原 */
+function orderTargetGroups(box, terms) {
+  const groups = Array.from(box.querySelectorAll(':scope > .chip-group'));
+  if (groups.length < 2) return;
+  const rank = (group) => {
+    if (!terms.length) return 0;
+    const chips = Array.from(group.querySelectorAll('.chip[data-target]:not([hidden])'));
+    if (!chips.length) return 9;
+    return Math.min(...chips.map(chip => Number(chip.dataset.rank || 0)));
+  };
+  const sorted = groups.slice().sort((a, b) =>
+    (rank(a) - rank(b)) || (Number(a.dataset.order || 0) - Number(b.dataset.order || 0)));
+  if (sorted.every((group, index) => group === groups[index])) return;
+  sorted.forEach(group => box.append(group));
+}
+
+/* 按搜索框里的词过滤格式：不重建 DOM，只切显隐 —— 已选目标与填好的参数都不动。
+   多词按「全部命中」算（「pdf 图」这种限定才有意义），没词就回到分组折叠状态。 */
+function applyTargetFilter() {
+  const box = $('targetChips');
+  if (!box) return;
+  const input = $('targetSearch');
+  const terms = String((input && input.value) || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const chips = Array.from(box.querySelectorAll('.chip[data-target]'));
+  let hit = 0;
+  chips.forEach(chip => {
+    const ext = chip.dataset.target || '';
+    const item = (state.targetItems || []).find(it => String(it.ext) === ext)
+      || { ext, category: chip.dataset.category || '' };
+    const match = terms.every(term => targetSearchText(item).includes(term));
+    chip.dataset.rank = terms.length ? String(targetSearchRank(item, terms)) : '0';
+    if (match) hit += 1;
+    if (terms.length) chip.hidden = !match;
+    else {
+      // 折叠中的项只在用户自己展开过的那一组里露出来
+      const expanded = chip.closest('.chip-group')?.dataset.expanded === '1';
+      chip.hidden = chip.dataset.folded === '1' && !expanded;
+    }
+  });
+  box.querySelectorAll('.chip-group').forEach(wrap => {
+    const any = Array.from(wrap.querySelectorAll('.chip[data-target]')).some(c => !c.hidden);
+    wrap.hidden = terms.length ? !any : false;
+    const more = wrap.querySelector('.chip-more');
+    // 搜索时要能看到被折起来的命中项，所以把「展开全部」先收走
+    if (more) more.hidden = terms.length > 0;
+  });
+  // 顺序放在显隐之后：分组排位要看「这个组还有没有命中的项」
+  box.querySelectorAll('.chip-group-chips').forEach(row => orderTargetChips(row, terms));
+  orderTargetGroups(box, terms);
+  const count = $('targetSearchCount');
+  if (count) {
+    count.hidden = !terms.length;
+    if (terms.length) {
+      count.textContent = t('ui.targets.searchCount',
+                             { hit: num(hit), total: num(chips.length) },
+                             `命中 ${hit} / ${chips.length}`);
+    }
+  }
+  const clear = $('targetSearchClear');
+  if (clear) clear.hidden = !terms.length;
+  const empty = $('targetSearchEmpty');
+  if (empty) empty.hidden = !(terms.length && !hit);
+}
+
+function resetTargetFilter() {
+  const input = $('targetSearch');
+  if (input) input.value = '';
+  applyTargetFilter();
+}
+
+$('targetSearch')?.addEventListener('input', applyTargetFilter);
+$('targetSearch')?.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  // Esc 只用来清这个框，别让它顺手把别的层关掉
+  event.preventDefault();
+  event.stopPropagation();
+  resetTargetFilter();
+});
+$('targetSearchClear')?.addEventListener('click', () => {
+  resetTargetFilter();
+  $('targetSearch')?.focus();
+});
 
 $('clearBtn').addEventListener('click', () => {
   state.entries = [];
@@ -1998,6 +2135,8 @@ function refreshTargetsText() {
   hideChipTip();
   // chip 下面那行说明也要跟着换语言
   renderTargetHintLine(state.selectedTarget);
+  // 搜索的匹配范围里有界面文案（格式名、悬停说明），换语言后要重算一遍命中
+  applyTargetFilter();
 }
 
 /* 切语言后向服务端重取失败原因：后端按 Accept-Language 返回对应语言。 */
@@ -4259,6 +4398,50 @@ async function exportPreviewText() {
   }
 }
 
+/* 把当前这一页存成 PNG：预览翻页要的是快，用的是按屏宽的 JPEG；
+   存下来是要发人、贴进文档的，所以重新按上限 2000 像素要一张无损 PNG。 */
+async function savePreviewPage() {
+  const jobId = previewState.jobId;
+  if (!jobId) return;
+  const btn = $('previewSavePage');
+  const label = btn ? btn.textContent : '';
+  const page = previewState.page || 1;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = t('preview.savingPage');
+  }
+  try {
+    const res = await fetch(`/api/preview/page?id=${encodeURIComponent(jobId)}`
+                            + `&page=${page}&w=2000&fmt=png`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || t('common.error'));
+    }
+    const blob = await res.blob();
+    const stem = (previewState.name || 'page').replace(/\.[^.]+$/, '');
+    // 文件名里的页码走原生数字：文件名跨平台、跨下载管理器都要认得出
+    const file = `${stem}-${t('preview.pageFileSuffix', { page },
+                              `第 ${page} 页`)}.png`;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    // 立刻 revoke 会让部分浏览器下到空文件，留给 GC 稍后处理
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    showToast(t('preview.savedPage', { name: file }, `已存 ${file}`));
+  } catch (err) {
+    showToast(`${t('preview.savePageFailed')}：${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = label || t('preview.savePage');
+    }
+  }
+}
+
 function previewSearchBarOpen() {
   const bar = $('previewSearchBar');
   bar.hidden = false;
@@ -4728,6 +4911,9 @@ async function openPreview(jobId) {
   $('previewSearchBtn').hidden = true;
   $('previewCopyText').hidden = true;
   $('previewExportText').hidden = true;
+  $('previewSavePage').hidden = true;
+  $('previewSavePage').disabled = false;
+  $('previewSavePage').textContent = t('preview.savePage');
   previewState.exportNote = '';
   $('previewSearchBar').hidden = true;
   const dl = $('previewDownload');
@@ -4774,6 +4960,9 @@ async function openPreview(jobId) {
   // 图片/音视频没有文本层，给了按钮只会点一次失望一次
   $('previewExportText').hidden = !['pdf', 'text', 'markdown', 'sheet'].includes(meta.kind);
   $('previewExportText').title = t('preview.exportHint');
+  // 「存本页」只有页面图才有意义：PDF，以及 Word/PPT 排出来的页面（kind 报成 pdf）
+  $('previewSavePage').hidden = meta.kind !== 'pdf';
+  $('previewSavePage').title = t('preview.savePageHint');
   previewState.exportNote = meta.layout === 'text' ? 'preview.exportNoteText' : '';
 
   if (meta.kind === 'pdf' || meta.kind === 'image') {
@@ -4835,6 +5024,13 @@ function closePreview() {
   $('previewSearchBtn').hidden = true;
   $('previewCopyText').hidden = true;
   $('previewExportText').hidden = true;
+  // 存本页可能停在「正在存…」上被关掉：连禁用状态一起复位
+  const saveBtn = $('previewSavePage');
+  if (saveBtn) {
+    saveBtn.hidden = true;
+    saveBtn.disabled = false;
+    saveBtn.textContent = t('preview.savePage');
+  }
   previewState.exportNote = '';
   clearTimeout(previewSearchTimer);
   resetPreviewSearch();
@@ -4856,6 +5052,11 @@ function refreshPreviewLabels() {
   if (exportBtn) {
     exportBtn.textContent = t('preview.exportText');
     exportBtn.title = t('preview.exportHint');
+  }
+  const saveBtn = $('previewSavePage');
+  if (saveBtn) {
+    saveBtn.textContent = t('preview.savePage');
+    saveBtn.title = t('preview.savePageHint');
   }
   const findInput = $('previewSearchInput');
   if (findInput) findInput.placeholder = t('preview.searchPlaceholder');
@@ -4901,6 +5102,7 @@ function bindPreviewControls() {
   $('previewSearchBtn')?.addEventListener('click', previewSearchBarOpen);
   $('previewCopyText')?.addEventListener('click', copyPreviewPageText);
   $('previewExportText')?.addEventListener('click', exportPreviewText);
+  $('previewSavePage')?.addEventListener('click', savePreviewPage);
   $('previewSearchInput')?.addEventListener('input', schedulePreviewSearch);
   $('previewSearchInput')?.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;

@@ -45,6 +45,7 @@
   "btn.clear": "Clear",
   "btn.start": "Start",
   "btn.converting": "Converting…",
+  "btn.targetSearchClear": "Clear",
   "label.target": "Convert to",
   "label.quality": "Quality",
   "label.profile": "Profile",
@@ -684,6 +685,7 @@
   "placeholder.ocrDpi": "default 200, use 300 for blurry scans",
   "placeholder.ocrMinChars": "default 30, 0 = redo all",
   "placeholder.ocrPages": "blank = all, e.g. 1-5,8",
+  "placeholder.targetSearch": "Search formats, e.g. pdf, jpg, mp3",
   "option.ocrLangAuto": "Auto (Chinese + English)",
   "option.ocrLangCh": "Chinese",
   "option.ocrLangEn": "English",
@@ -856,6 +858,8 @@
   "ui.target.pptx-editable": "Editable PPTX",
   "ui.targets.expand": "Show all ({count} more)",
   "ui.targets.collapse": "Collapse",
+  "ui.targets.searchCount": "{hit} of {total} match",
+  "ui.targets.searchEmpty": "No matching target format — try another word",
   "ui.catHint.document": "Documents and PDF: conversions, page surgery, watermarks and prepress",
   "ui.catHint.image": "Images: screenshots, photos and icons — decide first between size and quality",
   "ui.catHint.data": "Data and tables: move between xlsx, csv and json, keeping formulas where possible",
@@ -979,5 +983,11 @@
   "preview.exportPartial": "Exported {chars} characters (capped — only the beginning fits)",
   "preview.exportFailed": "Export did not go through",
   "preview.exportNoteText": "LibreOffice is missing here, so this is the extracted body text — headers, footers and images are not included.",
-  "preview.exportHint": "Export the whole thing as .txt, pages stitched in order"
+  "preview.exportHint": "Export the whole thing as .txt, pages stitched in order",
+  "preview.savePage": "Save page",
+  "preview.savingPage": "Saving…",
+  "preview.savedPage": "Saved {name}",
+  "preview.pageFileSuffix": "page {page}",
+  "preview.savePageHint": "Save this page as a 2000 px wide PNG, ready to send",
+  "preview.savePageFailed": "Couldn't save this page"
 }

@@ -166,7 +166,16 @@ body {
 .target-row { align-items: flex-start; flex-wrap: wrap; }
 .target-row > label { padding-top: 2px; }
 .target-row label, .quality-row label { font-size: 12px; color: var(--ink-2); min-width: 52px; }
-.target-chips { display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 0; }
+/* 说明、搜索、格式墙是一列：整列在窄屏上一起换行，左边缘始终对齐 */
+.target-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.target-chips { display: flex; flex-direction: column; gap: 10px; flex: 0 0 auto; min-width: 0; }
+/* 格式搜索：输入框吃满剩余宽度，命中数与清空跟在右边 */
+.target-search { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.target-search .text-input { flex: 1; min-width: 160px; }
+.target-search-count { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.target-search-empty {
+  flex: 1 0 100%; margin: 0; font-size: 12px; color: var(--ink-3);
+}
 .chip-group { display: flex; flex-direction: column; gap: 6px; }
 .chip-group-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip-group-head {
@@ -972,7 +981,15 @@ table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
   /* 按钮多了会顶到标题：允许整体折到第二行，标题仍占满首行 */
   .preview-head { padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
   .preview-title { font-size: 13px; }
-  .preview-tools { gap: 6px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+  /* 工具条独占一行：按钮多了就在自己这行里折，别按内容宽撑到视口外面去 */
+  .preview-tools {
+    flex: 1 1 100%;
+    width: 100%;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+  }
   /* 按钮不许被压窄：宁可折成两行，也别把「适合屏幕」挤成「适合」 */
   .preview-tools .ghost-btn { padding: 4px 8px; font-size: 12px; flex: 0 0 auto; white-space: nowrap; }
   .preview-stage { padding: 8px; }

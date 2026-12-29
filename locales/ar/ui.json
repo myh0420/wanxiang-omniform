@@ -45,6 +45,7 @@
   "btn.clear": "مسح",
   "btn.start": "بدء",
   "btn.converting": "جارٍ التحويل…",
+  "btn.targetSearchClear": "مسح",
   "label.target": "التحويل إلى",
   "label.quality": "الجودة",
   "label.profile": "الملف التعريفي",
@@ -684,6 +685,7 @@
   "placeholder.ocrDpi": "الافتراضي 200، استخدم 300 للمسح الضبابي",
   "placeholder.ocrMinChars": "الافتراضي 30، و0 = إعادة الكل",
   "placeholder.ocrPages": "فارغ = الكل، مثال 1-5,8",
+  "placeholder.targetSearch": "ابحث عن صيغة، مثل pdf أو jpg أو mp3",
   "option.ocrLangAuto": "تلقائي (صيني وإنجليزي)",
   "option.ocrLangCh": "الصينية",
   "option.ocrLangEn": "الإنجليزية",
@@ -856,6 +858,8 @@
   "ui.target.pptx-editable": "PPTX قابل للتحرير",
   "ui.targets.expand": "عرض الكل (بقي {count})",
   "ui.targets.collapse": "طيّ",
+  "ui.targets.searchCount": "{hit} من {total} مطابق",
+  "ui.targets.searchEmpty": "لا توجد صيغة هدف مطابقة، جرّب كلمة أخرى",
   "ui.catHint.document": "المستندات وPDF: تحويل وتقسيم ودمج وعلامات مائية وتحضير للطباعة",
   "ui.catHint.image": "الصور: لقطات وصور وأيقونات — قرّر أولًا بين الحجم والجودة",
   "ui.catHint.data": "البيانات والجداول: نقل بين xlsx وcsv وjson مع الحفاظ على الصيغ قدر الإمكان",
@@ -979,5 +983,11 @@
   "preview.exportPartial": "تم تصدير {chars} حرفًا (بلغ الحد الأقصى — البداية فقط)",
   "preview.exportFailed": "لم يتم التصدير",
   "preview.exportNoteText": "LibreOffice غير مثبّت هنا، لذا هذا نص المتن المستخرج فقط — دون رؤوس الصفحات وتذييلاتها والصور.",
-  "preview.exportHint": "تصدير الملف كاملًا بصيغة .txt، صفحة تلو الأخرى"
+  "preview.exportHint": "تصدير الملف كاملًا بصيغة .txt، صفحة تلو الأخرى",
+  "preview.savePage": "حفظ الصفحة",
+  "preview.savingPage": "جارٍ الحفظ…",
+  "preview.savedPage": "تم حفظ {name}",
+  "preview.pageFileSuffix": "صفحة {page}",
+  "preview.savePageHint": "احفظ هذه الصفحة بصيغة PNG بعرض 2000 بكسل، جاهزة للإرسال",
+  "preview.savePageFailed": "تعذّر حفظ هذه الصفحة"
 }

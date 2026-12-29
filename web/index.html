@@ -85,9 +85,24 @@
             <ul class="selected-list" id="selectedList" hidden></ul>
             <div class="target-row">
               <label data-i18n="label.target">转换为</label>
-              <!-- 触摸屏没有 hover：点选后把这一项的一句话说明摆在这里 -->
-              <p class="target-hint" id="targetHintLine" hidden></p>
-              <div class="target-chips" id="targetChips"></div>
+              <!-- 说明、搜索、格式墙合成一列：换行时整列一起换，左边永远对齐 -->
+              <div class="target-col">
+                <!-- 触摸屏没有 hover：点选后把这一项的一句话说明摆在这里 -->
+                <p class="target-hint" id="targetHintLine" hidden></p>
+                <!-- 格式多起来（上百种输入、上千种组合）以后，靠分组翻太慢：直接搜 -->
+                <div class="target-search" id="targetSearchRow" hidden>
+                  <input id="targetSearch" class="text-input" type="search"
+                         data-i18n-placeholder="placeholder.targetSearch"
+                         data-i18n-aria-label="placeholder.targetSearch"
+                         placeholder="搜格式，如 pdf、jpg、mp3" autocomplete="off">
+                  <span class="target-search-count" id="targetSearchCount" hidden></span>
+                  <button class="ghost-btn" id="targetSearchClear" type="button"
+                          data-i18n="btn.targetSearchClear" hidden>清空</button>
+                  <p class="target-search-empty" id="targetSearchEmpty" hidden
+                     data-i18n="ui.targets.searchEmpty">没有匹配的目标格式</p>
+                </div>
+                <div class="target-chips" id="targetChips"></div>
+              </div>
             </div>
             <div class="chip-tip" id="chipTip" role="tooltip" hidden></div>
             <div class="quality-row" id="qualityRow" hidden>
@@ -1180,6 +1195,8 @@
       <div class="preview-head">
         <div class="preview-title" id="previewName"></div>
         <div class="preview-tools">
+          <button class="ghost-btn" id="previewSavePage" type="button"
+                  data-i18n="preview.savePage" hidden>存本页</button>
           <button class="ghost-btn" id="previewCopyText" type="button"
                   data-i18n="preview.copyPage" hidden>复制本页</button>
           <button class="ghost-btn" id="previewExportText" type="button"

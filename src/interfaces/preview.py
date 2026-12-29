@@ -153,29 +153,33 @@ def _recall(key: str, thumb: bool) -> bytes | None:
 
 
 def render_pdf_page(path: Path, page: int, width: int = 1240,
-                    quality: int = 82) -> tuple[bytes, str]:
+                    quality: int = 82, fmt: str = "jpeg") -> tuple[bytes, str]:
     """把 PDF 的第 page 页（1 基）渲染成 JPEG。返回 (bytes, mime)。
 
     宽度按手机屏实际像素给（前端传屏幕宽 × 2，上限 2000），既清楚又不至于
     让一张 A4 变成 8MB 的 PNG。下限放到 80：缩略图导航条要的是小图，
     夹到 320 会让一整条缩略图白占正文页的缓存位。
+
+    fmt 给 png 时直出无损 PNG：预览翻页用 JPEG 省流量，用户点「存本页」要的是
+    能直接发人的图，字符边缘不能再压一道 JPEG 噪声。
     """
     try:
         import fitz
     except Exception as exc:  # pragma: no cover - 打包版一定有
         raise ValueError("pyMuPDF missing") from exc
     width = max(80, min(2000, int(width)))
+    fmt = "png" if str(fmt).lower() == "png" else "jpeg"
     thumb = width <= THUMB_WIDTH_MAX
     try:
         stat = path.stat()
     except OSError as exc:
         raise ValueError("file gone") from exc
     key = hashlib.sha1(
-        f"{path}|{stat.st_mtime_ns}|{stat.st_size}|{page}|{width}".encode()
+        f"{path}|{stat.st_mtime_ns}|{stat.st_size}|{page}|{width}|{fmt}".encode()
     ).hexdigest()
     cached = _recall(key, thumb)
     if cached is not None:
-        return cached, "image/jpeg"
+        return cached, ("image/png" if fmt == "png" else "image/jpeg")
 
     try:
         doc = fitz.open(path)
@@ -189,9 +193,12 @@ def render_pdf_page(path: Path, page: int, width: int = 1240,
         zoom = width / max(1.0, rect.width)
         zoom = max(0.2, min(4.0, zoom))
         pix = doc[page - 1].get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
-        data = pix.tobytes("jpeg", jpg_quality=max(50, min(95, quality)))
+        if fmt == "png":
+            data = pix.tobytes("png")
+        else:
+            data = pix.tobytes("jpeg", jpg_quality=max(50, min(95, quality)))
     _remember(key, data, thumb)
-    return data, "image/jpeg"
+    return data, ("image/png" if fmt == "png" else "image/jpeg")
 
 
 # 单页文本块上限：叠层是为了「能选中复制」，不是做全文索引，超过这个数
