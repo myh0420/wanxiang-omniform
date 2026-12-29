@@ -2809,12 +2809,12 @@ function renderHistoryStats(stats) {
 
 function toggleHistoryExport(hasItems) {
   // 没有记录就不给导出：点下去只会拿到一份「这一批没有任务」的空报告
-  const lang = encodeURIComponent((window.OmniI18n && window.OmniI18n.code) || 'zh-CN');
-  for (const [id, fmt] of [['historyReportMd', 'md'], ['historyReportCsv', 'csv']]) {
+  // href 由 updateHistoryReportLinks() 统一拼（要跟当前筛选走），这里只管显隐
+  for (const id of ['historyReportMd', 'historyReportCsv']) {
     const el = $(id);
     if (!el) continue;
     el.hidden = !hasItems;
-    el.href = `/api/history/report?format=${fmt}&limit=200&lang=${lang}`;
+    if (!hasItems) el.removeAttribute('href');
   }
 }
 
@@ -2826,6 +2826,7 @@ async function loadHistory() {
     const data = await res.json();
     const items = data.items || [];
     renderHistoryStats(data.stats);
+    fillHistoryTargets(items);
     toggleHistoryExport(items.length > 0);
     $('historyTools').hidden = items.length === 0;
     if (!items.length) {
@@ -2916,18 +2917,22 @@ async function loadHistory() {
       // 搜索用的底稿：文件名、格式、存到哪、备注、错误都放进去，
       // 用户找「上次那份教材」时打关键词就行，不用逐条读
       row.dataset.status = ok ? 'done' : 'failed';
+      row.dataset.target = String(it.target || '').toLowerCase();
       row.dataset.search = [
         it.source, it.target, it.output, it.output_path,
         it.note && it.note.text, it.error,
       ].filter(Boolean).join(' ').toLowerCase();
     }
+    // 刷新后把控件里留着的筛选条件重新应用一遍：以前只在输入/切换时才过滤，
+    // 点「刷新」就变回全量了，控件明明还写着「只看失败」
+    filterHistory();
   } catch (err) {
     box.innerHTML = `<p class="hint">${t('common.error')}: ${escapeHtml(err.message)}</p>`;
   }
 }
 $('historyRefresh').addEventListener('click', loadHistory);
 
-/* 历史里翻东西：按关键词过一遍已经渲染好的行，不重新请求。
+/* 历史里翻东西：按关键词 + 状态 + 目标格式过一遍已经渲染好的行，不重新请求。
    关键词命中范围是文件名、目标格式、存放位置、备注与错误原因——
    用户记得的往往是「那份教材」或「D:\稿子」，不是 job id。 */
 function filterHistory() {
@@ -2935,23 +2940,29 @@ function filterHistory() {
   if (!box) return;
   const query = ($('historySearch').value || '').trim().toLowerCase();
   const mode = $('historyFilter').value || 'all';
+  const target = ($('historyTarget')?.value || '').toLowerCase();
   const rows = Array.from(box.querySelectorAll('.history-row'));
   let shown = 0;
   rows.forEach((row) => {
     const matchText = !query || (row.dataset.search || '').includes(query);
     const matchState = mode === 'all' || row.dataset.status === mode;
-    const show = matchText && matchState;
+    // 目标格式是「这批转成了什么」：一次拖进来 40 张图压 webp 和几个 pdf 混在
+    // 一起时，摊成一长串根本分不清，按格式一刀切下去才看得见规模
+    const matchTarget = !target || (row.dataset.target || '') === target;
+    const show = matchText && matchState && matchTarget;
     row.hidden = !show;
     if (show) shown += 1;
   });
 
   const total = rows.length;
   const count = $('historyCount');
+  const filtered = query || mode !== 'all' || target;
   if (count) {
-    count.textContent = query || mode !== 'all'
+    count.textContent = filtered
       ? t('history.matched', { shown: num(shown), total: num(total) })
       : '';
   }
+  updateHistoryReportLinks();
 
   // 全被过滤掉时得说一句，不然一片空白像加载失败
   let note = $('historyNoMatch');
@@ -2969,12 +2980,75 @@ function filterHistory() {
   }
 }
 
+/* 导出报告要跟着眼下的筛选走：点了「只看失败」再把全量 200 条导出去，
+   等于白筛。q/status/target 三个都带上去，服务端按同样的口径过滤。 */
+function updateHistoryReportLinks() {
+  const query = ($('historySearch').value || '').trim();
+  const mode = $('historyFilter')?.value || 'all';
+  const target = $('historyTarget')?.value || '';
+  const lang = (window.OmniI18n && window.OmniI18n.code) || '';
+  const params = new URLSearchParams({ limit: '200' });
+  if (mode && mode !== 'all') params.set('status', mode);
+  if (target) params.set('target', target);
+  if (query) params.set('q', query);
+  if (lang) params.set('lang', lang);
+  const href = `/api/history/report?${params.toString()}`;
+  [['historyReportMd', 'md'], ['historyReportCsv', 'csv']].forEach(([id, fmt]) => {
+    const el = $(id);
+    if (!el) return;
+    const url = new URL(href, location.origin);
+    url.searchParams.set('format', fmt);
+    el.href = url.pathname + '?' + url.searchParams.toString();
+    // 说明这份报告是「按当前筛选」导出的，避免以后拿它当全量
+    el.title = t('history.reportScoped');
+  });
+}
+
+/* 目标格式下拉：只列历史里真实出现过的格式，按出现次数从多到少排。
+   空历史不给这个下拉（没得选）。 */
+let historyTargets = [];
+
+function fillHistoryTargets(items) {
+  const tally = new Map();
+  for (const it of items || []) {
+    const key = String(it.target || '').toLowerCase();
+    if (!key) continue;
+    tally.set(key, (tally.get(key) || 0) + 1);
+  }
+  historyTargets = [...tally.entries()].sort(
+    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  refreshHistoryTargets();
+}
+
+/* 拿已统计好的格式表重建选项：切语言、换数字写法时不必重新请求历史 */
+function refreshHistoryTargets() {
+  const sel = $('historyTarget');
+  if (!sel) return;
+  const keep = sel.value;
+  sel.innerHTML = '';
+  const all = document.createElement('option');
+  all.value = '';
+  all.textContent = t('history.filterTargetAll');
+  sel.appendChild(all);
+  historyTargets.forEach(([ext, count]) => {
+    const opt = document.createElement('option');
+    opt.value = ext;
+    opt.textContent = `${String(ext).toUpperCase()} · ${num(count)}`;
+    sel.appendChild(opt);
+  });
+  sel.hidden = historyTargets.length === 0;
+  // 语言换了、列表重建了，之前选中的格式要留住
+  if (keep && historyTargets.some(([ext]) => ext === keep)) sel.value = keep;
+  else sel.value = '';
+}
+
 let historyFilterTimer = null;
 $('historySearch').addEventListener('input', () => {
   clearTimeout(historyFilterTimer);
   historyFilterTimer = setTimeout(filterHistory, 140);
 });
 $('historyFilter').addEventListener('change', filterHistory);
+$('historyTarget').addEventListener('change', filterHistory);
 $('cancelAllBtn')?.addEventListener('click', cancelAllTasks);
 
 /* ---------- 格式预设 ---------- */
@@ -4661,11 +4735,14 @@ document.addEventListener('omniform:languagechange', (event) => {
   if (state.settings?.housekeeping) renderHousekeeping(state.settings.housekeeping);
   // 预览层里的按钮文案与「第 N 页」都不在 data-i18n 扫描范围内，切语言要自己重画
   if (!$('previewModal')?.hidden) refreshPreviewLabels();
+  // 历史页的目标格式下拉是拿历史数据拼出来的（含份数），切语言要重画选项
+  if (!$('page-history')?.hidden) { refreshHistoryTargets(); filterHistory(); }
 });
 
 document.addEventListener('omniform:numeralschange', () => {
   refreshDynamicLabels();
   if (!$('previewModal')?.hidden) refreshPreviewLabels();
+  if (!$('page-history')?.hidden) { refreshHistoryTargets(); filterHistory(); }
 });
 
 /* ---------- 产物预览：PDF 翻页 / 图片 / 文本 / Markdown / 音视频 ----------

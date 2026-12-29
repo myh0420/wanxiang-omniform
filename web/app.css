@@ -1677,5 +1677,9 @@ html[data-theme="dark"] .task-verify {
 }
 @media (max-width: 720px) {
   .history-tools { flex-wrap: wrap; }
+  /* 搜索框独占一行：窄屏和状态下拉对半分时，占位提示会被截成「path or forma」 */
+  .history-tools .text-input { flex: 1 1 100%; }
   .history-tools .select-input { flex: 1 1 auto; }
+  /* 命中计数另起一行靠左，别挤在格式下拉右边看着像悬空 */
+  .history-count { flex: 1 0 100%; }
 }

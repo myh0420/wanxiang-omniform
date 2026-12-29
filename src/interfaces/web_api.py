@@ -1315,18 +1315,44 @@ def report_labels(locale: str | None) -> dict:
     }
 
 
-def _history_report(limit: int, locale: str | None):
-    """把历史记录拍成一份批量报告（新的在前，与历史页顺序一致）。"""
+def _history_report(limit: int, locale: str | None, *, status: str = "",
+                    target: str = "", q: str = "") -> Report:
+    """把历史记录拍成一份批量报告（新的在前，与历史页顺序一致）。
+
+    status/target/q 三个筛选是「按你眼下看到的那批导出」：历史页点「只看失败」
+    再导出，拿到的就该是失败那些，而不是全量 200 条。
+    """
     from infrastructure.report import Report, row_from_job
 
+    status = (status or "").strip().lower()
+    target = (target or "").strip().lower().lstrip(".")
+    needle = (q or "").strip().lower()
     rows = []
-    for jid, job in get_service().history(limit):
+    # 先取一个大样本再筛：筛完再截 limit，才符合「导出我看到的那批」的直觉
+    scan = max(limit, 200)
+    for jid, job in get_service().history(scan):
         detail = ""
         if job.status == "failed":
             detail = localized_job_error(job, locale)
         elif getattr(job, "note_code", None):
             detail = (_note_text(job, locale) or {}).get("text", "")
-        rows.append(row_from_job(jid, job, detail))
+        row = row_from_job(jid, job, detail)
+        # 跳过（同名不覆盖）在历史页算「完成」，报告里 kind 是 skipped：
+        # 只想看完成时把两种都留下，和界面上看到的一致
+        if status == "done" and row.kind not in ("done", "skipped"):
+            continue
+        if status == "failed" and row.kind != "failed":
+            continue
+        if target and (row.target or "").lower() != target:
+            continue
+        if needle:
+            hay = " ".join([row.source or "", row.target or "",
+                            row.output or "", detail or ""]).lower()
+            if needle not in hay:
+                continue
+        rows.append(row)
+        if len(rows) >= limit:
+            break
     return Report(rows=rows)
 
 
@@ -2285,7 +2311,14 @@ class APIHandler(BaseHTTPRequestHandler):
         except ValueError:
             limit = 200
         limit = max(1, min(500, limit))
-        report = _history_report(limit, self.locale)
+        # 带上下筛选：历史页筛完点导出，拿到的就是筛出来的那批
+        status = (qs.get("status", [""])[0] or "").strip().lower()
+        if status not in ("", "all", "done", "failed"):
+            status = ""
+        target = (qs.get("target", [""])[0] or "").strip()
+        q = (qs.get("q", [""])[0] or "")[:120]
+        report = _history_report(limit, self.locale, status=status,
+                                 target=target, q=q)
         text = report.render(fmt, report_labels(self.locale))
         if fmt == "csv":
             text = "\ufeff" + text                     # Excel 认 UTF-8 要靠这个头
