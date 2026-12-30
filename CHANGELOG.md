@@ -3,6 +3,35 @@
 按时间倒序。每一项写的是「这一版解决了什么问题、怎么解决的、验证到什么程度」，
 不是功能清单。安装包与清单在 [发布页](https://github.com/myh0420/wanxiang-omniform-releases/releases)。
 
+## 下一版（未发布，版本号待定）
+
+- **命令行也能吃文件夹了**：网页投放区一直支持拖文件夹（`webkitGetAsEntry` 递归展开），
+  命令行这条路却把目录当文件交给探测器，回一句「不支持 dir → webp」。同一个工具换个入口
+  就做不到，这是本轮补的真缺口。现在 `convert 截图目录 webp` 直接展开：递归默认开、
+  `--no-recursive` 只取第一层；隐藏目录（`.git/`、`.thumbnails/`）整枝跳过，`~$草稿.docx`、
+  `下载一半.mp4.part`、`.DS_Store` 这类也不算待转文件，展开那行写明跳过了几个。
+  扩展名认不出的（`README`、`.xyz`）不建任务，逐条打 `[跳过] 名字：XYZ 这种格式不认识`，
+  `--json` 的 `results` 里也占一行（`status: "skipped"`、`error_code: "unknown_type"`），
+  报告里同样有一行——不然「给进来 40 个文件、结果只出 37 行」还得自己数。
+  压缩目标是例外：`zip` / `7z` / `tar.gz` / `zip-split` 这些本来就是「把整个目录打成一个包」，
+  语义在目录本身，所以照旧不展开。
+- **`convert --dry-run` 先看计划再动手**：批量转之前想知道「会建几个任务、每个转成什么、
+  哪些会被跳过、落到哪个目录」，以前只能真跑一遍再翻报告。现在只打印计划，一个任务都不建
+  （输出目录里连产物都不会有）；`--json` 给结构化计划（`plan[]` + `skipped[]` + `output_dir`）。
+  退出码按「有没有能转的」给：有计划 0，空目录 / 全是认不出的格式 / `auto` 下全是没有默认
+  动作的类型则 1，可以直接当脚本的前置判断。
+- 顺带修掉两处静态检查里早就红着的：`web_api._history_report` 的返回注解引用了只在函数体内
+  局部导入的 `Report`（`from __future__ import annotations` 让运行时没炸，但 `ruff` 一直报
+  `F821`），改成 `TYPE_CHECKING` 下声明；两处 import 块排序归位。
+- 验证：新增 `tests/test_cli_dir.py` 16 项（展开规则 4 项：递归/非递归/排序稳定/空目录；
+  端到端 6 项：目录转出三张 webp、`--no-recursive` 只出两张、`zip` 仍打成一包且不打印展开行、
+  空目录与全未知类型退出码 1、目录+单文件混合共 4 个任务；`--dry-run` 6 项：不落产物、
+  跳过行只说一遍、打印输出目录、`--json` 计划形状、`auto` 下压缩包列进 skipped、全都转不了时退出码 1）；
+  真实命令行在 `.runtime\dirprobe`（含子目录、`.hidden.png`、`readme.xyz`）上跑过三种目标与
+  `--no-recursive`、`--json`、混合输入；`test_cli_option` / `test_auto_dispatch` /
+  `test_batch_report` / `test_i18n` / `test_ui_locale` / `test_output_default` / `test_serve`
+  全绿，三语词条审计 100%（UI 1073、消息 624）。
+
 ## 1.66.3（2026-12-30）
 
 - 这一轮全是「用着别扭、但以前忍着」的地方：大文件传上去没动静、预览只能一页一页存、

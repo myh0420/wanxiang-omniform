@@ -24,8 +24,8 @@ API:
 """
 from __future__ import annotations
 
-import json
 import io
+import json
 import logging
 import os
 import shutil
@@ -36,14 +36,18 @@ import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse, urlencode
+from typing import TYPE_CHECKING
+from urllib.parse import parse_qs, urlencode, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from application.events import Events  # noqa: E402
+if TYPE_CHECKING:                    # 只给注解用：report 是函数内延迟导入的
+    from infrastructure.report import Report
+
 from application import auto_dispatch  # noqa: E402
-from bootstrap import ROOT, build_config, build_service  # noqa: E402
+from application.events import Events  # noqa: E402
 from application.queue import FILES_WORKERS_MAX, default_files_workers  # noqa: E402
+from bootstrap import ROOT, build_config, build_service  # noqa: E402
 from domain.model import (  # noqa: E402
     ARCHIVE,
     MEDIA,
@@ -53,11 +57,11 @@ from domain.model import (  # noqa: E402
 )
 from infrastructure import fonts as font_module  # noqa: E402
 from infrastructure import updater as updater_module  # noqa: E402
+from infrastructure.archive_codec import safe_parts  # noqa: E402
+from infrastructure.storage import CONFLICT_RULES  # noqa: E402
 from interfaces import lan  # noqa: E402
 from interfaces import preview as preview_module  # noqa: E402
 from interfaces import web_watch as watch_module  # noqa: E402
-from infrastructure.archive_codec import safe_parts  # noqa: E402
-from infrastructure.storage import CONFLICT_RULES  # noqa: E402
 
 # 由桌面壳启动时置 True：区分「桌面窗口里跑的接口」与「浏览器直接打开的接口」。
 # 托盘、关闭到托盘这些只在桌面壳里有意义，网页版不该看到这些开关。

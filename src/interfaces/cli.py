@@ -22,8 +22,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from application.events import Events  # noqa: E402
 from application import auto_dispatch  # noqa: E402
+from application.events import Events  # noqa: E402
 from application.watcher import FolderWatcher  # noqa: E402
 from bootstrap import build_service  # noqa: E402
 from domain.model import (  # noqa: E402
@@ -256,6 +256,79 @@ def _source_ext(path: Path) -> str:
         if lower.endswith(suffix):
             return suffix.lstrip(".")
     return path.suffix.lower().lstrip(".")
+
+
+# 目录输入的噪音过滤见 `_is_noise_file`：网页拖文件夹本来就递归展开，
+# 命令行这条以前把目录当文件转，直接给一句「不支持 dir → webp」。
+
+
+# 目录展开时不算「要转的文件」的临时/半截文件后缀（下载器、编辑器、系统都留这些）
+_NOISE_SUFFIXES = {
+    ".part", ".crdownload", ".download", ".tmp", ".temp",
+    ".bak", ".swp", ".swo", ".lock", ".partial",
+}
+
+
+def _is_noise_file(path: Path, root: Path) -> bool:
+    """目录里该跳过的条目：隐藏项、编辑器/下载器留下的半截文件。
+
+    隐藏不只判文件名：`.git/`、`.thumbnails/` 这种隐藏目录要整枝跳过，
+    否则带版本库的目录会被扫出成千上万个内部文件。
+    """
+    parts = path.relative_to(root).parts
+    if any(part.startswith(".") for part in parts):
+        return True
+    name = path.name
+    if name.startswith("~$"):                 # Office 临时锁文件
+        return True
+    return path.suffix.lower() in _NOISE_SUFFIXES
+
+
+def expand_directory(root: Path, *, recursive: bool) -> tuple[list[Path], int]:
+    """把目录展开成待转文件列表：返回 (文件, 跳过的噪音条数)。
+
+    递归时按相对路径排序，同一目录两次给的清单一致（计划可复现，
+    `--dry-run` 与真跑看到的顺序也一致）。
+    """
+    walker = root.rglob("*") if recursive else root.glob("*")
+    files: list[Path] = []
+    noise = 0
+    for path in walker:
+        try:
+            if not path.is_file():
+                continue
+        except OSError:                        # 断链、无权限的条目直接跳过
+            continue
+        if _is_noise_file(path, root):
+            noise += 1
+            continue
+        files.append(path)
+    files.sort(key=lambda p: str(p.relative_to(root)).lower())
+    return files, noise
+
+
+def _is_bundle_target(svc, ext: str) -> bool:
+    """目标是「把整个目录打成一个包」的压缩类？这类不能把目录拆成文件。"""
+    if ext in ("unzip", "zip-split", "7z-split"):
+        return True                           # 解压与分卷都按整个路径处理
+    known = svc.detector.EXT_MAP.get(ext)
+    return bool(known is not None and known.category == ARCHIVE)
+
+
+def _print_skipped_unknown(language: str | None,
+                           items: list[tuple[Path, str]]) -> None:
+    """目录里认不出格式的文件：逐条「[跳过] 名字：XYZ 这种格式不认识」。
+
+    只在人读模式下调用；`--json` 把这些行放进 `skipped` 数组。
+    """
+    for path, ex in items:
+        title = (ex or "").upper() or "?"
+        detail = _cli_text(language, "cli.unknown_type",
+                           f"{title} 这种格式不认识，换个目标或先确认文件本身",
+                           ext=title)
+        print(_cli_text(language, "cli.file_skipped",
+                        f"[跳过] {Path(path).name}：{detail}",
+                        name=Path(path).name, detail=detail))
 
 
 def _option_value(raw: str) -> object:
@@ -616,9 +689,106 @@ def cmd_convert(args) -> None:
     # target 写 auto 就是「每个文件按自己的类型各挑一个默认目标」，
     # 和网页格式墙那颗「✦ 按类型自动」共用 application/auto_dispatch.py 的规则
     auto = ext == "auto"
+    as_json = bool(getattr(args, "json", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+
+    # 目录输入：压缩类目标是「把整个目录打成一个包」，语义就是目录本身，不展开；
+    # 其余目标把目录展开成里面的文件——网页拖文件夹一直是这样，命令行以前做不到。
+    dir_skipped: list[tuple[Path, str]] = []
+    if any(p.is_dir() for p in sources) and not _is_bundle_target(svc, ext):
+        expanded: list[Path] = []
+        for src in sources:
+            if not src.is_dir():
+                expanded.append(src)
+                continue
+            found, noise = expand_directory(
+                src, recursive=bool(getattr(args, "recursive", True)))
+            if not as_json:
+                print(_cli_text(
+                    language, "cli.dir_expanded",
+                    f"[展开] {src}：{len(found)} 个文件"
+                    f"（跳过 {noise} 个隐藏/临时文件）",
+                    name=str(src), count=len(found), noise=noise))
+            if not found:
+                print(_cli_text(language, "cli.dir_empty",
+                                f"[失败] {src}：目录里没有可转换的文件",
+                                name=str(src)))
+                sys.exit(1)
+            expanded.extend(found)
+        # 认不出类型的文件（无扩展名、陌生后缀）在目录里通常是说明文件、锁文件，
+        # 不建任务、逐条说清；这一点必须有，否则一次目录批量里混一个 README
+        # 就多一张失败卡，用户还得回头猜是哪个。打印统一放到后面：
+        # dry-run 与真跑各打印一次，展开阶段只收集，避免同一行说两遍。
+        keep: list[Path] = []
+        for path in expanded:
+            detected = svc.detector.detect(path)
+            if detected.category == "unknown":
+                dir_skipped.append((path, detected.ext))
+                continue
+            keep.append(path)
+        sources = keep
+        if not sources:
+            print(_cli_text(
+                language, "cli.dir_all_skipped",
+                f"[失败] 没有可转换的文件（{len(dir_skipped)} 个类型的格式不认识）",
+                skipped=len(dir_skipped)))
+            sys.exit(1)
+
     target = None if auto else resolve_target(svc, ext, sources)
 
-    as_json = bool(getattr(args, "json", False))
+    # --dry-run：只把「这一批会建几个任务、每个转成什么、输出到哪、哪些跳过」摊开，
+    # 一个任务都不建。批量转换前先看一眼计划，比事后翻报告便宜。
+    if dry_run:
+        plan: list[tuple[Path, str]] = []
+        planned_skipped: list[tuple[Path, str, str]] = [
+            (path, ex, "unknown_type") for path, ex in dir_skipped
+        ]
+        for src in sources:
+            if auto:
+                picked = auto_dispatch.auto_target_for(src)
+                if not picked:
+                    planned_skipped.append(
+                        (src, auto_dispatch.ext_of(src), "auto_no_target"))
+                    continue
+                plan.append((src, picked))
+            else:
+                plan.append((src, target.ext))
+        if as_json:
+            print(json.dumps({
+                "version": __version__,
+                "dry_run": True,
+                "output_dir": str(svc.storage.default_dir),
+                "plan": [
+                    {"source": str(src), "target": tgt} for src, tgt in plan
+                ],
+                "skipped": [
+                    {"source": str(src), "code": code, "detail": ex}
+                    for src, ex, code in planned_skipped
+                ],
+            }, ensure_ascii=False, indent=2))
+        else:
+            print(_cli_text(
+                language, "cli.dry_run_head",
+                f"[计划] {len(plan)} 个任务 → 输出到 {svc.storage.default_dir}",
+                count=len(plan), output=str(svc.storage.default_dir)))
+            for src, tgt in plan:
+                print(_cli_text(language, "cli.dry_run_row",
+                                f"  {src.name} → {tgt}",
+                                name=str(src), target=tgt))
+            for src, ex, code in planned_skipped:
+                if code != "auto_no_target":
+                    continue
+                note = _auto_no_target_text(language, src, ex)
+                print(_cli_text(language, "cli.file_skipped",
+                                f"[跳过] {Path(src).name}：{note}",
+                                name=Path(src).name, detail=note))
+            _print_skipped_unknown(
+                language, [(s, e) for s, e, code in planned_skipped
+                           if code != "auto_no_target"])
+        sys.exit(0 if plan else 1)
+
+    if dir_skipped and not as_json:
+        _print_skipped_unknown(language, dir_skipped)
 
     # 订阅进度事件；--json 模式不打印人读行，交由末尾一次性输出
     if not as_json:
@@ -913,6 +1083,18 @@ def cmd_convert(args) -> None:
                 "error": _auto_no_target_text(language, src, ex),
                 "error_code": "auto_no_target",
             })
+        # 目录里认不出格式的文件也占一行：脚本消费 JSON 时同样要能对上
+        # 「一共给进来 N 个文件，怎么只出现 M 条结果」
+        for src, ex in dir_skipped:
+            rows.append({
+                "job_id": None, "status": "skipped", "source": str(src),
+                "target": None, "output": None, "duration": None,
+                "error": _cli_text(language, "cli.unknown_type",
+                                   f"{(ex or '').upper() or '?'} 这种格式不认识，"
+                                   f"换个目标或先确认文件本身",
+                                   ext=(ex or "").upper() or "?"),
+                "error_code": "unknown_type",
+            })
         payload = {"version": __version__, "results": rows}
         print(json.dumps(payload, ensure_ascii=False, indent=2))
 
@@ -920,7 +1102,7 @@ def cmd_convert(args) -> None:
     # 才值得再出一次汇总——否则每次单文件转换都多两行噪音。
     report_path = getattr(args, "report", None)
     if len(jobs) > 1 or report_path:
-        batch = build_report(jobs, language, unresolved)
+        batch = build_report(jobs, language, unresolved, dir_skipped)
         if not as_json:
             _print_batch_summary(batch, language)
         if report_path:
@@ -949,12 +1131,15 @@ def _print_batch_summary(batch, language: str) -> None:
             source=row.source, reason=row.detail))
 
 
-def build_report(jobs, language: str, unresolved: list[tuple[Path, str]] | None = None):
+def build_report(jobs, language: str,
+                 unresolved: list[tuple[Path, str]] | None = None,
+                 skipped: list[tuple[Path, str]] | None = None):
     """把 (job_id, job) 列表拍成报告；失败原因按界面语言渲染成一句话。
 
     unresolved 是 `target=auto` 时没有默认动作、压根没建任务的文件（压缩包、字体）。
-    它们必须进报告：否则「这批 10 个文件」的报告里只有 8 行，用户会以为剩下两个
-    已经转好了。
+    skipped 是目录展开后认出格式但压根不认识的（说明文件、锁文件）。
+    这两类都必须进报告：否则「这批 10 个文件」的报告里只有 8 行，用户会以为剩下
+    两个已经转好了。
     """
     from infrastructure.report import Report, ReportRow, row_from_job
 
@@ -979,6 +1164,15 @@ def build_report(jobs, language: str, unresolved: list[tuple[Path, str]] | None 
             source=str(src), target="", kind="failed", output="",
             duration=None,
             detail=_auto_no_target_text(language, src, ex),
+        ))
+    for src, ex in skipped or []:
+        rows.append(ReportRow(
+            source=str(src), target="", kind="skipped", output="",
+            duration=None,
+            detail=_cli_text(language, "cli.unknown_type",
+                             f"{(ex or '').upper() or '?'} 这种格式不认识，"
+                             f"换个目标或先确认文件本身",
+                             ext=(ex or "").upper() or "?"),
         ))
     return Report(rows=rows)
 
@@ -1516,7 +1710,18 @@ def main() -> None:
     p_targets.set_defaults(func=cmd_targets)
 
     p_conv = sub.add_parser("convert", help="转换文件")
-    p_conv.add_argument("files", nargs="+", help="源文件（可多个）")
+    p_conv.add_argument("files", nargs="+",
+                        help="源文件或目录（可多个）；给目录时展开成里面的文件"
+                             "（压缩目标除外，那时整目录打成一个包）")
+    p_conv.add_argument("--recursive", dest="recursive", action="store_true",
+                        default=True,
+                        help="目录输入连子目录一起转（默认开）")
+    p_conv.add_argument("--no-recursive", dest="recursive",
+                        action="store_false",
+                        help="目录输入只转第一层，不进子目录")
+    p_conv.add_argument("--dry-run", action="store_true",
+                        help="只打印这批会建哪些任务（目标、输出目录、跳过项），"
+                             "一个任务都不建")
     p_conv.add_argument("target",
                         help="目标格式（位置参数，写在源文件之后），如 webp；"
                              "写 auto 则每个文件按自己的类型各挑一个默认目标")
