@@ -467,19 +467,68 @@ def _mark_output(watcher: FolderWatcher, output: Path | None) -> None:
         pass
 
 
+_CONFLICT_MODES = ("rename", "overwrite", "skip")
+
+
+def _conflict_override(args, language: str | None = None) -> str | None:
+    """`--on-conflict` 的本次取值。
+
+    只对这一条命令生效，**不写回配置**：设置页那项是「长期默认」，而同名处理
+    恰恰是每次都可能不一样（做增量就 skip，老板要覆盖就 overwrite）。以前只能
+    去设置页改一项、转完再改回来，脚本里根本没法用。
+    """
+    raw = getattr(args, "on_conflict", None)
+    if raw is None:
+        return None
+    mode = str(raw).strip().lower()
+    if mode in _CONFLICT_MODES:
+        return mode
+    language = language or _resolve_language(getattr(args, "language", None))
+    print(_cli_text(
+        language, "cli.conflict_bad",
+        f"--on-conflict 不认识「{raw}」；可选：rename（自动改名）/ "
+        f"overwrite（覆盖）/ skip（已有同名产物就跳过）",
+        value=raw, options="rename / overwrite / skip"))
+    sys.exit(2)
+
+
+def _print_conflict_note(language: str, mode: str, quiet: bool = False) -> None:
+    """说清「这只对本次生效」，覆盖模式还要点明会替换掉已有产物。"""
+    if quiet:
+        return
+    if mode == "overwrite":
+        print(_cli_text(
+            language, "cli.conflict_overwrite_warn",
+            "[注意] 本次同名处理：overwrite——已有的同名产物会被替换，"
+            "且只对这一次生效（设置页不变）",
+            mode=mode))
+        return
+    print(_cli_text(
+        language, "cli.conflict_this_run",
+        f"[本次] 同名处理：{mode}（只对这一次生效，设置页不变）",
+        mode=mode))
+
+
 def _service_from_args(args):
-    """CLI 统一组装入口：允许临时覆盖配置里的重试次数、路由跳数与产物抽检。"""
-    return build_service(
+    """CLI 统一组装入口：允许临时覆盖重试次数、路由跳数、产物抽检与同名处理。"""
+    svc = build_service(
         job_retries=getattr(args, "job_retries", None),
         max_hops=getattr(args, "max_hops", None),
         verify=False if getattr(args, "no_verify", False) else None,
     )
+    mode = _conflict_override(args)
+    if mode and getattr(svc, "storage", None) is not None:
+        svc.storage.set_rules(conflict=mode)
+    return svc
 
 
 def cmd_watch(args) -> None:
     language = _resolve_language(getattr(args, "language", None))
     specs, interval, settle = _watch_specs(args)
     svc = _service_from_args(args)
+    watch_conflict = _conflict_override(args, language)
+    if watch_conflict:
+        _print_conflict_note(language, watch_conflict)
     state_path = None if args.dry_run else (
         Path(args.state).expanduser() if args.state else BASE_ROOT / "data" / "watch-state.json"
     )
@@ -653,6 +702,9 @@ def _result_row(job_id: str, job) -> dict:
             getattr(job, "started_at", None), getattr(job, "finished_at", None)),
         "error": getattr(job, "error", None),
         "error_code": getattr(job, "error_code", None),
+        # 同名「跳过」档下状态仍是 done（产物确实在那儿），但脚本要能分清
+        # 「这次真转了一遍」和「一个字节没写」，所以单独给一个布尔
+        "skipped": getattr(job, "note_code", None) == "job.skipped",
     }
 
 
@@ -696,11 +748,14 @@ def write_plan_report(path: Path, plan: list[tuple[Path, str]],
     rows = [{"source": str(src), "target": tgt, "status": plan_state, "detail": ""}
             for src, tgt in plan]
     for src, ex, code in skipped:
-        detail = (_auto_no_target_text(language, src, ex)
-                  if code == "auto_no_target"
-                  else _cli_text(language, "cli.unknown_type",
-                                 f"{(ex or '').upper() or '?'} 这种格式不认识",
-                                 ext=(ex or "").upper() or "?"))
+        if code == "skip_existing":
+            detail = _skip_existing_text(language, ex)
+        elif code == "auto_no_target":
+            detail = _auto_no_target_text(language, src, ex)
+        else:
+            detail = _cli_text(language, "cli.unknown_type",
+                               f"{(ex or '').upper() or '?'} 这种格式不认识",
+                               ext=(ex or "").upper() or "?")
         rows.append({"source": str(src), "target": "", "status": skip_state,
                      "detail": detail})
     keys = ("source", "target", "status", "detail")
@@ -1356,6 +1411,9 @@ def cmd_convert(args) -> None:
     auto = ext == "auto"
     as_json = bool(getattr(args, "json", False))
     dry_run = bool(getattr(args, "dry_run", False))
+    convert_conflict = _conflict_override(args, language)
+    if convert_conflict:
+        _print_conflict_note(language, convert_conflict, quiet=as_json)
 
     # 目录输入：压缩类目标是「把整个目录打成一个包」，语义就是目录本身，不展开；
     # 其余目标把目录展开成里面的文件——网页拖文件夹一直是这样，命令行以前做不到。
@@ -1437,6 +1495,18 @@ def cmd_convert(args) -> None:
                 plan.append((src, picked))
             else:
                 plan.append((src, target.ext))
+        # 同名「跳过」档要连计划一起兑现：光说「1 个任务」看不出它其实不会动手，
+        # 而这条档位的全部用处就是「跑一遍只补新的」。判定口径与队列一致：
+        # 单源文件才有跳过，多源合并（多图合 PDF）照旧转。
+        if getattr(svc.storage, "conflict", "") == "skip" and len(sources) == 1:
+            kept: list[tuple[Path, str]] = []
+            for src, tgt in plan:
+                hit = svc.storage.skip_target(src, tgt, name=wanted_name)
+                if hit is not None:
+                    planned_skipped.append((src, str(hit), "skip_existing"))
+                else:
+                    kept.append((src, tgt))
+            plan = kept
         if as_json:
             print(json.dumps({
                 "version": __version__,
@@ -1467,6 +1537,12 @@ def cmd_convert(args) -> None:
                                 f"  {src.name} → {tgt}",
                                 name=str(src), target=tgt))
             for src, ex, code in planned_skipped:
+                if code == "skip_existing":
+                    note = _skip_existing_text(language, ex)
+                    print(_cli_text(language, "cli.file_skipped",
+                                    f"[跳过] {Path(src).name}：{note}",
+                                    name=Path(src).name, detail=note))
+                    continue
                 if code != "auto_no_target":
                     continue
                 note = _auto_no_target_text(language, src, ex)
@@ -1475,14 +1551,25 @@ def cmd_convert(args) -> None:
                                 name=Path(src).name, detail=note))
             _print_skipped_unknown(
                 language, [(s, e) for s, e, code in planned_skipped
-                           if code != "auto_no_target"])
+                           if code not in ("auto_no_target", "skip_existing")])
+            if not plan and planned_skipped and all(
+                    code == "skip_existing" for _, _, code in planned_skipped):
+                # 增量转换的正常结局：一个都不需要跑。别让脚本把「没有新东西」
+                # 当成失败——下面退出码也据此给 0。
+                print(_cli_text(language, "cli.plan_all_skipped",
+                                "这批都已经有同名产物，没有新东西要转"))
         plan_report = getattr(args, "report", None)
         if plan_report:
             saved = write_plan_report(Path(plan_report), plan, planned_skipped,
                                       language)
             print(_cli_text(language, "cli.report_saved",
                             f"报告已写入 {saved}", path=str(saved)))
-        sys.exit(0 if plan else 1)
+        # 空计划有两种性质完全不同的原因：认不出类型/没有默认动作是「这活干不了」（1），
+        # 而同名「跳过」下没任务只是「已经没有新东西了」（0），不能混成同一个退出码。
+        if plan:
+            sys.exit(0)
+        blocked = any(code != "skip_existing" for _, _, code in planned_skipped)
+        sys.exit(1 if blocked or not planned_skipped else 0)
 
     if dir_skipped and not as_json:
         _print_skipped_unknown(language, dir_skipped)
@@ -1500,6 +1587,14 @@ def cmd_convert(args) -> None:
         if heartbeat is not None:
             heartbeat.finished(job_id)
         with _EMIT_LOCK:
+            if getattr(job, "note_code", None) == "job.skipped":
+                # 同名「跳过」档：这次一个字节都没写，却在终端上打一行和真转
+                # 完一模一样的「[完成] 路径」，等于骗人。得当场说清是跳过的。
+                _print_line(_batch_prefix(progress, job_id)
+                            + _cli_text(language, "cli.skipped_line",
+                                        f"[跳过] {result.output}（同名产物已存在，没重转）",
+                                        path=str(result.output)))
+                return
             _print_line(_batch_prefix(progress, job_id)
                         + _cli_text(language, "cli.done", f"[完成] {result.output}",
                                     path=str(result.output))
@@ -2222,6 +2317,15 @@ def _auto_no_target_text(language: str | None, src: Path, ext: str) -> str:
         ext=(ext or "").upper(), name=Path(src).name)
 
 
+def _skip_existing_text(language: str | None, name: str) -> str:
+    """同名「跳过」档的一句话：说清是哪个现成产物顶上了，这次不会再写一份。"""
+    shown = Path(str(name)).name if name else ""
+    return _cli_text(
+        language, "cli.plan_skip_existing",
+        f"同名产物已存在：{shown}，不会重转",
+        name=shown)
+
+
 def report_labels(language: str) -> dict:
     """报告里的表头与统计句：与界面同语言，缺词条时退回中文。"""
     keys = {
@@ -2824,6 +2928,11 @@ def main() -> None:
                         help="瞬时失败自动重试次数（默认读配置，缺省 1）")
     p_conv.add_argument("--no-verify", action="store_true",
                         help="本次不抽检产物结构（默认按设置页的「转完自动校验」开关）")
+    p_conv.add_argument("--on-conflict", dest="on_conflict", default=None,
+                        metavar="MODE",
+                        help="本次同名处理，临时盖掉设置页那一项、且不写回配置："
+                             "rename 自动改名（默认）/ overwrite 覆盖 / "
+                             "skip 已有同名产物就跳过（配合 --recursive 可做增量转换）")
     p_conv.add_argument("--language", default=None,
                         help="产物命名与完成/失败提示语言，如 zh-CN / en / ar")
     p_conv.add_argument("--json", action="store_true",
@@ -3548,6 +3657,10 @@ def main() -> None:
                          help="单个任务瞬时失败自动重试次数（默认读配置，缺省 1）")
     p_watch.add_argument("--no-verify", action="store_true",
                          help="本次不抽检产物结构（默认按设置页的「转完自动校验」开关）")
+    p_watch.add_argument("--on-conflict", dest="on_conflict", default=None,
+                         metavar="MODE",
+                         help="本次同名处理：rename 自动改名（默认）/ overwrite 覆盖 / "
+                              "skip 已有同名产物就跳过（监听目录增量转换的常用组合）")
     p_watch.add_argument("--language", default=None,
                          help="产物命名与完成/失败提示语言，如 zh-CN / en / ar")
     p_watch.add_argument("--retries", type=int, default=3,
