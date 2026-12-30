@@ -668,9 +668,180 @@ def cmd_targets(args) -> None:
         print(f"  - {f.ext}")
 
 
+def _preset_config() -> ConfigStore:
+    return ConfigStore(BASE_ROOT / "data" / "config.json")
+
+
+def cli_presets() -> list[dict]:
+    """界面「预设」页存下来的那批：名字、目标、质量、档位、字体子集、高级参数。
+
+    命令行以前完全看不见它们——网页里存好的一套「PDF 加水印 + 两页合一」，
+    到了终端还得把十几个参数再手打一遍，这就等于换入口就没法用。
+    """
+    try:
+        raw = _preset_config().get("presets", [])
+    except OSError:
+        return []
+    if not isinstance(raw, list):
+        return []
+    return [p for p in raw if isinstance(p, dict) and str(p.get("name") or "").strip()]
+
+
+def find_preset(name: str) -> dict | None:
+    """按名字找预设：先精确，再忽略大小写与首尾空白（终端里手打容易差一点）。"""
+    wanted = (name or "").strip()
+    if not wanted:
+        return None
+    entries = cli_presets()
+    for entry in entries:
+        if str(entry.get("name") or "").strip() == wanted:
+            return entry
+    lowered = wanted.lower()
+    for entry in entries:
+        if str(entry.get("name") or "").strip().lower() == lowered:
+            return entry
+    return None
+
+
+# 这几个键由服务端自己塞（上传目录、取消事件、产物命名），预设里带着它们
+# 要么无效、要么能把产物指到奇怪的地方——和网页端存预设时的校验同一份名单。
+_PRESET_INTERNAL_KEYS = frozenset({
+    "cancel_event", "upload_dir", "relative_paths", "output_name", "src_ext",
+    "target_ext",
+})
+
+
+def preset_payload(entry: dict) -> dict:
+    """把一条预设翻成转换参数；高级参数坏了就抛 ValueError。
+
+    只翻译「转换怎么做」，不含目标格式——目标由命令行或预设的 target 决定，
+    调用方拿到这里的结果后，再用命令行显式参数逐项覆盖。
+    """
+    payload: dict = {}
+    try:
+        quality = int(entry.get("quality", 85))
+    except (TypeError, ValueError):
+        quality = 85
+    payload["quality"] = max(1, min(100, quality))
+    profile = str(entry.get("profile") or "compat")
+    payload["profile"] = (profile if profile in
+                          ("compat", "compact", "web", "fastcopy") else "compat")
+    font_subset = str(entry.get("font_subset") or "").strip()
+    if font_subset:
+        payload["font_subset"] = font_subset
+    raw = str(entry.get("options") or "").strip()
+    if not raw:
+        return payload
+    try:
+        extra = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError(f"高级参数不是合法 JSON：{exc}") from exc
+    if not isinstance(extra, dict):
+        raise ValueError(f"高级参数应该是对象，实际是 {type(extra).__name__}")
+    banned = _PRESET_INTERNAL_KEYS & {str(key) for key in extra}
+    if banned:
+        raise ValueError("高级参数里有内部键，预设不该带：" + ", ".join(sorted(banned)))
+    payload.update({str(key): value for key, value in extra.items()
+                    if isinstance(value, (str, int, float, bool)) or value is None})
+    return payload
+
+
+def cmd_presets(args) -> None:
+    language = _resolve_language(getattr(args, "language", None))
+    entries = cli_presets()
+    if getattr(args, "json", False):
+        print(json.dumps({"presets": entries}, ensure_ascii=False, indent=2))
+        return
+    if not entries:
+        print(_cli_text(
+            language, "cli.presets_empty",
+            "还没有存过预设：在网页/桌面版的「预设」页存一套参数，"
+            "之后就能用 convert --preset 名字 直接套用"))
+        return
+    pinned = [p for p in entries if p.get("pinned")]
+    print(_cli_text(language, "cli.presets_head",
+                    f"共 {len(entries)} 套预设（{len(pinned)} 套置顶）：",
+                    count=len(entries), pinned=len(pinned)))
+    for entry in entries:
+        name = str(entry.get("name") or "").strip()
+        target = str(entry.get("target") or "").strip() or "auto"
+        try:
+            quality = int(entry.get("quality", 85))
+        except (TypeError, ValueError):
+            quality = 85
+        profile = str(entry.get("profile") or "compat")
+        tail = ""
+        notes: list[str] = []
+        if entry.get("font_subset"):
+            notes.append("字体子集")
+        if str(entry.get("options") or "").strip():
+            notes.append("高级参数")
+        if notes:
+            tail = " · " + "、".join(notes)
+        mark = "★" if entry.get("pinned") else " "
+        print(f" {mark} {name} → {target} · 质量 {quality} · {profile}{tail}")
+
+
+def _looks_like_target(raw: str) -> bool:
+    """末尾那个位置参数是「目标格式」还是「又一个源文件」。
+
+    target 现在允许省略（`--preset` 里可能存着目标），位置参数就成了
+    `files+ [target?]` 这种边界——argparse 的 `nargs='+'` 永远会把最后一个
+    也吞进 files。所以这里按「不像路径、像格式名」往回剥一个：带分隔符、
+    带空格、超长的一律当文件，剩下的（webp / tar.gz / pdf / auto）当目标。
+    """
+    text = raw.strip()
+    if not text or text in (".", ".."):
+        return False
+    if any(ch in text for ch in ("/", "\\", " ", "\t")):
+        return False
+    return len(text) <= 20
+
+
 def cmd_convert(args) -> None:
     language = _resolve_language(getattr(args, "language", None))
     svc = _service_from_args(args)
+
+    files = list(args.files)
+    if not getattr(args, "target", None) and len(files) > 1:
+        tail = str(files[-1])
+        if _looks_like_target(tail) and not Path(tail).exists():
+            args.target = tail
+            files = files[:-1]
+    args.files = files
+
+    # 预设先落地：目标可以来自预设，质量/档位/字体子集/高级参数也从它起步。
+    # 命令行的显式参数在后面逐项覆盖，所以「用 preset 再改一处」不用重写整串。
+    chosen = None
+    wanted = str(getattr(args, "preset", "") or "").strip()
+    if wanted:
+        chosen = find_preset(wanted)
+        if chosen is None:
+            names = "、".join(str(p.get("name")) for p in cli_presets()[:8])
+            print(_cli_text(
+                language, "cli.preset_missing",
+                f"找不到预设「{wanted}」" + (f"；现有：{names}" if names else
+                                             "（还没存过预设）"),
+                name=wanted, names=names))
+            sys.exit(2)
+    if not getattr(args, "target", None):
+        fallback = str((chosen or {}).get("target") or "").strip()
+        if fallback:
+            args.target = fallback
+        else:
+            print(_cli_text(
+                language, "cli.target_required",
+                "缺目标格式：写在源文件之后（如 png → webp），或者用 --preset 名字"))
+            sys.exit(2)
+    base: dict = {}
+    if chosen is not None:
+        try:
+            base = preset_payload(chosen)
+        except ValueError as exc:
+            print(_cli_text(language, "cli.preset_broken",
+                            f"预设「{wanted}」的高级参数有问题：{exc}",
+                            name=wanted, detail=str(exc)))
+            sys.exit(2)
     sources = [Path(p) for p in args.files]
 
     missing = [str(p) for p in sources if not p.exists()]
@@ -796,23 +967,34 @@ def cmd_convert(args) -> None:
     progress = _BatchProgress() if len(sources) > 1 and not as_json else None
 
     def _on_done(job_id, job, result):
-        _print_line(_batch_prefix(progress, job_id)
-                    + _cli_text(language, "cli.done", f"[完成] {result.output}",
-                                path=str(result.output))
-                    + _elapsed_text(language, job))
+        # 编号和打印必须在同一把锁里：否则两个任务同时结束，可能出现
+        # `[2/2]` 排在 `[1/2]` 前面（编号没有乱，只是打印顺序反了），
+        # 用户看到的就是「序号乱了」。
+        with _EMIT_LOCK:
+            _print_line(_batch_prefix(progress, job_id)
+                        + _cli_text(language, "cli.done", f"[完成] {result.output}",
+                                    path=str(result.output))
+                        + _elapsed_text(language, job))
 
     def _on_failed(job_id, job, error):
-        _print_line(_batch_prefix(progress, job_id)
-                    + _cli_text(
-                        language, "cli.failed", f"[失败] {error}",
-                        error=_failure_text(language, job, error))
-                    + _elapsed_text(language, job))
+        with _EMIT_LOCK:
+            _print_line(_batch_prefix(progress, job_id)
+                        + _cli_text(
+                            language, "cli.failed", f"[失败] {error}",
+                            error=_failure_text(language, job, error))
+                        + _elapsed_text(language, job))
 
     if not as_json:
         svc.subscribe(Events.DONE, _on_done)
         svc.subscribe(Events.FAILED, _on_failed)
 
-    preset = {"quality": args.quality, "profile": getattr(args, "profile", "compat")}
+    preset = dict(base)
+    if getattr(args, "quality", None) is not None:
+        preset["quality"] = args.quality
+    if getattr(args, "profile", None):
+        preset["profile"] = args.profile
+    preset.setdefault("quality", 85)
+    preset.setdefault("profile", "compat")
     if getattr(args, "normalize", False):
         preset["loudnorm"] = True
     if getattr(args, "fade", None) is not None:
@@ -1166,6 +1348,12 @@ _OUTPUT_LOCK = Lock()
 def _print_line(text: str) -> None:
     with _OUTPUT_LOCK:
         print(text, flush=True)
+
+
+# 批次序号与它那一行必须原子地一起发：编号在 _BatchProgress 的锁里，
+# 打印在 _OUTPUT_LOCK 里，两把锁之间可以插进另一个线程，于是
+# `[2/2]` 可能先于 `[1/2]` 出现。这里再包一层，顺序就定了。
+_EMIT_LOCK = Lock()
 
 
 def _print_batch_summary(batch, language: str) -> None:
@@ -1764,6 +1952,12 @@ def main() -> None:
                            help="路由最多几跳（默认读配置，缺省 3）")
     p_targets.set_defaults(func=cmd_targets)
 
+    p_presets = sub.add_parser(
+        "presets", help="列出界面里存的预设（我的快捷），供 convert --preset 套用")
+    p_presets.add_argument("--language", default=None, help="输出语言，如 zh-CN / en")
+    p_presets.add_argument("--json", action="store_true", help="以 JSON 输出预设列表")
+    p_presets.set_defaults(func=cmd_presets)
+
     p_conv = sub.add_parser("convert", help="转换文件")
     p_conv.add_argument("files", nargs="+",
                         help="源文件或目录（可多个）；给目录时展开成里面的文件"
@@ -1777,9 +1971,14 @@ def main() -> None:
     p_conv.add_argument("--dry-run", action="store_true",
                         help="只打印这批会建哪些任务（目标、输出目录、跳过项），"
                              "一个任务都不建")
-    p_conv.add_argument("target",
+    p_conv.add_argument("target", nargs="?", default=None,
                         help="目标格式（位置参数，写在源文件之后），如 webp；"
-                             "写 auto 则每个文件按自己的类型各挑一个默认目标")
+                             "写 auto 则每个文件按自己的类型各挑一个默认目标；"
+                             "用 --preset 时可以省略，取预设里存的目标")
+    p_conv.add_argument("--preset", default=None, metavar="NAME",
+                        help="套用界面「预设」页里存的那套参数（名字见 "
+                             "`cli.py presets`）：目标、质量、编码档位、"
+                             "字体子集、高级参数一次带上；命令行的显式参数仍然优先")
     p_conv.add_argument("--max-hops", type=int, default=None,
                         help="路由最多几跳（默认读配置，缺省 3）")
     p_conv.add_argument("--job-retries", type=int, default=None,
@@ -1800,9 +1999,10 @@ def main() -> None:
     p_conv.add_argument("-o", "--output", default=None,
                         help="输出目录；默认非系统盘的 OmniForm/output"
                              "（只有系统盘时用文档目录）")
-    p_conv.add_argument("-q", "--quality", type=int, default=85, help="质量 1-100")
+    p_conv.add_argument("-q", "--quality", type=int, default=None,
+                        help="质量 1-100（默认 85，或 --preset 里存的值）")
     p_conv.add_argument(
-        "--profile", default="compat",
+        "--profile", default=None,
         choices=["compat", "compact", "web", "fastcopy"],
         help="音视频编码预设：compat 兼容 / compact 省空间 / web 网页 / fastcopy 换容器",
     )

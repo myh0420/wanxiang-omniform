@@ -93,6 +93,8 @@ python_files = [
   "test_pdf_pptx_shapes.py",
   # 下一版：命令行批量转换的 [3/12] 进度前缀
   "test_cli_progress.py",
+  # 命令行套用界面预设（我的快捷）
+  "test_cli_preset.py",
 ]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",
