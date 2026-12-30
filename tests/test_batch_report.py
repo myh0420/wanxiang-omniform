@@ -25,8 +25,8 @@ checks = 0
 
 LABELS = {
     "title": "批量转换报告", "generated": "生成时间：{time}",
-    "summary": "共 {total} 个任务：成功 {done}、跳过 {skipped}、失败 {failed}；"
-               "总用时 {duration} 秒",
+    "summary": "共 {total} 个任务：成功 {done}、跳过 {skipped}、失败 {failed}、"
+               "取消 {canceled}；总用时 {duration} 秒",
     "empty": "这一批没有任务。",
     "col_source": "源文件", "col_target": "目标", "col_status": "状态",
     "col_output": "产物", "col_duration": "用时", "col_detail": "说明",

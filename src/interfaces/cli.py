@@ -1527,7 +1527,29 @@ def cmd_convert(args) -> None:
                 name += f" 等 {len(inputs)} 个"
             heartbeat.note(jid, name)
         heartbeat.start()
-    svc.wait_all()
+    # Ctrl+C 不能直接让进程死掉：后台还在转的文档任务若被硬杀，磁盘上会留
+    # 半截 PDF/半个 PNG，用户既不知道哪些是完整产物，也不知道哪些根本没开始。
+    interrupted = False
+    try:
+        svc.wait_all()
+    except KeyboardInterrupt:
+        interrupted = True
+        requested = cancel_pending(svc, job_ids)
+        if not as_json:
+            print("")
+            print(_cli_text(
+                language, "cli.interrupt_stopping",
+                f"[中断] 已停止：{requested} 个没转完的已请求取消", count=requested))
+            print(_cli_text(
+                language, "cli.interrupt_wait",
+                "等正在跑的那个收尾再退出（再按一次 Ctrl+C 直接退出）"))
+        try:
+            svc.wait_all()
+        except KeyboardInterrupt:
+            # 第二次 Ctrl+C 就是真要立刻走：这时不再拦
+            if heartbeat is not None:
+                heartbeat.stop()
+            raise
     if heartbeat is not None:
         # 先停心跳再打汇总：否则「共 N 个…」后面还会冒出一行「还在转」
         heartbeat.stop()
@@ -1583,6 +1605,9 @@ def cmd_convert(args) -> None:
             saved = batch.save(Path(report_path), report_labels(language))
             print(_cli_text(language, "cli.report_saved",
                             f"报告已写入 {saved}", path=str(saved)))
+    if interrupted:
+        # 130 = Ctrl+C 中断的惯例退出码，脚本据此能区分「转失败」和「人喊停」
+        sys.exit(130)
     if failed:
         sys.exit(1)
 
@@ -1821,22 +1846,55 @@ def _human_wait(seconds: float, language: str = "zh-CN") -> str:
                      hours=total // 3600, mins=total % 3600 // 60)
 
 
+def cancel_pending(svc, job_ids) -> int:
+    """Ctrl+C 之后，把还没到终态的任务逐个请求取消；返回置位了几个。
+
+    排队中的任务一进 `_run` 就读这个事件，直接终态，不会再一个个往下开跑
+    （否则按了 Ctrl+C 还看着它继续转）；正在跑的媒体任务由引擎终止子进程并
+    清理半成品。文档/图片任务没有中断点，只能等它跑完——但等它跑完，落在
+    磁盘上的是完整产物，不是半截文件。
+    """
+    count = 0
+    for jid in job_ids:
+        job = svc.status(jid)
+        if job is None:
+            continue
+        if str(getattr(job, "status", "")) in ("done", "failed", "canceled"):
+            continue
+        preset = getattr(job, "preset", None)
+        event = preset.get("cancel_event") if isinstance(preset, dict) else None
+        if event is None:
+            continue
+        event.set()
+        count += 1
+    return count
+
+
 def _print_batch_summary(batch, language: str) -> None:
-    """汇总一行 + 失败逐条：成功/跳过的逐条行前面已经打过了。"""
+    """汇总一行 + 失败/取消逐条：成功/跳过的逐条行前面已经打过了。"""
     s = batch.summary()
     print(_cli_text(
         language, "cli.batch_summary",
         f"共 {s['total']} 个：成功 {s['done']}、跳过 {s['skipped']}、"
-        f"失败 {s['failed']}；总用时 {s['duration']} 秒",
+        f"失败 {s['failed']}、取消 {s['canceled']}；总用时 {s['duration']} 秒",
         total=s["total"], done=s["done"], skipped=s["skipped"],
-        failed=s["failed"], duration=s["duration"]))
+        failed=s["failed"], canceled=s["canceled"], duration=s["duration"]))
     for row in batch.rows:
-        if row.kind != "failed":
-            continue
-        print("  " + _cli_text(
-            language, "cli.batch_failed",
-            f"失败：{row.source} → {row.detail}",
-            source=row.source, reason=row.detail))
+        if row.kind == "failed":
+            print("  " + _cli_text(
+                language, "cli.batch_failed",
+                f"失败：{row.source} → {row.detail}",
+                source=row.source, reason=row.detail))
+        elif row.kind == "canceled":
+            # 中途按 Ctrl+C 停下时，没跑完的那几个单列出来，不混进「失败」：
+            # 是人喊停，不是转换出错，重跑命令也不该把它们当故障项催
+            print("  " + _cli_text(
+                language, "cli.batch_canceled", f"取消：{row.source}",
+                source=row.source))
+        elif row.kind == "canceled":
+            print("  " + _cli_text(
+                language, "cli.batch_canceled", f"取消：{row.source}",
+                source=row.source))
 
 
 def build_report(jobs, language: str,
@@ -1909,7 +1967,7 @@ def report_labels(language: str) -> dict:
     fallback = {
         "title": "批量转换报告", "generated": "生成时间：{time}",
         "summary": "共 {total} 个任务：成功 {done}、跳过 {skipped}、"
-                   "失败 {failed}；总用时 {duration} 秒",
+                   "失败 {failed}、取消 {canceled}；总用时 {duration} 秒",
         "empty": "这一批没有任务。",
         "col_source": "源文件", "col_target": "目标", "col_status": "状态",
         "col_output": "产物", "col_duration": "用时", "col_detail": "说明",

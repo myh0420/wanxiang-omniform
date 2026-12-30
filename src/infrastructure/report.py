@@ -146,9 +146,13 @@ def row_from_job(job_id: str, job, detail: str = "") -> ReportRow:
     「跳过」靠 note_code 认，状态仍算 done——报告里单独计数，但不改任务结论。
     """
     status = str(getattr(job, "status", "") or "")
-    if status == "failed":
+    # 取消落的是 failed + common.canceled（队列层故意不另立状态，免得污染
+    # 历史与成功/失败统计），报告里必须按「取消」归：否则用户按 Ctrl+C 停下，
+    # 报告写成「失败 3 个」还催他重跑这 3 个，等于把人的主动决定当故障。
+    canceled = getattr(job, "error_code", None) == "common.canceled"
+    if status == "failed" and not canceled:
         kind = "failed"
-    elif status in ("canceled", "pending", "running"):
+    elif status == "failed" or status in ("canceled", "pending", "running"):
         kind = "canceled"
     elif getattr(job, "note_code", None) == "job.skipped":
         kind = "skipped"

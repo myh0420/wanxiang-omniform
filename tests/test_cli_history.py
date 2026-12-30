@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """命令行 history 与 dry-run 计划报告的用例。
 
 历史记录以前只有网页能看，命令行只能靠终端滚动条猜；`--dry-run` 的
@@ -100,8 +99,8 @@ class HistoryCommandTest(unittest.TestCase):
         self.assertIn("a.png 等 3 个", out)
 
     def test_limit(self):
-        rows = [("job-%d" % i, make_job("done", sources=("f%d.png" % i,),
-                                        output="o%d.webp" % i))
+        rows = [(f"job-{i}", make_job("done", sources=(f"f{i}.png",),
+                                      output=f"o{i}.webp"))
                 for i in range(5)]
         out = run_history(rows, limit=2)
         self.assertIn("最近 2 条", out)
