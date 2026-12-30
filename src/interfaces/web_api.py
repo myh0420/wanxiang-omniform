@@ -630,22 +630,19 @@ def cache_cleanup() -> dict:
 
 
 def history_cleanup() -> dict:
-    """清空转换历史文件；本次进程里的任务列表不受影响。"""
+    """清空转换历史文件；本次进程里的任务列表不受影响。
+
+    真正的读/删逻辑在 HistoryStore.clear() 里，命令行 `history --clear` 走同一份，
+    免得两处口径不一（一处数行另一处不数、一处删不掉另一处假装成功）。
+    """
     svc = get_service()
     store = getattr(svc, "history_store", None)
     if store is None:
         return {"cleared": 0}
-    path = Path(getattr(store, "path", ""))
-    rows = 0
     try:
-        if path.is_file():
-            rows = sum(1 for line in path.read_text(encoding="utf-8",
-                                                    errors="replace").splitlines()
-                       if line.strip())
-            path.unlink()
-    except OSError:
+        return {"cleared": store.clear()}
+    except Exception:
         return {"cleared": 0}
-    return {"cleared": rows}
 
 
 def settings_view() -> dict:

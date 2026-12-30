@@ -23,6 +23,7 @@ from threading import Event, Lock, Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import bootstrap  # noqa: E402
 from application import auto_dispatch  # noqa: E402
 from application.events import Events  # noqa: E402
 from application.watcher import FolderWatcher  # noqa: E402
@@ -72,7 +73,7 @@ from infrastructure.updater import (  # noqa: E402
     sha256_file,
     spawn_update_helper,
 )
-from paths import BASE_ROOT, EXTERNAL_LOCALES_DIR, LOCALES_DIR  # noqa: E402
+from paths import BASE_ROOT, EXTERNAL_LOCALES_DIR, LOCALES_DIR, default_output_root  # noqa: E402
 from version import __version__  # noqa: E402
 
 _PSEUDO_CATEGORY = {
@@ -736,6 +737,20 @@ def cmd_history(args) -> None:
     """
     language = _resolve_language(getattr(args, "language", None))
     svc = _service_from_args(args)
+    if getattr(args, "clear", False):
+        store = getattr(svc, "history_store", None)
+        cleared = 0
+        if store is not None:
+            try:
+                cleared = store.clear()
+            except Exception:
+                cleared = 0
+        if getattr(args, "json", False):
+            print(json.dumps({"cleared": cleared}, ensure_ascii=False))
+        else:
+            print(_cli_text(language, "cli.history_cleared",
+                            f"已清空 {cleared} 条历史记录", count=cleared))
+        return
     limit = max(1, int(getattr(args, "limit", 20) or 20))
     want_failed = bool(getattr(args, "failed", False))
     today_only = bool(getattr(args, "today", False))
@@ -779,6 +794,200 @@ def cmd_history(args) -> None:
             source=name, target=target, detail=detail))
 
 
+_SETTING_KEYS = ("output_dir", "conflict", "output_subdirs", "history_limit",
+                 "files_workers", "verify_output", "language")
+
+# 只放「网页设置页也能改、且对命令行有实际意义」的项：托盘通知、关窗到托盘
+# 是桌面壳专属，签名/语言包自动更新属于安全项，不在命令行给捷径。
+_SETTING_CHOICES = {
+    "conflict": ("rename", "overwrite", "skip"),
+    "output_subdirs": ("none", "date", "source", "type"),
+}
+
+
+def cmd_settings(args) -> None:
+    """看/改设置：网页「设置」页能改的那几项，命令行以前只能换个网页去点。
+
+    命令行常驻的场景（计划任务、批处理）最需要的是「设一次默认输出目录」，
+    而不是每次转换都带一个 -o。写的是和界面同一份 data/config.json。
+    """
+    language = _resolve_language(getattr(args, "language", None))
+    svc = _service_from_args(args)
+    cfg = _preset_config()
+    action = getattr(args, "action", None) or "list"
+    as_json = bool(getattr(args, "json", False))
+
+    if action == "list":
+        if as_json:
+            print(json.dumps({
+                key: {"value": _setting_value(cfg, svc, key),
+                      "choices": list(_SETTING_CHOICES.get(key, ()))}
+                for key in _SETTING_KEYS}, ensure_ascii=False, indent=2))
+            return
+        print(_cli_text(language, "cli.settings_head",
+                        "设置（data/config.json，界面与命令行共用）："))
+        width = max(len(key) for key in _SETTING_KEYS)
+        for key in _SETTING_KEYS:
+            value = _setting_value(cfg, svc, key)
+            print(f"  {key:<{width}}  {value:<18}  "
+                  + _setting_hint(language, key))
+        return
+
+    key = str(getattr(args, "key", "") or "").strip()
+    if key not in _SETTING_KEYS:
+        available = ", ".join(_SETTING_KEYS)
+        print(_cli_text(
+            language, "cli.settings_unknown_key",
+            f"不认识的设置项：{key}；可用：{available}",
+            name=key, keys=available))
+        sys.exit(2)
+
+    if action == "get":
+        value = _setting_value(cfg, svc, key)
+        if as_json:
+            print(json.dumps({"key": key, "value": value}, ensure_ascii=False))
+        else:
+            print(value)
+        return
+
+    raw = str(getattr(args, "value", "") or "").strip()
+    ok, result = _apply_setting(cfg, svc, key, raw)
+    if not ok:
+        choices = " / ".join(_SETTING_CHOICES.get(key, ())) or "20–5000"
+        if key == "files_workers":
+            choices = "1–16"
+        elif key == "verify_output":
+            choices = "true / false"
+        elif key == "language":
+            choices = ", ".join(info.code for info in _CLI_LOCALES.languages) + ", auto"
+        print(_cli_text(
+            language, "cli.settings_bad_value",
+            f"设置项 {key} 不接受这个值：{result}；可选：{choices}",
+            name=key, value=result, choices=choices))
+        sys.exit(2)
+    if as_json:
+        print(json.dumps({"key": key, "value": result}, ensure_ascii=False))
+    else:
+        print(_cli_text(language, "cli.settings_saved",
+                        f"已保存 {key} = {result}", name=key, value=result))
+
+
+_SETTING_HINTS = {
+    "output_dir": "cli.settings_hint_output_dir",
+    "conflict": "cli.settings_hint_conflict",
+    "output_subdirs": "cli.settings_hint_output_subdirs",
+    "history_limit": "cli.settings_hint_history_limit",
+    "files_workers": "cli.settings_hint_files_workers",
+    "verify_output": "cli.settings_hint_verify_output",
+    "language": "cli.settings_hint_language",
+}
+
+# 词条键写成字面量而不是 f"cli.settings_hint_{key}"：错误码审计靠扫源码认词条，
+# 拼出来的键它看不见，七条说明会被判成孤儿词条。
+_SETTING_HINT_FALLBACK = {
+    "output_dir": "产物默认目录（必须可写）",
+    "conflict": "同名处理：rename 自动加 -1 / overwrite 覆盖 / skip 跳过",
+    "output_subdirs": "按类型分目录：none / date / source / type",
+    "history_limit": "历史保留条数：20–5000",
+    "files_workers": "文件类并发上限：1–16",
+    "verify_output": "完成后抽检产物：true / false",
+    "language": "提示语言：zh-CN / en / ar / auto",
+}
+
+
+def _setting_hint(language: str | None, key: str) -> str:
+    return _cli_text(language, _SETTING_HINTS[key], _SETTING_HINT_FALLBACK[key])
+
+
+def _setting_value(cfg, svc, key: str) -> str:
+    """当前生效值（不是「配置文件里写了什么」：空着的项给真实默认）。"""
+    if key == "output_dir":
+        configured = str(cfg.get("output_dir") or "").strip()
+        if configured:
+            return configured
+        storage = getattr(svc, "storage", None)
+        return str(getattr(storage, "default_dir", "")) + "（默认）"
+    if key == "language":
+        return str(cfg.get("language") or "auto")
+    if key == "history_limit":
+        return str(cfg.get("history_limit", 500))
+    if key == "files_workers":
+        configured = cfg.get("files_workers")
+        if configured is None:
+            queue = getattr(svc, "queue", None)
+            getter = getattr(queue, "files_workers", None)
+            return str(getter() if callable(getter) else 4)
+        return str(configured)
+    if key == "verify_output":
+        return "true" if cfg.get("verify_output", True) is not False else "false"
+    if key == "conflict":
+        return str(cfg.get("conflict") or "rename")
+    return str(cfg.get("output_subdirs") or "none")
+
+
+def _apply_setting(cfg, svc, key: str, raw: str) -> tuple[bool, str]:
+    """校验并落盘；返回 (是否成功, 落定值或原样回显的输入)。"""
+    if key == "output_dir":
+        # 存绝对路径：相对路径会跟着启动时的工作目录漂，界面/服务换个 cwd
+        # 启动就指到别处去了。空值等于「恢复默认」。
+        target = Path(raw).expanduser().resolve() if raw else default_output_root()
+        try:
+            applied = svc.storage.set_default_dir(target) if svc.storage else target
+        except OSError as exc:
+            return False, f"{target}（{exc}）"
+        cfg.set("output_dir", str(applied))
+        return True, str(applied)
+    if key in ("conflict", "output_subdirs"):
+        if raw.lower() not in _SETTING_CHOICES[key]:
+            return False, raw
+        cfg.set(key, raw.lower())
+        if key == "conflict" and svc.storage is not None:
+            svc.storage.set_rules(conflict=raw.lower())
+        elif key == "output_subdirs" and svc.storage is not None:
+            svc.storage.set_rules(subdirs=raw.lower())
+        return True, raw.lower()
+    if key == "history_limit":
+        try:
+            limit = int(raw)
+        except (TypeError, ValueError):
+            return False, raw
+        if not 20 <= limit <= 5000:
+            return False, raw
+        cfg.set("history_limit", limit)
+        store = getattr(svc, "history_store", None)
+        if store is not None:
+            store.limit = limit
+        return True, str(limit)
+    if key == "files_workers":
+        try:
+            workers = svc.queue.set_files_workers(raw) if svc.queue else int(raw)
+        except (TypeError, ValueError):
+            return False, raw
+        if not 1 <= int(workers) <= 16:
+            return False, raw
+        cfg.set("files_workers", int(workers))
+        return True, str(workers)
+    if key == "verify_output":
+        text = raw.lower()
+        if text in ("true", "1", "on", "yes", "是"):
+            cfg.set("verify_output", True)
+            return True, "true"
+        if text in ("false", "0", "off", "no", "否"):
+            cfg.set("verify_output", False)
+            return True, "false"
+        return False, raw
+    if key == "language":
+        if raw.lower() == "auto":
+            cfg.set("language", "auto")
+            return True, "auto"
+        code = _CLI_LOCALES.normalize(raw)
+        if code is None:
+            return False, raw
+        cfg.set("language", code)
+        return True, code
+    return False, raw
+
+
 def cmd_targets(args) -> None:
     svc = _service_from_args(args)
     src = Path(args.file)
@@ -793,7 +1002,16 @@ def cmd_targets(args) -> None:
 
 
 def _preset_config() -> ConfigStore:
-    return ConfigStore(BASE_ROOT / "data" / "config.json")
+    """命令行读写的那份配置，必须和界面是同一个文件。
+
+    以前这里硬编 BASE_ROOT/data/config.json，而服务端走 bootstrap.build_config()、
+    认 OMNIFORM_CONFIG。设了那个环境变量（端到端脚本隔离用），命令行存的预设就写到
+    A、界面从 B 读，两边互相看不见——所以统一按 bootstrap 的口径来。
+    """
+    try:
+        return bootstrap.build_config()
+    except Exception:
+        return ConfigStore(BASE_ROOT / "data" / "config.json")
 
 
 def cli_presets() -> list[dict]:
@@ -2285,7 +2503,7 @@ def _update_manifest(args) -> str:
     explicit = str(getattr(args, "manifest", "") or "").strip()
     if explicit:
         return explicit
-    cfg = ConfigStore(BASE_ROOT / "data" / "config.json")
+    cfg = _preset_config()
     return default_manifest_url(
         {"update_manifest_url": cfg.get("update_manifest_url")})
 
@@ -2538,7 +2756,20 @@ def main() -> None:
                            help="只看今天的")
     p_history.add_argument("--language", default=None, help="输出语言，如 zh-CN / en")
     p_history.add_argument("--json", action="store_true", help="以 JSON 输出，便于脚本")
+    p_history.add_argument("--clear", action="store_true",
+                           help="清空历史记录（网页「历史」页那个清空按钮的等价物）")
     p_history.set_defaults(func=cmd_history)
+
+    p_settings = sub.add_parser(
+        "settings", help="看/改设置：默认输出目录、同名处理、并发、语言等")
+    p_settings.add_argument("action", nargs="?", default="list",
+                            choices=["list", "get", "set"],
+                            help="list 列出（默认）/ get 读一项 / set 改一项")
+    p_settings.add_argument("key", nargs="?", default=None, help="设置项名")
+    p_settings.add_argument("value", nargs="?", default=None, help="要设置的值")
+    p_settings.add_argument("--json", action="store_true", help="以 JSON 输出，便于脚本")
+    p_settings.add_argument("--language", default=None, help="输出语言，如 zh-CN / en")
+    p_settings.set_defaults(func=cmd_settings)
 
     p_presets = sub.add_parser(
         "presets", help="列出/新增/删除界面里存的预设（我的快捷），供 convert --preset 套用")

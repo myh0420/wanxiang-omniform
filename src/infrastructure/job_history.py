@@ -125,6 +125,21 @@ class HistoryStore:
         except OSError:
             return 0
 
+    def clear(self) -> int:
+        """清空历史文件，返回清掉几条。
+
+        网页「历史」页的清空按钮和命令行 `history --clear` 共用这一份逻辑：
+        数行在删之前做（删完就没得数了），文件删不掉就如实返回 0，不假装成功。
+        """
+        with self._lock:
+            rows = self._count_locked()
+            try:
+                if self.path.exists():
+                    self.path.unlink()
+            except OSError:
+                return 0
+            return rows
+
     def _trim_locked(self) -> None:
         """只留最后 limit 条：写临时文件再 os.replace，避免写坏。"""
         keep: list[str] = []

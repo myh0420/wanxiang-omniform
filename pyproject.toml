@@ -103,6 +103,8 @@ python_files = [
   "test_cli_interrupt.py",
   # 命令行「另存为」：名字归一与产物真按新名落盘
   "test_cli_name.py",
+  # 命令行 settings（与网页设置页同一份配置）+ history --clear
+  "test_cli_settings.py",
 ]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",
