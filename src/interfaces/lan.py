@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """手机访问：局域网监听、一次配对、二维码。
 
 三条入口共用这一份逻辑，任何一条都不许缺能力：
@@ -15,7 +14,6 @@
 from __future__ import annotations
 
 import base64
-import functools
 import hmac
 import io
 import secrets

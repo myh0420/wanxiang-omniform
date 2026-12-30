@@ -101,7 +101,7 @@ def main() -> int:
     job2 = Job(sources=[doc], target_format=target,
                preset={"cancel_event": threading.Event()})
     converter2 = SlowConverter(storage)
-    result2 = queue2._run("job-c2", job2, converter2)
+    queue2._run("job-c2", job2, converter2)
     check("转换器跑了一次", converter2.calls == 1, converter2.calls)
     check("任务完成", job2.status == "done", job2.status)
     check("进了历史", len(history2.rows) == 1, len(history2.rows))

@@ -133,7 +133,7 @@ def test_report_limit_applies_after_filtering(monkeypatch):
 def test_report_scan_window_wider_than_limit(monkeypatch):
     """样本窗口要大过 limit，否则「筛完再截」筛不到更旧的记录。"""
     jobs = [("old", _job(target="pdf", source="老文件.docx"))]
-    jobs += [("j%d" % i, _job(target="webp", source=f"img{i}.png",
+    jobs += [(f"j{i}", _job(target="webp", source=f"img{i}.png",
                               output=f"out/img{i}.webp")) for i in range(30)]
     build = _patch(monkeypatch, jobs)
     assert [row.source for row in build(5, "zh-CN", target="pdf").rows] == ["老文件.docx"]

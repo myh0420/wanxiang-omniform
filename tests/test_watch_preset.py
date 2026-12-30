@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """监视项可以套预设（1.66.2）：参数跟着预设走，目标格式仍归监视项。
 
 覆盖：
@@ -30,9 +29,11 @@ sys.path.insert(0, str(ROOT / "src"))
 from PIL import Image  # noqa: E402
 
 from infrastructure.config import ConfigStore  # noqa: E402
-from interfaces import lan  # noqa: E402
-from interfaces import web_api  # noqa: E402
-from interfaces import web_watch  # noqa: E402
+from interfaces import (  # noqa: E402
+    lan,
+    web_api,
+    web_watch,
+)
 
 TMP = ROOT / ".runtime" / "watch_preset_tmp"
 checks: list[tuple[bool, str]] = []
@@ -104,7 +105,7 @@ def wait_dir(path: Path, pattern: str = "*.webp", timeout: float = 40.0,
                 return found
             try:
                 with Image.open(found[0]) as im:
-                    im.size
+                    _ = im.size
                 return found
             except Exception:
                 found = []

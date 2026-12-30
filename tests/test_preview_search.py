@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """预览层「选字 + 查找」（1.65.0 第 5 项）。
 
 预览把 PDF/Word/PPT 渲染成页面图，图上的字是选不出来、也搜不到的。这里补的
@@ -27,8 +26,10 @@ import fitz  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from domain.model import Format  # noqa: E402
-from interfaces import preview  # noqa: E402
-from interfaces import web_api  # noqa: E402
+from interfaces import (  # noqa: E402
+    preview,
+    web_api,
+)
 
 TMP = ROOT / ".runtime" / "preview_search_tmp"
 OUT = TMP / "out"
@@ -221,7 +222,7 @@ def main() -> int:
            "页码越界 → 400 preview_page_range", str(err.get("error_code")))
 
         status, body, _ = call("127.0.0.1", port, "GET",
-                               f"/api/preview/layer?id=job-does-not-exist&page=1")
+                               "/api/preview/layer?id=job-does-not-exist&page=1")
         ok(status == 404, "任务号不存在 → 404", str(status))
 
         status, body, _ = call("127.0.0.1", port, "GET",

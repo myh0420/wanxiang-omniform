@@ -19,8 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from infrastructure.report import (  # noqa: E402
-    Report, ReportRow, format_for, row_from_job)
+from infrastructure.report import Report, ReportRow, format_for, row_from_job  # noqa: E402
 
 checks = 0
 

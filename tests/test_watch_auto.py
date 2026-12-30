@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """监视项「跟随类型」（统一目标写 auto）：一个文件夹混放各类型也不用建多条规则。
 
 背景：监视项目标一向要写死一个格式，同一个文件夹里图片和 pdf 混着放就得建两条
@@ -33,9 +32,11 @@ sys.path.insert(0, str(ROOT / "src"))
 from PIL import Image  # noqa: E402
 
 from infrastructure.config import ConfigStore  # noqa: E402
-from interfaces import lan  # noqa: E402
-from interfaces import web_api  # noqa: E402
-from interfaces import web_watch  # noqa: E402
+from interfaces import (  # noqa: E402
+    lan,
+    web_api,
+    web_watch,
+)
 
 TMP = ROOT / ".runtime" / "watch_auto_tmp"
 checks: list[tuple[bool, str]] = []

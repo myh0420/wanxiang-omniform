@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """产物在线预览的端到端行为（1.61.0）。
 
 覆盖四件事：
@@ -23,13 +22,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-import fitz  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from domain.model import Format  # noqa: E402
-from interfaces import lan  # noqa: E402
-from interfaces import preview  # noqa: E402
-from interfaces import web_api  # noqa: E402
+from interfaces import (  # noqa: E402
+    lan,
+    web_api,
+)
 
 TMP = ROOT / ".runtime" / "preview_tmp"
 OUT = TMP / "out"

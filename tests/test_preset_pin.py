@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """预设「固定到首页」（1.66.1）：首页快捷卡背后那一份数据。
 
 覆盖：
@@ -26,8 +25,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from infrastructure.config import ConfigStore  # noqa: E402
-from interfaces import lan  # noqa: E402
-from interfaces import web_api  # noqa: E402
+from interfaces import (  # noqa: E402
+    lan,
+    web_api,
+)
 
 TMP = ROOT / ".runtime" / "preset_pin_tmp"
 checks: list[tuple[bool, str]] = []

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """「同时转换几个文件」可调（1.66.2）：设置页改完立刻生效。
 
 覆盖：
@@ -25,11 +24,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from application.events import EventBus  # noqa: E402
-from application.queue import (FILES_WORKERS_MAX, FILES_WORKERS_MIN,  # noqa: E402
-                               JobQueue, default_files_workers)
+from application.queue import FILES_WORKERS_MAX, FILES_WORKERS_MIN, JobQueue, default_files_workers  # noqa: E402
 from application.registry import ConverterRegistry  # noqa: E402
-from domain.model import Job, Result  # noqa: E402
-from domain.model import Format  # noqa: E402
+from domain.model import (  # noqa: E402
+    Format,  # noqa: E402
+    Job,
+    Result,
+)
 from infrastructure.config import ConfigStore  # noqa: E402
 from infrastructure.detector import HeaderDetector  # noqa: E402
 from interfaces import web_api  # noqa: E402
@@ -84,7 +85,7 @@ class BlockingConverter:
 def measure(queue: JobQueue, converter: BlockingConverter, count: int) -> int:
     """提交 count 个任务，返回实际并发峰值。"""
     src = TMP / "src" / "a.png"
-    for i in range(count):
+    for _ in range(count):
         job = Job(sources=[src], target_format=Format("webp", "image"))
         queue.submit(job, converter)
     queue.wait_all()

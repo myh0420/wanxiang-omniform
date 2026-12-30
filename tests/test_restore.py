@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """刷新页面后把任务队列接回来（1.66.2）：GET /api/jobs。
 
 覆盖：
@@ -29,8 +28,10 @@ sys.path.insert(0, str(ROOT / "src"))
 from PIL import Image  # noqa: E402
 
 from infrastructure.config import ConfigStore  # noqa: E402
-from interfaces import lan  # noqa: E402
-from interfaces import web_api  # noqa: E402
+from interfaces import (  # noqa: E402
+    lan,
+    web_api,
+)
 
 TMP = ROOT / ".runtime" / "restore_tmp"
 checks: list[tuple[bool, str]] = []

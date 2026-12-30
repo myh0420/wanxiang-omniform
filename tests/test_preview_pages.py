@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """存页面（页码范围）后端：/api/preview/pages。
 
 以前一次只能存一页（「存本页」），发一份 40 页的标书给人看要点 40 下。
@@ -28,12 +27,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from PIL import Image  # noqa: E402
 import fitz  # noqa: E402
+from PIL import Image  # noqa: E402
 
 from infrastructure.config import ConfigStore  # noqa: E402
-from interfaces import lan  # noqa: E402
-from interfaces import web_api  # noqa: E402
+from interfaces import (  # noqa: E402
+    lan,
+    web_api,
+)
 
 TMP = ROOT / ".runtime" / "preview_pages_test"
 checks: list[tuple[bool, str]] = []

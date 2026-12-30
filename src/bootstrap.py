@@ -16,8 +16,7 @@ if str(SRC) not in sys.path:
 
 from application.events import EventBus  # noqa: E402
 from application.facade import ConversionService  # noqa: E402
-from application.queue import (FILES_WORKERS_MAX, FILES_WORKERS_MIN,  # noqa: E402
-                               default_files_workers)
+from application.queue import FILES_WORKERS_MAX, FILES_WORKERS_MIN, default_files_workers  # noqa: E402
 from application.registry import ConverterRegistry  # noqa: E402
 from infrastructure.config import ConfigStore  # noqa: E402
 from infrastructure.detector import HeaderDetector  # noqa: E402

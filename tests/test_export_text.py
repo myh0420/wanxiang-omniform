@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """整份导出纯文本（1.66.0）。
 
 「复制本页」只到一页；这里验的是整份：
@@ -24,8 +23,10 @@ import fitz  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from domain.model import Format  # noqa: E402
-from interfaces import preview  # noqa: E402
-from interfaces import web_api  # noqa: E402
+from interfaces import (  # noqa: E402
+    preview,
+    web_api,
+)
 
 TMP = ROOT / ".runtime" / "export_text_tmp"
 OUT = TMP / "out"
@@ -283,7 +284,7 @@ def main() -> int:
            "图片产物 → 415 preview_unsupported", str(err.get("error_code")))
 
         status, data, _ = call("127.0.0.1", port, "GET",
-                               f"/api/preview/export-text?id=job-does-not-exist")
+                               "/api/preview/export-text?id=job-does-not-exist")
         ok(status == 404, "任务号不存在 → 404", str(status))
 
         status, data, head = call("127.0.0.1", port, "GET",

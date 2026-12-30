@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """预览页图改成可要 PNG（1.66.1）：为「存本页」提供无损单页图。
 
 覆盖三件事：
@@ -26,9 +25,11 @@ import fitz  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from domain.model import Format  # noqa: E402
-from interfaces import lan  # noqa: E402
-from interfaces import preview  # noqa: E402
-from interfaces import web_api  # noqa: E402
+from interfaces import (  # noqa: E402
+    lan,
+    preview,
+    web_api,
+)
 
 TMP = ROOT / ".runtime" / "preview_png_tmp"
 OUT = TMP / "out"

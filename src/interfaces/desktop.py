@@ -235,8 +235,8 @@ def start_tray(window):
 
     def open_output() -> None:
         try:
-            from interfaces.web_api import output_root
             from infrastructure.reveal import open_in_file_manager
+            from interfaces.web_api import output_root
 
             open_in_file_manager(output_root())
         except Exception as exc:

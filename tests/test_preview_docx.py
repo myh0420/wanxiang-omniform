@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Word 稿子在线预览 + 缩略图导航（1.62.0）。
 
 覆盖：
@@ -26,9 +25,11 @@ from PIL import Image  # noqa: E402
 
 import infrastructure.engines.document as doc_engine  # noqa: E402
 from domain.model import Format  # noqa: E402
-from interfaces import lan  # noqa: E402
-from interfaces import preview  # noqa: E402
-from interfaces import web_api  # noqa: E402
+from interfaces import (  # noqa: E402
+    lan,
+    preview,
+    web_api,
+)
 
 TMP = ROOT / ".runtime" / "preview_tmp"
 OUT = TMP / "out_docx"

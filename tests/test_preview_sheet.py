@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """表格与演示文稿在线预览（1.63.0）。
 
 覆盖：
@@ -27,9 +26,11 @@ sys.path.insert(0, str(ROOT / "src"))
 from openpyxl import Workbook  # noqa: E402
 
 from domain.model import Format  # noqa: E402
-from interfaces import lan  # noqa: E402
-from interfaces import preview  # noqa: E402
-from interfaces import web_api  # noqa: E402
+from interfaces import (  # noqa: E402
+    lan,
+    preview,
+    web_api,
+)
 
 TMP = ROOT / ".runtime" / "preview_tmp"
 OUT = TMP / "out_sheet"

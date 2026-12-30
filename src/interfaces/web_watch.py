@@ -16,8 +16,8 @@ import time
 from collections import deque
 from pathlib import Path
 
-from application.watcher import FolderWatcher
 from application import auto_dispatch
+from application.watcher import FolderWatcher
 
 MAX_ITEMS = 8
 EVENT_LIMIT = 60

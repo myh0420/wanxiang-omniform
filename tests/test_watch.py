@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """文件夹监视进界面（1.66.2）：网页上能配监听目录、启停、看事件。
 
 覆盖：
@@ -32,9 +31,11 @@ sys.path.insert(0, str(ROOT / "src"))
 from PIL import Image  # noqa: E402
 
 from infrastructure.config import ConfigStore  # noqa: E402
-from interfaces import lan  # noqa: E402
-from interfaces import web_api  # noqa: E402
-from interfaces import web_watch  # noqa: E402
+from interfaces import (  # noqa: E402
+    lan,
+    web_api,
+    web_watch,
+)
 
 TMP = ROOT / ".runtime" / "watch_tmp"
 checks: list[tuple[bool, str]] = []

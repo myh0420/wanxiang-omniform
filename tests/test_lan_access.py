@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """手机访问的端到端行为：从局域网地址请求，验证配对与白名单。
 
 为什么不用 127.0.0.1 测：服务端是按 `client_address` 区分本机/手机的，
@@ -20,8 +19,10 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from interfaces import lan  # noqa: E402
-from interfaces import web_api  # noqa: E402
+from interfaces import (  # noqa: E402
+    lan,
+    web_api,
+)
 
 checks: list[tuple[bool, str]] = []
 

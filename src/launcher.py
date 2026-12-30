@@ -42,8 +42,7 @@ def _run_desktop() -> None:
     import webview
 
     from interfaces import lan
-    from interfaces.web_api import (create_server, get_config, output_root,
-                                    start_locale_auto_update)
+    from interfaces.web_api import create_server, get_config, output_root, start_locale_auto_update
 
     # 与 interfaces/desktop.py 同一条判断：设置里开着手机访问就绑 0.0.0.0，
     # 两个桌面入口不能一个能开、一个开不了。

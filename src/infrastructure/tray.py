@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 TRAY_SIZE = 64          # 托盘图标实际像素；ico 里通常有 256，缩到托盘尺寸更清楚
 
