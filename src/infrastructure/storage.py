@@ -17,6 +17,13 @@ _OUTPUT_DIR_OVERRIDE: ContextVar[Path | None] = ContextVar(
     "omniform_output_dir_override", default=None
 )
 
+# 「另存为」也走同一招：命令行给了产物名（--name），但每个插件、每个分支都是
+# 自己调 plan_output(source, ext)，把名字逐个传下去要改几十处，还容易漏一处
+# 就悄悄按源名落盘。改成线程内覆盖：队列在 worker 线程里 set，插件照旧调用。
+_OUTPUT_NAME_OVERRIDE: ContextVar[str | None] = ContextVar(
+    "omniform_output_name_override", default=None
+)
+
 _ARCHIVE_SUFFIXES = (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tgz", ".txz",
                      ".zip", ".7z", ".rar", ".tar",
                      ".gz", ".xz", ".bz2", ".zst", ".br", ".lz4")
@@ -192,6 +199,18 @@ class OutputStorage:
         finally:
             _OUTPUT_DIR_OVERRIDE.reset(token)
 
+    @contextmanager
+    def use_output_name(self, name: str | None):
+        """临时把产物主名固定成 name（不含扩展名）；None 时不覆盖。"""
+        if not name:
+            yield
+            return
+        token = _OUTPUT_NAME_OVERRIDE.set(str(name))
+        try:
+            yield
+        finally:
+            _OUTPUT_NAME_OVERRIDE.reset(token)
+
     def set_rules(self, subdirs: str | None = None,
                   conflict: str | None = None) -> None:
         """设置页改规则后热更新，不必重启服务。"""
@@ -229,6 +248,9 @@ class OutputStorage:
         """产物主名：显式给了 name 就用它，压缩类要先把双扩展名剥掉。"""
         if name:
             return name
+        override = _OUTPUT_NAME_OVERRIDE.get()
+        if override:
+            return override
         if target_ext.lower() in ("tar.gz", "tar.xz", "tar.bz2", "tar.zst"):
             return _archive_stem(source.name) or source.stem
         return source.stem

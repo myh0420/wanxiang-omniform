@@ -1030,6 +1030,30 @@ def _preset_write(name: str, entry: dict | None) -> None:
     cfg.set("presets", kept[:50])
 
 
+def _resolve_output_name(raw: str, target_ext: str | None) -> str | None:
+    """把 `--name` 归一成「不含扩展名的产物主名」；和目标格式对不上时返回 None。
+
+    - `--name 报告` → `报告`（扩展名由目标格式补）
+    - `--name 报告.pdf` 且目标就是 pdf → 剥掉后缀，照样能用（很多人顺手会带）
+    - `--name 报告.docx` 而目标是 pdf → None，让调用方报清楚而不是写出
+      「报告.docx.pdf」这种看不懂的文件名
+    - 目标写 auto（每个文件各挑格式）时拿不到确定的扩展名，只剥后缀不比格式
+    """
+    text = str(raw or "").strip().strip('"').strip("'").strip()
+    if not text:
+        return None
+    text = Path(text).name          # 只改名，不改目录：带斜杠的路径挡回去
+    ext = (target_ext or "").lower()
+    if ext and text.lower().endswith("." + ext) and len(text) > len(ext) + 1:
+        return text[: -(len(ext) + 1)]
+    suffix = Path(text).suffix.lower().lstrip(".")
+    if not suffix:
+        return text
+    if ext and suffix != ext:
+        return None
+    return Path(text).stem if Path(text).suffix else text
+
+
 def _looks_like_target(raw: str) -> bool:
     """末尾那个位置参数是「目标格式」还是「又一个源文件」。
 
@@ -1159,6 +1183,25 @@ def cmd_convert(args) -> None:
 
     target = None if auto else resolve_target(svc, ext, sources)
 
+    # 另存为：只有「一个源文件、一个产物」时才说得清是哪一个
+    wanted_name: str | None = None
+    if getattr(args, "name", None):
+        wanted_name = _resolve_output_name(args.name, ext if not auto else None)
+        if wanted_name is None:
+            print(_cli_text(
+                language, "cli.name_ext_mismatch",
+                f"--name 不用带扩展名：它会按目标格式自动加 .{ext}。"
+                f"要换成别的格式，把目标写成那个格式",
+                name=str(args.name), ext=ext))
+            sys.exit(2)
+        if len(sources) != 1:
+            print(_cli_text(
+                language, "cli.name_needs_single",
+                f"--name 只能用于单个源文件，这次有 {len(sources)} 个；"
+                f"批量要统一改名请用 -o 换个输出目录",
+                count=len(sources)))
+            sys.exit(2)
+
     # --dry-run：只把「这一批会建几个任务、每个转成什么、输出到哪、哪些跳过」摊开，
     # 一个任务都不建。批量转换前先看一眼计划，比事后翻报告便宜。
     if dry_run:
@@ -1195,6 +1238,13 @@ def cmd_convert(args) -> None:
                 f"[计划] {len(plan)} 个任务 → 输出到 {svc.storage.default_dir}",
                 count=len(plan), output=str(svc.storage.default_dir)))
             for src, tgt in plan:
+                if wanted_name:
+                    print(_cli_text(
+                        language, "cli.dry_run_named",
+                        f"  {src.name} → {tgt}（另存为 {wanted_name}.{tgt}）",
+                        name=str(src), target=tgt,
+                        output=f"{wanted_name}.{tgt}"))
+                    continue
                 print(_cli_text(language, "cli.dry_run_row",
                                 f"  {src.name} → {tgt}",
                                 name=str(src), target=tgt))
@@ -1252,6 +1302,9 @@ def cmd_convert(args) -> None:
         svc.subscribe(Events.FAILED, _on_failed)
 
     preset = dict(base)
+    if wanted_name:
+        # 显式参数，优先级高于预设；预设里本来也不许存名字（那是任务级参数）
+        preset["output_name"] = wanted_name
     if getattr(args, "quality", None) is not None:
         preset["quality"] = args.quality
     if getattr(args, "profile", None):
@@ -2554,6 +2607,8 @@ def main() -> None:
     p_conv.add_argument("-o", "--output", default=None,
                         help="输出目录；默认非系统盘的 OmniForm/output"
                              "（只有系统盘时用文档目录）")
+    p_conv.add_argument("-n", "--name", default=None, metavar="NAME",
+                        help="另存为指定文件名（不含扩展名；只对单个源文件有效）")
     p_conv.add_argument("-q", "--quality", type=int, default=None,
                         help="质量 1-100（默认 85，或 --preset 里存的值）")
     p_conv.add_argument(

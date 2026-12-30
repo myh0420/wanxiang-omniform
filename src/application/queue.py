@@ -5,6 +5,7 @@ import contextvars
 import os
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import nullcontext as _null_context
 from threading import Condition, Lock
 
 from domain.model import ARCHIVE, MEDIA, Job, Result
@@ -182,10 +183,16 @@ class JobQueue:
 
         result: Result
         max_attempts = max(1, job.max_attempts)
+        # 「另存为」的名字在这里落地：插件各自调 plan_output，改不动几十处调用，
+        # 就在 worker 线程里覆盖产物主名（上下文变量，线程间互不串）。
+        wanted = job.preset.get("output_name") if isinstance(job.preset, dict) else None
+        namer = (self.storage.use_output_name if self.storage is not None
+                 else _null_context)
         for attempt in range(1, max_attempts + 1):
             job.attempt = attempt
             try:
-                result = self._skip_result(job) or converter.convert(job)
+                with namer(wanted):
+                    result = self._skip_result(job) or converter.convert(job)
             except Exception as exc:            # 插件抛穿时也要落一个终态，不能永远 running
                 result = Result.failure(
                     f"{type(exc).__name__}: {exc}",
