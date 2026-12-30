@@ -191,7 +191,7 @@
   "history.kind.unknown": "غير مصنّف",
   "error_action.retarget": "اختر صيغة هدف أخرى ←",
   "settings.output": "مجلد الإخراج",
-  "settings.outputHint": "اتركه فارغًا لاستخدام المجلد الافتراضي (خارج مجلد التثبيت، فلا يؤثر عليه التحديث أو الإزالة): ",
+  "settings.outputHint": "اتركه فارغًا لاستخدام المجلد الافتراضي (على قرص غير قرص النظام، لا داخل مجلد التثبيت؛ الترقية أو الإزالة لا تمسّه):",
   "placeholder.output": "مثل D:\\output",
   "settings.pickDir": "اختيار…",
   "settings.save": "حفظ",

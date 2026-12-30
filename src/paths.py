@@ -153,21 +153,75 @@ def _ensure_dir(path: Path) -> bool:
         return False
 
 
+def _windows_drives() -> list[str]:
+    """除系统盘之外、这台机器上确实存在的盘符，形如 `["D:", "E:"]`。
+
+    系统盘不放产物：C 盘要留给系统，转换出来的文件动辄几个 GB，堆在 C 盘上
+    只会把机器拖垮。这是本机硬约束，也是普通用户更愿意接受的默认值。
+    """
+    if not sys.platform.startswith("win"):
+        return []
+    system = (os.environ.get("SystemDrive") or "C:").rstrip("\\/").upper()
+    drives: list[str] = []
+    lister = getattr(os, "listdrives", None)      # 3.12+
+    if callable(lister):
+        try:
+            drives = [str(item).rstrip("\\/").upper() + "\\" for item in lister()]
+        except OSError:
+            drives = []
+    if not drives:
+        # 老解释器或列举失败：按 D:–Z: 探一遍，能 stat 到根就算有这块盘
+        for code in range(ord("D"), ord("Z") + 1):
+            letter = f"{chr(code)}:"
+            try:
+                if Path(letter + "\\").exists():
+                    drives.append(letter + "\\")
+            except OSError:
+                continue
+    # 盘符必须带反斜杠：`Path("D:")` 是「D 盘的当前目录」，拼出来会变成相对路径
+    return [d for d in drives if d and d != system + "\\"]
+
+
+def _secondary_output_candidates() -> list[Path]:
+    """非系统盘上的候选产物目录，按优先级排。
+
+    先找 `<盘>:\\mayuh\\AI`（这台机器把所有 AI 相关的东西都放那儿，产物不该
+    另起一处），再退回 `<盘>:\\OmniForm\\output`——别的机器上没有那个约定，
+    多一块盘就是多一份余量。没有额外磁盘时返回空，调用方继续往用户目录退。
+    """
+    drives = _windows_drives()
+    if not drives:
+        return []
+    roots: list[Path] = []
+    for drive in drives:
+        ai_root = Path(drive) / "mayuh" / "AI"
+        try:
+            if ai_root.is_dir():
+                roots.append(ai_root / "OmniForm" / "output")
+        except OSError:
+            continue
+    for drive in drives:
+        roots.append(Path(drive) / "OmniForm" / "output")
+    return roots
+
+
 def default_output_root() -> Path:
-    """默认输出目录：文档下的 `OmniForm/output`，文档不可写就一路往下退。
+    """默认输出目录：非系统盘优先，其次用户「文档」下的 `OmniForm/output`。
 
     以前默认是 `BASE_ROOT/data/output`，也就是软件安装目录里面：装到
     `Program Files` 时那目录不可写（程序只能把数据挤到 `%LOCALAPPDATA%`），
     便携版则跟着安装目录一起被卸载或被清理掉，用户更是想不到去程序目录里找
     转换结果。改成用户自己的目录更符合「转出来的文件是我的东西」，但「文档」
     并不总是可写（重定向残留、组策略、OneDrive 断链），所以按可写性逐个试：
-    文档 → 用户主目录 → 本地应用数据 → 程序数据目录（兜底）。可用
-    `OMNIFORM_OUTPUT` 覆盖（测试用）。
+    非系统盘 → 文档 → 用户主目录 → 本地应用数据 → 程序数据目录（兜底）。
+    系统盘（通常是 C）不参与：产物动辄几百兆到几个 GB，不该往系统盘堆。
+    可用 `OMNIFORM_OUTPUT` 覆盖（测试用）。
     """
     override = os.environ.get("OMNIFORM_OUTPUT", "").strip()
     if override:
         return Path(override).expanduser()
-    candidates = [documents_dir() / "OmniForm" / "output"]
+    candidates = _secondary_output_candidates()
+    candidates.append(documents_dir() / "OmniForm" / "output")
     candidates.append(Path.home() / "OmniForm" / "output")
     if sys.platform.startswith("win"):
         candidates.append(_local_appdata_root() / "output")

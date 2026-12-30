@@ -1,7 +1,8 @@
-"""默认输出目录：必须离开软件安装目录，且「文档」不可写时要能一路回退。
+"""默认输出目录：必须离开软件安装目录与系统盘，且「文档」不可写时要能一路回退。
 
-1.64.0 以前默认落在 `BASE_ROOT/data/output`（安装目录里）。这批改成用户目录，
+1.64.0 以前默认落在 `BASE_ROOT/data/output`（安装目录里）。之后改成用户目录，
 但有的机器「文档」是重定向残留（存在、却 mkdir 失败），所以按可写性探测。
+这一版再把非系统盘排在最前：产物几个 GB，不该堆在装系统的盘上。
 """
 from __future__ import annotations
 
@@ -58,8 +59,71 @@ def test_default_output_respects_override(monkeypatch, tmp_path):
     assert paths.default_output_root() == tmp_path / "custom"
 
 
-def test_configured_output_dir_migrates_legacy_default_when_frozen(monkeypatch, tmp_path):
-    """打包版（frozen）：旧内置默认要迁到用户目录，并把新值写回配置。"""
+def test_windows_drives_skips_the_system_drive(monkeypatch):
+    """系统盘（C）不参与候选，盘符必须带反斜杠（`Path("D:")` 会变成相对路径）。"""
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.setenv("SystemDrive", "C:")
+    monkeypatch.setattr(paths.os, "listdrives", lambda: ["C:\\", "D:\\", "E:\\"],
+                        raising=False)
+    assert paths._windows_drives() == ["D:\\", "E:\\"]
+
+
+def test_windows_drives_empty_without_extra_disks(monkeypatch):
+    """只有一块系统盘：没有候选，直接退回用户目录那条链，不能因此报错。"""
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.setenv("SystemDrive", "C:")
+    monkeypatch.setattr(paths.os, "listdrives", lambda: ["C:\\"], raising=False)
+    assert paths._windows_drives() == []
+    assert paths._secondary_output_candidates() == []
+
+
+def test_windows_drives_never_leak_on_other_platforms():
+    if sys.platform.startswith("win"):
+        pytest.skip("这条只在非 Windows 上验证「不返回盘符」")
+    assert paths._windows_drives() == []
+
+
+def test_secondary_candidates_prefer_ai_root_then_plain(monkeypatch, tmp_path):
+    """盘上已有 mayuh/AI 就先落那儿（本机约定），否则退回 <盘>/OmniForm/output。"""
+    drive_a = tmp_path / "A"
+    drive_b = tmp_path / "B"
+    (drive_b / "mayuh" / "AI").mkdir(parents=True)
+    monkeypatch.setattr(paths, "_windows_drives", lambda: [str(drive_a), str(drive_b)])
+    got = paths._secondary_output_candidates()
+    assert got[0] == drive_b / "mayuh" / "AI" / "OmniForm" / "output"
+    assert got[1] == drive_a / "OmniForm" / "output"
+    assert got[2] == drive_b / "OmniForm" / "output"
+
+
+def test_default_output_prefers_secondary_drive_over_documents(monkeypatch, tmp_path):
+    """「文档」明明可写，也先给非系统盘：别让 C 盘被产物塞满。"""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    spare = tmp_path / "E" / "OmniForm" / "output"
+    monkeypatch.delenv("OMNIFORM_OUTPUT", raising=False)
+    monkeypatch.setattr(paths, "documents_dir", lambda: docs)
+    monkeypatch.setattr(paths, "_secondary_output_candidates", lambda: [spare])
+    assert paths.default_output_root() == spare
+    assert spare.is_dir()
+
+
+def test_default_output_falls_back_when_secondary_drive_unwritable(monkeypatch, tmp_path):
+    """候选盘不可写（只读 U 盘、BitLocker 锁着）就继续往下试，不能卡在那里。"""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    blocked = tmp_path / "blocked"
+    blocked.write_text("x", encoding="utf-8")        # 同名文件：mkdir 必然失败
+    monkeypatch.delenv("OMNIFORM_OUTPUT", raising=False)
+    monkeypatch.setattr(paths, "_secondary_output_candidates",
+                        lambda: [blocked / "OmniForm" / "output"])
+    monkeypatch.setattr(paths, "documents_dir", lambda: docs)
+    got = paths.default_output_root()
+    assert got == docs / "OmniForm" / "output"
+    assert got.is_dir()
+
+
+def test_configured_output_dir_migrates_legacy_default(monkeypatch, tmp_path):
+    """旧内置默认（安装目录里的 data/output）迁到新默认，并把新值写回配置。"""
     legacy = bootstrap._legacy_output_dir()
     fresh = tmp_path / "OmniForm" / "output"
     written: dict[str, object] = {}
@@ -75,27 +139,53 @@ def test_configured_output_dir_migrates_legacy_default_when_frozen(monkeypatch, 
 
     monkeypatch.setattr(bootstrap, "build_config", lambda: FakeConfig())
     monkeypatch.setattr(bootstrap, "default_output_root", lambda: fresh)
-    monkeypatch.setattr(bootstrap.sys, "frozen", True, raising=False)
     assert bootstrap._configured_output_dir() == fresh
     assert written["output_dir"] == str(fresh)
     assert written["output_dir_migrated"] is True
 
 
-def test_configured_output_dir_keeps_legacy_path_in_source_run(monkeypatch, tmp_path):
-    """源码运行：用户把输出指到 data/output 就照用，不能偷偷换成别处。"""
+def test_configured_output_dir_migrates_legacy_in_source_run_too(monkeypatch, tmp_path):
+    """源码运行也迁：`data/output` 就在仓库里，产物混在代码树里不是用户要的。"""
     legacy = tmp_path / "install" / "data" / "output"
-    monkeypatch.setattr(bootstrap, "_legacy_output_dir", lambda: legacy)
-    monkeypatch.setattr(bootstrap, "default_output_root", lambda: tmp_path / "fresh")
+    fresh = tmp_path / "fresh"
+    written: dict[str, object] = {}
 
     class FakeConfig:
         def get(self, key, default=None):
-            return str(legacy) if key == "output_dir" else default
+            if key == "output_dir":
+                return written.get("output_dir", str(legacy))
+            return written.get(key, default)
 
         def set(self, key, value):
-            raise AssertionError("源码运行不该改写配置")
+            written[key] = value
 
+    monkeypatch.setattr(bootstrap, "_legacy_output_dir", lambda: legacy)
+    monkeypatch.setattr(bootstrap, "default_output_root", lambda: fresh)
     monkeypatch.setattr(bootstrap, "build_config", lambda: FakeConfig())
     monkeypatch.delattr(bootstrap.sys, "frozen", raising=False)
+    assert bootstrap._configured_output_dir() == fresh
+    assert written["output_dir"] == str(fresh)
+    assert written["output_dir_migrated"] is True
+
+
+def test_configured_output_dir_respects_legacy_after_migration(monkeypatch, tmp_path):
+    """迁过一次后用户又指回旧路径：照用，不再反复改写。"""
+    legacy = tmp_path / "install" / "data" / "output"
+
+    class FakeConfig:
+        def get(self, key, default=None):
+            if key == "output_dir":
+                return str(legacy)
+            if key == "output_dir_migrated":
+                return True
+            return default
+
+        def set(self, key, value):
+            raise AssertionError("已迁移过就不该再改配置")
+
+    monkeypatch.setattr(bootstrap, "_legacy_output_dir", lambda: legacy)
+    monkeypatch.setattr(bootstrap, "default_output_root", lambda: tmp_path / "fresh")
+    monkeypatch.setattr(bootstrap, "build_config", lambda: FakeConfig())
     assert bootstrap._configured_output_dir() == legacy
     assert legacy.is_dir()
 

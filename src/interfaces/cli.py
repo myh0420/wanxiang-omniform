@@ -1538,7 +1538,8 @@ def main() -> None:
         help="透传引擎参数，可重复；如 --option xml_array_marker=true "
              "--option pdf_landscape=true（同名参数以本项为准）")
     p_conv.add_argument("-o", "--output", default=None,
-                        help="输出目录；默认「文档/OmniForm/output」")
+                        help="输出目录；默认非系统盘的 OmniForm/output"
+                             "（只有系统盘时用文档目录）")
     p_conv.add_argument("-q", "--quality", type=int, default=85, help="质量 1-100")
     p_conv.add_argument(
         "--profile", default="compat",

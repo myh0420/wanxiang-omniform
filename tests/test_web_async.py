@@ -29,7 +29,10 @@ from infrastructure.engines.columnar import read_parquet  # noqa: E402
 from infrastructure.engines.jxl import available as jxl_available  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_web_async"
-OUT = ROOT / "data" / "output"
+# 产物落在哪由「默认输出目录」决定，它可能已经不在仓库里（非系统盘优先，见
+# paths.default_output_root）。写死 data/output 的话，一换默认目录这些断言就
+# 全在找一个不存在的文件——按服务真实用的目录取。
+OUT = Path(wa.get_service().storage.default_dir)
 UPLOADS = ROOT / ".runtime" / "temp" / "uploads"
 PREFIX = "web_async_test"
 FFMPEG = ROOT / "tools" / "ffmpeg" / "ffmpeg.exe"
@@ -3809,6 +3812,16 @@ def _unlink_quiet(path, tries: int = 5) -> None:
 for p in TMP.glob("*"):
     if p.is_file():
         _unlink_quiet(p)
+
+# 产物目录可能是用户真实的默认目录（非系统盘那边），跑完把自己造的东西收干净
+for p in OUT.glob(f"{PREFIX}*") if OUT.is_dir() else []:
+    try:
+        if p.is_file():
+            _unlink_quiet(p)
+        elif p.is_dir():
+            shutil.rmtree(p, ignore_errors=True)
+    except OSError:
+        pass
 
 if failed:
     sys.exit(1)

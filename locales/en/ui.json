@@ -191,7 +191,7 @@
   "history.kind.unknown": "Unclassified",
   "error_action.retarget": "Pick another target →",
   "settings.output": "Output folder",
-  "settings.outputHint": "Leave empty to use the default folder (outside the install folder, so upgrades and uninstalls never touch it): ",
+  "settings.outputHint": "Leave empty to use the default folder (on a non-system drive, never inside the install folder; upgrades or uninstalling won't touch it):",
   "placeholder.output": "e.g. D:\\output",
   "settings.pickDir": "Choose…",
   "settings.save": "Save",

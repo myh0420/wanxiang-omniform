@@ -190,14 +190,15 @@ def _legacy_output_dir() -> Path:
 def _configured_output_dir() -> Path:
     """读设置里的输出目录。
 
-    默认值在 1.64.0 改成用户目录（文档/OmniForm/output，文档不可写会一路回退）：
-    以前默认落在软件安装目录里，装到 Program Files 时不可写、便携版又跟着安装目录
-    被卸载清理。旧目录里的产物不搬也不删，历史记录里的路径照样能打开。
+    默认值在 1.64.0 改成用户目录（文档/OmniForm/output，文档不可写会一路回退），
+    这一版再改成非系统盘优先：产物动辄几百兆到几个 GB，堆在系统盘（通常 C）上
+    迟早把盘塞满。以前默认落在软件安装目录里，装到 Program Files 时不可写、
+    便携版又跟着安装目录被卸载清理。旧目录里的产物不搬也不删，历史记录里的
+    路径照样能打开。
 
-    迁移只在打包版做一次，并把新值写回配置：安装目录随时可能被卸载清理。源码运行
-    时 `data/output` 就在项目里，用户明确指过去就该照用——否则设置页显示 E 盘、
-    产物实际写进用户文档目录，界面上说什么都不算数。迁移过的配置带
-    output_dir_migrated 标记，用户之后再把路径改回来也照样尊重。
+    `data/output` 这个旧内置默认迁一次并把新值写回配置，源码运行也迁：它就在
+    仓库里，产物混在代码树里同样不是用户想要的。配置带 output_dir_migrated
+    标记，迁过一次就不再动——用户之后手动把路径改回来照样尊重。
     """
     default = default_output_root()
     try:
@@ -209,7 +210,7 @@ def _configured_output_dir() -> Path:
                 legacy = path.resolve() == _legacy_output_dir().resolve()
             except OSError:
                 legacy = False
-            if legacy and getattr(sys, "frozen", False) and not cfg.get("output_dir_migrated"):
+            if legacy and not cfg.get("output_dir_migrated"):
                 cfg.set("output_dir", str(default))
                 cfg.set("output_dir_migrated", True)
                 path = default
