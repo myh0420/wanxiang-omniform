@@ -2901,6 +2901,47 @@ document.querySelectorAll('.nav-item').forEach(btn => {
   btn.addEventListener('click', () => showPage(btn.dataset.nav));
 });
 
+/* 顶栏那块「引擎部分缺失」以前只是块牌子：看见了缺，还得自己翻到设置页、
+   在一堆面板里找「引擎状态」。点它直接带过去，把那一块晃一下标出落点。 */
+const engineBadgeEl = $('engineBadge');
+// 点了徽章 → 等引擎行画出来那一刻再定位。引擎列表是异步拉的，靠固定延时
+// 猜不准：常量小列表还没影子，常量大会把「闪一下」拖到屏幕外。
+let engineJumpPending = false;
+
+/* 把引擎列表送到视口中部。页面主体是内部滚动容器（.main 有 overflow-y），
+   这种嵌套滚动里 scrollIntoView 常把目标顶到底边、甚至不动，自己算更稳。 */
+function centerEngines() {
+  const list = $('engineList');
+  const scroller = list && list.closest('.main');
+  if (!list || !scroller) return;
+  const box = list.getBoundingClientRect();
+  const base = scroller.getBoundingClientRect().top;
+  const pad = Math.max(16, (scroller.clientHeight - box.height) / 2);
+  scroller.scrollTop = Math.max(0, scroller.scrollTop + (box.top - base) - pad);
+}
+
+if (engineBadgeEl) {
+  engineBadgeEl.addEventListener('click', () => {
+    // 全就绪时不带箭头、光标也不变手，就别再跳走打断当前操作
+    if (engineBadgeEl.dataset.missing === '0') return;
+    showPage('settings');
+    const list = $('engineList');
+    if (!list) return;
+    const panel = list.closest('.panel') || list.parentElement;
+    engineJumpPending = true;
+    // 切页那一刻布局还没换成设置页的高度，直接量会算错；等两帧再定位
+    requestAnimationFrame(() => requestAnimationFrame(centerEngines));
+    // 引擎行是异步拉到设置后才画的，列表变高后落点会跑到视口外，再校一次
+    setTimeout(centerEngines, 320);
+    if (!panel) return;
+    // 掐掉再加一次，连点两下也要重新晃，不能第二次没反应
+    panel.classList.remove('flash');
+    void panel.offsetWidth;
+    panel.classList.add('flash');
+    setTimeout(() => panel.classList.remove('flash'), 1300);
+  });
+}
+
 /* ---------- 转换历史 ---------- */
 /* 统计条：一眼看清失败集中在哪一类、哪个码，比逐条读红字快 */
 function renderHistoryStats(stats) {
@@ -3589,10 +3630,27 @@ function renderEngines(engines) {
     list.appendChild(row);
   });
   const required = (engines || []).filter(e => !e.optional);
-  const allReady = required.every(e => e.ready);
-  $('engineText').textContent = allReady ? t('engine.ready') : t('engine.partial');
-  $('engineText').dataset.i18n = allReady ? 'engine.ready' : 'engine.partial';
-  $('engineDot').className = `dot ${allReady ? 'teal' : 'amber'}`;
+  syncEngineBadge(required.every(e => e.ready));
+  // 从顶栏徽章跳过来的：列表这回有内容了，按真高度再摆一次，别停在半截
+  if (engineJumpPending) {
+    engineJumpPending = false;
+    requestAnimationFrame(centerEngines);
+  }
+}
+
+/* 顶栏那块徽章的文案、圆点、以及「缺引擎时才显得能点」只写这一处。
+   启动时是按 /api/settings 算的，设置页里是按渲染好的列表算的，两处都走这里，
+   以前各写一半，箭头与手型就在首屏那条路上漏掉了。 */
+function syncEngineBadge(allReady) {
+  const text = $('engineText');
+  if (text) {
+    text.textContent = allReady ? t('engine.ready') : t('engine.partial');
+    text.dataset.i18n = allReady ? 'engine.ready' : 'engine.partial';
+  }
+  const dot = $('engineDot');
+  if (dot) dot.className = `dot ${allReady ? 'teal' : 'amber'}`;
+  const badge = $('engineBadge');
+  if (badge) badge.dataset.missing = allReady ? '0' : '1';
 }
 
 async function installEngine(engineId, btn) {
@@ -4663,10 +4721,7 @@ document.addEventListener('paste', (event) => {
     const s = await res.json();
     state.settings = s;
     const required = (s.engines || []).filter(e => !e.optional);
-    const allReady = required.every(e => e.ready);
-    $('engineText').textContent = allReady ? t('engine.ready') : t('engine.partial');
-    $('engineText').dataset.i18n = allReady ? 'engine.ready' : 'engine.partial';
-    $('engineDot').className = `dot ${allReady ? 'teal' : 'amber'}`;
+    syncEngineBadge(required.every(e => e.ready));
   } catch (err) { /* 静态打开时没有本地服务 */ }
 })();
 

@@ -32,6 +32,7 @@
   "sub.watch": "الملفات الجديدة في هذه المجلدات تُحوَّل تلقائيًا.",
   "engine.ready": "المحركات جاهزة",
   "engine.partial": "بعض المحركات مفقودة",
+  "engine.badgeHint": "انقر لمعرفة المحركات المفقودة",
   "engine.name.ffmpeg": "FFmpeg",
   "engine.name.unrar": "UnRAR",
   "engine.name.libreoffice": "LibreOffice",

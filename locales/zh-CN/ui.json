@@ -32,6 +32,7 @@
   "sub.watch": "放进这些文件夹的新文件，自动按规则转好。",
   "engine.ready": "引擎就绪",
   "engine.partial": "引擎部分缺失",
+  "engine.badgeHint": "点这里看缺了哪几个引擎、要不要装",
   "engine.name.ffmpeg": "FFmpeg",
   "engine.name.unrar": "UnRAR",
   "engine.name.libreoffice": "LibreOffice",

@@ -32,6 +32,7 @@
   "sub.watch": "New files dropped into these folders convert themselves.",
   "engine.ready": "Engines ready",
   "engine.partial": "Some engines missing",
+  "engine.badgeHint": "Click to see which engines are missing",
   "engine.name.ffmpeg": "FFmpeg",
   "engine.name.unrar": "UnRAR",
   "engine.name.libreoffice": "LibreOffice",
