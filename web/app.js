@@ -335,6 +335,13 @@ function renderTargetHintLine(target) {
     line.hidden = true;
     return;
   }
+  // 「按类型自动」不是一种格式，它的一句说明就是那三分支规则本身
+  if (ext === 'auto') {
+    const rules = t('ui.tip.auto', null, '');
+    line.textContent = rules;
+    line.hidden = !rules;
+    return;
+  }
   const item = (state.targetItems || []).find(it => String(it.ext) === ext) || { ext };
   const hint = targetHint(item);
   // 只写说明本身：上面那个 chip 已经写着目标名，再拼一遍就成了「Markdown — Markdown…」
@@ -789,6 +796,26 @@ function selectTarget(target) {
   return true;
 }
 
+/* 「按类型自动」是伪目标：它不出现在能力清单里，也不带任何编码参数，
+   点它只表示「每个文件按自己的扩展名挑默认动作」。 */
+function makeAutoChip() {
+  const chip = document.createElement('button');
+  chip.type = 'button';
+  chip.className = 'chip chip-auto';
+  chip.dataset.target = 'auto';
+  chip.dataset.fixed = '1';        // 搜索只筛真格式，这条永远留在最前面
+  const label = targetLabel('auto');
+  chip.textContent = label;
+  const hint = t('ui.tip.auto', null, '');
+  if (hint) {
+    chip.dataset.tip = hint;
+    chip.setAttribute('aria-label', targetAriaLabel(label, hint));
+  }
+  chip.addEventListener('click', () => selectTarget('auto'));
+  bindChipTip(chip);
+  return chip;
+}
+
 /* 一个目标就是一个圆角按钮：点它选目标，鼠标移上去（或键盘聚焦）给一句说明。 */
 function makeTargetChip(item) {
   const target = String(item.ext);
@@ -983,6 +1010,9 @@ function renderTargets() {
   const groups = groupTargets(state.targetItems.length
     ? state.targetItems
     : state.targets.map(ext => ({ ext, category: null, tool: '-' in String(ext) })));
+  // 「按类型自动」摆在整墙最前面：它不是一个输出格式，是「这批文件各走各的默认动作」。
+  // 一次拖进来截图 + Word + 几个 pdf 时最有用——以前只能挑一个目标，全部套同一个。
+  box.appendChild(makeAutoChip());
   // 全局序号：搜索改过顺序后，清空要能按原位还原
   let chipOrder = 0;
   let groupOrder = 0;
@@ -1114,7 +1144,12 @@ function applyTargetFilter() {
   if (!box) return;
   const input = $('targetSearch');
   const terms = String((input && input.value) || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const chips = Array.from(box.querySelectorAll('.chip[data-target]'));
+  const all = Array.from(box.querySelectorAll('.chip[data-target]'));
+  // 伪目标（按类型自动）不参与筛选，也不算进「命中 N / 共 M」的分母：
+  // 用户搜 pdf 时是在找真格式，把「按类型自动」算成一条命中只会让计数骗人
+  const fixed = all.filter(chip => chip.dataset.fixed === '1');
+  fixed.forEach(chip => { chip.hidden = terms.length > 0; });
+  const chips = all.filter(chip => chip.dataset.fixed !== '1');
   let hit = 0;
   chips.forEach(chip => {
     const ext = chip.dataset.target || '';
@@ -2020,13 +2055,61 @@ $('fontGateRecheck')?.addEventListener('click', async () => {
   }
 });
 
+/* ---------- 按类型自动分派 ----------
+   一次拖进来一批混合素材（截图、Word、几份 pdf）时，以前只能挑一个目标全部套同一个：
+   想「图片压 webp、文档转 pdf」就得拖两遍、选两遍。这里给每个文件按扩展名挑一个最
+   合理的默认动作，仍然是每文件一个任务、一份产物，只是不用手点。
+   没把握的类型（压缩包、字体、纯数据导出）不硬猜——宁可留一条明确的失败卡。 */
+const AUTO_RULES = [
+  { kind: 'image', exts: IMAGE_EXTS, chain: ['webp', 'jpg', 'png'] },
+  // PDF 反过来是想变可编辑，不是再压一遍
+  { kind: 'pdf', exts: ['pdf'], chain: ['docx', 'pdf-shrink'] },
+  { kind: 'document', exts: ['doc', 'docx', 'odt', 'rtf', 'wps', 'pages',
+                             'txt', 'md', 'html', 'htm'], chain: ['pdf', 'docx'] },
+  { kind: 'sheet', exts: ['xlsx', 'xls', 'xlsm', 'ods', 'csv', 'tsv',
+                          'json', 'xml', 'yaml', 'yml'], chain: ['xlsx', 'csv'] },
+  { kind: 'slides', exts: ['pptx', 'ppt', 'odp', 'key'], chain: ['pdf', 'pptx'] },
+  { kind: 'video', exts: ['mp4', 'mov', 'mkv', 'avi', 'wmv', 'flv', 'webm',
+                          'ts', 'm4v', 'mpg', 'mpeg', '3gp', 'vob'],
+    chain: ['mp4', 'mkv'] },
+  { kind: 'audio', exts: ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus',
+                          'wma', 'aiff', 'alac'], chain: ['mp3', 'm4a'] },
+];
+
+function extOfEntry(entry) {
+  return (String(entry?.file?.name || '').split('.').pop() || '').toLowerCase();
+}
+
+/* 目标与源同格式就不算转换（webp 拖进来别再压 webp），顺着链子取下一个 */
+function autoTargetForEntry(entry) {
+  const ext = extOfEntry(entry);
+  const rule = AUTO_RULES.find(r => r.exts.includes(ext));
+  if (!rule) return '';
+  return rule.chain.find(t => t !== ext) || '';
+}
+
 async function runConversion() {
   const btn = $('startBtn');
   btn.disabled = true;
   btn.textContent = t('btn.converting');
   const target = state.selectedTarget;
   const suffix = () => Math.random().toString(36).slice(2, 6);  let tasks;
-  if (ARCHIVE_OUTPUTS.includes(target)) {
+  if (target === 'auto') {
+    // 每个文件按自己的类型各定一个目标：还是每文件一个任务，只是目标不再统一
+    tasks = state.entries.map((entry) => {
+      const tid = `local-${Date.now()}-${suffix()}`;
+      const picked = autoTargetForEntry(entry);
+      if (!picked) {
+        // 不静默丢文件：留一张卡说清「这个类型没有默认动作」，让用户改手动选
+        addTaskCard(tid, entry.file.name, '');
+        updateTaskCard(tid, 'failed', null, t('ui.auto.noTarget',
+          { ext: String(extOfEntry(entry) || '?').toUpperCase() }));
+        return null;
+      }
+      addTaskCard(tid, entry.file.name, picked);
+      return submitJob(tid, [entry], picked);
+    }).filter(Boolean);
+  } else if (ARCHIVE_OUTPUTS.includes(target)) {
     // 压缩：全部文件一次提交，保留相对路径
     const tid = `local-${Date.now()}-a-${suffix()}`;
     addTaskCard(tid, `${num(state.entries.length)} → ${target.toUpperCase()}`, target);
@@ -2237,6 +2320,18 @@ function refreshTargetsText() {
   });
   // 浮层里存的是上一门语言的句子，切完直接收起来，下次悬停重算
   hideChipTip();
+  // 「按类型自动」不在任何分组里，切语言要自己换一遍提示句
+  const autoChip = document.querySelector('#targetChips .chip-auto');
+  if (autoChip) {
+    const hint = t('ui.tip.auto', null, '');
+    if (hint) {
+      autoChip.dataset.tip = hint;
+      autoChip.setAttribute('aria-label', targetAriaLabel(autoChip.textContent, hint));
+    } else {
+      delete autoChip.dataset.tip;
+      autoChip.removeAttribute('aria-label');
+    }
+  }
   // chip 下面那行说明也要跟着换语言
   renderTargetHintLine(state.selectedTarget);
   // 搜索的匹配范围里有界面文案（格式名、悬停说明），换语言后要重算一遍命中
@@ -2330,7 +2425,13 @@ async function redrawTaskCards() {
 function refreshSettingsLabels() {
   const s = state.settings;
   if (!s) return;
-  $('outputHint').textContent = `${t('settings.outputHint')}${s.default_output_dir}`;
+  // 路径单独包一层 .path-ltr：RTL 语言里整段拼接会把盘符和冒号镜像得看不出路径
+  const hint = $('outputHint');
+  hint.textContent = t('settings.outputHint');
+  const hintPath = document.createElement('span');
+  hintPath.className = 'path-ltr';
+  hintPath.textContent = s.default_output_dir;
+  hint.appendChild(hintPath);
   $('limitHint').textContent = t('settings.limitValue', { mb: s.limits.max_upload_mb });
   $('updateVersion').textContent = t('settings.updateCurrentValue', { version: s.version || '—' });
   $('allowUnsignedHint').textContent = s.allow_unsigned_updates

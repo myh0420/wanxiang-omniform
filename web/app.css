@@ -209,6 +209,16 @@ body {
 }
 .chip:hover { border-color: var(--teal-500); color: var(--teal-600); }
 .chip.selected { background: var(--teal-600); color: white; border-color: var(--teal-600); }
+/* 「按类型自动」不是格式，别和格式混在一起：虚线边 + 一个星样的小记号。
+   它是 #targetChips（纵向 flex）的直接子元素，默认会被拉成整行——按内容宽收住 */
+.chip-auto {
+  align-self: flex-start;
+  border-style: dashed; border-color: var(--teal-500); color: var(--teal-600);
+  font-weight: 500;
+}
+.chip-auto::before { content: '✦'; margin-right: 6px; font-size: 10px; }
+.chip-auto.selected { border-style: solid; color: white; }
+.chip-auto.selected::before { color: white; }
 .quality-row input[type=range] { flex: 1; accent-color: var(--teal-600); }
 .check-label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; min-width: 0 !important; }
 .check-label input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--teal-600); }
@@ -323,8 +333,13 @@ body {
 .output-path {
   font-size: 11px; color: var(--ink-2); margin-top: 6px;
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  word-break: break-all; unicode-bidi: plaintext;
+  word-break: break-all;
+  /* 路径永远是 LTR。只写 plaintext 在阿语界面里仍会被镜像成「E::」那种看不出盘符的样子，
+     显式 direction+isolate 才稳；text-align:start 让它跟着自己的 LTR 语义靠左。 */
+  direction: ltr; unicode-bidi: isolate; text-align: start;
 }
+/* 设置页那句「默认输出目录：…」里的路径，和上面同理单独隔离 */
+.path-ltr { direction: ltr; unicode-bidi: isolate; }
 /* 两个按钮并排（打开所在目录 / 下载），窄屏自动换行 */
 .task-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
 /* 输出目录一行三键：选择 / 保存 / 打开所在目录 */
