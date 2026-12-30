@@ -655,6 +655,130 @@ def _result_row(job_id: str, job) -> dict:
     }
 
 
+def _history_state(language: str, status: str) -> str:
+    labels = {
+        "done": ("cli.state_done", "成功"),
+        "failed": ("cli.state_failed", "失败"),
+        "canceled": ("cli.state_canceled", "已取消"),
+        "running": ("cli.state_running", "进行中"),
+        "pending": ("cli.state_running", "进行中"),
+    }
+    key, fallback = labels.get(status, ("cli.state_running", status))
+    return _cli_text(language, key, fallback)
+
+
+def _history_when(job) -> str:
+    stamp = (getattr(job, "finished_at", None) or getattr(job, "created_at", None))
+    if not stamp:
+        return "--"
+    try:
+        return time.strftime("%m-%d %H:%M:%S", time.localtime(float(stamp)))
+    except (TypeError, ValueError, OSError):
+        return "--"
+
+
+def write_plan_report(path: Path, plan: list[tuple[Path, str]],
+                      skipped: list[tuple[Path, str, str]],
+                      language: str) -> Path:
+    """把 `--dry-run` 的计划写成文件（.md / .csv / .json，按扩展名选）。
+
+    两百个文件的目录，计划在终端里要滚好几屏，事后想对照「这一批到底包括
+    哪些、上次跳过的是哪几个」就得有份文件。格式和真正转完那份报告对齐：
+    多出来的只是「状态=计划」，因为一个任务都还没跑。
+    """
+    from infrastructure.report import format_for
+
+    path = Path(path).expanduser()
+    fmt = format_for(path)
+    plan_state = _cli_text(language, "cli.plan_state_plan", "计划")
+    skip_state = _cli_text(language, "cli.plan_state_skipped", "跳过")
+    rows = [{"source": str(src), "target": tgt, "status": plan_state, "detail": ""}
+            for src, tgt in plan]
+    for src, ex, code in skipped:
+        detail = (_auto_no_target_text(language, src, ex)
+                  if code == "auto_no_target"
+                  else _cli_text(language, "cli.unknown_type",
+                                 f"{(ex or '').upper() or '?'} 这种格式不认识",
+                                 ext=(ex or "").upper() or "?"))
+        rows.append({"source": str(src), "target": "", "status": skip_state,
+                     "detail": detail})
+    keys = ("source", "target", "status", "detail")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if fmt == "json":
+        text = json.dumps({"plan": rows}, ensure_ascii=False, indent=2)
+    elif fmt == "csv":
+        head = ",".join(keys) + "\n"
+        body = "\n".join(
+            ",".join(_csv_cell(row[key]) for key in keys) for row in rows)
+        text = "\ufeff" + head + body + "\n"
+    else:
+        head = "| 源 | 目标 | 状态 | 备注 |\n| --- | --- | --- | --- |\n"
+        body = "\n".join(
+            "| " + " | ".join(str(row[key]).replace("|", "\\|") for key in keys) + " |"
+            for row in rows)
+        text = head + body + "\n"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _csv_cell(value) -> str:
+    text = str(value)
+    if any(ch in text for ch in ',"\n'):
+        return '"' + text.replace('"', '""') + '"'
+    return text
+
+
+def cmd_history(args) -> None:
+    """转过什么、存哪了：网页有「历史」页，命令行以前完全查不到。
+
+    批量转完第二天想找某个产物落在哪、或者想确认昨天那批失败的原因，
+    都得去开浏览器。历史本来就落在 data/history.jsonl，读它就行。
+    """
+    language = _resolve_language(getattr(args, "language", None))
+    svc = _service_from_args(args)
+    limit = max(1, int(getattr(args, "limit", 20) or 20))
+    want_failed = bool(getattr(args, "failed", False))
+    today_only = bool(getattr(args, "today", False))
+    rows = list(svc.history(limit if not (want_failed or today_only) else 5000))
+    if want_failed:
+        rows = [(jid, job) for jid, job in rows
+                if getattr(job, "status", "") == "failed"]
+    if today_only:
+        day = time.strftime("%Y-%m-%d")
+        rows = [(jid, job) for jid, job in rows
+                if time.strftime("%Y-%m-%d",
+                                 time.localtime(float(getattr(job, "finished_at", None)
+                                                     or getattr(job, "created_at", 0) or 0)))
+                == day]
+    rows = rows[:limit]
+
+    if getattr(args, "json", False):
+        print(json.dumps({"results": [_result_row(jid, job) for jid, job in rows]},
+                         ensure_ascii=False, indent=2))
+        return
+    if not rows:
+        print(_cli_text(language, "cli.history_empty",
+                        "没有历史记录：转一次文件就会留一行"))
+        return
+    print(_cli_text(language, "cli.history_head",
+                    f"最近 {len(rows)} 条（按时间倒序）：", count=len(rows)))
+    for _jid, job in rows:
+        sources = list(getattr(job, "sources", None) or [])
+        name = Path(sources[0]).name if sources else "?"
+        if len(sources) > 1:
+            name += f" 等 {len(sources)} 个"
+        target = getattr(getattr(job, "target_format", None), "ext", None) or "?"
+        output = getattr(job, "output", None)
+        detail = str(output) if output else (getattr(job, "error", None) or "")
+        print(_cli_text(
+            language, "cli.history_row",
+            f"  {_history_when(job)}  {_history_state(language, getattr(job, 'status', ''))}"
+            f"  {name} → {target}  {detail}",
+            when=_history_when(job),
+            state=_history_state(language, getattr(job, "status", "")),
+            source=name, target=target, detail=detail))
+
+
 def cmd_targets(args) -> None:
     svc = _service_from_args(args)
     src = Path(args.file)
@@ -1084,6 +1208,12 @@ def cmd_convert(args) -> None:
             _print_skipped_unknown(
                 language, [(s, e) for s, e, code in planned_skipped
                            if code != "auto_no_target"])
+        plan_report = getattr(args, "report", None)
+        if plan_report:
+            saved = write_plan_report(Path(plan_report), plan, planned_skipped,
+                                      language)
+            print(_cli_text(language, "cli.report_saved",
+                            f"报告已写入 {saved}", path=str(saved)))
         sys.exit(0 if plan else 1)
 
     if dir_skipped and not as_json:
@@ -2286,6 +2416,18 @@ def main() -> None:
     p_targets.add_argument("--max-hops", type=int, default=None,
                            help="路由最多几跳（默认读配置，缺省 3）")
     p_targets.set_defaults(func=cmd_targets)
+
+    p_history = sub.add_parser(
+        "history", help="看历史：转过哪些文件、产物在哪、哪些失败了")
+    p_history.add_argument("--limit", type=int, default=20,
+                           help="最多显示几条，默认 20")
+    p_history.add_argument("--failed", action="store_true",
+                           help="只看失败的（批量转完复盘用）")
+    p_history.add_argument("--today", action="store_true",
+                           help="只看今天的")
+    p_history.add_argument("--language", default=None, help="输出语言，如 zh-CN / en")
+    p_history.add_argument("--json", action="store_true", help="以 JSON 输出，便于脚本")
+    p_history.set_defaults(func=cmd_history)
 
     p_presets = sub.add_parser(
         "presets", help="列出/新增/删除界面里存的预设（我的快捷），供 convert --preset 套用")
