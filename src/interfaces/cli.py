@@ -19,6 +19,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from threading import Lock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -507,11 +508,11 @@ def cmd_watch(args) -> None:
                 f"监听：{spec['root']}（输出到源目录）",
                 path=str(spec["root"])))
 
-    svc.subscribe(Events.DONE, lambda job_id, job, result: print(
+    svc.subscribe(Events.DONE, lambda job_id, job, result: _print_line(
         "  " + _cli_text(language, "cli.done", f"[完成] {result.output}",
-                        path=str(result.output))
+                         path=str(result.output))
         + _elapsed_text(language, job)))
-    svc.subscribe(Events.FAILED, lambda job_id, job, error: print(
+    svc.subscribe(Events.FAILED, lambda job_id, job, error: _print_line(
         "  " + _cli_text(
             language, "cli.failed", f"[失败] {error}",
             error=_failure_text(language, job, error))
@@ -790,17 +791,26 @@ def cmd_convert(args) -> None:
     if dir_skipped and not as_json:
         _print_skipped_unknown(language, dir_skipped)
 
-    # 订阅进度事件；--json 模式不打印人读行，交由末尾一次性输出
+    # 订阅进度事件；--json 模式不打印人读行，交由末尾一次性输出。
+    # 批量时在行首加 `[3/12]`：转一整个目录得看得出进度到哪了
+    progress = _BatchProgress() if len(sources) > 1 and not as_json else None
+
+    def _on_done(job_id, job, result):
+        _print_line(_batch_prefix(progress, job_id)
+                    + _cli_text(language, "cli.done", f"[完成] {result.output}",
+                                path=str(result.output))
+                    + _elapsed_text(language, job))
+
+    def _on_failed(job_id, job, error):
+        _print_line(_batch_prefix(progress, job_id)
+                    + _cli_text(
+                        language, "cli.failed", f"[失败] {error}",
+                        error=_failure_text(language, job, error))
+                    + _elapsed_text(language, job))
+
     if not as_json:
-        svc.subscribe(Events.DONE, lambda job_id, job, result: print(
-            _cli_text(language, "cli.done", f"[完成] {result.output}",
-                      path=str(result.output))
-            + _elapsed_text(language, job)))
-        svc.subscribe(Events.FAILED, lambda job_id, job, error: print(
-            _cli_text(
-                language, "cli.failed", f"[失败] {error}",
-                error=_failure_text(language, job, error))
-            + _elapsed_text(language, job)))
+        svc.subscribe(Events.DONE, _on_done)
+        svc.subscribe(Events.FAILED, _on_failed)
 
     preset = {"quality": args.quality, "profile": getattr(args, "profile", "compat")}
     if getattr(args, "normalize", False):
@@ -1058,6 +1068,9 @@ def cmd_convert(args) -> None:
         # 普通转换：每个源文件一个任务（批量）
         job_ids = [svc.convert([src], target, preset=preset,
                                 language=language) for src in sources]
+    # 任务全部提交完才知道真实个数（多源合并目标只产生一个任务），此时才定总数
+    if progress is not None:
+        progress.total = len(job_ids)
     svc.wait_all()
 
     jobs = [(jid, svc.status(jid)) for jid in job_ids]
@@ -1111,6 +1124,48 @@ def cmd_convert(args) -> None:
                             f"报告已写入 {saved}", path=str(saved)))
     if failed:
         sys.exit(1)
+
+
+class _BatchProgress:
+    """批量转换的序号前缀 `[3/12]`，接在已有的 `[完成]/[失败]` 行前面。
+
+    转换早就逐条打完成行了，缺的是「一共多少个、现在到第几个」——转一整个目录时
+    看不出还剩多少。这里只做计数：事件在 worker 线程里发，计数加锁；同一任务重试
+    会再发一次 FAILED，按 job_id 去重；总数要等任务提交完才确定（多源合并目标只
+    产生一个任务），所以 total 允许中途赋值，没定之前不打印前缀。
+    """
+
+    def __init__(self) -> None:
+        self.total: int | None = None
+        self.done = 0
+        self._seen: set[str] = set()
+        self._lock = Lock()
+
+    def prefix(self, job_id: str) -> str:
+        with self._lock:
+            if job_id in self._seen:
+                return ""
+            self._seen.add(job_id)
+            self.done += 1
+            index = self.done
+            total = self.total
+        if total is None or index > total:
+            return ""
+        return f"[{index}/{total}] "
+
+
+def _batch_prefix(progress: _BatchProgress | None, job_id: str) -> str:
+    return progress.prefix(job_id) if progress is not None else ""
+
+
+# 完成行是在 worker 线程里打的：不加锁时两个任务同时结束会把两行粘在一起
+# （实测出现过 `…0.04s[3/4] …` 这种半行）。
+_OUTPUT_LOCK = Lock()
+
+
+def _print_line(text: str) -> None:
+    with _OUTPUT_LOCK:
+        print(text, flush=True)
 
 
 def _print_batch_summary(batch, language: str) -> None:

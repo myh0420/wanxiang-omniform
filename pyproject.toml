@@ -91,6 +91,8 @@ python_files = [
   # 1.52.0：TTML 样式、XML 注释/CDATA、PDF→PPTX 图片与矢量
   "test_ttml_style.py", "test_structured_comments.py",
   "test_pdf_pptx_shapes.py",
+  # 下一版：命令行批量转换的 [3/12] 进度前缀
+  "test_cli_progress.py",
 ]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",

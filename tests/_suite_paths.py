@@ -14,16 +14,22 @@
 行为一致。
 
 要临时指到别处：`set OMNIFORM_OUTPUT=D:\\somewhere\\out`。
+
+并行跑（`pytest tests/test_suites.py -n 4`）时，每个 worker 在 `suite_out/<worker>`
+各用一层：套件会自造同名样张（`basic.xlsx`、`green.mp4`、字体子集…），共用一层会
+互相删掉对方的输入。
 """
-from __future__ import annotations
 
 import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# 并行跑（pytest -n）时每个 worker 各用一个子目录：套件之间会创建同名临时文件
+# （图片/字体/PDF 样张），共用一个目录会互相删掉对方的输入。
+WORKER = os.environ.get("PYTEST_XDIST_WORKER", "").strip() or "local"
 OUT = Path(os.environ.get("OMNIFORM_OUTPUT")
-           or ROOT / ".runtime" / "temp" / "suite_out")
+           or ROOT / ".runtime" / "temp" / "suite_out" / WORKER)
 OUT.mkdir(parents=True, exist_ok=True)
 # 注入给同进程里后面才创建的存储层：配置里的 output_dir 不再压过它。
 os.environ["OMNIFORM_OUTPUT"] = str(OUT)

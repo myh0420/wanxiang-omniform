@@ -242,6 +242,8 @@ powershell Get-Content .runtime\temp\suite_progress.log -Wait
 
 全量档串行本来就要四十多分钟（单套件最重的 `test_web_async` 约 3 分钟，没有卡死），所以每项开始/结束都会打一行 `[开始]/[结束]` 并同步写 `.runtime/temp/suite_progress.log`，单套件完整输出在 `.runtime/temp/suite_logs/`。超时走 `taskkill /F /T` 连同套件拉起的 FFmpeg / LibreOffice 孙进程一起杀，不会因为管道没关而假死。
 
+**别用 `-n` 并行**：本机 12 核实测 14 分钟出结果，但 `test_svg` 从 41 秒涨到 300 秒、`test_document_pdf` 从 100 秒涨到 588 秒并失败——它们抢同一个 LibreOffice。串行慢但可信。
+
 套件产物一律落仓库内 `.runtime/temp/suite_out`（`tests/_suite_paths.py` 注入 `OMNIFORM_OUTPUT`，它压过设置页里的输出目录），不会写进你自己的产物目录。要临时指到别处：`set OMNIFORM_OUTPUT=D:\somewhere\out`。
 
 分四层（入口 / 应用服务 / 领域 / 基础设施），依赖倒置，领域层不 import 第三方库。改格式后跑 `python scripts/gen_capabilities.py --check` 能发现文档与代码是否脱节。架构推演、路线图与分卷互认实测属于内部维护记录，不随仓库公开。

@@ -232,6 +232,8 @@ powershell Get-Content .runtime\temp\suite_progress.log -Wait
 
 A full serial run takes forty-odd minutes (the heaviest suite, `test_web_async`, is about 3 minutes — nothing hangs), so every suite prints `[开始]/[结束]` lines and appends them to `.runtime/temp/suite_progress.log`; per-suite output lands in `.runtime/temp/suite_logs/`. Timeouts kill the whole process tree (`taskkill /F /T`), including the FFmpeg / LibreOffice children a suite spawns, so a stray handle can no longer make the timeout hang.
 
+**Do not use `-n`**: on this 12-core box it does finish in 14 minutes, but `test_svg` goes from 41 s to 300 s and `test_document_pdf` from 100 s to 588 s and fails — they fight over the same LibreOffice. Serial is slower but trustworthy.
+
 Suite artifacts always go to `.runtime/temp/suite_out` inside the repo (`tests/_suite_paths.py` sets `OMNIFORM_OUTPUT`, which overrides the output directory from settings) and never into your own output folder. Point it elsewhere with `set OMNIFORM_OUTPUT=D:\somewhere\out`.
 
 Four layers (interface / application / domain / infrastructure) with dependency inversion; the domain layer imports no third-party library. After changing a format, run `python scripts/gen_capabilities.py --check` to catch documentation drift. Architecture notes, the format-gap roadmap and the split-archive interoperability checklist are internal maintainer records and stay out of the public repository.

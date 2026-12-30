@@ -126,7 +126,13 @@ PROGRESS_LOG = ROOT / ".runtime" / "temp" / "suite_progress.log"
 
 
 def _note(line: str) -> None:
-    """进度同时进日志和 stdout：pytest 带 `-s` 时终端直接可见。"""
+    """进度同时进日志和 stdout：pytest 带 `-s` 时终端直接可见。
+
+    并行跑（`-n 4`）时加上 `[gwN]` 前缀，否则几个 worker 的行混在一起看不出谁是谁。
+    """
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "").strip()
+    if worker:
+        line = f"[{worker}] {line}"
     PROGRESS_LOG.parent.mkdir(parents=True, exist_ok=True)
     with PROGRESS_LOG.open("a", encoding="utf-8") as fh:
         fh.write(line + "\n")
@@ -161,8 +167,11 @@ def test_suite(suite: str) -> None:
     log_path = log_dir / f"{suite}.log"
 
     env = dict(os.environ)
-    # 与 tests/_suite_paths.py 同一个目录：产物关在仓库里，不碰用户的真实产物目录
-    env["OMNIFORM_OUTPUT"] = str(ROOT / ".runtime" / "temp" / "suite_out")
+    # 与 tests/_suite_paths.py 同一个目录：产物关在仓库里，不碰用户的真实产物目录。
+    # 并行跑（-n）时按 worker 分开，套件之间的同名样张才不会互相删掉。
+    worker = env.get("PYTEST_XDIST_WORKER", "").strip() or "local"
+    env["OMNIFORM_OUTPUT"] = str(
+        ROOT / ".runtime" / "temp" / "suite_out" / worker)
     env["PYTHONIOENCODING"] = "utf-8"
     flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 
