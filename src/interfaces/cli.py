@@ -19,7 +19,7 @@ import os
 import sys
 import time
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock, Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -748,6 +748,13 @@ def preset_payload(entry: dict) -> dict:
 
 def cmd_presets(args) -> None:
     language = _resolve_language(getattr(args, "language", None))
+    action = str(getattr(args, "action", "") or "list")
+    if action == "set":
+        _preset_save(language, args)
+        return
+    if action == "delete":
+        _preset_delete(language, args)
+        return
     entries = cli_presets()
     if getattr(args, "json", False):
         print(json.dumps({"presets": entries}, ensure_ascii=False, indent=2))
@@ -780,6 +787,123 @@ def cmd_presets(args) -> None:
             tail = " · " + "、".join(notes)
         mark = "★" if entry.get("pinned") else " "
         print(f" {mark} {name} → {target} · 质量 {quality} · {profile}{tail}")
+
+
+def _preset_options_json(items: list[str]) -> str:
+    """把 `--option k=v` 拼成预设里那个 JSON 字符串（和界面存的是同一种格式）。
+
+    值按 `_option_value` 转换，跟 `convert --option` 完全一致——否则同一个
+    参数在「套用预设」和「命令行直给」两条路上会得到不同类型。
+    """
+    merged: dict = {}
+    for item in items or []:
+        if "=" not in item:
+            raise SystemExit(f"--option 需要 KEY=VALUE 形式，当前：{item}")
+        key, value = item.split("=", 1)
+        key = key.strip()
+        if not key:
+            raise SystemExit(f"--option 的键不能为空，当前：{item}")
+        if key in _PRESET_INTERNAL_KEYS:
+            raise SystemExit(f"--option {key} 是内部键，存不进预设")
+        merged[key] = _option_value(value)
+    return json.dumps(merged, ensure_ascii=False) if merged else ""
+
+
+def _preset_save(language: str, args) -> None:
+    """`presets set 名字 --target webp -q 72 …`：和界面「保存预设」写同一份数据。
+
+    界面是唯一的原始入口，但它藏在网页里：想加一套参数就得开浏览器、点进
+    预设页、填完再回来。命令行能存之后，写脚本批量建几套预设就顺手了。
+    """
+    name = str(getattr(args, "name", "") or "").strip()
+    if not name:
+        print(_cli_text(language, "cli.preset_name_required",
+                        "要给预设起个名字：presets set 名字 --target webp …"))
+        sys.exit(2)
+    existing = find_preset(name)
+    target = str(getattr(args, "target", None) or
+                 (existing or {}).get("target") or "").strip()
+    if not target:
+        print(_cli_text(language, "cli.preset_target_required",
+                        "预设必须有目标格式：--target webp（或 pdf / auto …）"))
+        sys.exit(2)
+    quality = getattr(args, "quality", None)
+    if quality is None:
+        quality = (existing or {}).get("quality", 85)
+    try:
+        quality = max(1, min(100, int(quality)))
+    except (TypeError, ValueError):
+        quality = 85
+    profile = str(getattr(args, "profile", None) or
+                  (existing or {}).get("profile") or "compat")
+    if profile not in ("compat", "compact", "web", "fastcopy"):
+        print(_cli_text(language, "cli.preset_profile_bad",
+                        f"档位只能是 compat / compact / web / fastcopy，当前：{profile}",
+                        value=profile))
+        sys.exit(2)
+    entry: dict = {"name": name, "target": target,
+                   "quality": quality, "profile": profile}
+    subset = getattr(args, "font_subset", None)
+    if subset is None:
+        subset = (existing or {}).get("font_subset") or ""
+    subset = str(subset).strip()[:200]
+    if subset:
+        entry["font_subset"] = subset
+    options = getattr(args, "option", None) or []
+    if options:
+        raw = _preset_options_json(options)
+        if raw:
+            entry["options"] = raw
+    elif (existing or {}).get("options"):
+        entry["options"] = existing["options"]      # 没给就沿用原来的
+    want_pin = getattr(args, "pin", None)
+    if want_pin is None:
+        entry["pinned"] = bool((existing or {}).get("pinned"))
+    else:
+        entry["pinned"] = bool(want_pin)
+    _preset_write(name, entry)
+    state = "置顶" if entry["pinned"] else "未置顶"
+    print(_cli_text(language, "cli.preset_saved",
+                    f"已保存预设「{name}」→ {target} · 质量 {quality} · {profile}（{state}）",
+                    name=name, target=target, quality=quality, profile=profile,
+                    state=state))
+
+
+def _preset_delete(language: str, args) -> None:
+    name = str(getattr(args, "name", "") or "").strip()
+    if not name:
+        print(_cli_text(language, "cli.preset_name_required",
+                        "要说清楚删哪一套：presets delete 名字"))
+        sys.exit(2)
+    if find_preset(name) is None:
+        names = "、".join(str(p.get("name")) for p in cli_presets()[:8])
+        if names:
+            print(_cli_text(language, "cli.preset_missing_list",
+                            f"找不到预设「{name}」；现有：{names}",
+                            name=name, names=names))
+        else:
+            print(_cli_text(language, "cli.preset_missing",
+                            f"找不到预设「{name}」", name=name))
+        sys.exit(2)
+    _preset_write(name, None)
+    print(_cli_text(language, "cli.preset_deleted", f"已删除预设「{name}」",
+                    name=name))
+
+
+def _preset_write(name: str, entry: dict | None) -> None:
+    """写回 config：同名替换（新存的上首页，和界面一致），entry 为 None 则删除。
+
+    置顶是预设的同名属性，界面重存参数时也保留它，这里同样不做顺带清理。
+    """
+    cfg = _preset_config()
+    raw = cfg.get("presets", [])
+    entries = [p for p in raw if isinstance(p, dict)] if isinstance(raw, list) else []
+    lowered = name.strip().lower()
+    kept = [p for p in entries
+            if str(p.get("name") or "").strip().lower() != lowered]
+    if entry is not None:
+        kept.insert(0, entry)
+    cfg.set("presets", kept[:50])
 
 
 def _looks_like_target(raw: str) -> bool:
@@ -818,11 +942,14 @@ def cmd_convert(args) -> None:
         chosen = find_preset(wanted)
         if chosen is None:
             names = "、".join(str(p.get("name")) for p in cli_presets()[:8])
-            print(_cli_text(
-                language, "cli.preset_missing",
-                f"找不到预设「{wanted}」" + (f"；现有：{names}" if names else
-                                             "（还没存过预设）"),
-                name=wanted, names=names))
+            if names:
+                print(_cli_text(language, "cli.preset_missing_list",
+                                f"找不到预设「{wanted}」；现有：{names}",
+                                name=wanted, names=names))
+            else:
+                print(_cli_text(language, "cli.preset_missing",
+                                f"找不到预设「{wanted}」（还没存过预设）",
+                                name=wanted))
             sys.exit(2)
     if not getattr(args, "target", None):
         fallback = str((chosen or {}).get("target") or "").strip()
@@ -965,11 +1092,15 @@ def cmd_convert(args) -> None:
     # 订阅进度事件；--json 模式不打印人读行，交由末尾一次性输出。
     # 批量时在行首加 `[3/12]`：转一整个目录得看得出进度到哪了
     progress = _BatchProgress() if len(sources) > 1 and not as_json else None
+    heartbeat = None if as_json else _Heartbeat(
+        language, status_of=lambda jid: getattr(svc.status(jid), "status", "running"))
 
     def _on_done(job_id, job, result):
         # 编号和打印必须在同一把锁里：否则两个任务同时结束，可能出现
         # `[2/2]` 排在 `[1/2]` 前面（编号没有乱，只是打印顺序反了），
         # 用户看到的就是「序号乱了」。
+        if heartbeat is not None:
+            heartbeat.finished(job_id)
         with _EMIT_LOCK:
             _print_line(_batch_prefix(progress, job_id)
                         + _cli_text(language, "cli.done", f"[完成] {result.output}",
@@ -977,6 +1108,8 @@ def cmd_convert(args) -> None:
                         + _elapsed_text(language, job))
 
     def _on_failed(job_id, job, error):
+        if heartbeat is not None:
+            heartbeat.finished(job_id)
         with _EMIT_LOCK:
             _print_line(_batch_prefix(progress, job_id)
                         + _cli_text(
@@ -1253,7 +1386,21 @@ def cmd_convert(args) -> None:
     # 任务全部提交完才知道真实个数（多源合并目标只产生一个任务），此时才定总数
     if progress is not None:
         progress.total = len(job_ids)
+    if heartbeat is not None:
+        for jid in job_ids:
+            job = svc.status(jid)
+            inputs = list(getattr(job, "sources", None) or [])
+            if not inputs:
+                continue
+            name = Path(inputs[0]).name
+            if len(inputs) > 1:
+                name += f" 等 {len(inputs)} 个"
+            heartbeat.note(jid, name)
+        heartbeat.start()
     svc.wait_all()
+    if heartbeat is not None:
+        # 先停心跳再打汇总：否则「共 N 个…」后面还会冒出一行「还在转」
+        heartbeat.stop()
 
     jobs = [(jid, svc.status(jid)) for jid in job_ids]
     failed = any(job is not None and job.status == "failed" for _, job in jobs)
@@ -1300,6 +1447,8 @@ def cmd_convert(args) -> None:
         batch = build_report(jobs, language, unresolved, dir_skipped)
         if not as_json:
             _print_batch_summary(batch, language)
+            _print_retry_hint(language, args, batch, str(getattr(args, "target", "") or ""),
+                              wanted)
         if report_path:
             saved = batch.save(Path(report_path), report_labels(language))
             print(_cli_text(language, "cli.report_saved",
@@ -1354,6 +1503,192 @@ def _print_line(text: str) -> None:
 # 打印在 _OUTPUT_LOCK 里，两把锁之间可以插进另一个线程，于是
 # `[2/2]` 可能先于 `[1/2]` 出现。这里再包一层，顺序就定了。
 _EMIT_LOCK = Lock()
+
+
+_REPLAY_SKIP = frozenset({
+    "files", "target", "report", "json", "dry_run", "preset", "language",
+    "func", "convert_parser",
+})
+
+
+def _shell_quote(value: str) -> str:
+    """Windows 终端能直接粘贴的写法：有空格或特殊字符就加双引号。"""
+    text = str(value)
+    if not text:
+        return '""'
+    if any(ch in text for ch in ' \t&|<>^%()'):
+        return '"' + text.replace('"', '\\"') + '"'
+    return text
+
+
+def replay_flags(ns) -> list[str]:
+    """把这次命令行里「显式给过」的参数还原成一段可粘贴的写法。
+
+    批量里失败三个，不用整批重转，也不用自己回忆刚才打了哪些参数——
+    重跑命令照着这次的显式值重建（源文件、目标、报告另算）。
+    """
+    parser = getattr(ns, "convert_parser", None)
+    if parser is None:
+        return []
+    out: list[str] = []
+    for action in parser._actions:
+        if action.dest in _REPLAY_SKIP or not action.option_strings:
+            continue
+        value = getattr(ns, action.dest, None)
+        if isinstance(action, argparse._AppendAction):
+            for item in value or []:
+                out.extend([action.option_strings[0], _shell_quote(str(item))])
+            continue
+        if action.nargs == 0:
+            if value is not None and value != action.default:
+                out.append(action.option_strings[0])
+            continue
+        if value is None or value == action.default:
+            continue
+        out.extend([action.option_strings[0], _shell_quote(str(value))])
+    return out
+
+
+def retry_command(ns, sources: list[str], target_text: str,
+                  preset_name: str, report_name: str = "重跑.md") -> str:
+    """一条能直接粘回去的命令：只跑失败的这几项，参数与刚才那次一致。"""
+    parts = ["cli.py", "convert"]
+    parts.extend(_shell_quote(src) for src in sources)
+    if target_text:
+        parts.append(_shell_quote(target_text))
+    if preset_name:
+        parts.extend(["--preset", _shell_quote(preset_name)])
+    parts.extend(replay_flags(ns))
+    parts.extend(["--report", _shell_quote(report_name)])
+    return " ".join(parts)
+
+
+def _print_retry_hint(language: str, ns, batch, target_text: str,
+                      preset_name: str) -> None:
+    """批量里失败了几项时，给一条只重跑失败项的现成命令。"""
+    failed_sources = [str(row.source) for row in batch.rows
+                      if row.kind == "failed" and row.source]
+    if not failed_sources:
+        return
+    command = retry_command(ns, failed_sources, target_text, preset_name)
+    print(_cli_text(
+        language, "cli.retry_hint",
+        f"[重跑] 只重跑这 {len(failed_sources)} 项，参数照这次：",
+        count=len(failed_sources)))
+    # 命令单独一行：词条里塞换行会让导出成 CSV 的语言包多出一行
+    print(command)
+
+
+class _Heartbeat:
+    """长转换的心跳：一个 500MB 视频转六分钟，终端里一行都不出。
+
+    用户看不到任何信号就会当成卡死——短任务很多，所以先静默 20 秒；
+    之后间隔逐步放大到 120 秒，避免一批长任务把屏幕刷满。任务结束即停。
+    """
+
+    FIRST_AFTER = 20.0
+    FIRST_GAP = 15.0
+    MAX_GAP = 120.0
+    POLL = 2.0
+
+    def __init__(self, language: str, status_of=None) -> None:
+        self.language = language
+        # 排队中的任务不配「还在转」：24 个文件一起提交、线程池只跑几个时，
+        # 排队那些也各打一行，屏幕立刻被日志淹掉。拿到状态就只报 running 的。
+        self.status_of = status_of
+        # job_id -> [名字, 开始真正执行的时刻]；时刻为 None 表示还在排队，
+        # 等 tick 看到它变成 running 时才起算——否则「已 26 秒」里含了排队时间，
+        # 24 个文件一起提交时，最后几个一上来就报 26 秒，纯属误导。
+        self._started: dict[str, list] = {}
+        self._last: dict[str, float] = {}
+        self._gap: dict[str, float] = {}
+        self._lock = Lock()
+        self._stop = Event()
+        self._thread: Thread | None = None
+
+    def note(self, job_id: str, name: str, now: float | None = None) -> None:
+        with self._lock:
+            if job_id in self._started:
+                return
+            started = None if self.status_of is not None else (
+                time.monotonic() if now is None else now)
+            self._started[job_id] = [name, started]
+
+    def finished(self, job_id: str) -> None:
+        with self._lock:
+            self._started.pop(job_id, None)
+            self._last.pop(job_id, None)
+            self._gap.pop(job_id, None)
+
+    def start(self) -> None:
+        self._thread = Thread(target=self._loop, daemon=True,
+                              name="omniform-heartbeat")
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=2.0)
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self.POLL):
+            try:
+                self.tick()
+            except Exception:       # 心跳不能把转换本身弄崩
+                continue
+
+    def tick(self, now: float | None = None) -> None:
+        moment = time.monotonic() if now is None else now
+        lines: list[str] = []
+        with self._lock:
+            for job_id, entry in self._started.items():
+                name, started = entry
+                if self.status_of is not None:
+                    try:
+                        state = self.status_of(job_id)
+                    except Exception:
+                        state = "running"
+                    if state != "running":
+                        continue
+                    if started is None:
+                        entry[1] = moment
+                        started = moment
+                if started is None:
+                    continue
+                elapsed = moment - started
+                if elapsed < self.FIRST_AFTER:
+                    continue
+                last = self._last.get(job_id)
+                if last is not None and moment < last + self._gap.get(
+                        job_id, self.FIRST_GAP):
+                    continue
+                self._last[job_id] = moment
+                # 间隔翻倍：20 秒说一次，之后 15→30→60→120 秒，长转不刷屏
+                self._gap[job_id] = (self.FIRST_GAP if last is None else
+                                     min(self.MAX_GAP,
+                                         self._gap.get(job_id, self.FIRST_GAP) * 2))
+                waited = _human_wait(elapsed, self.language)
+                lines.append(_cli_text(
+                    self.language, "cli.heartbeat",
+                    f"[等待] {name} 已 {waited}（还在转）",
+                    name=name, elapsed=waited))
+        for line in lines:
+            with _EMIT_LOCK:
+                _print_line(line)
+
+
+def _human_wait(seconds: float, language: str = "zh-CN") -> str:
+    total = int(seconds)
+    if total < 60:
+        return _cli_text(language, "cli.wait_secs", f"{total} 秒", secs=total)
+    if total < 3600:
+        return _cli_text(language, "cli.wait_minsec",
+                         f"{total // 60} 分 {total % 60} 秒",
+                         mins=total // 60, secs=total % 60)
+    return _cli_text(language, "cli.wait_hourmin",
+                     f"{total // 3600} 小时 {total % 3600 // 60} 分",
+                     hours=total // 3600, mins=total % 3600 // 60)
 
 
 def _print_batch_summary(batch, language: str) -> None:
@@ -1953,7 +2288,27 @@ def main() -> None:
     p_targets.set_defaults(func=cmd_targets)
 
     p_presets = sub.add_parser(
-        "presets", help="列出界面里存的预设（我的快捷），供 convert --preset 套用")
+        "presets", help="列出/新增/删除界面里存的预设（我的快捷），供 convert --preset 套用")
+    p_presets.add_argument(
+        "action", nargs="?", default="list", choices=["list", "set", "delete"],
+        help="list 列出（默认）/ set 存一套 / delete 删一套")
+    p_presets.add_argument("name", nargs="?", default=None,
+                           help="预设名字（set / delete 必填）")
+    p_presets.add_argument("--target", default=None, metavar="EXT",
+                           help="这套预设的目标格式，如 webp / pdf / auto")
+    p_presets.add_argument("-q", "--quality", type=int, default=None,
+                           help="质量 1-100（默认沿用旧值或 85）")
+    p_presets.add_argument("--profile", default=None, metavar="NAME",
+                           help="编码档位 compat / compact / web / fastcopy")
+    p_presets.add_argument("--font-subset", dest="font_subset", default=None,
+                           metavar="RANGES", help="字体子集码位，如 U+4E00-9FFF")
+    p_presets.add_argument(
+        "--option", action="append", default=[], metavar="KEY=VALUE",
+        help="高级参数，可重复；存进预设后随 --preset 一起生效")
+    p_presets.add_argument("--pin", dest="pin", action="store_const", const=True,
+                           default=None, help="固定到首页（最多 6 个）")
+    p_presets.add_argument("--unpin", dest="pin", action="store_const", const=False,
+                           help="取消固定")
     p_presets.add_argument("--language", default=None, help="输出语言，如 zh-CN / en")
     p_presets.add_argument("--json", action="store_true", help="以 JSON 输出预设列表")
     p_presets.set_defaults(func=cmd_presets)
@@ -2669,7 +3024,7 @@ def main() -> None:
         "--volume-size", type=int, default=None,
         help="zip-split / 7z-split 目标：每卷大小（MB），默认 100",
     )
-    p_conv.set_defaults(func=cmd_convert)
+    p_conv.set_defaults(func=cmd_convert, convert_parser=p_conv)
 
     p_watch = sub.add_parser(
         "watch", help="监听文件夹，新增文件按规则自动转换",
