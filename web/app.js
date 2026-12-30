@@ -3265,6 +3265,7 @@ let watchTimer = null;
 let watchState = { items: [], running: false };
 
 // 目标格式是手打的，给一份常见清单做候选，省得拼错（拼错后端也会拦）
+// 第一项是动作不是格式：整条规则改成「跟随类型」，每个文件各挑默认目标
 const WATCH_TARGET_HINTS = [
   'pdf', 'docx', 'xlsx', 'pptx', 'md', 'txt', 'html', 'csv', 'json',
   'png', 'jpg', 'webp', 'tif', 'bmp', 'heic', 'gif',
@@ -3274,8 +3275,17 @@ const WATCH_TARGET_HINTS = [
 function fillWatchTargetHints() {
   const list = $('watchTargetList');
   if (!list || list.childElementCount) return;
-  list.innerHTML = WATCH_TARGET_HINTS
-    .map(v => `<option value="${v}"></option>`).join('');
+  // auto 放第一条并带上说明，否则用户得先知道这个关键字才用得上
+  list.innerHTML = `<option value="auto" label="${escapeHtml(t('ui.target.auto'))}"></option>`
+    + WATCH_TARGET_HINTS
+      .map(v => `<option value="${v}"></option>`).join('');
+}
+
+/* 监视项里写的目标可能不是格式（auto），显示时换成一句话 */
+function watchTargetText(value) {
+  const ext = String(value || '').toLowerCase();
+  if (!ext) return t('watch.sameDir');
+  return ext === 'auto' ? t('ui.target.auto') : ext;
 }
 
 function watchPresetLabel(p) {
@@ -3316,7 +3326,10 @@ function watchEventText(e) {
     case 'retry': return t('watch.evRetry', { name, delay: num(e.delay || 0) });
     case 'giveup': return t('watch.evGiveup', { name });
     case 'skip': return t('watch.evSkip', {
-      name, reason: t(e.message === 'unsupported' ? 'watch.skipUnsupported' : 'watch.skipNoRule'),
+      name,
+      reason: t(e.message === 'unsupported' ? 'watch.skipUnsupported'
+        : e.message === 'no_auto_rule' ? 'watch.skipNoAutoRule'
+        : 'watch.skipNoRule'),
     });
     case 'start': return t('watch.evStart', { count: num(e.message || 0) });
     case 'stop': return t('watch.evStop');
@@ -3355,9 +3368,9 @@ function renderWatch(data) {
       const row = document.createElement('div');
       row.className = 'watch-row';
       const rules = Object.entries(item.rules || {})
-        .map(([src, dst]) => `${src}→${dst}`).join(', ');
+        .map(([src, dst]) => `${src}→${watchTargetText(dst)}`).join(', ');
       const meta = [
-        item.target ? `${t('watch.to')} ${item.target}` : '',
+        item.target ? `${t('watch.to')} ${watchTargetText(item.target)}` : '',
         rules,
         item.preset ? t('watch.presetTag', { name: item.preset }) : '',
         item.output ? `${t('watch.out')} ${item.output}` : t('watch.sameDir'),

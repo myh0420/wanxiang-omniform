@@ -17,6 +17,7 @@ from collections import deque
 from pathlib import Path
 
 from application.watcher import FolderWatcher
+from application import auto_dispatch
 
 MAX_ITEMS = 8
 EVENT_LIMIT = 60
@@ -25,6 +26,9 @@ DEFAULT_SETTLE = 2.0
 DEFAULT_INTERVAL = 1.0
 DEFAULT_RETRIES = 3
 JOB_TIMEOUT = 900.0
+# 统一目标写 auto：每个文件按自己的类型各挑一个默认目标（规则表在
+# application/auto_dispatch.py，与格式墙那颗胶囊、命令行 `convert … auto` 同一份）
+AUTO_TARGET = auto_dispatch.AUTO_TARGET
 
 _EXT_RE = re.compile(r"[a-z0-9][a-z0-9+._-]{0,11}")
 _ARCHIVE_SUFFIXES = (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tgz", ".txz")
@@ -229,6 +233,8 @@ class WebWatch:
             return
         wanted = {item["target"]} if item["target"] else set()
         wanted |= set(item["rules"].values())
+        # auto 是「按类型自动」这个动作，不是一种格式，白名单里当然没有它
+        wanted.discard(AUTO_TARGET)
         for ext in sorted(wanted - known):
             raise WatchError("http.watch_target_unknown", {"ext": ext})
 
@@ -365,6 +371,13 @@ class WebWatch:
         root = Path(item["root"])
         ext = source_ext(src)
         target_ext = item["rules"].get(ext) or item["target"]
+        if target_ext == AUTO_TARGET:
+            # 「跟随类型」：按源文件自己的类型挑默认目标；没有默认动作的类型
+            # （压缩包、字体）记一条 skip 说清楚，不要让文件悄悄留在原地
+            target_ext = auto_dispatch.auto_target(ext)
+            if not target_ext:
+                self._skipped(watcher, item, src, "no_auto_rule")
+                return
         if not target_ext:
             self._skipped(watcher, item, src, "no_rule")
             return

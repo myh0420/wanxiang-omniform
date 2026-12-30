@@ -62,6 +62,10 @@ AUTO_RULES: tuple[AutoRule, ...] = (
     ),
 )
 
+AUTO_TARGET = "auto"
+"""目标位上写这个词就是「跟随类型」。网页监视项、格式墙胶囊、命令行
+`convert … auto` 与 `watch --target auto` 都认它。"""
+
 # 复合压缩包按整体识别：.tar.gz 不能只看末尾的 gz
 _COMPOUND = (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tgz", ".txz")
 

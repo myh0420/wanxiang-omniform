@@ -458,6 +458,16 @@ def cmd_watch(args) -> None:
         for source in watcher.poll():
             ext = _source_ext(source)
             target_ext = spec["rules"].get(ext) or spec["target"]
+            if target_ext == auto_dispatch.AUTO_TARGET:
+                # 与网页同一份规则：按类型各挑默认目标；没有默认动作的如实说一句
+                target_ext = auto_dispatch.auto_target(ext)
+                if not target_ext:
+                    note = _auto_no_target_text(language, source, ext)
+                    watcher.mark_processed(source)   # 别每轮都重复报同一个文件
+                    print(_cli_text(language, "cli.file_skipped",
+                                    f"[跳过] {source.name}：{note}",
+                                    name=source.name, detail=note))
+                    continue
             if not target_ext:
                 continue
             if args.dry_run:
@@ -2210,7 +2220,8 @@ def main() -> None:
     p_watch.add_argument("--rule", action="append", default=None,
                          help="扩展名规则，如 png=jpg；可重复")
     p_watch.add_argument("--target", default=None,
-                         help="未命中规则时的默认目标格式")
+                         help="未命中规则时的默认目标格式；写 auto 则每个文件"
+                              "按自己的类型各挑默认目标")
     p_watch.add_argument("--output", default=None,
                          help="输出根目录；默认输出到源文件所在目录")
     p_watch.add_argument("--no-recursive", action="store_true",
