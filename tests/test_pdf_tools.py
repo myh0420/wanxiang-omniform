@@ -16,13 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import pymupdf  # noqa: E402
+from _suite_paths import OUT  # noqa: E402  产物落 .runtime/temp/suite_out
 from PIL import Image, ImageDraw  # noqa: E402
 
 from bootstrap import build_service  # noqa: E402
 from domain.model import Format  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_pdf_tools"
-OUT = ROOT / "data" / "output"
+
 PREFIX = "pdftools_test"
 TMP.mkdir(parents=True, exist_ok=True)
 OUT.mkdir(parents=True, exist_ok=True)

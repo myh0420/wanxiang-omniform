@@ -15,6 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from _suite_paths import OUT as OUTPUT  # noqa: E402  产物落 .runtime/temp/suite_out
+
 from application.events import Events  # noqa: E402
 from bootstrap import build_service  # noqa: E402
 from domain.model import MEDIA, Format  # noqa: E402
@@ -28,7 +30,6 @@ if not FF or not FP:
     sys.exit(0)
 
 TMP = ROOT / ".runtime" / "temp" / "mediatest"
-OUTPUT = ROOT / "data" / "output"
 
 passed = 0
 failed = 0

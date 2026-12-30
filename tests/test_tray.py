@@ -19,8 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from infrastructure import tray  # noqa: E402
 from domain.model import Result  # noqa: E402
+from infrastructure import tray  # noqa: E402
 
 checks = 0
 

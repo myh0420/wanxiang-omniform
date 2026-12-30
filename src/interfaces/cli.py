@@ -1180,7 +1180,7 @@ def build_report(jobs, language: str,
 def _auto_no_target_text(language: str | None, src: Path, ext: str) -> str:
     """「这个类型没有默认动作」的一句话：CLI 里说「直接写目标格式」，不说「格式墙」。"""
     return _cli_text(
-        language, "cli.autoNoTarget",
+        language, "cli.auto_no_target",
         f"{ext or '该类型'} 还没有默认动作，请直接写一个目标格式",
         ext=(ext or "").upper(), name=Path(src).name)
 

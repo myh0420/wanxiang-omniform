@@ -199,7 +199,16 @@ def _configured_output_dir() -> Path:
     `data/output` 这个旧内置默认迁一次并把新值写回配置，源码运行也迁：它就在
     仓库里，产物混在代码树里同样不是用户想要的。配置带 output_dir_migrated
     标记，迁过一次就不再动——用户之后手动把路径改回来照样尊重。
+
+    `OMNIFORM_OUTPUT` 环境变量压过配置（见 paths.default_output_root）：测试
+    套件靠它把产物关进仓库内临时目录，否则每跑一轮回归就往用户的真实产物目录
+    里倒几百个文件，套件自己的清理还在清老目录。
     """
+    override = os.environ.get("OMNIFORM_OUTPUT", "").strip()
+    if override:
+        path = Path(override).expanduser()
+        path.mkdir(parents=True, exist_ok=True)
+        return path
     default = default_output_root()
     try:
         cfg = build_config()

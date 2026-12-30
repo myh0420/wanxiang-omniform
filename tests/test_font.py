@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _suite_paths  # noqa: E402,F401  产物落 .runtime/temp/suite_out，不写用户目录
 
 from domain.errors import classify_failure, failure_kind  # noqa: E402
 from domain.model import FONT, Formats  # noqa: E402

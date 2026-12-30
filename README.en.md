@@ -219,9 +219,20 @@ They are paginated through LibreOffice first, then cached under `.runtime/previe
 
 ```bat
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
-.venv\Scripts\python.exe -m pytest                       :: smoke + 30+ suites against real engines
+.venv\Scripts\python.exe -m pytest                       :: smoke + 40+ suites against real engines
 .venv\Scripts\python.exe -m pytest tests\test_smoke.py   :: fast subset
+
+:: fast set: suites related to the current change, about 4 minutes
+set OMNIFORM_SUITE_SET=fast
+.venv\Scripts\python.exe -m pytest tests -q
+
+:: follow a full run from another window
+powershell Get-Content .runtime\temp\suite_progress.log -Wait
 ```
+
+A full serial run takes forty-odd minutes (the heaviest suite, `test_web_async`, is about 3 minutes — nothing hangs), so every suite prints `[开始]/[结束]` lines and appends them to `.runtime/temp/suite_progress.log`; per-suite output lands in `.runtime/temp/suite_logs/`. Timeouts kill the whole process tree (`taskkill /F /T`), including the FFmpeg / LibreOffice children a suite spawns, so a stray handle can no longer make the timeout hang.
+
+Suite artifacts always go to `.runtime/temp/suite_out` inside the repo (`tests/_suite_paths.py` sets `OMNIFORM_OUTPUT`, which overrides the output directory from settings) and never into your own output folder. Point it elsewhere with `set OMNIFORM_OUTPUT=D:\somewhere\out`.
 
 Four layers (interface / application / domain / infrastructure) with dependency inversion; the domain layer imports no third-party library. After changing a format, run `python scripts/gen_capabilities.py --check` to catch documentation drift. Architecture notes, the format-gap roadmap and the split-archive interoperability checklist are internal maintainer records and stay out of the public repository.
 

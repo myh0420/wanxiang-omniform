@@ -11,6 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from _suite_paths import OUT  # noqa: E402  产物落 .runtime/temp/suite_out
+
 from bootstrap import build_service  # noqa: E402
 from domain.model import SUBTITLE, Format  # noqa: E402
 
@@ -222,10 +224,10 @@ def main() -> int:
               "00:00:01,500 --> 00:00:03,500" in text, text[:200])
 
     shutil.rmtree(TMP, ignore_errors=True)
-    for p in (ROOT / "data" / "output").glob("demo*"):
+    for p in OUT.glob("demo*"):
         if p.is_file():
             p.unlink()
-    for p in (ROOT / "data" / "output").glob("legacy*"):
+    for p in OUT.glob("legacy*"):
         if p.is_file():
             p.unlink()
 

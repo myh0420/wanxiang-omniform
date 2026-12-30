@@ -8,6 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _suite_paths  # noqa: E402,F401  产物落 .runtime/temp/suite_out，不写用户目录
 
 from application.events import Events  # noqa: E402
 from bootstrap import build_service  # noqa: E402

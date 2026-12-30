@@ -17,6 +17,12 @@ _TMP_HISTORY = Path(__file__).resolve().parents[1] / ".runtime" / "temp" / "pyte
 _TMP_HISTORY.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("OMNIFORM_HISTORY", str(_TMP_HISTORY / "history.jsonl"))
 
+# 产物同理：函数式用例会进程内起真实服务，不拦的话产物直接落进用户的真实产物目录
+# （这几个用例以前没人注意到，因为断言只看 job.output，不看落在哪）。
+_TMP_OUTPUT = Path(__file__).resolve().parents[1] / ".runtime" / "temp" / "pytest_out"
+_TMP_OUTPUT.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("OMNIFORM_OUTPUT", str(_TMP_OUTPUT))
+
 
 @pytest.fixture
 def update_server(tmp_path):

@@ -136,7 +136,7 @@
   "cli.retry": "[Retry] {name}: retrying in {delay} seconds",
   "cli.file_failed": "[Failed] {name}: {error}",
   "cli.watch_stopped": "Watch stopped.",
-  "cli.autoNoTarget": "no default action for {ext}, write a target format instead",
+  "cli.auto_no_target": "no default action for {ext}, write a target format instead",
   "cli.file_skipped": "[Skipped] {name}: {detail}",
   "cli.batch_summary": "Total {total}: {done} succeeded, {skipped} skipped, {failed} failed; {duration} s",
   "cli.batch_failed": "Failed: {source} → {reason}",

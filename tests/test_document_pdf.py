@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from _suite_paths import OUT  # noqa: E402  产物落 .runtime/temp/suite_out
 from docx import Document  # noqa: E402
 
 from bootstrap import build_service  # noqa: E402
@@ -23,7 +24,7 @@ from domain.model import DOCUMENT, Format  # noqa: E402
 from infrastructure.detector import HeaderDetector  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_document_pdf"
-OUT = ROOT / "data" / "output"
+
 TMP_ROOT = ROOT / ".runtime" / "temp"
 PREFIX = "docpdf_test"
 TMP.mkdir(parents=True, exist_ok=True)
@@ -104,7 +105,7 @@ job = run_convert([docx_path], Format("pdf", DOCUMENT))
 check("任务完成", job is not None and job.status == "done",
       f"{job.status if job else 'no job'} | {job.error if job else ''}")
 pdf_out = job.output if job else None
-check("输出为同名 .pdf 且落在 data/output",
+check("输出为同名 .pdf 且落在输出目录",
       pdf_out is not None and pdf_out.name == f"{PREFIX}_报告.pdf"
       and pdf_out.parent == OUT, str(pdf_out))
 if pdf_out and pdf_out.is_file():
@@ -197,7 +198,7 @@ job5 = run_convert([multi], Format("pdf-split", DOCUMENT))
 check("拆分任务完成", job5 is not None and job5.status == "done",
       f"{job5.status if job5 else 'no job'} | {job5.error if job5 else ''}")
 split_dir = job5.output if job5 else None
-check("输出为 -split 目录且落在 data/output",
+check("输出为 -split 目录且落在输出目录",
       split_dir is not None and split_dir.is_dir()
       and split_dir.name == f"{PREFIX}_三页-split"
       and split_dir.parent == OUT, str(split_dir))
@@ -492,7 +493,7 @@ check("PDF → Markdown 两跳完成",
       route_md is not None and route_md.suffix == ".md",
       f"{job_route_md.status if job_route_md else 'no job'} | "
       f"{job_route_md.error if job_route_md else ''}")
-check("多跳产物落在 data/output 且为同名 md",
+check("多跳产物落在输出目录 且为同名 md",
       route_md is not None and route_md.parent == OUT
       and route_md.stem.startswith(f"{PREFIX}_路由源"), str(route_md))
 if route_md and route_md.is_file():

@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import pymupdf as fitz  # noqa: E402
+from _suite_paths import OUT  # noqa: E402  产物落 .runtime/temp/suite_out
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
 from bootstrap import build_service  # noqa: E402
@@ -27,7 +28,7 @@ from infrastructure.engines import ocr as ocr_mod  # noqa: E402
 from infrastructure.engines.document import DocumentEngine  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_pdf_ocr"
-OUT = ROOT / "data" / "output"
+
 PREFIX = "ocrtest"
 
 shutil.rmtree(TMP, ignore_errors=True)

@@ -3,12 +3,23 @@
 为什么要包一层：这些套件会真实拉起 FFmpeg / LibreOffice / 7z 解压，
 单跑一次各几十秒到几分钟，且各自维护自己的断言与清理逻辑，直接改写成
 pytest 函数会打散它们的历史结构。这里只负责"统一调度 + 统一退出码"。
+
+两个坑（1.66.3 之后的排查结论）：
+
+1. 以前用 `subprocess.run(capture_output=True, timeout=...)`：输出全收进内存，
+   超时只杀直接子进程，随后仍要读干净管道——套件拉起的 FFmpeg / soffice / Edge
+   孙进程攥着同一根 stdout 句柄时，读永远等不到 EOF，600/720/900 秒的硬超时
+   形同虚设。现在输出直接写文件、超时走 `taskkill /F /T` 连孙进程一起杀。
+2. 以前只在最后汇总，全量档 40 多个套件要跑四五十分钟，中间一行输出都没有，
+   看起来就是"挂着不动"。现在每项开始/结束各打一行，并同步写
+   `.runtime/temp/suite_progress.log`，另开一个窗口 `Get-Content -Wait` 就能看进度。
 """
 from __future__ import annotations
 
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -111,6 +122,33 @@ SELECTED = ([s for s in SUITES if s in FAST_SUITES]
             if os.environ.get("OMNIFORM_SUITE_SET", "").lower() == "fast"
             else SUITES)
 
+PROGRESS_LOG = ROOT / ".runtime" / "temp" / "suite_progress.log"
+
+
+def _note(line: str) -> None:
+    """进度同时进日志和 stdout：pytest 带 `-s` 时终端直接可见。"""
+    PROGRESS_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with PROGRESS_LOG.open("a", encoding="utf-8") as fh:
+        fh.write(line + "\n")
+    print(line, flush=True)
+
+
+def _kill_tree(pid: int) -> None:
+    """连孙进程一起杀。
+
+    套件会起 FFmpeg / soffice / Edge；只 kill 直接子进程的话，孙进程继续跑，
+    文件句柄不释放，下一轮套件还会撞上它们留下的锁与半成品。
+    """
+    if sys.platform.startswith("win"):
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=False)
+        return
+    try:
+        os.killpg(pid, 9)
+    except OSError:
+        pass
+
 
 @pytest.mark.suite
 @pytest.mark.parametrize("suite", SELECTED,
@@ -118,26 +156,43 @@ SELECTED = ([s for s in SUITES if s in FAST_SUITES]
 def test_suite(suite: str) -> None:
     script = ROOT / "tests" / suite
     limit = TIMEOUTS.get(suite, DEFAULT_TIMEOUT)
-    try:
-        proc = subprocess.run(
+    log_dir = ROOT / ".runtime" / "temp" / "suite_logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / f"{suite}.log"
+
+    env = dict(os.environ)
+    # 与 tests/_suite_paths.py 同一个目录：产物关在仓库里，不碰用户的真实产物目录
+    env["OMNIFORM_OUTPUT"] = str(ROOT / ".runtime" / "temp" / "suite_out")
+    env["PYTHONIOENCODING"] = "utf-8"
+    flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+
+    _note(f"[开始] {suite}（上限 {limit}s）")
+    started = time.monotonic()
+    # 输出写文件而不是抓进内存：管道读不到 EOF 会把超时变成无限等待
+    with log_path.open("w", encoding="utf-8", errors="replace") as fh:
+        proc = subprocess.Popen(
             [str(PY), str(script)],
             cwd=ROOT,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=limit,
+            stdin=subprocess.DEVNULL,
+            stdout=fh,
+            stderr=subprocess.STDOUT,
+            env=env,
+            creationflags=flags,
         )
-    except subprocess.TimeoutExpired:
-        # 超时要和「断言失败」分开说清楚：挂了和错了是两种病，
-        # 以前统一 30 分钟超时，看不出是哪一类。
-        pytest.fail(f"{suite} 超过 {limit}s 仍未结束，按挂起处理（子进程已被杀掉）")
-    tail = "\n".join((proc.stdout or "").strip().splitlines()[-15:])
-    if proc.returncode != 0:
-        log_dir = ROOT / ".runtime" / "temp" / "suite_logs"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        (log_dir / f"{suite}.log").write_text(
-            (proc.stdout or "") + "\n--- stderr ---\n" + (proc.stderr or ""),
-            encoding="utf-8",
-        )
-    assert proc.returncode == 0, f"{suite} 失败（exit={proc.returncode}）\n{tail}\n{proc.stderr[-2000:]}"
+        try:
+            code = proc.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc.pid)
+            proc.wait(timeout=30)
+            elapsed = time.monotonic() - started
+            _note(f"[挂起] {suite} 超过 {limit}s 被强制结束（{elapsed:.0f}s）")
+            # 超时要和「断言失败」分开说清楚：挂了和错了是两种病，
+            # 以前统一 30 分钟超时，看不出是哪一类。
+            pytest.fail(
+                f"{suite} 超过 {limit}s 仍未结束，按挂起处理（进程树已杀掉，"
+                f"日志 {log_path}）")
+    elapsed = time.monotonic() - started
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    tail = "\n".join(text.strip().splitlines()[-15:])
+    _note(f"[结束] {suite} {elapsed:.1f}s exit={code}")
+    assert code == 0, f"{suite} 失败（exit={code}, {elapsed:.0f}s）\n{tail}\n日志：{log_path}"

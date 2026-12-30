@@ -15,8 +15,18 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import bootstrap  # noqa: E402
-import paths  # noqa: E402
 import interfaces.web_api as wa  # noqa: E402
+import paths  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _clean_output_env(monkeypatch):
+    """本文件测的就是「配置/默认目录怎么算」。
+
+    `tests/conftest.py` 为了不把产物写进用户目录，收集前就设了 `OMNIFORM_OUTPUT`
+    （它压过配置与默认值）；这里必须清掉，否则测的是那个隔离变量而不是被测逻辑。
+    """
+    monkeypatch.delenv("OMNIFORM_OUTPUT", raising=False)
 
 
 def test_ensure_dir_accepts_real_directory(tmp_path):

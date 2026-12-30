@@ -12,6 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from _suite_paths import OUT  # noqa: E402  产物落 .runtime/temp/suite_out
+
 from application.events import Events  # noqa: E402
 from bootstrap import build_service  # noqa: E402
 from domain.model import Format, Formats  # noqa: E402
@@ -19,7 +21,7 @@ from infrastructure.detector import HeaderDetector  # noqa: E402
 from infrastructure.engines.columnar import available as columnar_available  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_data"
-OUT = ROOT / "data" / "output"
+
 PREFIX = "data_test_"
 COLUMNAR_TARGETS = {"parquet", "orc"} if columnar_available() else set()
 TMP.mkdir(parents=True, exist_ok=True)

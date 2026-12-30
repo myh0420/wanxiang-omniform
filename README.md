@@ -229,13 +229,20 @@ Web 端默认只监听本机，并做同源校验：`Host` 必须是 `127.0.0.1`
 
 ```bat
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
-.venv\Scripts\python.exe -m pytest                       :: 冒烟 + 三十多套真实引擎测试
+.venv\Scripts\python.exe -m pytest                       :: 冒烟 + 四十多套真实引擎测试
 .venv\Scripts\python.exe -m pytest tests\test_smoke.py   :: 只跑快的
 
 :: 快档：只跑和改动面相关的套件，约 4 分钟
 set OMNIFORM_SUITE_SET=fast
 .venv\Scripts\python.exe -m pytest tests -q
+
+:: 看全量档跑到哪了（另开一个窗口）
+powershell Get-Content .runtime\temp\suite_progress.log -Wait
 ```
+
+全量档串行本来就要四十多分钟（单套件最重的 `test_web_async` 约 3 分钟，没有卡死），所以每项开始/结束都会打一行 `[开始]/[结束]` 并同步写 `.runtime/temp/suite_progress.log`，单套件完整输出在 `.runtime/temp/suite_logs/`。超时走 `taskkill /F /T` 连同套件拉起的 FFmpeg / LibreOffice 孙进程一起杀，不会因为管道没关而假死。
+
+套件产物一律落仓库内 `.runtime/temp/suite_out`（`tests/_suite_paths.py` 注入 `OMNIFORM_OUTPUT`，它压过设置页里的输出目录），不会写进你自己的产物目录。要临时指到别处：`set OMNIFORM_OUTPUT=D:\somewhere\out`。
 
 分四层（入口 / 应用服务 / 领域 / 基础设施），依赖倒置，领域层不 import 第三方库。改格式后跑 `python scripts/gen_capabilities.py --check` 能发现文档与代码是否脱节。架构推演、路线图与分卷互认实测属于内部维护记录，不随仓库公开。
 

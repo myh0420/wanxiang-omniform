@@ -19,12 +19,13 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import py7zr  # noqa: E402
 import pyzipper  # noqa: E402
+from _suite_paths import OUT  # noqa: E402  产物落 .runtime/temp/suite_out
 
 from bootstrap import build_service  # noqa: E402
 from domain.model import Formats  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_archive_encrypt"
-OUT = ROOT / "data" / "output"
+
 PREFIX = "arcenc_test"
 TMP.mkdir(parents=True, exist_ok=True)
 for p in OUT.glob(f"{PREFIX}*"):

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import pymupdf as fitz  # noqa: E402
+from _suite_paths import OUT  # noqa: E402  产物落 .runtime/temp/suite_out
 from openpyxl import load_workbook  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 from pptx import Presentation  # noqa: E402
@@ -28,7 +29,7 @@ from domain.model import DOCUMENT, Format  # noqa: E402
 from infrastructure.detector import HeaderDetector  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_pdf_exports"
-OUT = ROOT / "data" / "output"
+
 PREFIX = "pdfexport_test"
 TMP.mkdir(parents=True, exist_ok=True)
 OUT.mkdir(parents=True, exist_ok=True)

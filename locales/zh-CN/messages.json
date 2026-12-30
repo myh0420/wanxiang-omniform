@@ -136,7 +136,7 @@
   "cli.retry": "[重试] {name}：{delay} 秒后重试",
   "cli.file_failed": "[失败] {name}：{error}",
   "cli.watch_stopped": "已停止监听。",
-  "cli.autoNoTarget": "{ext} 还没有默认动作，请直接写一个目标格式",
+  "cli.auto_no_target": "{ext} 还没有默认动作，请直接写一个目标格式",
   "cli.file_skipped": "[跳过] {name}：{detail}",
   "cli.batch_summary": "共 {total} 个：成功 {done}、跳过 {skipped}、失败 {failed}；总用时 {duration} 秒",
   "cli.batch_failed": "失败：{source} → {reason}",

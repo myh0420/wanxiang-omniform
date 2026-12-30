@@ -8,12 +8,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from _suite_paths import OUT  # noqa: E402  产物落 .runtime/temp/suite_out
+
 from bootstrap import build_service  # noqa: E402
 from domain.model import DOCUMENT, IMAGE, Format  # noqa: E402
 from infrastructure.engines.manager import find_soffice  # noqa: E402
 
 TMP = ROOT / ".runtime" / "temp" / "test_svg"
-OUT = ROOT / "data" / "output"
+
 PREFIX = "svg_test"
 
 shutil.rmtree(TMP, ignore_errors=True)

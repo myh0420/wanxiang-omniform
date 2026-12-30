@@ -20,9 +20,33 @@
   （输出目录里连产物都不会有）；`--json` 给结构化计划（`plan[]` + `skipped[]` + `output_dir`）。
   退出码按「有没有能转的」给：有计划 0，空目录 / 全是认不出的格式 / `auto` 下全是没有默认
   动作的类型则 1，可以直接当脚本的前置判断。
+- **修掉 1.66.3 自己带出来的测试回归**：默认输出目录改到非系统盘之后，40 多个套件仍写死
+  `OUT = ROOT / "data" / "output"`，于是每跑一轮回归就往用户的**真实产物目录**（本机
+  `E:\mayuh\AI\OmniForm\output`）里倒三百多个文件，而套件的清理和断言还在看老目录。
+  `test_data`（「同名输出自动加序号」被历史残留顶成 `-2`/`-3`）和 `test_document_pdf`
+  （11 条断言）因此一直红着，用户目录也被倒了 9.8 MB 垃圾。现在套件统一从
+  `tests/_suite_paths.py` 取 `OUT`：默认落 `.runtime/temp/suite_out`，并写进环境变量
+  `OMNIFORM_OUTPUT`；`bootstrap._configured_output_dir()` 让这个环境变量压过
+  `data/config.json` 里的 `output_dir`，所以连 `build_service()` 真拉起的服务也一起关进
+  临时目录。单独跑 `python tests\test_data.py` 与走统一入口行为一致。清完残留后
+  `test_data` 68 项、`test_document_pdf` 101+11 项全部转绿。
+- **全量回归不再看起来像卡死**：47 个套件串行本来就要四十多分钟，以前只在最后汇总，
+  中间一行输出都没有；执行体还用 `subprocess.run(capture_output=True, timeout=...)`，
+  超时只杀直接子进程，FFmpeg / soffice / Edge 这些孙进程攥着同一根 stdout 句柄时读不到
+  EOF，600/720/900 秒的硬超时形同虚设。现在子进程输出直接写
+  `.runtime/temp/suite_logs/<套件>.log`，超时走 `taskkill /F /T` 连孙进程一起杀，
+  每项开始时打 `[开始] xxx（上限 600s）`、结束时打耗时与退出码，同一份进度也追加到
+  `.runtime/temp/suite_progress.log`（另开窗口 `Get-Content -Wait` 就能看）。
+- 排查实测（本机）：最重的 `test_web_async` 181s、`test_document_pdf` 100s、
+  `test_slides` 82s、`test_office_archive` 69s，**没有一项接近上限**——所谓「80 分钟不
+  收敛」是总量长 + 零反馈，不是死锁。
 - 顺带修掉两处静态检查里早就红着的：`web_api._history_report` 的返回注解引用了只在函数体内
   局部导入的 `Report`（`from __future__ import annotations` 让运行时没炸，但 `ruff` 一直报
   `F821`），改成 `TYPE_CHECKING` 下声明；两处 import 块排序归位。
+- 排查时还捞出两件小事：`cli.autoNoTarget` 这个词条名带大写，不符合错误码「全小写点分」的
+  形状，`test_error_code_audit` 把它当成没人引用的孤儿——原位改名 `cli.auto_no_target`
+  （三语 624 条不变）；`test_output_default.py` 测的是「配置/默认目录怎么算」，加了个
+  autouse fixture 清掉 conftest 注入的 `OMNIFORM_OUTPUT`，否则测的是隔离变量本身。
 - 验证：新增 `tests/test_cli_dir.py` 16 项（展开规则 4 项：递归/非递归/排序稳定/空目录；
   端到端 6 项：目录转出三张 webp、`--no-recursive` 只出两张、`zip` 仍打成一包且不打印展开行、
   空目录与全未知类型退出码 1、目录+单文件混合共 4 个任务；`--dry-run` 6 项：不落产物、
@@ -31,6 +55,13 @@
   `--no-recursive`、`--json`、混合输入；`test_cli_option` / `test_auto_dispatch` /
   `test_batch_report` / `test_i18n` / `test_ui_locale` / `test_output_default` / `test_serve`
   全绿，三语词条审计 100%（UI 1073、消息 624）。
+- 排查那轮的实测：47 个套件逐个跑过（重套件与 PDF 系列另跑一轮），异常 0；
+  `test_data` 68 项、`test_document_pdf` 112 项、`test_avro` 24 项全绿（前两个此前分别红
+  2 项与 11 项）；快档 14 套件全绿；`pytest tests -m "not suite"` 183 项全绿；
+  `ruff check tests` 从 84 个错误降到 38 个（剩下的 `I001`/`E402`/`F541`/`UP031` 全在
+  15 个历史文件里，与本轮无关，没顺手改以免混进这个提交），
+  本轮新增的 `I001` 全部清掉；跑完核对 `E:\mayuh\AI\OmniForm\output` 只剩 `.omniform-locks`，
+  不再被测试倒垃圾。
 
 ## 1.66.3（2026-12-30）
 

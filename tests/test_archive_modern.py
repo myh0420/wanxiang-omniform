@@ -11,6 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from _suite_paths import OUT  # noqa: E402  产物落 .runtime/temp/suite_out
+
 from bootstrap import build_service  # noqa: E402
 from domain.model import ARCHIVE, Format  # noqa: E402
 from infrastructure.detector import HeaderDetector  # noqa: E402
@@ -36,7 +38,7 @@ if not HAVE_ZSTD and not HAVE_BROTLI and not HAVE_LZ4:
     sys.exit(0)
 
 TMP = ROOT / ".runtime" / "temp" / "test_archive_modern"
-OUT = ROOT / "data" / "output"
+
 PREFIX = "modern_test_"
 TMP.mkdir(parents=True, exist_ok=True)
 
