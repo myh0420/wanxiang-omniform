@@ -23,7 +23,7 @@
 - **三个入口一套内核**：桌面窗口、浏览器网页、命令行；手机连同一 Wi-Fi 也能当遥控器。
 - **转完就地看**：PDF、图片、音视频、Markdown、Word、PPT、Excel 都能在线预览，不必先下载再打开。
 - **转完自动验货**：抽检产物结构（PDF 页数、Office 包完整性、音视频时长……），不对就在任务卡上标一条警告；输出能按日期 / 来源文件夹 / 格式自动分目录，同名文件是改名、覆盖还是直接跳过由你定。
-- **一堆不同格式一次过**：格式墙最前面有「✦ 按类型自动」，图片压 WEBP、PDF 转 Word、文档转 PDF、表格转 XLSX、幻灯片转 PDF、视频转 MP4、音频转 MP3，每个文件各走各的目标、各出各的卡片；压缩包、字体这类不瞎猜，直接提示手动选。
+- **一堆不同格式一次过**：格式墙最前面有「✦ 按类型自动」，图片压 WEBP、PDF 转 Word、文档转 PDF、表格转 XLSX、幻灯片转 PDF、视频转 MP4、音频转 MP3，每个文件各走各的目标、各出各的卡片；压缩包、字体这类不瞎猜，直接提示手动选。命令行写 `convert … auto` 用的是同一份规则。
 - **批量有账可查**：命令行转一批，末尾给「成功 / 跳过 / 失败」汇总并可 `--report` 存成 md、csv、json；网页端历史页一键导出同一份报告，交差、贴群、存档都够用。历史页可按关键词、状态、目标格式叠着筛，导出报告跟着筛选走——点了「只看失败」再导出，拿到的就是失败那些。
 - **转完会叫你，关窗不停工**：桌面版常驻托盘，任务完成时窗口不在前台才弹系统通知，成功、跳过、失败分开说清；点关闭只把窗口缩进托盘，正在转的音视频不会跟着被杀掉，右键托盘图标可回窗口或退出。设置页「桌面提醒」里两个开关随时改，下一单就生效。
 
@@ -180,6 +180,7 @@ Web 端默认只监听本机，并做同源校验：`Host` 必须是 `127.0.0.1`
 .venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-shrink --target-kb 2000
 .venv\Scripts\python.exe src\interfaces\cli.py convert 书稿.pdf pdf-compress
 .venv\Scripts\python.exe src\interfaces\cli.py convert 报名表.csv xlsx
+.venv\Scripts\python.exe src\interfaces\cli.py convert 截图.png 报价.csv 讲义.docx auto --report 这批.md
 .venv\Scripts\python.exe src\interfaces\cli.py convert 大目录 zip-split --volume-size 100
 .venv\Scripts\python.exe src\interfaces\cli.py watch D:\inbox --target jpg --output D:\out
 .venv\Scripts\python.exe src\interfaces\cli.py targets 图片.jpg
@@ -187,6 +188,7 @@ Web 端默认只监听本机，并做同源校验：`Host` 必须是 `127.0.0.1`
 ```
 
 - `convert` 转单个或多个文件，`targets` 看某个源能转成什么，`watch` 监听文件夹自动转，`locales` / `update` 管语言包与升级。
+- `convert … auto` 与界面上的「✦ 按类型自动」同一套规则：每个文件按类型各挑目标（图片→webp、PDF→docx、表格→xlsx……），没有默认动作的压缩包、字体会如实报出来并以退出码 1 结束，不会静默漏转。
 - `--option 键=值` 是通用透传口，参数不必逐个变成命令行选项。
 - 全部参数、按域的详细示例与边界写在 [docs/命令行手册.md](docs/命令行手册.md)。
 

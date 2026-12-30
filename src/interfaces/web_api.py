@@ -41,6 +41,7 @@ from urllib.parse import parse_qs, urlparse, urlencode
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from application.events import Events  # noqa: E402
+from application import auto_dispatch  # noqa: E402
 from bootstrap import ROOT, build_config, build_service  # noqa: E402
 from application.queue import FILES_WORKERS_MAX, default_files_workers  # noqa: E402
 from domain.model import (  # noqa: E402
@@ -1928,6 +1929,9 @@ class APIHandler(BaseHTTPRequestHandler):
             self._api_locale_catalog()
         elif route == "/api/targets":
             self._api_targets(parsed.query)
+        elif route == "/api/auto-rules":
+            # 「按类型自动」的规则真源在 application/auto_dispatch.py，命令行与网页共用
+            self._json(200, {"rules": auto_dispatch.rules_payload()})
         elif route == "/api/history":
             self._api_history(parsed.query)
         elif route == "/api/history/report":

@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from application.events import Events  # noqa: E402
+from application import auto_dispatch  # noqa: E402
 from application.watcher import FolderWatcher  # noqa: E402
 from bootstrap import build_service  # noqa: E402
 from domain.model import (  # noqa: E402
@@ -602,7 +603,10 @@ def cmd_convert(args) -> None:
             sys.exit(1)
 
     ext = args.target.lower().lstrip(".")
-    target = resolve_target(svc, ext, sources)
+    # target 写 auto 就是「每个文件按自己的类型各挑一个默认目标」，
+    # 和网页格式墙那颗「✦ 按类型自动」共用 application/auto_dispatch.py 的规则
+    auto = ext == "auto"
+    target = None if auto else resolve_target(svc, ext, sources)
 
     as_json = bool(getattr(args, "json", False))
 
@@ -833,7 +837,23 @@ def cmd_convert(args) -> None:
         if not key:
             raise SystemExit(f"--option 的键不能为空，当前：{item}")
         preset[key] = _option_value(value)
-    if target.category == ARCHIVE:
+    # 无默认动作的文件（压缩包、字体这类）：不建任务，攒起来最后如实报一遍
+    unresolved: list[tuple[Path, str]] = []
+    if auto:
+        # 按类型分派：每个文件各挑目标、各建一个任务，互不影响。
+        # 合并/拼接类目标（pdf-merge、image-grid…）本质上要求全批同一个目标，
+        # 与「各转各的」冲突，所以 auto 一律单文件单任务。
+        job_ids = []
+        for src in sources:
+            picked = auto_dispatch.auto_target_for(src)
+            if not picked:
+                unresolved.append((src, auto_dispatch.ext_of(src)))
+                continue
+            job_ids.append(svc.convert(
+                [src], resolve_target(svc, picked, [src]), preset=preset,
+                language=language,
+            ))
+    elif target.category == ARCHIVE:
         # 压缩：多源合成一个包；解压：取第一个压缩包
         job_ids = [svc.convert(
             sources if ext != "unzip" else [sources[0]], target, preset=preset,
@@ -862,19 +882,35 @@ def cmd_convert(args) -> None:
 
     jobs = [(jid, svc.status(jid)) for jid in job_ids]
     failed = any(job is not None and job.status == "failed" for _, job in jobs)
+    # 没有默认动作的文件：不静默丢，逐条说清是哪个、缺什么，
+    # 并且算作这批没做完（退出码 1），不然脚本会把「漏转」当成功
+    if unresolved:
+        failed = True
+        for src, ex in unresolved:
+            note = _auto_no_target_text(language, src, ex)
+            if as_json:
+                continue
+            print(_cli_text(language, "cli.file_skipped",
+                            f"[跳过] {Path(src).name}：{note}",
+                            name=Path(src).name, detail=note))
     if as_json:
         # 以任务状态为准，不从事件里攒：取消/未触发事件的任务也能有一行
-        payload = {
-            "version": __version__,
-            "results": [_result_row(jid, job) for jid, job in jobs],
-        }
+        rows = [_result_row(jid, job) for jid, job in jobs]
+        for src, ex in unresolved:
+            rows.append({
+                "job_id": None, "status": "failed", "source": str(src),
+                "target": None, "output": None, "duration": None,
+                "error": _auto_no_target_text(language, src, ex),
+                "error_code": "auto_no_target",
+            })
+        payload = {"version": __version__, "results": rows}
         print(json.dumps(payload, ensure_ascii=False, indent=2))
 
     # 批量报告：一个文件时逐条完成行已经够看，只有多个源（或明确要报告文件）
     # 才值得再出一次汇总——否则每次单文件转换都多两行噪音。
     report_path = getattr(args, "report", None)
     if len(jobs) > 1 or report_path:
-        batch = build_report(jobs, language)
+        batch = build_report(jobs, language, unresolved)
         if not as_json:
             _print_batch_summary(batch, language)
         if report_path:
@@ -903,9 +939,14 @@ def _print_batch_summary(batch, language: str) -> None:
             source=row.source, reason=row.detail))
 
 
-def build_report(jobs, language: str):
-    """把 (job_id, job) 列表拍成报告；失败原因按界面语言渲染成一句话。"""
-    from infrastructure.report import Report, row_from_job
+def build_report(jobs, language: str, unresolved: list[tuple[Path, str]] | None = None):
+    """把 (job_id, job) 列表拍成报告；失败原因按界面语言渲染成一句话。
+
+    unresolved 是 `target=auto` 时没有默认动作、压根没建任务的文件（压缩包、字体）。
+    它们必须进报告：否则「这批 10 个文件」的报告里只有 8 行，用户会以为剩下两个
+    已经转好了。
+    """
+    from infrastructure.report import Report, ReportRow, row_from_job
 
     rows = []
     for jid, job in jobs:
@@ -923,7 +964,21 @@ def build_report(jobs, language: str):
                 f"同名文件已存在，已跳过转换：{Path(job.output).name if job.output else ''}",
                 name=Path(job.output).name if job.output else "")
         rows.append(row_from_job(jid, job, detail))
+    for src, ex in unresolved or []:
+        rows.append(ReportRow(
+            source=str(src), target="", kind="failed", output="",
+            duration=None,
+            detail=_auto_no_target_text(language, src, ex),
+        ))
     return Report(rows=rows)
+
+
+def _auto_no_target_text(language: str | None, src: Path, ext: str) -> str:
+    """「这个类型没有默认动作」的一句话：CLI 里说「直接写目标格式」，不说「格式墙」。"""
+    return _cli_text(
+        language, "cli.autoNoTarget",
+        f"{ext or '该类型'} 还没有默认动作，请直接写一个目标格式",
+        ext=(ext or "").upper(), name=Path(src).name)
 
 
 def report_labels(language: str) -> dict:
@@ -1452,7 +1507,9 @@ def main() -> None:
 
     p_conv = sub.add_parser("convert", help="转换文件")
     p_conv.add_argument("files", nargs="+", help="源文件（可多个）")
-    p_conv.add_argument("target", help="目标格式（位置参数，写在源文件之后），如 webp")
+    p_conv.add_argument("target",
+                        help="目标格式（位置参数，写在源文件之后），如 webp；"
+                             "写 auto 则每个文件按自己的类型各挑一个默认目标")
     p_conv.add_argument("--max-hops", type=int, default=None,
                         help="路由最多几跳（默认读配置，缺省 3）")
     p_conv.add_argument("--job-retries", type=int, default=None,

@@ -2076,6 +2076,22 @@ const AUTO_RULES = [
                           'wma', 'aiff', 'alac'], chain: ['mp3', 'm4a'] },
 ];
 
+/* 上面这份只是离线兜底：规则真源在服务端 application/auto_dispatch.py，
+   命令行 `convert … auto` 用的是同一份。拉到服务端版本就替换掉，
+   两处各写一份迟早会对不上（网页能分派的格式，命令行分派不了）。 */
+async function loadAutoRules() {
+  let payload = null;
+  try {
+    const res = await fetch('/api/auto-rules');
+    if (res.ok) payload = await res.json();
+  } catch (err) {
+    return;             // 静态打开页面时没有本地服务，用兜底
+  }
+  const rules = Array.isArray(payload?.rules) ? payload.rules : [];
+  if (!rules.length) return;
+  state.autoRules = rules;
+}
+
 function extOfEntry(entry) {
   return (String(entry?.file?.name || '').split('.').pop() || '').toLowerCase();
 }
@@ -2083,9 +2099,10 @@ function extOfEntry(entry) {
 /* 目标与源同格式就不算转换（webp 拖进来别再压 webp），顺着链子取下一个 */
 function autoTargetForEntry(entry) {
   const ext = extOfEntry(entry);
-  const rule = AUTO_RULES.find(r => r.exts.includes(ext));
+  const rules = state.autoRules || AUTO_RULES;
+  const rule = rules.find(r => (r.exts || []).includes(ext));
   if (!rule) return '';
-  return rule.chain.find(t => t !== ext) || '';
+  return (rule.chain || []).find(t => t !== ext) || '';
 }
 
 async function runConversion() {
@@ -4626,6 +4643,7 @@ document.addEventListener('paste', (event) => {
   bindPreviewControls();
   loadLan();
   loadPinnedQuick();
+  loadAutoRules();          // 按类型自动的规则以服务端为准（命令行共用同一份）
   restoreQueue();          // 刷新/重开页面：把服务端还在跑的任务接回队列
   try {
     const res = await fetch('/api/settings');

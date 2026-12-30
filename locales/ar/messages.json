@@ -136,6 +136,8 @@
   "cli.retry": "[إعادة محاولة] {name}: بعد {delay} ثانية",
   "cli.file_failed": "[فشل] {name}: {error}",
   "cli.watch_stopped": "تم إيقاف المراقبة.",
+  "cli.autoNoTarget": "{ext} لا إجراء افتراضي، اكتب التنسيق الهدف مباشرة",
+  "cli.file_skipped": "[تم التخطي] {name}: {detail}",
   "cli.batch_summary": "الإجمالي {total}: نجح {done}، تم التخطي {skipped}، فشل {failed}؛ الزمن الكلي {duration} ث",
   "cli.batch_failed": "فشل: {source} → {reason}",
   "cli.batch_missing": "المهمة غير موجودة أو تم حذفها",

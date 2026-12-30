@@ -38,17 +38,27 @@
   PDF→Word、文档→PDF、表格→XLSX、幻灯片→PDF、视频→MP4、音频→MP3，每个文件各走各的
   目标、各出一张任务卡，进度和失败互不影响。压缩包、字体这类「往哪儿转都说得通」的不瞎
   猜，直接给一张卡写明「ZIP 还没有默认动作，请在格式墙里手动选一个目标」。
+- **命令行也能一批不同类型各转各的**：界面上有「✦ 按类型自动」，命令行却只能一条
+  命令一个目标，20 张图加 3 个 pdf 得拆成两轮跑。现在目标位置参数写 `auto` 就行
+  （`convert 截图.png 报价.csv 讲义.docx auto`），每个文件按类型各挑目标、各建一个
+  任务。规则提到 `src/application/auto_dispatch.py` 作为唯一真源，网页启动时经
+  `/api/auto-rules` 拉同一份（离线打开时仍用 app.js 里的兜底），不再两处各写一遍。
+  压缩包、字体这类没有默认动作的文件打印 `[跳过] 文件：ZIP 还没有默认动作，请直接
+  写一个目标格式`，退出码 1，`--json` 里带 `error_code: auto_no_target`，`--report`
+  的报告里也占一行——不静默漏转。
 - **RTL 界面里的路径不再被镜像**：阿语界面下产物路径会把盘符和冒号排反，`E:\mayuh\…`
   显示成 `E::` 断成两三行，谁也认不出是哪个文件。路径文本统一隔离成 LTR 段落，设
   置页那句「默认输出目录：…」里的路径也一并处理。
 - 手机上这一条工具条重排：搜索框独占一行（占位提示不再被截成 `path or forma`），两个
   下拉并排，命中计数另起一行靠左。
 - 验证：新增 `tests/test_history_report.py` 10 项（筛选口径纯度、`limit` 截在筛完之后、
-  样本窗口大过 `limit`、HTTP 层参数真生效），`tests/test_preview_pages.py` 20 项，
+  样本窗口大过 `limit`、HTTP 层参数真生效）、`tests/test_auto_dispatch.py` 20 项（规则
+  纯度、复合扩展名、payload 形状与不重复认领、CLI 端到端分派 / 无默认动作 / `--json` /
+  `--report` / 显式目标不受影响），`tests/test_preview_pages.py` 20 项，
   `tests/test_upload_abort.py` 13 项；真机脚本 150 项（存页面 18、上传 14、接回 16、
-  历史筛选 34、按类型自动 34，另加格式墙搜索 34）在 Edge headless 下桌面 1440、手机
+  历史筛选 34、按类型自动 36，另加格式墙搜索 34）在 Edge headless 下桌面 1440、手机
   390、英文、阿语四档跑过；`test_web_async.py`、`test_restore.py`、`test_output_default.py`
-  全绿，三语词条 1071 UI / 616 消息 100%。
+  全绿，三语词条 1071 UI / 618 消息 100%。
 
 ## 1.66.2
 
