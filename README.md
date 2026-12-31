@@ -100,15 +100,36 @@
 
 *手机上打开同一份 PDF：缩略图收在页脚，点一格跳一页。*
 
+## 🎨 四套皮肤，换的是骨架不是配色
+
+顶栏右下角（或设置页「界面皮肤」）随时换。四套不是同一张模板换四个色号，卡片形状、投影方式、选中态标记、数字字形都不一样：
+
+| 皮肤 | 长什么样 |
+| --- | --- |
+| 霓虹（默认） | 深底切角卡，青色竖条标题，标题与导航带微光 |
+| 石墨 | 全直角，青色硬偏移投影，顶栏一条刻度尺，数字等宽 |
+| 极光 | 浅底紫粉光斑，白玻璃大圆角，选项也是圆角 |
+| 素纸 | 米白细边卡，最安静的一套，长时间读稿不刺眼 |
+
+<p align="center">
+<img src="docs/images/skin-deck.png" alt="石墨皮肤" width="270">
+<img src="docs/images/skin-aurora.png" alt="极光皮肤" width="270">
+<img src="docs/images/skin-paper.png" alt="素纸皮肤" width="270">
+</p>
+
+*左起：石墨、极光、素纸（霓虹就是最上面那张首页图）。*
+
+皮肤只改界面，不改文件名、不改格式名；选择记在这台浏览器里，手机页和电脑各存各的，换设备要重选一次。下拉框这类控件也跟着皮肤走 —— 不再弹系统那张白列表。
+
 ## ⬇️ 下载
 
-当前版本 **1.66.0**，三平台同时出包。每个包旁边都有同名 `.sha256` 文件，下载后可以自己核。
+当前版本 **1.66.4**，三平台同时出包。每个包旁边都有同名 `.sha256` 文件，下载后可以自己核。
 
 | 平台 | 包 | 大小 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64 | [Setup exe](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-Setup-1.66.0.exe) | 209 MB | 内置 FFmpeg 与 UnRAR，装上就能转音视频、解 RAR |
-| Linux x64 | [AppImage](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-linux-x86_64.AppImage) · [deb](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-linux-amd64.deb) · [tar.gz](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-linux-x86_64.tar.gz) | 290 / 251 / 313 MB | AppImage 可在应用内升级；deb 用 `sudo dpkg -i` |
-| macOS arm64 | [dmg](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-macos-arm64.dmg) · [zip](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.0/OmniForm-1.66.0-macos-arm64.zip) | 168 / 157 MB | 不含引擎，先 `brew install ffmpeg unrar` |
+| Windows x64 | [Setup exe](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.4/OmniForm-Setup-1.66.4.exe) | 200 MB | 内置 FFmpeg 与 UnRAR，装上就能转音视频、解 RAR |
+| Linux x64 | [AppImage](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.4/OmniForm-1.66.4-linux-x86_64.AppImage) · [deb](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.4/OmniForm-1.66.4-linux-amd64.deb) · [tar.gz](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.4/OmniForm-1.66.4-linux-x86_64.tar.gz) | 277 / 239 / 299 MB | AppImage 可在应用内升级；deb 用 `sudo dpkg -i` |
+| macOS arm64 | [dmg](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.4/OmniForm-1.66.4-macos-arm64.dmg) · [zip](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.4/OmniForm-1.66.4-macos-arm64.zip) | 160 / 150 MB | 不含引擎，先 `brew install ffmpeg unrar` |
 
 三个包都**没有代码签名**：Windows 会提示「未知发布者」，macOS 首次需右键 → 打开绕过 Gatekeeper。应用内升级不依赖签名 —— 清单用 Ed25519 签名、安装包与清单里的 SHA-256 逐字节一致才放行，缺的只是操作系统的证书。
 

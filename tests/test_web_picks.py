@@ -96,3 +96,40 @@ def test_menu_places_itself_within_viewport() -> None:
         "靠右的下拉（右侧栏）展开会出屏，左边要往回压"
     assert "menu.style.bottom = `${window.innerHeight - box.top + 4}px`;" in js, \
         "下面放不开时要往上翻"
+
+
+def _keydown_branch(js: str, start_marker: str, end_marker: str) -> str:
+    start = js.index(start_marker)
+    return js[start: js.index(end_marker, start)]
+
+
+def test_type_ahead_keeps_native_select_habit() -> None:
+    """原生 select 支持按首字母跳、连打按前缀匹配，换成自绘后这条不能悄悄消失。"""
+    js = app_js()
+    assert "function typeAheadPick(ev)" in js, "缺首字母/连打跳转"
+    branch = _keydown_branch(js, "} else {\n      typeAheadPick(ev);", "  });")
+    assert "typeAheadPick(ev)" in branch, "菜单按键要落到 typeAheadPick 上"
+    head = js[js.index("const pickType = { buffer: '', at: 0 };"):]
+    assert "if (now - pickType.at > 600) pickType.buffer = '';" in head, \
+        "连打的缓冲要超时清空，否则第二次输入永远匹配不上"
+    assert "ev.key.length !== 1" in head, "只接单个可打印字符，别把方向键抢走"
+    assert "target.focus({ preventScroll: true });" in head, "匹配到要挪焦点到那一项"
+
+
+def test_tab_closing_menu_hands_focus_to_trigger() -> None:
+    """菜单一删焦点就掉到 body，再按 Tab 会从页首重新走 —— 必须先交回触发器。"""
+    branch = _keydown_branch(app_js(), "} else if (ev.key === 'Tab') {", "} else {")
+    assert "owner.focus()" in branch, "Tab 收起菜单后焦点要回到触发器"
+    assert "preventDefault" not in branch, \
+        "别拦 Tab 的默认动作，让浏览器从触发器往后算下一站"
+
+
+def test_page_keys_and_labelled_ids() -> None:
+    js = app_js()
+    assert "stepPick(ev, 8)" in js and "stepPick(ev, -8)" in js, "长列表要能 PageUp/PageDown"
+    assert "const pickId = `pick-${++pickSeq}`;" in js, "每枚触发器要有唯一 id"
+    assert "trigger.setAttribute('aria-controls', menu.id);" in js, \
+        "组合框要声明它控制哪个列表"
+    assert "menu.setAttribute('aria-labelledby', pickId);" in js, \
+        "弹层没有可读名字，要靠触发器的 id 借过来"
+

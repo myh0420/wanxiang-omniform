@@ -138,6 +138,7 @@ initSkins();
    走皮肤令牌。值仍写回原生 select，`.value` 读写、change 监听、词条替换、
    序号之类的既有逻辑一律不动（原生控件留在 DOM 里，只是 display:none）。 */
 const pickState = { open: null };
+let pickSeq = 0;
 
 function pickLabelText(sel) {
   const opt = sel.selectedOptions && sel.selectedOptions[0];
@@ -230,6 +231,34 @@ function stepPick(ev, delta) {
   return true;
 }
 
+/* 首字母/连打跳转：原生 select 一直有，换成自绘后不能悄悄丢掉——
+   长列表（语言、OCR 语言、字体、目标格式）滚着找太费劲。连打按前缀匹配，
+   600ms 内算同一次输入；单个字母连按就在同首字的项之间轮转。 */
+const pickType = { buffer: '', at: 0 };
+
+function typeAheadPick(ev) {
+  const open = pickState.open;
+  if (!open) return false;
+  if (ev.key.length !== 1 || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+  const now = Date.now();
+  if (now - pickType.at > 600) pickType.buffer = '';
+  pickType.at = now;
+  pickType.buffer += ev.key.toLowerCase();
+  const needle = pickType.buffer;
+  const items = pickOptions(open.menu);
+  if (!items.length) return false;
+  const at = items.indexOf(document.activeElement);
+  // 从当前项往后找，绕回开头：连按同一个字母才能一项项轮过去
+  const order = items.slice(at + 1).concat(items.slice(0, at + 1));
+  const text = (item) => String(item.textContent || '').toLowerCase();
+  const target = order.find((item) => text(item).startsWith(needle))
+    || order.find((item) => text(item).includes(needle));
+  if (!target) return false;
+  target.focus({ preventScroll: true });
+  ev.preventDefault();
+  return true;
+}
+
 function watchPick(sel, trigger, labelEl) {
   const sync = () => {
     const text = pickLabelText(sel);
@@ -261,8 +290,10 @@ function enhanceSelect(sel) {
   if (!sel || sel.dataset.pick === '1') return;
   if (sel.hidden || sel.closest('[hidden]')) return;   // 藏着的（目标筛选）等露出来再说
   sel.dataset.pick = '1';
+  const pickId = `pick-${++pickSeq}`;
   const trigger = document.createElement('button');
   trigger.type = 'button';
+  trigger.id = pickId;
   trigger.className = `${sel.className ? `${sel.className} ` : ''}pick-trigger`.trim();
   trigger.setAttribute('role', 'combobox');
   trigger.setAttribute('aria-haspopup', 'listbox');
@@ -279,7 +310,10 @@ function enhanceSelect(sel) {
   trigger.append(labelEl, caret);
   const menu = document.createElement('div');
   menu.className = 'pick-menu';
+  menu.id = `${pickId}-menu`;
   menu.setAttribute('role', 'listbox');
+  menu.setAttribute('aria-labelledby', pickId);
+  trigger.setAttribute('aria-controls', menu.id);
   sel.classList.add('pick-native');
   sel.setAttribute('aria-hidden', 'true');
   sel.tabIndex = -1;
@@ -298,6 +332,8 @@ function enhanceSelect(sel) {
   menu.addEventListener('keydown', (ev) => {
     if (ev.key === 'ArrowDown') stepPick(ev, 1);
     else if (ev.key === 'ArrowUp') stepPick(ev, -1);
+    else if (ev.key === 'PageDown') stepPick(ev, 8);
+    else if (ev.key === 'PageUp') stepPick(ev, -8);
     else if (ev.key === 'Home' || ev.key === 'End') {
       const items = pickOptions(menu);
       const target = ev.key === 'Home' ? items[0] : items[items.length - 1];
@@ -311,7 +347,13 @@ function enhanceSelect(sel) {
       }
       ev.preventDefault();
     } else if (ev.key === 'Tab') {
+      // 收起来之后焦点不能凭空消失（菜单一删，焦点就掉到 body，再按 Tab 会从页首重新走）。
+      // 先把焦点交回触发器、不拦默认动作，浏览器的 Tab 就从触发器这一步往后算。
+      const owner = pickState.open ? pickState.open.trigger : null;
       closePick();
+      if (owner) owner.focus();
+    } else {
+      typeAheadPick(ev);
     }
   });
   watchPick(sel, trigger, labelEl);

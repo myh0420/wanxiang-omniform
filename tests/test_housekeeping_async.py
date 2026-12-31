@@ -123,11 +123,17 @@ def test_refresh_recomputes_synchronously(monkeypatch):
 
 
 def test_settings_view_carries_housekeeping_without_waiting(monkeypatch):
+    # 判据用「跟那次假扫描比」而不是写死几秒：这台机器上光引擎探测一轮就要 3.0 秒
+    # （ffmpeg / soffice 各要起一次子进程），它跟统计没关系，却会把预算吃光——
+    # 全量跑时红过一回，单跑又绿，红的原因并不在统计。
+    # 假扫描睡 3 秒：它若真在请求路径上，spent 必然 >= 3；只剩读配置、包信息、
+    # 队列设置这些毫秒级活儿时，spent 该在零点几秒。
+    monkeypatch.setattr(web_api, "engine_status_cached", lambda **kw: [])
     monkeypatch.setattr(web_api, "_scan_housekeeping", lambda: (
-        time.sleep(0.6) or _payload(3)))
+        time.sleep(3.0) or _payload(3)))
     started = time.time()
     view = web_api.settings_view()
     spent = time.time() - started
-    assert spent < 3.0, f"/api/settings 被统计堵了 {spent:.2f}s"
+    assert spent < 1.0, f"/api/settings 被统计堵了 {spent:.2f}s（假扫描本身要 3s）"
     assert view["housekeeping"]["pending"] is True
     assert "output_dir" in view and "language" in view
