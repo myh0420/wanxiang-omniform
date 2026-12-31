@@ -1143,6 +1143,46 @@ def cmd_targets(args) -> None:
         print(f"  - {f.ext}")
 
 
+def cmd_engines(args) -> None:
+    """看外部引擎在不在：网页「设置 → 引擎状态」那张表的命令行版。
+
+    以前这块只有界面能看到，无头机器（NAS、跳板机、CI）上要回答「PDF/A 为什么
+    转不了、缺哪个」，只能靠一次失败的转换去猜。探测实现不另写一份，直接用页面
+    同一个 `engine_status_cached()`，结论与界面必然一致。
+    """
+    import json as json_module
+
+    from interfaces import web_api
+
+    rows = web_api.engine_status_cached(fresh=bool(getattr(args, "refresh", False)))
+    language = getattr(args, "language", None) or "zh-CN"
+    if getattr(args, "json", False):
+        print(json_module.dumps(
+            [{key: row.get(key) for key in
+              ("id", "name", "ready", "path", "source", "version", "message", "probe_failed")}
+             for row in rows],
+            ensure_ascii=False, indent=2))
+    else:
+        for row in rows:
+            name = row.get("name") or row.get("id") or "?"
+            if row.get("probe_failed"):
+                # 「探不出来」和「没装」是两回事，别让人照着装一遍还是红的
+                state = _cli_text(language, "settings.engineProbeFailed",
+                                  "引擎探测失败")
+                detail = str(row.get("message") or "")
+            elif row.get("ready"):
+                state = _cli_text(language, "engine.ready", "引擎就绪")
+                detail = str(row.get("path") or "")
+            else:
+                state = _cli_text(language, "settings.missing", "缺失")
+                detail = ""
+            print(f"{name}	{state}	{detail}".rstrip())
+    missing = [row for row in rows if not row.get("ready")]
+    if missing:
+        # 给脚本/巡检用：缺引擎就不是 0，别让 CI 把半残环境当成功
+        sys.exit(1)
+
+
 def _preset_config() -> ConfigStore:
     """命令行读写的那份配置，必须和界面是同一个文件。
 
@@ -2960,6 +3000,15 @@ def main() -> None:
     p_history.add_argument("--delete-last", type=int, default=0, metavar="N",
                            help="删掉最近的 N 条（按列表顺序，最新的在前）")
     p_history.set_defaults(func=cmd_history)
+
+    p_engines = sub.add_parser(
+        "engines", help="看外部引擎装没装（网页「设置 → 引擎状态」的命令行版）")
+    p_engines.add_argument("--json", action="store_true",
+                           help="以 JSON 输出，便于脚本消费")
+    p_engines.add_argument("--refresh", action="store_true",
+                           help="跳过缓存，当场重探一遍（刚装完引擎时用）")
+    p_engines.add_argument("--language", default=None, help="输出语言，如 zh-CN / en")
+    p_engines.set_defaults(func=cmd_engines)
 
     p_settings = sub.add_parser(
         "settings", help="看/改设置：默认输出目录、同名处理、并发、语言等")

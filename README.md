@@ -222,10 +222,12 @@ Web 端默认只监听本机，并做同源校验：`Host` 必须是 `127.0.0.1`
 .venv\Scripts\python.exe src\interfaces\cli.py convert 大目录 zip-split --volume-size 100
 .venv\Scripts\python.exe src\interfaces\cli.py watch D:\inbox --target jpg --output D:\out
 .venv\Scripts\python.exe src\interfaces\cli.py targets 图片.jpg
+.venv\Scripts\python.exe src\interfaces\cli.py engines
 .venv\Scripts\python.exe src\interfaces\cli.py update check --json
 ```
 
 - `convert` 转单个或多个文件，`targets` 看某个源能转成什么，`watch` 监听文件夹自动转，`locales` / `update` 管语言包与升级。
+- `engines` 是「设置 → 引擎状态」那张表的命令行版：一行一个引擎，写着就位/缺失/探测失败与路径，缺引擎时退出码为 1（巡检脚本能直接用）；`--refresh` 跳过缓存当场重探，`--json` 给脚本消费。探测器与页面共用同一个实现，两边结论不会各说各话。
 - `convert … auto` 与界面上的「✦ 按类型自动」同一套规则：每个文件按类型各挑目标（图片→webp、PDF→docx、表格→xlsx……），没有默认动作的压缩包、字体会如实报出来并以退出码 1 结束，不会静默漏转。
 - `--option 键=值` 是通用透传口，参数不必逐个变成命令行选项。
 - 全部参数、按域的详细示例与边界写在 [docs/命令行手册.md](docs/命令行手册.md)。

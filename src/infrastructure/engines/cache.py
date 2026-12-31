@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from paths import BASE_ROOT, tool_roots
+from paths import BASE_ROOT, tool_roots, user_data_root
 
 CACHE_VERSION = 1
 DEFAULT_TTL = 12 * 3600
@@ -70,6 +70,15 @@ def cache_path(root: Path | None = None) -> Path:
     return base / "data" / "engine_cache.json"
 
 
+def fallback_cache_path() -> Path:
+    """程序目录只读时的落点（装到 `Program Files` 的便携/安装版）。
+
+    `data/` 写不进去时 `save()` 会把同一份快照放这儿，`load()` 也认——否则这类
+    安装永远拿不到缓存，每次启动都白等一次约 2 秒的重依赖 import。
+    """
+    return user_data_root() / "data" / "engine_cache.json"
+
+
 def disabled() -> bool:
     return os.environ.get(ENV_DISABLE, "").strip().lower() in ("1", "true", "yes", "on")
 
@@ -107,8 +116,18 @@ def load(root: Path | None = None) -> list[dict] | None:
         return None
     path = cache_path(root)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_text(encoding="utf-8")
     except (OSError, ValueError):
+        if root is not None:
+            return None
+        # 程序目录只读（全机器安装）时快照写在用户数据目录，那份也认。
+        try:
+            raw = fallback_cache_path().read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
         return None
     if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
         return None
@@ -145,7 +164,11 @@ def load(root: Path | None = None) -> list[dict] | None:
 
 
 def save(rows: list[dict], root: Path | None = None) -> None:
-    """写缓存；写不进去就当没有缓存，不该影响主流程。"""
+    """写缓存；写不进去就当没有缓存，不该影响主流程。
+
+    程序目录只读时（全机器安装进 `Program Files`）改写到用户数据目录，
+    否则这类安装永远拿不到缓存、每次启动都要重新探一遍。
+    """
     if disabled() or not rows:
         return
     payload = {
@@ -154,18 +177,29 @@ def save(rows: list[dict], root: Path | None = None) -> None:
         "probed_at": time.time(),
         "engines": [{key: row[key] for key in _KEEP if key in row} for row in rows],
     }
-    path = cache_path(root)
-    part = path.with_name(path.name + ".tmp")
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        part.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
-                        encoding="utf-8")
-        part.replace(path)
-    except OSError:
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    targets = [cache_path(root)]
+    if root is None:
+        targets.append(fallback_cache_path())
+    for index, path in enumerate(targets):
+        part = path.with_name(path.name + ".tmp")
         try:
-            part.unlink(missing_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part.write_text(text, encoding="utf-8")
+            part.replace(path)
         except OSError:
-            pass
+            try:
+                part.unlink(missing_ok=True)
+            except OSError:
+                pass
+            continue
+        if index == 0 and len(targets) > 1:
+            # 主位置能写，就把用户目录里可能更旧/更坏的那份清掉，免得两份各说各话。
+            try:
+                targets[1].unlink(missing_ok=True)
+            except OSError:
+                pass
+        return
 
 
 def invalidate(root: Path | None = None) -> None:

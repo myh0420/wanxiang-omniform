@@ -39,6 +39,20 @@ def _local_appdata_root() -> Path:
     return Path(base).expanduser() / "OmniForm"
 
 
+def user_data_root() -> Path:
+    """用户级数据目录（与装在哪无关）。
+
+    给「写不进去也不影响正确性、但不写就会一直吃亏」的缓存用：程序装到
+    `Program Files` 时 `BASE_ROOT` 是只读的，`data/engine_cache.json` 永远写不下，
+    于是每次启动都要重新 import 一遍 pyarrow / rapidocr（实测约 2 秒）。
+    """
+    if sys.platform.startswith("win"):
+        return _local_appdata_root()
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "OmniForm"
+    return _xdg_data_home()
+
+
 def _windows_dir_unwritable(directory: Path) -> bool:
     """安装到 `Program Files` 时程序目录只读，数据必须放 `%LOCALAPPDATA%`。
 

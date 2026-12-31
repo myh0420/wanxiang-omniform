@@ -5,6 +5,20 @@
 
 ## 下一版（未发布，版本号待定）
 
+- **程序目录只读时引擎缓存改落到用户数据目录**：装到 `Program Files` 的全机器安装里
+  `data/` 写不进去，`save()` 只是把异常吞掉，于是这类安装永远拿不到缓存——每次启动
+  都要重新 import pyarrow / rapidocr / pillow_jxl 再探一遍（本机实测这段 import 1.86 秒）。
+  现在主位置写失败就退到 `%LOCALAPPDATA%\OmniForm\data\engine_cache.json`（macOS 是
+  `Application Support`、Linux 是 `XDG_DATA_HOME`），`load()` 也认这份；主位置能写时
+  顺手清掉落单的那份，免得两份各说各话。调用方传了 `root` 就只看那一份，不偷偷用全局
+  用户目录（避免测试互相串味）。
+- **命令行也能看引擎状态了**：以前这块只有界面能看，无头机器（NAS、跳板机、CI）上要
+  回答「PDF/A 为什么转不了、缺哪个」只能靠一次失败的转换去猜。新增
+  `omniform engines [--refresh] [--json]`，直接用页面同一个 `engine_status_cached()`，
+  一行一个引擎写着就位/缺失/探测失败与路径；缺引擎时退出码 1，巡检脚本能直接判；
+  `--refresh` 跳过缓存当场重探。本机实测：`--help` 启动 1.5 秒，走缓存的 `engines`
+  1.7 秒，`--refresh` 4.6 秒，缓存省掉约 2.9 秒。
+
 - **「打开设置检查引擎」真的落到引擎那一行了（宽屏也真的验过了）**：上一条只验到窄屏，
   这轮用**真任务**验宽屏——不注入故障，直接在 `pdf-a` 目标上转一份 PDF，本机没装
   Ghostscript，任务卡上就是一条真失败：`engine.ghostscript_missing`、

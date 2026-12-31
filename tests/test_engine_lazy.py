@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import json
 import sys
 import threading
 import time
@@ -443,3 +444,70 @@ def test_home_dir_change_does_not_throw_the_engine_cache_away(tmp_path, monkeypa
     cache.save([{"id": "ffmpeg", "name": "FFmpeg", "ready": False}], root=tmp_path)
     rows = cache.load(root=tmp_path)
     assert rows and rows[0]["id"] == "ffmpeg", "换个 home 就该直接命中旧缓存"
+
+
+def test_read_only_install_falls_back_to_the_user_data_dir(tmp_path, monkeypatch):
+    """装到 Program Files 时 data/ 写不进去，快照要退到用户数据目录，别白等一次 import。"""
+    from infrastructure.engines import cache
+
+    blocker = tmp_path / "readonly"
+    blocker.write_text("i am a file, not a dir", encoding="utf-8")
+    monkeypatch.setattr(cache, "cache_path", lambda root=None: blocker / "data" / "engine_cache.json")
+    monkeypatch.setattr(cache, "fallback_cache_path", lambda: tmp_path / "userdata" / "engine_cache.json")
+
+    cache.save([{"id": "ffmpeg", "name": "FFmpeg", "ready": False}], root=None)
+    assert (tmp_path / "userdata" / "engine_cache.json").is_file(), "主位置写不进时要落到用户目录"
+    rows = cache.load(root=None)
+    assert rows and rows[0]["id"] == "ffmpeg", "回退那份也要能读回来"
+
+
+def test_explicit_root_never_consults_the_fallback(tmp_path, monkeypatch):
+    """测试/调用方指定了 root，就只看那一份，不许偷偷用全局用户目录的缓存。"""
+    from infrastructure.engines import cache
+
+    monkeypatch.setattr(cache, "fallback_cache_path", lambda: tmp_path / "userdata" / "engine_cache.json")
+    assert cache.load(root=tmp_path / "empty") is None
+
+
+def _engine_rows_for_cli(*, missing: bool) -> list[dict]:
+    rows = [
+        {"id": "ffmpeg", "name": "FFmpeg", "ready": True, "path": "tools/ffmpeg/ffmpeg.exe"},
+        {"id": "libreoffice", "name": "LibreOffice", "ready": True, "path": "tools/libreoffice/soffice"},
+    ]
+    if missing:
+        rows.append({"id": "ghostscript", "name": "Ghostscript", "ready": False, "path": "",
+                     "message": "", "probe_failed": False})
+    return rows
+
+
+def test_cli_engines_reports_the_same_table_and_fails_on_missing(monkeypatch, capsys):
+    """以前引擎状态只有界面能看到，无头机器上只能靠一次失败转换去猜。"""
+    from interfaces import cli
+
+    calls = {}
+
+    def fake_cached(*, fresh=False):
+        calls["fresh"] = fresh
+        return _engine_rows_for_cli(missing=True)
+
+    monkeypatch.setattr(web_api, "engine_status_cached", fake_cached)
+    monkeypatch.setattr(sys, "argv", ["omniform", "engines"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 1, "缺引擎要能当信号给 CI/巡检用"
+    out = capsys.readouterr().out
+    assert "FFmpeg" in out and "LibreOffice" in out and "Ghostscript" in out
+    assert calls["fresh"] is False, "默认走缓存"
+
+
+def test_cli_engines_refresh_skips_the_cache_and_json_is_parseable(monkeypatch, capsys):
+    from interfaces import cli
+
+    calls = {}
+    monkeypatch.setattr(web_api, "engine_status_cached",
+                        lambda *, fresh=False: calls.update(fresh=fresh) or _engine_rows_for_cli(missing=False))
+    monkeypatch.setattr(sys, "argv", ["omniform", "engines", "--refresh", "--json"])
+    cli.main()
+    assert calls["fresh"] is True, "--refresh 要真去重探"
+    payload = json.loads(capsys.readouterr().out)
+    assert [row["id"] for row in payload] == ["ffmpeg", "libreoffice"]
