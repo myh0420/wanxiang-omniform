@@ -93,16 +93,36 @@ def test_windows_drives_never_leak_on_other_platforms():
     assert paths._windows_drives() == []
 
 
-def test_secondary_candidates_prefer_ai_root_then_plain(monkeypatch, tmp_path):
-    """盘上已有 mayuh/AI 就先落那儿（本机约定），否则退回 <盘>/OmniForm/output。"""
+def test_work_root_env_comes_first(monkeypatch, tmp_path):
+    """设了 OMNIFORM_WORK_ROOT 就把产物收进它的 OmniForm/output 下，且排在最前。"""
+    drive_a = tmp_path / "A"
+    root = tmp_path / "工作根"
+    root.mkdir()
+    monkeypatch.setenv("OMNIFORM_WORK_ROOT", str(root))
+    monkeypatch.setattr(paths, "_windows_drives", lambda: [str(drive_a)])
+    got = paths._secondary_output_candidates()
+    assert got[0] == root / "OmniForm" / "output"
+    assert got[1] == drive_a / "OmniForm" / "output"
+
+
+def test_secondary_candidates_are_plain_drive_folders(monkeypatch, tmp_path):
+    """没设工作根时就是每块额外盘上的 OmniForm/output，不再去猜某个固定目录。"""
     drive_a = tmp_path / "A"
     drive_b = tmp_path / "B"
-    (drive_b / "mayuh" / "AI").mkdir(parents=True)
+    monkeypatch.delenv("OMNIFORM_WORK_ROOT", raising=False)
     monkeypatch.setattr(paths, "_windows_drives", lambda: [str(drive_a), str(drive_b)])
     got = paths._secondary_output_candidates()
-    assert got[0] == drive_b / "mayuh" / "AI" / "OmniForm" / "output"
-    assert got[1] == drive_a / "OmniForm" / "output"
-    assert got[2] == drive_b / "OmniForm" / "output"
+    assert got == [drive_a / "OmniForm" / "output", drive_b / "OmniForm" / "output"]
+
+
+def test_blank_work_root_is_ignored(monkeypatch, tmp_path):
+    """空字符串/纯空格不该造出「相对路径的工作根」，等同没设。"""
+    drive_a = tmp_path / "A"
+    monkeypatch.setattr(paths, "_windows_drives", lambda: [str(drive_a)])
+    for blank in ("", "   "):
+        monkeypatch.setenv("OMNIFORM_WORK_ROOT", blank)
+        assert paths._secondary_output_candidates() == [
+            drive_a / "OmniForm" / "output"]
 
 
 def test_default_output_prefers_secondary_drive_over_documents(monkeypatch, tmp_path):

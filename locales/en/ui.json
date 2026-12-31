@@ -965,6 +965,7 @@
   "settings.historyClearConfirm": "After clearing, the history page only shows this session's jobs. Continue?",
   "settings.historyCleared": "Cleared {rows} history entries",
   "settings.cacheUsage": "Cache in use: {size}",
+  "settings.housekeepingPending": "Counting… (first open walks the cache folders)",
   "settings.cacheClear": "Clear cache",
   "settings.cacheCleared": "Freed {size}",
   "settings.cacheHint": "Only preview cache, temp files and downloads are removed; outputs and installed language packs stay.",

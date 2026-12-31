@@ -162,6 +162,8 @@
   "cli.name_ext_mismatch": "--name 不用带扩展名：它会按目标格式自动加 .{ext}；要换成别的格式，把目标写成那个格式",
   "cli.dry_run_named": "  {name} → {target}（另存为 {output}）",
   "cli.history_cleared": "已清空 {count} 条历史记录",
+  "cli.history_deleted": "已删除 {count} 条历史：序号 {seqs}",
+  "cli.history_delete_missing": "没有这些序号：{seqs}（序号就是列表最左边那一列）",
   "cli.settings_head": "设置（data/config.json，界面与命令行共用）：",
   "cli.settings_unknown_key": "不认识的设置项：{name}；可用：{keys}",
   "cli.settings_bad_value": "设置项 {name} 不接受这个值：{value}；可选：{choices}",

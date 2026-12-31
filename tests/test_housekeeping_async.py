@@ -1,0 +1,133 @@
+"""设置页的「缓存占用」不能把界面堵住。
+
+真实事件：`test_web_async` 在 `/api/settings` 上超时失败——那个接口每次都
+递归走一遍缓存目录算体量（本机冷跑 2 秒，磁盘被 FFmpeg/LibreOffice 占着时
+能到 20 秒以上），而设置页一开、应用一启动就打它。用户看到的是「设置页打不开」。
+
+改法是把「数目录」挪出请求路径：结果缓存 60 秒，过期只在后台重算，接口先回
+`pending`；只有用户点清理那种「确实要看新数字」的场合才同步重算。这里钉住
+这几条行为，尤其「接口不许被磁盘堵住」这条。
+"""
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from interfaces import web_api  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _reset_cache():
+    """每个用例从「没算过」开始，顺带把线程状态清干净。"""
+    with web_api._HOUSEKEEPING_LOCK:
+        web_api._HOUSEKEEPING_CACHE["payload"] = None
+        web_api._HOUSEKEEPING_CACHE["at"] = 0.0
+        web_api._HOUSEKEEPING_BUSY = False
+    yield
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        with web_api._HOUSEKEEPING_LOCK:
+            if not web_api._HOUSEKEEPING_BUSY:
+                break
+        time.sleep(0.02)
+
+
+def _payload(marker: int = 1) -> dict:
+    return {"pending": False, "history_path": "", "history_bytes": marker,
+            "history_size": f"{marker} B", "history_rows": 1, "caches": [],
+            "cache_bytes": marker, "cache_size": f"{marker} B"}
+
+
+def test_cold_request_is_not_blocked_by_the_disk_walk(monkeypatch):
+    slow = {"calls": 0}
+
+    def slow_scan() -> dict:
+        slow["calls"] += 1
+        time.sleep(0.6)          # 假装目录很大
+        return _payload(7)
+
+    monkeypatch.setattr(web_api, "_scan_housekeeping", slow_scan)
+    started = time.time()
+    first = web_api.housekeeping_view()
+    spent = time.time() - started
+    assert spent < 0.3, f"接口等了 {spent:.2f}s，等于又把界面堵住了"
+    assert first["pending"] is True
+    assert first["cache_bytes"] is None
+    assert isinstance(first["history_path"], str)   # 形状齐全，前端不用判空
+    assert set(first) == set(_payload())            # 字段一个不少
+
+
+def test_background_warm_fills_the_numbers(monkeypatch):
+    monkeypatch.setattr(web_api, "_scan_housekeeping", lambda: _payload(9))
+    assert web_api.housekeeping_view()["pending"] is True
+    deadline = time.time() + 3
+    second = None
+    while time.time() < deadline:
+        second = web_api.housekeeping_view()
+        if second.get("pending") is False and not second.get("stale"):
+            break
+        time.sleep(0.02)
+    assert second is not None
+    assert second["cache_bytes"] == 9
+    assert second["cache_size"] == "9 B"
+
+
+def test_fresh_cache_is_reused_without_rescanning(monkeypatch):
+    calls = {"n": 0}
+
+    def scan() -> dict:
+        calls["n"] += 1
+        return _payload(calls["n"])
+
+    monkeypatch.setattr(web_api, "_scan_housekeeping", scan)
+    first = web_api.housekeeping_view(refresh=True)
+    assert first["cache_bytes"] == 1
+    for _ in range(5):
+        assert web_api.housekeeping_view()["cache_bytes"] == 1
+    assert calls["n"] == 1, "60 秒内不该再走一遍目录"
+
+
+def test_stale_cache_is_served_immediately_and_refreshed_behind(monkeypatch):
+    monkeypatch.setattr(web_api, "_scan_housekeeping", lambda: _payload(5))
+    with web_api._HOUSEKEEPING_LOCK:
+        web_api._HOUSEKEEPING_CACHE["payload"] = _payload(4)
+        web_api._HOUSEKEEPING_CACHE["at"] = time.time() - 3600
+    served = web_api.housekeeping_view()
+    assert served["cache_bytes"] == 4       # 先给旧的，不让界面空着
+    assert served["stale"] is True
+    deadline = time.time() + 3
+    while time.time() < deadline:
+        if web_api.housekeeping_view()["cache_bytes"] == 5:
+            return
+        time.sleep(0.02)
+    raise AssertionError("后台没有把新数字算出来")
+
+
+def test_refresh_recomputes_synchronously(monkeypatch):
+    calls = {"n": 0}
+
+    def scan() -> dict:
+        calls["n"] += 1
+        return _payload(calls["n"])
+
+    monkeypatch.setattr(web_api, "_scan_housekeeping", scan)
+    assert web_api.housekeeping_view(refresh=True)["cache_bytes"] == 1
+    assert web_api.housekeeping_view(refresh=True)["cache_bytes"] == 2
+    assert calls["n"] == 2
+
+
+def test_settings_view_carries_housekeeping_without_waiting(monkeypatch):
+    monkeypatch.setattr(web_api, "_scan_housekeeping", lambda: (
+        time.sleep(0.6) or _payload(3)))
+    started = time.time()
+    view = web_api.settings_view()
+    spent = time.time() - started
+    assert spent < 3.0, f"/api/settings 被统计堵了 {spent:.2f}s"
+    assert view["housekeeping"]["pending"] is True
+    assert "output_dir" in view and "language" in view

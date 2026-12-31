@@ -162,6 +162,8 @@
   "cli.name_ext_mismatch": "--name دون امتداد: يُضاف .{ext} تلقائيًا؛ لتغيير الصيغة اكتب الهدف بتلك الصيغة",
   "cli.dry_run_named": "  {name} → {target} (حفظ باسم {output})",
   "cli.history_cleared": "تم تفريغ {count} سجل من السجل",
+  "cli.history_deleted": "تم حذف {count} سجل من السجل: {seqs}",
+  "cli.history_delete_missing": "لا يوجد سجل بهذا الرقم: {seqs} (الرقم هو العمود الأول في القائمة)",
   "cli.settings_head": "الإعدادات (data/config.json، مشتركة مع الواجهة):",
   "cli.settings_unknown_key": "إعداد غير معروف: {name}؛ المتاح: {keys}",
   "cli.settings_bad_value": "{name} لا يقبل {value}؛ الخيارات: {choices}",

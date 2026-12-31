@@ -140,6 +140,57 @@ class HistoryStore:
                 return 0
             return rows
 
+    def remove(self, sequences: list[int]) -> tuple[list[int], list[int]]:
+        """按序号删历史记录，返回（真删掉的序号，没找到的序号）。
+
+        为什么要它：一次目录批量之后历史里混进几条失败的样张、或者某个客户名的
+        产物不该留在记录里，以前只能整份清空——连带把还想留的那些也一起丢了。
+        删哪几条由序号说定（就是 `history` 列表最左边那一列）。
+
+        写盘同 `_trim_locked`：先写临时文件再 `os.replace`，中途断电也不会留半份；
+        坏行原样保留——不该因为一条读不懂的行，把用户的历史悄悄洗干净。
+        """
+        wanted = sorted({int(seq) for seq in sequences if int(seq) > 0})
+        if not wanted or not self.path.exists():
+            return [], wanted
+        with self._lock:
+            try:
+                with self.path.open("r", encoding="utf-8", errors="replace") as fh:
+                    lines = [line for line in fh if line.strip()]
+            except OSError:
+                return [], wanted
+            keep: list[str] = []
+            removed: list[int] = []
+            seen: set[int] = set()
+            for line in lines:
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    keep.append(line if line.endswith("\n") else line + "\n")
+                    continue
+                seq = sequence_of(rec.get("job_id")) if isinstance(rec, dict) else 0
+                if seq in wanted:
+                    removed.append(seq)
+                    seen.add(seq)
+                else:
+                    keep.append(line if line.endswith("\n") else line + "\n")
+            missing = [seq for seq in wanted if seq not in seen]
+            if not removed:
+                return [], missing
+            try:
+                fd, tmp = tempfile.mkstemp(dir=str(self.path.parent),
+                                           prefix=".history-", suffix=".tmp")
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                    fh.writelines(keep)
+                os.replace(tmp, self.path)
+            except OSError:
+                try:
+                    os.unlink(tmp)
+                except (OSError, UnboundLocalError):
+                    pass
+                return [], wanted
+            return sorted(removed), missing
+
     def _trim_locked(self) -> None:
         """只留最后 limit 条：写临时文件再 os.replace，避免写坏。"""
         keep: list[str] = []

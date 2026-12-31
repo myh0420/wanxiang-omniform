@@ -965,6 +965,7 @@
   "settings.historyClearConfirm": "清空后历史页只剩本次运行的任务记录，确定？",
   "settings.historyCleared": "已清空 {rows} 条历史记录",
   "settings.cacheUsage": "缓存占用：{size}",
+  "settings.housekeepingPending": "正在统计…（第一次打开要数一遍缓存目录）",
   "settings.cacheClear": "清理缓存",
   "settings.cacheCleared": "已释放 {size}",
   "settings.cacheHint": "只清预览排版缓存、临时文件与下载缓存；转换产物和已装语言包不动。",

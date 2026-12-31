@@ -129,7 +129,7 @@ Update manifest: <https://github.com/myh0420/wanxiang-omniform-releases/releases
 
 The desktop tray and finish notifications come from `pystray` (listed in `requirements.txt`). If it cannot be installed the app still starts: the settings page says plainly that this build has no tray component, closing the window quits, and everything else works as before.
 
-Outputs go to **`OmniForm/output` on a non-system drive** by default (any extra disk such as `E:` wins; if that disk already has a `mayuh\AI` working folder the output lands inside it; only when there is no extra disk does it fall back to `Documents\OmniForm\output`, then your home folder, then the program data folder) — never inside the install directory and never piling onto the C: drive. Change it on the settings page, or override per run with `-o/--output`. Existing files are never overwritten by default — same names get `-1`, `-2` (you can switch to overwrite, or to skip-when-already-there, on the settings page).
+Outputs go to **`OmniForm/output` on a non-system drive** by default (any extra disk such as `E:` wins; only when there is no extra disk does it fall back to `Documents\OmniForm\output`, then your home folder, then the program data folder) — never inside the install directory and never piling onto the C: drive. To keep everything under one work root (say `E:\AI`), set the `OMNIFORM_WORK_ROOT` environment variable and outputs land in `<root>\OmniForm\output`. Change it on the settings page, or override per run with `-o/--output`. Existing files are never overwritten by default — same names get `-1`, `-2` (you can switch to overwrite, or to skip-when-already-there, on the settings page).
 
 ## 🗂️ Capability overview
 

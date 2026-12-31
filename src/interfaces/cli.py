@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -35,6 +36,7 @@ from domain.model import (  # noqa: E402
     elapsed_seconds,
 )
 from infrastructure.config import ConfigStore  # noqa: E402
+from infrastructure.job_history import sequence_of  # noqa: E402
 from infrastructure.locale_packs import (  # noqa: E402
     build_pack,
     install_pack,
@@ -784,6 +786,32 @@ def _csv_cell(value) -> str:
     return text
 
 
+def _parse_sequences(raw) -> list[int]:
+    """把 `--delete 3,5` / 重复 `--delete 7` 收成一串正整数序号。
+
+    容错到「不用记语法」的程度：逗号、空格、中文顿号都当分隔符；`job-12` 这种
+    整串粘贴进来的也认（用户是从列表里复制的）；非数字直接忽略而不是报错退出——
+    删历史这种动作不该因为多打一个逗号就整个失败。
+    """
+    if not raw:
+        return []
+    items: list[str] = []
+    for entry in raw if isinstance(raw, (list, tuple)) else [raw]:
+        for chunk in re.split(r"[,;，、\s]+", str(entry or "")):
+            if chunk.strip():
+                items.append(chunk.strip())
+    picked: list[int] = []
+    for item in items:
+        value = item[4:] if item.lower().startswith("job-") else item
+        try:
+            seq = int(value)
+        except ValueError:
+            continue
+        if seq > 0 and seq not in picked:
+            picked.append(seq)
+    return picked
+
+
 def cmd_history(args) -> None:
     """转过什么、存哪了：网页有「历史」页，命令行以前完全查不到。
 
@@ -806,6 +834,33 @@ def cmd_history(args) -> None:
             print(_cli_text(language, "cli.history_cleared",
                             f"已清空 {cleared} 条历史记录", count=cleared))
         return
+    victims = _parse_sequences(getattr(args, "delete", None))
+    if victims:
+        store = getattr(svc, "history_store", None)
+        removed: list[int] = []
+        missing: list[int] = list(victims)
+        if store is not None:
+            try:
+                removed, missing = store.remove(victims)
+            except OSError:
+                removed, missing = [], list(victims)
+        if getattr(args, "json", False):
+            print(json.dumps({"deleted": len(removed), "sequences": removed,
+                              "missing": missing}, ensure_ascii=False))
+        else:
+            if removed:
+                seqs_text = "、".join(str(i) for i in removed)
+                print(_cli_text(
+                    language, "cli.history_deleted",
+                    f"已删除 {len(removed)} 条历史：序号 {seqs_text}",
+                    count=len(removed), seqs=seqs_text))
+            if missing:
+                miss_text = "、".join(str(i) for i in missing)
+                print(_cli_text(
+                    language, "cli.history_delete_missing",
+                    f"没有这些序号：{miss_text}（序号就是列表最左边那一列）",
+                    seqs=miss_text))
+        sys.exit(0 if removed else 2)
     limit = max(1, int(getattr(args, "limit", 20) or 20))
     want_failed = bool(getattr(args, "failed", False))
     today_only = bool(getattr(args, "today", False))
@@ -823,7 +878,9 @@ def cmd_history(args) -> None:
     rows = rows[:limit]
 
     if getattr(args, "json", False):
-        print(json.dumps({"results": [_result_row(jid, job) for jid, job in rows]},
+        print(json.dumps({"results": [dict(_result_row(jid, job),
+                                           sequence=sequence_of(jid))
+                                      for jid, job in rows]},
                          ensure_ascii=False, indent=2))
         return
     if not rows:
@@ -840,7 +897,9 @@ def cmd_history(args) -> None:
         target = getattr(getattr(job, "target_format", None), "ext", None) or "?"
         output = getattr(job, "output", None)
         detail = str(output) if output else (getattr(job, "error", None) or "")
-        print(_cli_text(
+        # 序号放在最左边一列：`--delete` 收的就是这个数，光说「最左边那一列」
+        # 而列表里没有这一列，等于让人猜
+        print(f"{sequence_of(_jid):>4}" + _cli_text(
             language, "cli.history_row",
             f"  {_history_when(job)}  {_history_state(language, getattr(job, 'status', ''))}"
             f"  {name} → {target}  {detail}",
@@ -2862,6 +2921,10 @@ def main() -> None:
     p_history.add_argument("--json", action="store_true", help="以 JSON 输出，便于脚本")
     p_history.add_argument("--clear", action="store_true",
                            help="清空历史记录（网页「历史」页那个清空按钮的等价物）")
+    p_history.add_argument("--delete", action="append", default=[], metavar="SEQ",
+                           help="按序号删掉某几条历史（序号就是列表最左边那一列）："
+                                "--delete 3 或 --delete 3,5；可重复。只删点名的，"
+                                "别的记录照留")
     p_history.set_defaults(func=cmd_history)
 
     p_settings = sub.add_parser(

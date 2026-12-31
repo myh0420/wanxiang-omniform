@@ -3703,18 +3703,45 @@ function renderFilesWorkers(s) {
   }
 }
 
+// 缓存体量要递归走目录，后端不再让请求等它（等过一次 20 秒，设置页打不开）。
+// 所以这里可能先拿到 pending：显示「统计中」，然后自己隔一会儿再问，问到为止。
+let housekeepingRetry = 0;
+
+function scheduleHousekeepingRetry() {
+  if (housekeepingRetry >= 6) return;
+  housekeepingRetry += 1;
+  setTimeout(async () => {
+    try {
+      const res = await fetch('/api/settings');
+      if (!res.ok) return;
+      const s = await res.json();
+      if (s && s.housekeeping) {
+        state.settings = { ...(state.settings || {}), ...s };
+        renderHousekeeping({ ...s.housekeeping, history_limit: s.history_limit });
+      }
+    } catch (err) {
+      scheduleHousekeepingRetry();
+    }
+  }, 700 * housekeepingRetry);
+}
+
 function renderHousekeeping(info) {
+  const pending = info.pending === true;
   if ($('historyUsage')) {
-    $('historyUsage').textContent = t('settings.historyRows', {
-      rows: num(info.history_rows || 0),
-      size: info.history_size || '0 B',
-    });
+    $('historyUsage').textContent = pending
+      ? t('settings.housekeepingPending')
+      : t('settings.historyRows', {
+        rows: num(info.history_rows || 0),
+        size: info.history_size || '0 B',
+      });
   }
   if ($('cacheUsage')) {
-    $('cacheUsage').textContent = t('settings.cacheUsage', {
-      size: info.cache_size || '0 B',
-    });
+    $('cacheUsage').textContent = pending
+      ? t('settings.housekeepingPending')
+      : t('settings.cacheUsage', { size: info.cache_size || '0 B' });
   }
+  if (pending) scheduleHousekeepingRetry();
+  else housekeepingRetry = 0;
   if ($('historyLimitSelect') && info.history_limit) {
     const value = String(info.history_limit);
     const select = $('historyLimitSelect');

@@ -564,8 +564,37 @@ def tray_available() -> bool:
         return False
 
 
-def housekeeping_view() -> dict:
-    """历史与缓存的体量与位置：设置页「清理」区直接展示这些数字。"""
+# 缓存体量统计要递归走目录（`.runtime/temp` 这类目录动辄上万个小文件），
+# 本机实测冷跑 2 秒上下、磁盘被别的任务占着时能到 20 秒以上。以前每次
+# `/api/settings` 都现算一遍，而设置页一开、应用一启动就会打这个接口 ——
+# 界面就卡在「设置打不开」上，`test_web_async` 甚至因为它超时。
+# 现在：结果缓存 60 秒，过期就在后台线程重算，接口永远不阻塞；清理动作
+# 那种「用户确实要看新数字」的场合才同步重算。
+_HOUSEKEEPING_TTL = 60.0
+_HOUSEKEEPING_LOCK = threading.Lock()
+_HOUSEKEEPING_CACHE: dict = {"at": 0.0, "payload": None}
+_HOUSEKEEPING_BUSY = False
+
+
+def _housekeeping_pending() -> dict:
+    """还没算出来时给的形状：字段一个不少，值表示「还不知道」。"""
+    svc = get_service()
+    store = getattr(svc, "history_store", None)
+    history_path = Path(getattr(store, "path", "")) if store is not None else None
+    return {
+        "pending": True,
+        "history_path": str(history_path) if history_path else "",
+        "history_bytes": None,
+        "history_size": "",
+        "history_rows": None,
+        "caches": [],
+        "cache_bytes": None,
+        "cache_size": "",
+    }
+
+
+def _scan_housekeeping() -> dict:
+    """真去走目录算体量。只在后台线程或用户点清理后调用。"""
     from infrastructure.maintenance import dir_usage, human_size
 
     svc = get_service()
@@ -595,6 +624,7 @@ def housekeeping_view() -> dict:
         })
     total = sum(item["bytes"] for item in entries)
     return {
+        "pending": False,
         "history_path": str(history_path) if history_path else "",
         "history_bytes": history_bytes,
         "history_size": human_size(history_bytes),
@@ -603,6 +633,56 @@ def housekeeping_view() -> dict:
         "cache_bytes": total,
         "cache_size": human_size(total),
     }
+
+
+def _store_housekeeping(payload: dict) -> None:
+    global _HOUSEKEEPING_BUSY
+    with _HOUSEKEEPING_LOCK:
+        _HOUSEKEEPING_CACHE["payload"] = payload
+        _HOUSEKEEPING_CACHE["at"] = time.time()
+        _HOUSEKEEPING_BUSY = False
+
+
+def _warm_housekeeping() -> None:
+    """起一个后台线程重算；已在算就不重复起。"""
+    global _HOUSEKEEPING_BUSY
+    with _HOUSEKEEPING_LOCK:
+        if _HOUSEKEEPING_BUSY:
+            return
+        _HOUSEKEEPING_BUSY = True
+
+    def work() -> None:
+        try:
+            _store_housekeeping(_scan_housekeeping())
+        except Exception:                     # noqa: BLE001 - 统计失败不该拖垮设置页
+            logging.exception("缓存体量统计失败")
+            global _HOUSEKEEPING_BUSY
+            with _HOUSEKEEPING_LOCK:
+                _HOUSEKEEPING_BUSY = False
+
+    threading.Thread(target=work, name="housekeeping", daemon=True).start()
+
+
+def housekeeping_view(refresh: bool = False) -> dict:
+    """历史与缓存的体量与位置：设置页「清理」区直接展示这些数字。
+
+    ``refresh=True`` 同步重算（清理完要马上看到新数字）；否则尽量给缓存，
+    过期只会在后台重算，绝不把 HTTP 请求堵在磁盘上。
+    """
+    if refresh:
+        payload = _scan_housekeeping()
+        _store_housekeeping(payload)
+        return payload
+
+    with _HOUSEKEEPING_LOCK:
+        cached = _HOUSEKEEPING_CACHE["payload"]
+        age = time.time() - float(_HOUSEKEEPING_CACHE["at"] or 0)
+    if cached is not None and age < _HOUSEKEEPING_TTL:
+        return cached
+    _warm_housekeeping()
+    if cached is None:
+        return _housekeeping_pending()
+    return dict(cached, stale=True)
 
 
 def _cache_dirs() -> dict[str, Path]:
@@ -2136,12 +2216,12 @@ class APIHandler(BaseHTTPRequestHandler):
     def _api_clear_cache(self) -> None:
         """清缓存：只清可重建的目录，产物和已装语言包一个都不碰。"""
         result = cache_cleanup()
-        self._json(200, {"ok": True, **result, "housekeeping": housekeeping_view()})
+        self._json(200, {"ok": True, **result, "housekeeping": housekeeping_view(refresh=True)})
 
     def _api_clear_history(self) -> None:
         """清空转换历史（磁盘那份）；本次运行的任务列表还在内存里，不受影响。"""
         result = history_cleanup()
-        self._json(200, {"ok": True, **result, "housekeeping": housekeeping_view()})
+        self._json(200, {"ok": True, **result, "housekeeping": housekeeping_view(refresh=True)})
 
     def _api_pick_output_dir(self, query: str = "") -> None:
         """弹系统目录选择框，只回选中的路径，不落盘（保存仍走 /api/settings）。

@@ -126,7 +126,7 @@
 
 桌面版的托盘与完成通知由 `pystray` 提供（已写进 `requirements.txt`）。装不上也能启动：设置页会直说「这个版本没带托盘组件」，关闭窗口即退出，其余功能照旧。
 
-产物默认落在 **非系统盘的 `OmniForm/output`**（有 E 盘这类额外磁盘就用它；盘上已有 `mayuh\AI` 这个工作目录时落在它下面；没有额外磁盘才退到「文档」`\OmniForm\output`，文档不可写再退到用户主目录、程序数据目录）——既不在软件安装目录里，也不往装系统的 C 盘堆，升级、卸载、清缓存都不会碰到它。设置页可以改成任意目录，命令行用 `-o/--output` 覆盖；同名文件默认自动加 `-1`、`-2`，不覆盖原文件（想覆盖或想「已有同名就跳过」也能在设置页切）。
+产物默认落在 **非系统盘的 `OmniForm/output`**（有 E 盘这类额外磁盘就用它；没有额外磁盘才退到「文档」`\OmniForm\output`，文档不可写再退到用户主目录、程序数据目录）——既不在软件安装目录里，也不往装系统的 C 盘堆，升级、卸载、清缓存都不会碰到它。想把所有 AI 相关的东西统一收在一个工作根下（比如 `E:\AI`），设环境变量 `OMNIFORM_WORK_ROOT`，产物就落到 `<工作根>\OmniForm\output`。设置页可以改成任意目录，命令行用 `-o/--output` 覆盖；同名文件默认自动加 `-1`、`-2`，不覆盖原文件（想覆盖或想「已有同名就跳过」也能在设置页切）。
 
 ## 🗂️ 能力速览
 
@@ -236,9 +236,15 @@ Web 端默认只监听本机，并做同源校验：`Host` 必须是 `127.0.0.1`
 set OMNIFORM_SUITE_SET=fast
 .venv\Scripts\python.exe -m pytest tests -q
 
+:: 改了哪几个文件就先跑哪几套（挑不出可信范围时会直接建议全量）
+.venv\Scripts\python.exe scripts\pick_tests.py --explain
+.venv\Scripts\python.exe scripts\pick_tests.py --run
+
 :: 看全量档跑到哪了（另开一个窗口）
 powershell Get-Content .runtime\temp\suite_progress.log -Wait
 ```
+
+`pick_tests.py` 不猜命名约定，而是去测试文件正文里找「到底提到了哪个模块」，顺带的把脚本式套件（`test_suites.py::test_suite[...]`）一起挑出来，并把命中依据（提到 `infrastructure.job_history` 所以挑中）打出来给你核对。它不会把「没覆盖」说成「不用跑」：改动落在 `bootstrap.py`、`domain/model.py`、`paths.py` 这类扇出面很宽的文件，或者有改动文件一个测试都没提到时，直接建议跑全量。
 
 全量档串行本来就要四十多分钟（单套件最重的 `test_web_async` 约 3 分钟，没有卡死），所以每项开始/结束都会打一行 `[开始]/[结束]` 并同步写 `.runtime/temp/suite_progress.log`，单套件完整输出在 `.runtime/temp/suite_logs/`。超时走 `taskkill /F /T` 连同套件拉起的 FFmpeg / LibreOffice 孙进程一起杀，不会因为管道没关而假死。
 

@@ -22,6 +22,27 @@ def _codes(text: str) -> list[str]:
     return [item.code for item in audit.audit_text("x.md", text)]
 
 
+# 用来验证规则的示例值全部用拼接拼出来：这个文件本身也要过脱敏闸门（它就是那道
+# 闸的测试，会被 `git ls-files` 一起扫到），一行里直接写完整形态会把闸门自己弄红，
+# 之后每次提交都得分不清「是测试夹具还是真泄漏」。
+_DEMO = {
+    "key": "-----BEGIN OPENSSH " + "PRIVATE KEY-----",
+    "secret": 'api_key = "' + "abcdef0123456789xy" + '"',
+    "home_win": "copy " + r"C:\Users" + r"\zhangsan\Desktop\a.pdf",
+    "home_win_public": "copy " + r"C:\Users" + r"\Public\a.pdf",
+    "home_win_default": "C:/" + "Users/Default/x",
+    "home_posix": "root = " + "/home" + "/zhangsan/work",
+    "home_posix_runner": "root = " + "/home" + "/runner/work",
+    "home_posix_user": "root = " + "/home" + "/user/work",
+    "email": "联系 zhangsan@" + "realcorp.cn",
+    "email_noreply": "by myh0420@" + "users.noreply.github.com",
+    "email_example": "zhangsan@" + "example.com",
+    "mobile": "TEL:139" + "12345678",
+    "mobile_intl": "TEL:+8613800000000",
+    "mobile_dash": "电话 138" + "-0000-0000",
+}
+
+
 def test_repository_tracked_files_are_clean():
     """真正会推上去的那批文件必须干净：这是提交前的最后一道闸。"""
     proc = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT,
@@ -43,35 +64,35 @@ def test_detects_github_token_and_masks_it():
 
 
 def test_detects_private_key_block():
-    assert "key.private_block" in _codes("-----BEGIN OPENSSH PRIVATE KEY-----")
+    assert "key.private_block" in _codes(_DEMO["key"])
 
 
 def test_detects_plaintext_secret_assignment():
-    assert "secret.assignment" in _codes('api_key = "abcdef0123456789xy"')
+    assert "secret.assignment" in _codes(_DEMO["secret"])
 
 
 def test_detects_windows_home_path_but_allows_public():
-    assert "personal.home_win" in _codes(r"copy C:\Users\zhangsan\Desktop\a.pdf")
-    assert "personal.home_win" not in _codes(r"copy C:\Users\Public\a.pdf")
-    assert "personal.home_win" not in _codes("C:/Users/Default/x")
+    assert "personal.home_win" in _codes(_DEMO["home_win"])
+    assert "personal.home_win" not in _codes(_DEMO["home_win_public"])
+    assert "personal.home_win" not in _codes(_DEMO["home_win_default"])
 
 
 def test_detects_posix_home_but_allows_ci_user():
-    assert "personal.home_posix" in _codes("root = /home/zhangsan/work")
-    assert "personal.home_posix" not in _codes("root = /home/runner/work")
-    assert "personal.home_posix" not in _codes("root = /home/user/work")
+    assert "personal.home_posix" in _codes(_DEMO["home_posix"])
+    assert "personal.home_posix" not in _codes(_DEMO["home_posix_runner"])
+    assert "personal.home_posix" not in _codes(_DEMO["home_posix_user"])
 
 
 def test_detects_email_but_allows_noreply_and_example():
-    assert "personal.email" in _codes("联系 zhangsan@realcorp.cn")
-    assert "personal.email" not in _codes("by myh0420@users.noreply.github.com")
-    assert "personal.email" not in _codes("zhangsan@example.com")
+    assert "personal.email" in _codes(_DEMO["email"])
+    assert "personal.email" not in _codes(_DEMO["email_noreply"])
+    assert "personal.email" not in _codes(_DEMO["email_example"])
 
 
 def test_mobile_placeholder_is_not_a_leak():
-    assert "personal.mobile_cn" in _codes("TEL:13912345678")
-    assert "personal.mobile_cn" not in _codes("TEL:+8613800000000")
-    assert "personal.mobile_cn" not in _codes("电话 138-0000-0000")
+    assert "personal.mobile_cn" in _codes(_DEMO["mobile"])
+    assert "personal.mobile_cn" not in _codes(_DEMO["mobile_intl"])
+    assert "personal.mobile_cn" not in _codes(_DEMO["mobile_dash"])
 
 
 def test_allow_marker_keeps_intentional_examples():

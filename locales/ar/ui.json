@@ -965,6 +965,7 @@
   "settings.historyClearConfirm": "بعد التفريغ لن يبقى في صفحة السجل سوى مهام هذه الجلسة. متابعة؟",
   "settings.historyCleared": "تم تفريغ {rows} سجلًا",
   "settings.cacheUsage": "حجم الذاكرة المؤقتة: {size}",
+  "settings.housekeepingPending": "جارٍ الحساب… (الفتح الأول يمر على مجلدات التخزين المؤقت)",
   "settings.cacheClear": "تنظيف الذاكرة المؤقتة",
   "settings.cacheCleared": "تم تحرير {size}",
   "settings.cacheHint": "تُنظَّف فقط ذاكرة المعاينة والملفات المؤقتة والتنزيلات؛ لا تُمس المخرجات وحزم اللغات المثبتة.",

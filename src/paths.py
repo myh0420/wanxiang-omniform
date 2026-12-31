@@ -182,25 +182,35 @@ def _windows_drives() -> list[str]:
     return [d for d in drives if d and d != system + "\\"]
 
 
+def _work_root_candidates() -> list[Path]:
+    """`OMNIFORM_WORK_ROOT`：自己指定一个「工作根」，产物落在 `<根>/OmniForm/output`。
+
+    以前这里写死了某个固定的 `<盘>:\\<作者缩写>\\AI` 去找「AI 工作目录」，等于把
+    个人习惯烤进公开工具的默认路径——别人的机器上不可能有那个目录，作者自己的
+    用户名却跟着代码发到了外网。现在改成显式开关：想统一收在一处就设这个环境
+    变量（比如 `E:\\AI`），不设就走「非系统盘 → 文档 → 主目录」那套通用规则。
+    """
+    raw = os.environ.get("OMNIFORM_WORK_ROOT", "").strip()
+    if not raw:
+        return []
+    try:
+        root = Path(raw).expanduser()
+    except (OSError, ValueError):
+        return []
+    if not str(root).strip():
+        return []
+    return [root / "OmniForm" / "output"]
+
+
 def _secondary_output_candidates() -> list[Path]:
     """非系统盘上的候选产物目录，按优先级排。
 
-    先找 `<盘>:\\mayuh\\AI`（这台机器把所有 AI 相关的东西都放那儿，产物不该
-    另起一处），再退回 `<盘>:\\OmniForm\\output`——别的机器上没有那个约定，
-    多一块盘就是多一份余量。没有额外磁盘时返回空，调用方继续往用户目录退。
+    `OMNIFORM_WORK_ROOT` 给的工作根排最前（用户明确指定的地方优先），
+    其余就是每块额外磁盘上的 `<盘>:\\OmniForm\\output`——多一块盘就是多一份余量。
+    没有额外磁盘、也没设工作根时返回空，调用方继续往用户目录退。
     """
-    drives = _windows_drives()
-    if not drives:
-        return []
-    roots: list[Path] = []
-    for drive in drives:
-        ai_root = Path(drive) / "mayuh" / "AI"
-        try:
-            if ai_root.is_dir():
-                roots.append(ai_root / "OmniForm" / "output")
-        except OSError:
-            continue
-    for drive in drives:
+    roots: list[Path] = list(_work_root_candidates())
+    for drive in _windows_drives():
         roots.append(Path(drive) / "OmniForm" / "output")
     return roots
 
@@ -215,7 +225,8 @@ def default_output_root() -> Path:
     并不总是可写（重定向残留、组策略、OneDrive 断链），所以按可写性逐个试：
     非系统盘 → 文档 → 用户主目录 → 本地应用数据 → 程序数据目录（兜底）。
     系统盘（通常是 C）不参与：产物动辄几百兆到几个 GB，不该往系统盘堆。
-    可用 `OMNIFORM_OUTPUT` 覆盖（测试用）。
+    可用 `OMNIFORM_OUTPUT`（直接指定这个目录）或 `OMNIFORM_WORK_ROOT`
+    （指定工作根，产物落在它的 `OmniForm/output` 下）覆盖。
     """
     override = os.environ.get("OMNIFORM_OUTPUT", "").strip()
     if override:

@@ -109,6 +109,12 @@ python_files = [
   "test_cli_conflict.py",
   # 提交前/出包前的脱敏自查（凭据、用户名路径、邮箱、手机号）
   "test_redact_audit.py",
+  # 历史按序号删除（history --delete）
+  "test_cli_history_delete.py",
+  # 按改动文件挑测试（挑不出可信范围就建议全量）
+  "test_pick_tests.py",
+  # 设置页缓存统计不阻塞请求
+  "test_housekeeping_async.py",
 ]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",
