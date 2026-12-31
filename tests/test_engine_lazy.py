@@ -256,8 +256,8 @@ def test_frontend_puts_retry_on_the_broken_engine_row():
     assert "settings.engineProbeRetry" in js
     start = js.index("function renderEngines(engines, pending, error) {")
     block = js[start:start + 4200]
-    assert "refreshEngineProbe(btn)" in block, "失败行的按钮要接到重新探测"
-    assert "engine-retry" in block
+    assert ("refreshEngineProbe(btn)" in block or "engineRetryNode()" in block), "失败行要接到重新探测"
+    assert ("engine-retry" in block or "engineRetryNode()" in block)
 
 
 def test_refresh_route_exists_and_returns_the_same_shape():
@@ -339,3 +339,70 @@ def test_cached_failure_kicks_another_probe(monkeypatch):
         time.sleep(0.02)
     assert calls["n"] >= 1, "缓存里的失败结论没有触发补探，修好后也不会自己变绿"
     assert rows[0]["ready"] is True and not rows[0].get("probe_failed")
+
+
+def test_failed_ttl_can_be_tuned_by_env(monkeypatch):
+    """装在慢盘上可以把失败快照的寿命调大，别写死。"""
+    row = {"id": "jxl", "name": "JPEG XL", "path": "", "ready": False,
+           "optional": True, "probe_failed": True, "message": "探测出错"}
+    import json
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        web_api.engine_cache.save([row], root=root)
+        path = web_api.engine_cache.cache_path(root)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["probed_at"] = time.time() - 120
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        assert web_api.engine_cache.load(root=root), "默认 5 分钟，两分钟前的失败快照该还能用"
+        monkeypatch.setenv("OMNIFORM_ENGINE_FAILED_TTL", "60")
+        assert web_api.engine_cache.load(root=root) is None, "调到 1 分钟后同一份快照必须作废"
+    monkeypatch.delenv("OMNIFORM_ENGINE_FAILED_TTL", raising=False)
+
+
+def test_lan_view_gets_a_hint_not_a_dead_button():
+    """手机/局域网页只读：/api/engines/refresh 在手机上一定 403，别给点不动的按钮。"""
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert "function isLanView()" in js and "function engineRetryNode()" in js
+    assert "settings.engineProbeRetryOnPc" in js, "手机上要说明「到电脑上点」"
+    # 两处失败行都走同一个 helper，别再各自 new 一枚按钮
+    assert js.count("engineRetryNode()") >= 3, "失败行与 helper 内部各一处"
+    start = js.index("function engineRetryNode()")
+    block = js[start:start + 700]
+    assert "isLanView()" in block and "refreshEngineProbe(btn)" in block
+
+
+def test_engine_failure_on_task_card_lands_on_the_engine_panel():
+    """任务卡上「打开设置检查引擎」要落到引擎那一块，不是设置页最顶上。"""
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert "function goToEngines()" in js
+    start = js.index("action.page === 'settings'")
+    assert "goToEngines()" in js[start:start + 120], "任务卡的动作还在裸调 showPage"
+
+
+def test_mobile_whitelist_keeps_probe_refresh_host_only():
+    """手机端只读：能看到引擎状态（GET /api/settings），但不许触发本机探测。"""
+    sys.path.insert(0, str(ROOT / "src"))
+    from interfaces import lan
+
+    assert "/api/settings" in lan.MOBILE_GET
+    assert "/api/engines/refresh" not in lan.MOBILE_POST, "手机上不许触发本机探测"
+
+
+def test_center_engines_falls_back_to_the_document_scroller():
+    """窄屏/手机是整页滚动：再按 .main 的 scrollTop 算，徽章跳过去只滚几十像素。"""
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    start = js.index("function centerEngines()")
+    block = js[start:start + 1200]
+    assert "document.scrollingElement" in block, "整页滚动这条兜底没了"
+    assert "scrollHeight <= scroller.clientHeight" in block, ".main 不可滚时要判出来"
+    assert "root.scrollTop + box.top - pad" in block, "整页滚动要按列表自己的位置算"
+
+
+def test_pending_row_does_not_swallow_the_engine_jump():
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    start = js.index("function renderEngines(engines, pending, error) {")
+    pending_block = js[start:js.index("if (error) {", start)]
+    assert "engineJumpPending = false" not in pending_block, \
+        "占位行就把「等会儿要定位」的标记吃掉，真数据画出来后不会再滚"

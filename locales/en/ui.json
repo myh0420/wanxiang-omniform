@@ -241,6 +241,7 @@
   "settings.engineProbeFailed": "Engine detection failed",
   "settings.engineProbeRetry": "Probe again",
   "settings.engineProbeRetrying": "Retrying…",
+  "settings.engineProbeRetryOnPc": "Click «Probe again» on the computer",
   "settings.ready": "ready",
   "settings.missing": "missing",
   "settings.optional": "not installed (optional)",

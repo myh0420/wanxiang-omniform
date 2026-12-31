@@ -5,6 +5,34 @@
 
 ## 下一版（未发布，版本号待定）
 
+- **手机页不再给「点了没反应」的按钮，任务卡上的引擎失败能真落到引擎那一行**：
+  局域网视图（主机名不是 loopback）打开页面时，「重新探测」原来是个真按钮——可手机侧
+  白名单 `MOBILE_POST` 里没有 `/api/engines/refresh`，点下去只会 403，页面装死。改法：
+  前端按 `location.hostname` 判 `isLanView()`，局域网页把按钮换成一句不可点的提示
+  「请在电脑上点「重新探测」」，本机才给真按钮；引擎状态本身照旧能看（`MOBILE_GET`
+  本来就有 `/api/settings`），缺什么、为什么失败都写得出来。
+  另一处同样的「跳过去但没落到地方」：任务卡上引擎类失败的动作是
+  `showPage('settings')`，而引擎列表在设置页 2500px 之下，点完停在页顶什么也看不见。
+  抽出 `goToEngines()`（切页 + 标记 + 双 rAF + 320ms 复校 + 面板闪一下），顶栏徽章与
+  任务卡动作都走它。
+  真机验证（8801 加 `--lan`，用 `pair_url` 在 `192.168.0.100:8801` 打开窄屏）：JXL 注入
+  `ImportError` 后那一行显示「引擎探测失败 / 探测原因：… / 请在电脑上点「重新探测」」，
+  是提示不是按钮；点徽章后 `scrollY=2552`、列表顶离视口 12px，落点就在引擎列表。
+  这次真机还查出**一个真 bug**：窄屏下 `.main` 的 `overflow-y` 是 visible、滚动发生在
+  document 上，`centerEngines()` 只改 `.main.scrollTop` 所以徽章跳转只滚了 65px；而且
+  整个设置页就是一块 3654px 高的 `.panel`，拿它当锚点也只够滚几十像素。改法：先判
+  `.main` 是否真可滚（`scrollHeight <= clientHeight + 4` 视为不可滚），不可滚时改走
+  `document.scrollingElement` + `window.scrollTo`，锚点用列表自身 rect。另修一处「占位行
+  把标记吃掉」——占位行出现时就把 `engineJumpPending` 消费掉了，真数据画出来之后不再
+  重新定位。
+  测试 `tests/test_engine_lazy.py` 扩到 22 项（局域网页拿到提示而非按钮、白名单里手机
+  侧没有探测接口、任务卡动作走 `goToEngines()`、整页滚动兜底、占位行不吞标记）。
+- **失败的缓存寿命可以配了**：`FAILED_TTL` 原来写死 300 秒，装在慢盘/网络盘、`import`
+  本身就要十几秒的机器嫌短，别人又可能嫌长。新增 `OMNIFORM_ENGINE_FAILED_TTL`（非法值
+  回落 300），README 的「⚙️ 外部引擎」后面补了「引擎探测失败怎么办」和三个环境变量的
+  表（`OMNIFORM_ENGINE_CACHE_TTL` 43200 / `OMNIFORM_ENGINE_FAILED_TTL` 300 /
+  `OMNIFORM_NO_ENGINE_CACHE`），并写明手机侧只读、要在电脑上点重试。
+
 - **「探测失败」不再一重启就退化成「未安装」**：上一条把失败原因交到页面了，但它只活在
   内存里——磁盘缓存 `_KEEP` 里没有 `probe_failed`，读回来又被 `_absolute_rows()` 补成
   `state=idle` +「未安装」，同一个坏安装重启一次就变成「没装」，连「重新探测」都没了；

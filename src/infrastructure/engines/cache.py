@@ -29,6 +29,9 @@ CACHE_VERSION = 1
 DEFAULT_TTL = 12 * 3600
 ENV_TTL = "OMNIFORM_ENGINE_CACHE_TTL"
 ENV_DISABLE = "OMNIFORM_NO_ENGINE_CACHE"
+# 带失败结论的快照活多久。装在慢盘/网络盘上 `import` 一次要更久时，可以把
+# 它调大（别调到健康快照那个量级，否则修好的安装要等一天才自己恢复）。
+ENV_FAILED_TTL = "OMNIFORM_ENGINE_FAILED_TTL"
 
 # 环境变量会改变探测结果，任何一项变化都必须让缓存作废。
 _ENV_KEYS = ("FFMPEG_PATH", "UNRAR_PATH", "SOFFICE_PATH", "OMNIFORM_HOME")
@@ -44,6 +47,19 @@ _KEEP = (
 # 带失败结论的缓存只能用这么一会儿：用户修好安装之后，下次启动应当自己恢复，
 # 而不是被一份 12 小时的成功/失败混合快照按住。
 FAILED_TTL = 300.0
+
+
+def failed_ttl() -> float:
+    """失败快照的寿命，`OMNIFORM_ENGINE_FAILED_TTL`（秒）可覆盖。"""
+    raw = os.environ.get(ENV_FAILED_TTL, "").strip()
+    if raw:
+        try:
+            value = float(raw)
+        except ValueError:
+            value = FAILED_TTL
+        if value > 0:
+            return value
+    return FAILED_TTL
 
 
 def cache_path(root: Path | None = None) -> Path:
@@ -120,7 +136,7 @@ def load(root: Path | None = None) -> list[dict] | None:
         cleaned.append(engine)
     # 这份快照里只要有一条是「探不出来」，就别让它压 12 小时：修好安装之后，
     # 下一个进程该自己重新探一遍，而不是继续显示失败。
-    if any(row.get("probe_failed") for row in cleaned) and age > FAILED_TTL:
+    if any(row.get("probe_failed") for row in cleaned) and age > failed_ttl():
         return None
     return cleaned
 

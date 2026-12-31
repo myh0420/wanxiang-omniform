@@ -240,6 +240,7 @@
   "settings.engineProbeFailed": "引擎探测失败",
   "settings.engineProbeRetry": "重新探测",
   "settings.engineProbeRetrying": "正在重试…",
+  "settings.engineProbeRetryOnPc": "请在电脑上点「重新探测」",
   "settings.ready": "就位",
   "settings.missing": "缺失",
   "settings.optional": "未装（可选）",

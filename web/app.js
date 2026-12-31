@@ -3003,7 +3003,8 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
       goto.type = 'button';
       goto.className = 'error-action';
       goto.textContent = action.label;
-      goto.addEventListener('click', () => showPage(action.page));
+      goto.addEventListener('click', () => (
+        action.page === 'settings' ? goToEngines() : showPage(action.page)));
       card.appendChild(goto);
     }
     // 目标格式选错了，用户自己能修：把同一批文件带回首页让他重选，
@@ -3216,13 +3217,26 @@ const engineBadgeEl = $('engineBadge');
 // 猜不准：常量小列表还没影子，常量大会把「闪一下」拖到屏幕外。
 let engineJumpPending = false;
 
-/* 把引擎列表送到视口中部。页面主体是内部滚动容器（.main 有 overflow-y），
-   这种嵌套滚动里 scrollIntoView 常把目标顶到底边、甚至不动，自己算更稳。 */
+/* 把引擎列表送到视口中部。宽屏时页面主体是内部滚动容器（.main 有 overflow-y），
+   这种嵌套滚动里 scrollIntoView 常把目标顶到底边、甚至不动，自己算更稳；
+   窄屏/手机是整页滚动（.main 撑开、不自己滚），再按 .main 算就永远不动——
+   这条在手机那侧实测过：点顶栏徽章跳到设置页，列表仍在 2500px 之外。 */
 function centerEngines() {
   const list = $('engineList');
-  const scroller = list && list.closest('.main');
-  if (!list || !scroller) return;
+  if (!list) return;
   const box = list.getBoundingClientRect();
+  let scroller = list.closest('.main');
+  if (scroller && scroller.scrollHeight <= scroller.clientHeight + 4) scroller = null;
+  if (!scroller) {
+    const root = document.scrollingElement || document.documentElement;
+    // 列表比一屏还高时没有「居中」可言，就把它顶到视口上方一点点。别拿
+    // `list.closest('.panel')` 当锚点：设置页整个是一块 .panel（高 3600+），
+    // 按它的顶算只能滚几十像素，实测跳过去停在最上面的「输出目录」。
+    const pad = box.height >= window.innerHeight * 0.85
+      ? 12 : Math.max(16, (window.innerHeight - box.height) / 2);
+    window.scrollTo(0, Math.max(0, root.scrollTop + box.top - pad));
+    return;
+  }
   const base = scroller.getBoundingClientRect().top;
   const pad = Math.max(16, (scroller.clientHeight - box.height) / 2);
   scroller.scrollTop = Math.max(0, scroller.scrollTop + (box.top - base) - pad);
@@ -3232,22 +3246,52 @@ if (engineBadgeEl) {
   engineBadgeEl.addEventListener('click', () => {
     // 全就绪时不带箭头、光标也不变手，就别再跳走打断当前操作
     if (engineBadgeEl.dataset.missing === '0') return;
-    showPage('settings');
-    const list = $('engineList');
-    if (!list) return;
-    const panel = list.closest('.panel') || list.parentElement;
-    engineJumpPending = true;
-    // 切页那一刻布局还没换成设置页的高度，直接量会算错；等两帧再定位
-    requestAnimationFrame(() => requestAnimationFrame(centerEngines));
-    // 引擎行是异步拉到设置后才画的，列表变高后落点会跑到视口外，再校一次
-    setTimeout(centerEngines, 320);
-    if (!panel) return;
+    goToEngines();
+  });
+}
+
+/* 跳到设置页并把「引擎状态」那一块送到视口里。
+   三处都要这个落点：顶栏徽章、任务卡上「打开设置检查引擎」、以及懒加载后的校正。
+   以前只有徽章自己会滚，任务卡点过去停在设置页最顶上，引擎列表在 2900px 之外。 */
+function goToEngines() {
+  showPage('settings');
+  const list = $('engineList');
+  if (!list) return;
+  const panel = list.closest('.panel') || list.parentElement;
+  engineJumpPending = true;
+  // 切页那一刻布局还没换成设置页的高度，直接量会算错；等两帧再定位
+  requestAnimationFrame(() => requestAnimationFrame(centerEngines));
+  // 引擎行是异步拉到设置后才画的，列表变高后落点会跑到视口外，再校一次
+  setTimeout(centerEngines, 320);
+  if (panel) {
     // 掐掉再加一次，连点两下也要重新晃，不能第二次没反应
     panel.classList.remove('flash');
     void panel.offsetWidth;
     panel.classList.add('flash');
     setTimeout(() => panel.classList.remove('flash'), 1300);
-  });
+  }
+}
+
+/* 手机/局域网页是只读的：/api/engines/refresh 不在局域网白名单里（POST 一律 403），
+   所以那边不给按钮——点了没反应比没有更糟，改成一句「到电脑上点」。 */
+function isLanView() {
+  const host = location.hostname;
+  return !(host === '127.0.0.1' || host === 'localhost'
+    || host === '[::1]' || host === '::1');
+}
+
+function engineRetryNode() {
+  if (isLanView()) {
+    const hint = document.createElement('span');
+    hint.className = 'engine-state';
+    hint.textContent = t('settings.engineProbeRetryOnPc');
+    return hint;
+  }
+  const btn = document.createElement('button');
+  btn.className = 'link-btn engine-retry';
+  btn.textContent = t('settings.engineProbeRetry');
+  btn.addEventListener('click', () => refreshEngineProbe(btn));
+  return btn;
 }
 
 /* ---------- 转换历史 ---------- */
@@ -3990,10 +4034,9 @@ function renderEngines(engines, pending, error) {
     `;
     list.appendChild(row);
     scheduleEngineRetry();
-    if (engineJumpPending) {
-      engineJumpPending = false;
-      requestAnimationFrame(centerEngines);
-    }
+    // 别在这里把 engineJumpPending 用掉：这一行只是一张占位，真正的高度要等
+    // 真实行画出后才有。占位时就居中，跳过去只能滚一小截（手机侧实测只滚了 65px），
+    // 用户依旧看不见引擎列表。留给下面那次带真数据的渲染去定位。
     return;
   }
   // 一份结论都没探出来、后台又报了异常：不能留着「正在探测」永远转。
@@ -4008,10 +4051,7 @@ function renderEngines(engines, pending, error) {
       <span class="engine-state"></span>
       <span class="engine-path" title="${escapeHtml(error)}">${escapeHtml(error)}</span>
     `;
-    const btn = document.createElement('button');
-    btn.className = 'link-btn engine-retry';
-    btn.textContent = t('settings.engineProbeRetry');
-    btn.addEventListener('click', () => refreshEngineProbe(btn));
+    const btn = engineRetryNode();
     row.appendChild(btn);
     list.appendChild(row);
     return;
@@ -4046,11 +4086,7 @@ function renderEngines(engines, pending, error) {
       row.appendChild(btn);
     } else if (e.probe_failed) {
       // 坏安装/缺 DLL 这种「探不出来」：装好之后点一下就能变绿，不必整页刷新。
-      const btn = document.createElement('button');
-      btn.className = 'link-btn engine-retry';
-      btn.textContent = t('settings.engineProbeRetry');
-      btn.addEventListener('click', () => refreshEngineProbe(btn));
-      row.appendChild(btn);
+      row.appendChild(engineRetryNode());
     }
     list.appendChild(row);
   });

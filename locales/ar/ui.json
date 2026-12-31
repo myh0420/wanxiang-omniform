@@ -241,6 +241,7 @@
   "settings.engineProbeFailed": "فشل فحص المحركات",
   "settings.engineProbeRetry": "إعادة الفحص",
   "settings.engineProbeRetrying": "جارٍ إعادة المحاولة…",
+  "settings.engineProbeRetryOnPc": "اضغط «إعادة الفحص» على الحاسوب",
   "settings.ready": "جاهز",
   "settings.missing": "مفقود",
   "settings.optional": "غير مثبت (اختياري)",
