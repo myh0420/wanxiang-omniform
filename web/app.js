@@ -131,6 +131,226 @@ function initSkins() {
 
 initSkins();
 
+/* ---------- 自绘下拉 ----------
+   原生 <select> 收起来当数据源：展开的那张列表由操作系统画，不认我们这套皮肤
+   变量，深色皮肤下点开还是一张白卡，还带系统高亮——跟整页两种观感，也没法治。
+   所以每个 <select> 旁边配一个页面自己画的按钮与列表，颜色、圆角、投影全部
+   走皮肤令牌。值仍写回原生 select，`.value` 读写、change 监听、词条替换、
+   序号之类的既有逻辑一律不动（原生控件留在 DOM 里，只是 display:none）。 */
+const pickState = { open: null };
+
+function pickLabelText(sel) {
+  const opt = sel.selectedOptions && sel.selectedOptions[0];
+  const text = opt ? String(opt.textContent || '') : '';
+  return text.trim() || '—';
+}
+
+function closePick() {
+  const open = pickState.open;
+  if (!open) return;
+  pickState.open = null;
+  open.trigger.setAttribute('aria-expanded', 'false');
+  if (open.menu.parentNode) open.menu.parentNode.removeChild(open.menu);
+}
+
+function placePick(trigger, menu) {
+  const box = trigger.getBoundingClientRect();
+  const width = Math.max(box.width, 148);
+  menu.style.minWidth = `${width}px`;
+  menu.style.maxWidth = `${Math.min(window.innerWidth - 16, Math.max(width, 320))}px`;
+  const left = Math.min(box.left, Math.max(8, window.innerWidth - width - 8));
+  menu.style.left = `${Math.max(8, left)}px`;
+  const room = window.innerHeight - box.bottom;
+  const wanted = Math.min(menu.scrollHeight || 240, 320) + 8;
+  if (room < wanted && box.top > room) {
+    menu.style.top = '';
+    menu.style.bottom = `${window.innerHeight - box.top + 4}px`;
+  } else {
+    menu.style.bottom = '';
+    menu.style.top = `${box.bottom + 4}px`;
+  }
+}
+
+function pickOptions(menu) {
+  return Array.from(menu.querySelectorAll('.pick-option:not([disabled])'));
+}
+
+function choosePick(sel, trigger, value) {
+  // 先收起再派事件：change 处理器可能重画整块设置面板，菜单不能挂在半路上
+  closePick();
+  if (sel.value !== value) {
+    sel.value = value;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  if (trigger.isConnected) trigger.focus();
+}
+
+function openPick(sel, trigger, menu) {
+  const sameTrigger = pickState.open && pickState.open.trigger === trigger;
+  closePick();
+  if (sameTrigger) return;
+  menu.textContent = '';
+  Array.from(sel.options).forEach((opt) => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'pick-option';
+    item.setAttribute('role', 'option');
+    item.setAttribute('aria-selected', String(opt.selected));
+    item.textContent = String(opt.textContent || '').trim() || '—';
+    item.disabled = opt.disabled;
+    if (opt.selected) item.classList.add('is-current');
+    item.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      choosePick(sel, trigger, opt.value);
+    });
+    menu.appendChild(item);
+  });
+  document.body.appendChild(menu);
+  placePick(trigger, menu);
+  pickState.open = { sel, trigger, menu };
+  trigger.setAttribute('aria-expanded', 'true');
+  const current = menu.querySelector('.pick-option.is-current')
+    || menu.querySelector('.pick-option:not([disabled])');
+  if (current) {
+    current.focus({ preventScroll: true });
+    if (current.scrollIntoView) current.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function stepPick(ev, delta) {
+  const open = pickState.open;
+  if (!open) return false;
+  const items = pickOptions(open.menu);
+  if (!items.length) return false;
+  const at = items.indexOf(document.activeElement);
+  const next = Math.max(0, Math.min(items.length - 1, (at < 0 ? 0 : at + delta)));
+  items[next].focus({ preventScroll: true });
+  ev.preventDefault();
+  return true;
+}
+
+function watchPick(sel, trigger, labelEl) {
+  const sync = () => {
+    const text = pickLabelText(sel);
+    if (labelEl.textContent !== text) labelEl.textContent = text;
+    trigger.disabled = sel.disabled;
+  };
+  sync();
+  // 选项文字会随语言包换掉、条数会随设置增删：盯住子树，标签跟着走
+  const observer = new MutationObserver(sync);
+  observer.observe(sel, {
+    childList: true, subtree: true, characterData: true,
+    attributes: true, attributeFilter: ['label', 'selected', 'disabled'],
+  });
+  sel.addEventListener('change', sync);
+  // 脚本里直接写 sel.value 不会触发任何事件，只能钩住 setter 让标签当场跟上
+  const proto = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+  if (proto && proto.get && proto.set) {
+    try {
+      Object.defineProperty(sel, 'value', {
+        configurable: true,
+        get() { return proto.get.call(sel); },
+        set(next) { proto.set.call(sel, next); sync(); },
+      });
+    } catch (err) { /* 钩不上就靠 change 事件，不能因此让整页脚本停住 */ }
+  }
+}
+
+function enhanceSelect(sel) {
+  if (!sel || sel.dataset.pick === '1') return;
+  if (sel.hidden || sel.closest('[hidden]')) return;   // 藏着的（目标筛选）等露出来再说
+  sel.dataset.pick = '1';
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = `${sel.className ? `${sel.className} ` : ''}pick-trigger`.trim();
+  trigger.setAttribute('role', 'combobox');
+  trigger.setAttribute('aria-haspopup', 'listbox');
+  trigger.setAttribute('aria-expanded', 'false');
+  ['data-i18n-title', 'data-i18n-aria-label', 'title', 'aria-label'].forEach((name) => {
+    const value = sel.getAttribute(name);
+    if (value) trigger.setAttribute(name, value);
+  });
+  const labelEl = document.createElement('span');
+  labelEl.className = 'pick-label';
+  const caret = document.createElement('span');
+  caret.className = 'pick-caret';
+  caret.setAttribute('aria-hidden', 'true');
+  trigger.append(labelEl, caret);
+  const menu = document.createElement('div');
+  menu.className = 'pick-menu';
+  menu.setAttribute('role', 'listbox');
+  sel.classList.add('pick-native');
+  sel.setAttribute('aria-hidden', 'true');
+  sel.tabIndex = -1;
+  sel.parentNode.insertBefore(trigger, sel.nextSibling);
+  trigger.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    openPick(sel, trigger, menu);
+  });
+  trigger.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp' || ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      openPick(sel, trigger, menu);
+    }
+  });
+  menu.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown') stepPick(ev, 1);
+    else if (ev.key === 'ArrowUp') stepPick(ev, -1);
+    else if (ev.key === 'Home' || ev.key === 'End') {
+      const items = pickOptions(menu);
+      const target = ev.key === 'Home' ? items[0] : items[items.length - 1];
+      if (target) target.focus({ preventScroll: true });
+      ev.preventDefault();
+    } else if (ev.key === 'Escape') {
+      if (pickState.open) {
+        const owner = pickState.open.trigger;
+        closePick();
+        owner.focus();
+      }
+      ev.preventDefault();
+    } else if (ev.key === 'Tab') {
+      closePick();
+    }
+  });
+  watchPick(sel, trigger, labelEl);
+}
+
+function enhanceSelects(root) {
+  (root || document).querySelectorAll('select').forEach(enhanceSelect);
+}
+
+enhanceSelects(document);
+// 设置面板会整块重画、目标筛选会按条件露出来：新冒出来的下拉也要接上
+new MutationObserver((records) => {
+  records.forEach((record) => {
+    if (record.type === 'attributes') {
+      // 视图是整块 hidden 切换的：露出来的那块里通常还有一堆没接上的下拉
+      if (record.target.tagName === 'SELECT') enhanceSelect(record.target);
+      else if (!record.target.hidden) enhanceSelects(record.target);
+      return;
+    }
+    record.addedNodes.forEach((node) => {
+      if (node.nodeType !== 1) return;
+      if (node.tagName === 'SELECT') enhanceSelect(node);
+      else if (node.querySelectorAll) enhanceSelects(node);
+    });
+  });
+}).observe(document.body, {
+  childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'],
+});
+
+// 菜单是 fixed 定位，页面一滚就会飘；滚动、改窗口大小、点别处一律收起
+document.addEventListener('pointerdown', (ev) => {
+  const open = pickState.open;
+  if (!open) return;
+  if (open.menu.contains(ev.target) || open.trigger.contains(ev.target)) return;
+  closePick();
+}, true);
+document.addEventListener('scroll', () => closePick(), true);
+window.addEventListener('resize', () => closePick());
+
 /* ---------- 文件/文件夹选择 ---------- */
 const dropzone = $('dropzone');
 const fileInput = $('fileInput');

@@ -166,6 +166,7 @@
   "cli.history_cleared": "已清空 {count} 条历史记录",
   "cli.history_deleted": "已删除 {count} 条历史：序号 {seqs}",
   "cli.history_delete_missing": "没有这些序号：{seqs}（序号就是列表最左边那一列）",
+  "cli.history_delete_none": "没有符合条件的记录，什么都没删",
   "cli.settings_head": "设置（data/config.json，界面与命令行共用）：",
   "cli.settings_unknown_key": "不认识的设置项：{name}；可用：{keys}",
   "cli.settings_bad_value": "设置项 {name} 不接受这个值：{value}；可选：{choices}",

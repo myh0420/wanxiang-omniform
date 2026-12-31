@@ -22,10 +22,10 @@ from infrastructure.job_history import HistoryStore, sequence_of  # noqa: E402
 from interfaces.cli import _parse_sequences  # noqa: E402
 
 
-def _record(seq: int, stamp: float | None = None) -> dict:
+def _record(seq: int, stamp: float | None = None, status: str = "done") -> dict:
     now = time.time() if stamp is None else stamp
     return {"job_id": f"job-{seq}", "sources": [f"C:/tmp/f{seq}.png"],
-            "target": "webp", "category": "image", "status": "done",
+            "target": "webp", "category": "image", "status": status,
             "output": f"C:/tmp/f{seq}.webp", "created_at": now,
             "finished_at": now, "duration": 0.1}
 
@@ -154,3 +154,44 @@ def test_cli_delete_accepts_job_id_prefix(tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert sorted(line["job_id"] for line in HistoryStore(box["history"]).load(10)) \
         == ["job-2", "job-3"]
+
+# —— 按条件批量删：序号会随新记录整体挪位，几百条历史不能靠一个个抄 ——
+
+
+def test_cli_delete_failed_keeps_done(tmp_path):
+    box = _box(tmp_path)
+    store = HistoryStore(box["history"])
+    store.record(_record(4, status="failed"))
+    store.record(_record(5, status="failed"))
+    proc = _run("history", "--delete-failed", **box)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    left = sorted(line["job_id"] for line in HistoryStore(box["history"]).load(10))
+    assert left == ["job-1", "job-2", "job-3"]
+
+
+def test_cli_delete_last_n(tmp_path):
+    box = _box(tmp_path)
+    proc = _run("history", "--delete-last", "2", **box)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    # 列表最新的在前：最近两条是 3 和 2
+    left = [line["job_id"] for line in HistoryStore(box["history"]).load(10)]
+    assert left == ["job-1"], left
+
+
+def test_cli_delete_today_skips_yesterday(tmp_path):
+    box = _box(tmp_path)
+    store = HistoryStore(box["history"])
+    store.record(_record(9, stamp=time.time() - 86400))
+    proc = _run("history", "--delete-today", **box)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    left = [line["job_id"] for line in HistoryStore(box["history"]).load(10)]
+    assert left == ["job-9"], left
+
+
+def test_cli_delete_filter_without_match_exits_2(tmp_path):
+    box = _box(tmp_path)
+    proc = _run("history", "--delete-failed", **box)
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert "没有符合条件的记录" in proc.stdout, proc.stdout
+    assert len(HistoryStore(box["history"]).load(10)) == 3
+

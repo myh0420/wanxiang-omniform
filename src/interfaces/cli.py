@@ -722,6 +722,13 @@ def _history_state(language: str, status: str) -> str:
     return _cli_text(language, key, fallback)
 
 
+def _history_day(job) -> str:
+    """这条记录算哪一天：优先结束时间，跑挂了没结束时间就用创建时间。"""
+    stamp = float(getattr(job, "finished_at", None)
+                  or getattr(job, "created_at", 0) or 0)
+    return time.strftime("%Y-%m-%d", time.localtime(stamp))
+
+
 def _history_when(job) -> str:
     stamp = (getattr(job, "finished_at", None) or getattr(job, "created_at", None))
     if not stamp:
@@ -835,6 +842,31 @@ def cmd_history(args) -> None:
                             f"已清空 {cleared} 条历史记录", count=cleared))
         return
     victims = _parse_sequences(getattr(args, "delete", None))
+    # 按条件批量删：序号会随新记录整体挪位，几百条历史一个个抄不现实
+    want_failed = bool(getattr(args, "delete_failed", False))
+    want_today = bool(getattr(args, "delete_today", False))
+    want_last = max(0, int(getattr(args, "delete_last", 0) or 0))
+    if want_failed or want_today or want_last:
+        rows_all = list(svc.history(5000))
+        picked = set(victims)
+        if want_failed:
+            picked.update(sequence_of(jid) for jid, job in rows_all
+                          if getattr(job, "status", "") == "failed")
+        if want_today:
+            day = time.strftime("%Y-%m-%d")
+            picked.update(sequence_of(jid) for jid, job in rows_all
+                          if _history_day(job) == day)
+        if want_last:
+            picked.update(sequence_of(jid) for jid, _job in rows_all[:want_last])
+        victims = sorted(picked)
+        if not victims:
+            if getattr(args, "json", False):
+                print(json.dumps({"deleted": 0, "sequences": [], "missing": []},
+                                 ensure_ascii=False))
+            else:
+                print(_cli_text(language, "cli.history_delete_none",
+                                "没有符合条件的记录，什么都没删"))
+            sys.exit(2)
     if victims:
         store = getattr(svc, "history_store", None)
         removed: list[int] = []
@@ -870,11 +902,7 @@ def cmd_history(args) -> None:
                 if getattr(job, "status", "") == "failed"]
     if today_only:
         day = time.strftime("%Y-%m-%d")
-        rows = [(jid, job) for jid, job in rows
-                if time.strftime("%Y-%m-%d",
-                                 time.localtime(float(getattr(job, "finished_at", None)
-                                                     or getattr(job, "created_at", 0) or 0)))
-                == day]
+        rows = [(jid, job) for jid, job in rows if _history_day(job) == day]
     rows = rows[:limit]
 
     if getattr(args, "json", False):
@@ -2925,6 +2953,12 @@ def main() -> None:
                            help="按序号删掉某几条历史（序号就是列表最左边那一列）："
                                 "--delete 3 或 --delete 3,5；可重复。只删点名的，"
                                 "别的记录照留")
+    p_history.add_argument("--delete-failed", action="store_true",
+                           help="删掉所有失败的历史（不用一个个抄序号）")
+    p_history.add_argument("--delete-today", action="store_true",
+                           help="删掉今天的历史")
+    p_history.add_argument("--delete-last", type=int, default=0, metavar="N",
+                           help="删掉最近的 N 条（按列表顺序，最新的在前）")
     p_history.set_defaults(func=cmd_history)
 
     p_settings = sub.add_parser(

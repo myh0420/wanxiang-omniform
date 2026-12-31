@@ -166,6 +166,7 @@
   "cli.history_cleared": "cleared {count} history record(s)",
   "cli.history_deleted": "deleted {count} history row(s): #{seqs}",
   "cli.history_delete_missing": "no such sequence: {seqs} (it is the left-most column in the list)",
+  "cli.history_delete_none": "Nothing matched, so nothing was deleted",
   "cli.settings_head": "Settings (data/config.json, shared with the UI):",
   "cli.settings_unknown_key": "unknown setting: {name}; available: {keys}",
   "cli.settings_bad_value": "{name} does not accept {value}; choices: {choices}",

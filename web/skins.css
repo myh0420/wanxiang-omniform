@@ -108,6 +108,8 @@ html[data-skin="neon"] {
   --verify-accent: #ffcb4d;
   --toast-bg: rgba(233, 244, 255, 0.96);
   --toast-ink: #06121c;
+  --menu-bg: #101b26;
+  --menu-shadow: 0 0 0 1px rgba(53, 230, 255, 0.30), 0 18px 42px rgba(0, 0, 0, 0.62);
   --radius: 0px;
   --radius-sm: 0px;
   color-scheme: dark;
@@ -281,6 +283,8 @@ html[data-skin="deck"] {
   --verify-accent: #f2a33c;
   --toast-bg: rgba(231, 235, 238, 0.96);
   --toast-ink: #0d1113;
+  --menu-bg: #1d2226;
+  --menu-shadow: 4px 4px 0 rgba(76, 224, 183, 0.26);
   --font-num: ui-monospace, "Cascadia Mono", "Consolas", "Menlo", monospace;
   --radius: 2px;
   --radius-sm: 2px;
@@ -447,6 +451,8 @@ html[data-skin="aurora"] {
   --verify-accent: #e8912a;
   --toast-bg: rgba(34, 31, 46, 0.93);
   --toast-ink: #ffffff;
+  --menu-bg: #fdfcff;   /* 弹层不透明：毛玻璃滤镜在本项目是禁区，半透明会把下面的正文透出来 */
+  --menu-shadow: 0 18px 40px rgba(48, 38, 110, 0.20);
   --radius: 18px;
   --radius-sm: 12px;
   color-scheme: light;
@@ -553,6 +559,30 @@ html[data-skin="aurora"] .engine-row {
 html[data-skin="aurora"] .preview-page,
 html[data-skin="aurora"] .preview-stage > img,
 html[data-skin="aurora"] table.preview-sheet { box-shadow: 0 6px 20px rgba(48, 38, 110, 0.14); }
+
+/* ---------------- 自绘下拉的弹层：跟各皮肤的结构走 ----------------
+   底色与投影走 --menu-bg / --menu-shadow（在各自令牌块里），这里只调形状：
+   霓虹切角、石墨直角硬投影、极光大圆角。素纸保持默认。 */
+html[data-skin="neon"] .pick-menu {
+  border-radius: 0;
+  clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px);
+}
+html[data-skin="neon"] .pick-option { border-radius: 0; }
+html[data-skin="neon"] .pick-option[aria-selected="true"] {
+  box-shadow: inset 2px 0 0 var(--teal-500);
+}
+
+html[data-skin="deck"] .pick-menu { border-radius: 2px; }
+html[data-skin="deck"] .pick-option {
+  border-radius: 0;
+  font-variant-numeric: tabular-nums;
+}
+html[data-skin="deck"] .pick-option[aria-selected="true"] {
+  box-shadow: inset 2px 0 0 var(--teal-500);
+}
+
+html[data-skin="aurora"] .pick-menu { border-radius: 14px; padding: 6px; }
+html[data-skin="aurora"] .pick-option { border-radius: 9px; }
 
 @media (prefers-reduced-motion: reduce) {
   html[data-skin="deck"] .quick-card:hover { transform: none; }
