@@ -406,3 +406,40 @@ def test_pending_row_does_not_swallow_the_engine_jump():
     pending_block = js[start:js.index("if (error) {", start)]
     assert "engineJumpPending = false" not in pending_block, \
         "占位行就把「等会儿要定位」的标记吃掉，真数据画出来后不会再滚"
+
+
+def test_engine_jump_keeps_resettling_with_timers_not_frames():
+    """布局是分批到的，摆一次不算数；而且节奏必须是定时器——页面不在前台时
+   浏览器会停掉 requestAnimationFrame，单靠它这条循环一帧都不跑。"""
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    start = js.index("function settleEngines(")
+    end = js.index("function goToEngines(", start)
+    block = js[start:end]
+    assert "setTimeout(tick, 120)" in block, "重校节奏要落在定时器上"
+    assert "requestAnimationFrame" not in block, "后台标签会停 rAF，跳转会彻底不动"
+    assert block.count("centerEngines()") >= 2, "入口要就地摆一次，后面继续校"
+
+
+def test_engine_jump_does_not_bail_before_the_list_exists():
+    """设置页是第一次进来才搭出来的，点按钮那一刻列表可能还没有。"""
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    start = js.index("function goToEngines(")
+    block = js[start:js.index("\n}", js.index("settleEngines();", start))]
+    assert "if (!list) return" not in block, "早退会让整条跳转静默不做"
+    assert "engineJumpPending = true" in block
+    assert "settleEngines()" in block
+
+
+def test_home_dir_change_does_not_throw_the_engine_cache_away(tmp_path, monkeypatch):
+    """换工作目录（隔离调试、多份便携版）不代表引擎装法变了，缓存要留着。"""
+    from infrastructure.engines import cache
+
+    monkeypatch.setenv("OMNIFORM_HOME", str(tmp_path / "home-a"))
+    first = cache.fingerprint()
+    monkeypatch.setenv("OMNIFORM_HOME", str(tmp_path / "home-b"))
+    assert cache.fingerprint() == first, "OMNIFORM_HOME 不该再参与指纹"
+
+    monkeypatch.setenv("OMNIFORM_ENGINE_CACHE_TTL", "43200")
+    cache.save([{"id": "ffmpeg", "name": "FFmpeg", "ready": False}], root=tmp_path)
+    rows = cache.load(root=tmp_path)
+    assert rows and rows[0]["id"] == "ffmpeg", "换个 home 就该直接命中旧缓存"

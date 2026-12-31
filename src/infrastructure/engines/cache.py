@@ -7,7 +7,7 @@
 缓存必须能自己作废，否则用户装了引擎却一直显示缺失。三重校验：
 
 1. 指纹：缓存写入时记下（缓存结构版本 + 程序版本 + 平台 + Python 主次版本 +
-   几个 `*_PATH` 环境变量 + 所有 `tools/` 根）。任何一项变了就整份作废。
+   三个 `*_PATH` 环境变量 + 所有 `tools/` 根）。任何一项变了就整份作废。
 2. 路径存在性：`ready=true` 的每一条都要求 `path` 真的还在。用户删掉
    `tools/pyarrow` 后第一次读缓存就会作废，不会撒谎。
 3. 生存时间：默认 12 小时，`OMNIFORM_ENGINE_CACHE_TTL`（秒）可覆盖。
@@ -34,7 +34,10 @@ ENV_DISABLE = "OMNIFORM_NO_ENGINE_CACHE"
 ENV_FAILED_TTL = "OMNIFORM_ENGINE_FAILED_TTL"
 
 # 环境变量会改变探测结果，任何一项变化都必须让缓存作废。
-_ENV_KEYS = ("FFMPEG_PATH", "UNRAR_PATH", "SOFFICE_PATH", "OMNIFORM_HOME")
+# 这里刻意不含 `OMNIFORM_HOME`：它只决定历史/产物/临时目录，换个工作目录
+# （隔离调试、`--lan` 演示、多份便携版各用各的 home）并不代表引擎装法变了，
+# 把它算进指纹会让这份缓存被整份丢掉，白等一次 `import pyarrow` 那种几秒钟。
+_ENV_KEYS = ("FFMPEG_PATH", "UNRAR_PATH", "SOFFICE_PATH")
 
 # 只缓存稳定字段：state / progress 属于安装器的实时状态，由接口自己给。
 # 但「探不出来」必须跟着缓存走：不带上 probe_failed，下次启动同一个坏安装

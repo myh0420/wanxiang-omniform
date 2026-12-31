@@ -3250,26 +3250,64 @@ if (engineBadgeEl) {
   });
 }
 
+/* 设置页是第一次进来才搭出来的，点按钮那一刻 `#engineList` 可能还不存在——早先这里
+   `if (!list) return;` 直接退出，整条跳转就静默不做了（第一次进设置页实测：页切了，
+   `.main.scrollTop` 仍是 0，列表在 2026px 之外）。所以别在入口判空，闪烁与定位都交给
+   下面这个循环，等列表真出现再做。 */
+let engineFlashPending = false;
+
+function flashEnginePanel() {
+  const list = $('engineList');
+  const panel = (list && (list.closest('.panel') || list.parentElement)) || null;
+  if (!panel) return false;
+  // 掐掉再加一次，连点两下也要重新晃，不能第二次没反应
+  panel.classList.remove('flash');
+  void panel.offsetWidth;
+  panel.classList.add('flash');
+  setTimeout(() => panel.classList.remove('flash'), 1300);
+  return true;
+}
+
+/* 定位之后还得跟着布局变化再校几帧：设置页里字体、预设、语言这些区块是分批到的，
+   引擎行也是异步画的，任何一块后到都会把列表整体往下推（宽屏实测：先按当时高度
+   摆好，最后一行画完列表被推到视口底边之外，只剩 899px 的顶）。所以不摆一次就完，
+   而是盯到「列表顶两次量下来不动」或到点为止。
+
+   节奏用 setTimeout 而不是 requestAnimationFrame：页面不在前台（切到别的标签、
+   窗口被遮住）时浏览器会停掉 rAF，单靠它这条循环一帧都不跑，跳转就彻底不动了。
+   定时器在后台只是被压到秒级，至少还会走。 */
+function settleEngines(ms = 2200) {
+  const t0 = performance.now();
+  const end = t0 + ms;
+  let last = null;
+  let still = 0;
+  const tick = () => {
+    const list = $('engineList');
+    if (list) {
+      if (engineFlashPending) engineFlashPending = !flashEnginePanel();
+      centerEngines();
+      const top = list.getBoundingClientRect().top;
+      if (last !== null && Math.abs(top - last) < 2) still += 1;
+      else still = 0;
+      last = top;
+      // 别只看「两次没动」就收工：切页那一瞬列表还是空的、`.main` 也还没撑开，
+      // 位置当然稳定，几百毫秒后引擎行才到、字体预设才到，列表又被推开。
+      if (still >= 2 && performance.now() - t0 > 600 && list.children.length > 0) return;
+    }
+    if (performance.now() < end) setTimeout(tick, 120);
+  };
+  centerEngines();            // 先就地来一次：不等任何回调
+  setTimeout(tick, 60);
+}
+
 /* 跳到设置页并把「引擎状态」那一块送到视口里。
    三处都要这个落点：顶栏徽章、任务卡上「打开设置检查引擎」、以及懒加载后的校正。
    以前只有徽章自己会滚，任务卡点过去停在设置页最顶上，引擎列表在 2900px 之外。 */
 function goToEngines() {
   showPage('settings');
-  const list = $('engineList');
-  if (!list) return;
-  const panel = list.closest('.panel') || list.parentElement;
   engineJumpPending = true;
-  // 切页那一刻布局还没换成设置页的高度，直接量会算错；等两帧再定位
-  requestAnimationFrame(() => requestAnimationFrame(centerEngines));
-  // 引擎行是异步拉到设置后才画的，列表变高后落点会跑到视口外，再校一次
-  setTimeout(centerEngines, 320);
-  if (panel) {
-    // 掐掉再加一次，连点两下也要重新晃，不能第二次没反应
-    panel.classList.remove('flash');
-    void panel.offsetWidth;
-    panel.classList.add('flash');
-    setTimeout(() => panel.classList.remove('flash'), 1300);
-  }
+  engineFlashPending = true;
+  settleEngines();
 }
 
 /* 手机/局域网页是只读的：/api/engines/refresh 不在局域网白名单里（POST 一律 403），
@@ -4096,7 +4134,7 @@ function renderEngines(engines, pending, error) {
   // 从顶栏徽章跳过来的：列表这回有内容了，按真高度再摆一次，别停在半截
   if (engineJumpPending) {
     engineJumpPending = false;
-    requestAnimationFrame(centerEngines);
+    settleEngines();
   }
 }
 
