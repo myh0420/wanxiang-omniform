@@ -2767,7 +2767,7 @@ function refreshSettingsLabels() {
   if (state.localePackItems) {
     renderLocalePacks(state.localePackItems, state.localePackFromCatalog);
   }
-  renderEngines(s.engines || [], s.engines_pending === true);
+  renderEngines(s.engines || [], s.engines_pending === true, s.engines_error || '');
   // 回执与「上次自动更新失败」都带版本号/退出码，切换语言后一起按新语言重画。
   renderUpdateState(s);
 }
@@ -3974,7 +3974,7 @@ $('watchPickDir').addEventListener('click', async () => {
 let enginePoll = null;
 let enginePendingRetry = 0;
 
-function renderEngines(engines, pending) {
+function renderEngines(engines, pending, error) {
   const list = $('engineList');
   list.innerHTML = '';
   if (pending === true) {
@@ -3996,6 +3996,26 @@ function renderEngines(engines, pending) {
     }
     return;
   }
+  // 一份结论都没探出来、后台又报了异常：不能留着「正在探测」永远转。
+  // 如实写原因，并给一个重试按钮（重试真去作废缓存、重踢一次探测）。
+  if (error) {
+    enginePendingRetry = 0;
+    const row = document.createElement('div');
+    row.className = 'engine-row';
+    row.innerHTML = `
+      <span class="dot red"></span>
+      <span class="engine-name">${escapeHtml(t('settings.engineProbeFailed'))}</span>
+      <span class="engine-state"></span>
+      <span class="engine-path" title="${escapeHtml(error)}">${escapeHtml(error)}</span>
+    `;
+    const btn = document.createElement('button');
+    btn.className = 'link-btn engine-retry';
+    btn.textContent = t('settings.engineProbeRetry');
+    btn.addEventListener('click', () => refreshEngineProbe(btn));
+    row.appendChild(btn);
+    list.appendChild(row);
+    return;
+  }
   enginePendingRetry = 0;
   (engines || []).forEach(e => {
     const busy = ['downloading', 'verifying', 'extracting'].includes(e.state);
@@ -4005,7 +4025,7 @@ function renderEngines(engines, pending) {
     let stateText = e.ready ? t('settings.ready')
       : t(e.optional ? 'settings.optional' : 'settings.missing');
     if (busy) stateText = `${num(e.progress || 0)}%`;
-    else if (failed) stateText = t('settings.installFailed');
+    else if (failed) stateText = t(e.probe_failed ? 'settings.engineProbeFailed' : 'settings.installFailed');
     const detail = busy || failed ? (e.message || '') : (e.path || e.message || '—');
     const displayName = t(`engine.name.${e.id}`, null, e.name);
     const dotClass = e.ready ? 'teal' : (busy ? 'amber' : (e.optional ? 'amber' : 'red'));
@@ -4020,6 +4040,13 @@ function renderEngines(engines, pending) {
       btn.className = 'link-btn engine-install';
       btn.textContent = t('settings.install');
       btn.addEventListener('click', () => installEngine(e.id, btn));
+      row.appendChild(btn);
+    } else if (e.probe_failed) {
+      // 坏安装/缺 DLL 这种「探不出来」：装好之后点一下就能变绿，不必整页刷新。
+      const btn = document.createElement('button');
+      btn.className = 'link-btn engine-retry';
+      btn.textContent = t('settings.engineProbeRetry');
+      btn.addEventListener('click', () => refreshEngineProbe(btn));
       row.appendChild(btn);
     }
     list.appendChild(row);
@@ -4074,7 +4101,7 @@ function scheduleEngineRetry() {
       const s = await res.json();
       if (s && s.engines) {
         state.settings = { ...(state.settings || {}), ...s };
-        renderEngines(s.engines, s.engines_pending === true);
+        renderEngines(s.engines, s.engines_pending === true, s.engines_error || '');
       }
     } catch (err) {
       scheduleEngineRetry();
@@ -4082,12 +4109,32 @@ function scheduleEngineRetry() {
   }, delay);
 }
 
+async function refreshEngineProbe(btn) {
+  btn.disabled = true;
+  btn.textContent = t('settings.engineProbeRetrying');
+  try {
+    const res = await fetch('/api/engines/refresh', { method: 'POST' });
+    if (!res.ok) throw new Error('refresh request failed');
+    const s = await res.json().catch(() => null);
+    if (s && Array.isArray(s.engines)) {
+      state.settings = { ...(state.settings || {}), engines: s.engines,
+        engines_pending: s.pending === true, engines_error: s.engines_error || '' };
+      renderEngines(s.engines, s.pending === true, s.engines_error || '');
+    } else {
+      await loadSettings();
+    }
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = t('settings.engineProbeRetry');
+  }
+}
+
 function startEnginePolling() {
   if (enginePoll) clearInterval(enginePoll);
   enginePoll = setInterval(async () => {
     try {
       const s = await fetch('/api/settings').then(r => r.json());
-      renderEngines(s.engines || [], s.engines_pending === true);
+      renderEngines(s.engines || [], s.engines_pending === true, s.engines_error || '');
       const busy = (s.engines || []).some(e =>
         ['downloading', 'verifying', 'extracting'].includes(e.state));
       if (!busy) {
@@ -4236,7 +4283,7 @@ async function loadSettings() {  try {
       $('updateHint').textContent = t('settings.updateNotConfigured');
     }
     renderUpdateState(s);
-    renderEngines(s.engines || [], s.engines_pending === true);
+    renderEngines(s.engines || [], s.engines_pending === true, s.engines_error || '');
     // 设置页每次进来都取一次最新快照：开关刚点完、刚重启，这里都要对上
     loadLan();
     if ((s.engines || []).some(e =>

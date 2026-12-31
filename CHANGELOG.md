@@ -5,6 +5,22 @@
 
 ## 下一版（未发布，版本号待定）
 
+- **引擎探测失败不再「永远转圈」，坏一个也不带走整列**：上一条把探测挪到后台之后，
+  异常只剩一个去处——后台线程吞掉、结论永远是空，页面就停在「正在探测引擎…」不动了。
+  两头都补上：后端 `_guarded_status()` 逐个兜住四个引擎的情况，坏掉的那一个如实报
+  「探测出错：<类型>: <消息>」并标 `probe_failed`，其余引擎照常列出；整条探测链真
+  整体失败时记 `_ENGINE_LAST_ERROR`，接口多返回一个 `engines_error`，`pending` 同时
+  置假（有结论了就别再说「正在探测」，否则自相矛盾）；新增 `POST /api/engines/refresh`
+  作废缓存并重踢一次探测。前端失败行给红点 + 原因 + 「重新探测」，单引擎坏的行自己
+  也挂同一枚重试。
+  真机验证（隔离 `OMNIFORM_HOME`，8801 端口）：把 `infrastructure/engines/jxl.py`
+  临时改成导入即抛 `ImportError: ... missing DLL: libjxl.dll`，`/api/settings` 返回
+  7 行、JXL 那行 `state=failed, probe_failed=true`，页面显示「引擎探测失败 / 探测出错：
+  ImportError: cannot import name _pillow_jxl_internal …」，其余六行照旧；把文件恢复后
+  点「重新探测」，同一页不刷新即变回「就位」并显示 pillow_jxl 的真实路径。
+  测试 `tests/test_engine_lazy.py` 扩到 12 项：失败要交原因而非永远 pending、重试清
+  异常、坏一个引擎不带走整列且标 `probe_failed`、refresh 路由真作废缓存、失败行带重试。
+
 - **设置页冷开不再等引擎探测（12.5 秒 → 0.03 秒）**：上一版把「缓存统计」挪出
   请求路径，漏了同一形态的另一处——`/api/settings` 里那句 `engine_status_cached()`。
   真凶不只是探测慢，而是**锁**：启动预热线程抱着 `_ENGINE_ROWS_LOCK` 跑

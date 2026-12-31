@@ -240,6 +240,35 @@ def output_path_of(job) -> str:
         return str(out)
 
 
+def _guarded_status(manager) -> dict:
+    """一次探测炸了不该带走整页。
+
+    真会炸的地方：坏安装（wheel 半解）、缺 DLL、被安全软件拦掉的 import——
+    `manager.status()` 里是裸 `importlib.import_module()`，异常会一路穿上来。
+    以前它直接让 `/api/settings` 500；现在页面改成「先给 pending」之后，异常只剩
+    一个去处：后台线程吞掉、结论永远是空 → 页面永远停在「正在探测引擎…」。
+    所以这里逐个兜住，坏掉的那一个如实报「探测出错」，其余引擎照常显示。
+    """
+    try:
+        return manager.status()
+    except Exception as exc:      # noqa: BLE001 - 兜的就是任意探测期异常
+        spec = getattr(manager, "spec", None)
+        return {
+            "id": getattr(spec, "key", "unknown"),
+            "name": getattr(spec, "name", "引擎"),
+            "path": "",
+            "ready": False,
+            "optional": True,     # 别把「坏了」算成「必需引擎缺失」，否则顶栏一直是红的
+            "source": "missing",
+            "state": "failed",
+            "progress": 0,
+            # 明确标出来：这一行是「探不出来」，不是「没装」。前端据此挂重试，
+            # 而不是去嗅探 message 里有没有「探测出错」四个字。
+            "probe_failed": True,
+            "message": f"探测出错：{type(exc).__name__}: {exc}",
+        }
+
+
 def engine_status() -> list[dict]:
     """检查外部引擎是否就位（只看路径，不启动进程，避免设置页卡住）。"""
     from paths import tool_roots
@@ -289,14 +318,14 @@ def engine_status() -> list[dict]:
               commands=("ffmpeg",)),
         probe("UNRAR_PATH", *unrar, label="UnRAR", engine_id="unrar",
               commands=("unrar", "UnRAR")),
-        ENGINE_MANAGER.status(),
+        _guarded_status(ENGINE_MANAGER),
         # Ghostscript 紧跟 LibreOffice：两者都是文档引擎，设置页里挨着
         # 显示，用户一眼能看出「文档转换」这一组缺什么。
         probe("GS_PATH", *ghostscript, label="Ghostscript",
               engine_id="ghostscript", commands=("gswin64c", "gs", "gswin32c")),
-        PYARROW_MANAGER.status(),
-        JXL_MANAGER.status(),
-        OCR_MANAGER.status(),
+        _guarded_status(PYARROW_MANAGER),
+        _guarded_status(JXL_MANAGER),
+        _guarded_status(OCR_MANAGER),
     ]
 
 
@@ -309,6 +338,9 @@ _ENGINE_ROWS_GEN = 0
 _ENGINE_ROWS_TTL = 60.0
 _ENGINE_ROWS_LOCK = threading.Lock()
 _ENGINE_REFRESHING = False
+# 上一次后台探测的异常（一行字符串）。结论为空 + 有异常 = 页面该显示「探测失败」
+# 并给一个重试出口，而不是永远转着「正在探测引擎…」。
+_ENGINE_LAST_ERROR = ""
 
 
 def _absolute_rows(rows: list[dict]) -> list[dict]:
@@ -374,11 +406,12 @@ def _refresh_engine_rows_in_background() -> None:
         _ENGINE_ROWS_LOCK.release()
 
     def work() -> None:
-        global _ENGINE_REFRESHING
+        global _ENGINE_REFRESHING, _ENGINE_LAST_ERROR
         try:
             engine_status_cached(fresh=True)
-        except Exception:      # 后台刷新失败不影响已经返回的旧结论
-            pass
+            _ENGINE_LAST_ERROR = ""
+        except Exception as exc:      # 后台刷新失败不影响已经返回的旧结论
+            _ENGINE_LAST_ERROR = f"{type(exc).__name__}: {exc}"
         finally:
             with _ENGINE_ROWS_LOCK:
                 _ENGINE_REFRESHING = False
@@ -386,7 +419,7 @@ def _refresh_engine_rows_in_background() -> None:
     threading.Thread(target=work, name="engine-rows-refresh", daemon=True).start()
 
 
-def engine_rows_for_page() -> tuple[list[dict], bool]:
+def engine_rows_for_page() -> tuple[list[dict], bool, str]:
     """设置页专用：绝不在请求路径上做真实探测。
 
     冷进程里 `engine_status()` 要 import pyarrow / pillow_jxl / rapidocr，本机实测
@@ -416,16 +449,22 @@ def engine_rows_for_page() -> tuple[list[dict], bool]:
             _ENGINE_ROWS_LOCK.release()
     pending = not rows
     stale = bool(rows) and time.time() - stamp > _ENGINE_ROWS_TTL
+    # 先把「这次请求已知的异常」取下来再踢后台：后台线程可能在返回前就把新的
+    # 失败写进去，那样同一个请求会同时报 pending 和 error，自相矛盾。
+    error = "" if rows else _ENGINE_LAST_ERROR
+    if error:
+        pending = False      # 已经有结论了（失败），再报「正在探测」就是自相矛盾
     if pending or stale or from_disk:
         _refresh_engine_rows_in_background()   # 后台自己抢锁，抢不到就直接返回
-    return rows, pending
+    return rows, pending, error
 
 
 def invalidate_engine_cache() -> None:
     """作废两层缓存；下次 engine_status_cached() 会重新探测。"""
-    global _ENGINE_ROWS, _ENGINE_ROWS_GEN
+    global _ENGINE_ROWS, _ENGINE_ROWS_GEN, _ENGINE_LAST_ERROR
     _ENGINE_ROWS = (0.0, [])
     _ENGINE_ROWS_GEN += 1
+    _ENGINE_LAST_ERROR = ""
     engine_cache.invalidate()
 
 
@@ -810,7 +849,7 @@ def settings_view() -> dict:
     cfg = get_config()
     current = output_root()
     previous = find_previous_installer(UPDATE_ROOT, __version__)
-    engine_rows, engines_pending = engine_rows_for_page()
+    engine_rows, engines_pending, engines_error = engine_rows_for_page()
     language = LOCALE_SERVICE.normalize(cfg.get("language"), allow_auto=True)
     if language is None:
         language = LOCALE_SERVICE.default
@@ -838,6 +877,8 @@ def settings_view() -> dict:
         "engines": engine_rows,
         # 探测还没跑完：前端据此先显示「正在探测」，过一会儿自己回来问
         "engines_pending": engines_pending,
+        # 一份结论都没探出来、且后台报了异常：页面显示失败原因 + 重试出口
+        "engines_error": engines_error,
         "limits": {"max_upload_mb": MAX_UPLOAD_MB},
         # 产物抽检 / 输出规则 / 历史与缓存卫生（1.64.0）
         "verify_output": cfg.get("verify_output", True) is not False,
@@ -3849,6 +3890,14 @@ class APIHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/engines/install":
             engine_id = parse_qs(parsed.query).get("id", [""])[0]
             self._json(200, engine_manager(engine_id).start_install())
+            return
+        if parsed.path == "/api/engines/refresh":
+            # 「探测失败」那行的重试按钮：作废两层缓存、立刻踢一次后台探测。
+            # 本次不等结果（探一轮本机要几秒），页面照 pending 那套自己回来问。
+            invalidate_engine_cache()
+            rows, pending, error = engine_rows_for_page()
+            self._json(200, {"ok": True, "pending": pending,
+                             "engines": rows, "engines_error": error})
             return
         if parsed.path == "/api/update/download":
             self._api_update_download()
