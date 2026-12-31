@@ -9,6 +9,21 @@
   <link rel="icon" type="image/png" sizes="512x512" href="/brand/logo-icon-512.png">
   <link rel="apple-touch-icon" href="/brand/logo-icon-512.png">
   <link rel="stylesheet" href="/app.css">
+  <!-- 皮肤表要排在 app.css 后面：同特异性靠后者赢，换肤靠它压过默认令牌 -->
+  <link rel="stylesheet" href="/skins.css">
+  <script>
+    /* 首屏防闪：皮肤属性要在样式应用前就挂上，否则会先闪一下默认皮肤。
+       只读本机 localStorage，不发请求；坏了就当没存过。 */
+    (function () {
+      var NAMES = ['paper', 'neon', 'deck', 'aurora'];
+      var skin = 'neon';
+      try {
+        var saved = localStorage.getItem('omniform.skin');
+        if (NAMES.indexOf(saved) >= 0) skin = saved;
+      } catch (err) { /* 隐私模式下读不到，用默认 */ }
+      document.documentElement.setAttribute('data-skin', skin);
+    })();
+  </script>
 </head>
 <body>
   <div class="app">
@@ -1127,6 +1142,27 @@
             <option value="arab" data-i18n="settings.numeralsArab">阿拉伯-印度数字 ٠١٢٣</option>
           </select>
           <p class="hint" data-i18n="settings.numeralsHint">仅影响界面里的数量、百分比、日期和文件大小，不改变文件名与格式名。</p>
+
+          <h2 class="panel-title" data-i18n="settings.skin">界面皮肤</h2>
+          <div class="skin-list" id="skinList" role="radiogroup" data-i18n-aria-label="settings.skin">
+            <button type="button" class="skin-chip" role="radio" aria-checked="false" data-swatch="neon">
+              <span class="skin-chip-preview" aria-hidden="true"></span>
+              <span><span class="skin-chip-name" data-i18n="skin.neon">霓虹</span><span class="skin-chip-note" data-i18n="skin.neonNote">深底切角，发光只给在跑的东西</span></span>
+            </button>
+            <button type="button" class="skin-chip" role="radio" aria-checked="false" data-swatch="deck">
+              <span class="skin-chip-preview" aria-hidden="true"></span>
+              <span><span class="skin-chip-name" data-i18n="skin.deck">石墨</span><span class="skin-chip-note" data-i18n="skin.deckNote">仪表盘，硬投影与刻度尺</span></span>
+            </button>
+            <button type="button" class="skin-chip" role="radio" aria-checked="false" data-swatch="aurora">
+              <span class="skin-chip-preview" aria-hidden="true"></span>
+              <span><span class="skin-chip-name" data-i18n="skin.aurora">极光</span><span class="skin-chip-note" data-i18n="skin.auroraNote">浅色玻璃，大圆角与淡淡光斑</span></span>
+            </button>
+            <button type="button" class="skin-chip" role="radio" aria-checked="false" data-swatch="paper">
+              <span class="skin-chip-preview" aria-hidden="true"></span>
+              <span><span class="skin-chip-name" data-i18n="skin.paper">素纸</span><span class="skin-chip-note" data-i18n="skin.paperNote">最早的样子，细细的边</span></span>
+            </button>
+          </div>
+          <p class="hint" data-i18n="settings.skinHint">只记在这台浏览器里，手机页和电脑可以各选各的；换设备要重新选一次。皮肤不改文件与格式，只改界面。</p>
 
           <h2 class="panel-title" data-i18n="settings.localePacks">语言包</h2>
           <p class="hint" data-i18n="settings.localePacksHint"></p>

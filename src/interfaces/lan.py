@@ -233,7 +233,7 @@ def cookie_value(handler) -> str:
 def allow_method(route: str, method: str) -> bool:
     """手机侧的白名单：路由级，不看参数。"""
     if method == "GET":
-        if route == "/" or route in ("/app.css", "/app.js", "/i18n.js",
+        if route == "/" or route in ("/app.css", "/skins.css", "/app.js", "/i18n.js",
                                      "/favicon.ico", "/brand/logo.ico"):
             return True
         if route.startswith("/brand/") or route.startswith("/locales/"):

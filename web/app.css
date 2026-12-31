@@ -13,9 +13,41 @@
   --purple: #7f77dd;
   --green: #639922;
   --gray: #888780;
+
+  /* —— 皮肤可改的语义令牌 ——
+     规则：组件只许用变量，不许写裸色值；换肤 = 换这一层。 */
+  --surface-2: #f4f6f5;
+  --surface-3: #f7f7f4;
+  --line-soft: #e8e5de;
+  --line-dash: #c5d9d2;
+  --muted: #6f7480;
+  --accent: #378add;
+  --text-dim: #6b7280;
+  /* 纸张：文档预览里的白页、缩略图、二维码底板。所有皮肤都保持纸是纸。 */
+  --paper: #ffffff;
+  --paper-head: #f4f2ec;
+  --paper-row: #fbfaf7;
+  --paper-thumb: #f7f7f5;
+  --plate: #ffffff;
+  --stage-bg: #eeece7;
+  --media-bg: #14140f;
+  --code-bg: #f1f0ec;
+  --on-dark: #ffffff;
+  --toast-bg: rgba(26, 26, 25, 0.92);
+  --toast-ink: #ffffff;
+  --primary-disabled: #b8c5c0;
+  /* 提醒色：琥珀一族与「产物抽检没过」 */
+  --warn-ink: #9a5b00;
+  --warn-ink-2: #6b4a10;
+  --warn-ink-3: #b45309;
+  --warn-bg: #fdf2e2;
+  --warn-line: #f0e0c0;
+  --verify-ink: #8a5a00;
+  --verify-bg: #fff6e0;
+  --verify-accent: #e0a11b;
   --ink: #1a1a19;
   --ink-2: #5f5e5a;
-  --ink-3: #888780;
+  --ink-3: #6f6e69;
   --line: #e6e5e0;
   --bg: #faf9f6;
   --surface: #ffffff;
@@ -128,7 +160,7 @@ body {
 
 /* 拖拽区 */
 .dropzone {
-  border: 1.5px dashed #c5d9d2; border-radius: var(--radius);
+  border: 1.5px dashed var(--line-dash); border-radius: var(--radius);
   background: var(--surface); padding: 52px 24px; text-align: center;
   transition: border-color .15s, background .15s; cursor: pointer;
 }
@@ -208,7 +240,7 @@ body {
 .chip-tip {
   position: fixed; z-index: 80; max-width: 300px;
   padding: 8px 11px; border-radius: 8px;
-  background: #1f242b; color: #fff;
+  background: var(--media-bg); color: var(--on-dark);
   border: 0.5px solid rgba(255, 255, 255, .16);
   font-size: 12px; line-height: 1.55; text-transform: none;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .22);
@@ -265,7 +297,7 @@ body {
   justify-content: center; gap: 8px;
 }
 .primary-btn:hover { background: var(--teal-800); }
-.primary-btn:disabled { background: #b8c5c0; cursor: not-allowed; }
+.primary-btn:disabled { background: var(--primary-disabled); cursor: not-allowed; }
 .primary-btn svg { width: 16px; height: 16px; }
 
 /* 快捷卡 */
@@ -567,7 +599,7 @@ body {
   color: var(--teal-800);
   font-size: 11px;
 }
-.locale-badge.warn { background: #fdf2e2; color: #9a5b00; }
+.locale-badge.warn { background: var(--warn-bg); color: var(--warn-ink); }
 
 .preset-name, .history-main, .engine-name { color: var(--ink); font-weight: 500; }
 .preset-meta, .history-meta, .engine-path { color: var(--ink-3); font-size: 12px; word-break: break-all; }
@@ -596,7 +628,7 @@ body {
   border-radius: 6px; background: transparent; color: var(--ink-2);
   font-family: inherit; font-size: 12px; text-align: start; cursor: pointer;
 }
-.lang-item:hover, .lang-item:focus-visible { background: var(--surface-2, #f4f6f5); outline: none; }
+.lang-item:hover, .lang-item:focus-visible { background: var(--surface-2); outline: none; }
 .lang-item.active { color: var(--teal-600); font-weight: 600; }
 .lang-item.active::after { content: ' ✓'; }
 
@@ -701,7 +733,7 @@ html.i18n-loading body { visibility: hidden; }
   background: var(--bg);
 }
 .lan-qr {
-  flex: 0 0 auto; border-radius: 10px; background: #fff;
+  flex: 0 0 auto; border-radius: 10px; background: var(--plate);
   border: 0.5px solid var(--line); padding: 6px;
 }
 .lan-info { min-width: 0; }
@@ -729,7 +761,7 @@ body.preview-open { overflow: hidden; }
   width: 100%;
   height: 100%;
   min-height: 0;
-  background: #eeece7;
+  background: var(--stage-bg);
   color: var(--ink);
 }
 .preview-head {
@@ -815,7 +847,7 @@ body.preview-open { overflow: hidden; }
   display: block;
   max-width: min(100%, 1080px);
   height: auto;
-  background: #fff;
+  background: var(--paper);
   border-radius: 4px;
   box-shadow: 0 2px 16px rgba(0, 0, 0, 0.16);
 }
@@ -827,7 +859,7 @@ body.preview-open { overflow: hidden; }
   flex: 0 0 auto;
   line-height: 0;
   max-width: min(100%, 1080px);
-  background: #fff;
+  background: var(--paper);
   border-radius: 4px;
   box-shadow: 0 2px 16px rgba(0, 0, 0, 0.16);
 }
@@ -880,7 +912,7 @@ body.preview-open { overflow: hidden; }
 .preview-stage.actual .preview-page > img { max-width: none; cursor: zoom-out; }
 .preview-stage.media {
   align-items: center;
-  background: #14140f;
+  background: var(--media-bg);
 }
 .preview-stage.media > img { box-shadow: none; }
 .preview-stage.media > video,
@@ -915,13 +947,13 @@ table.preview-sheet {
   border-collapse: collapse;
   font-size: 12.5px;
   line-height: 1.5;
-  background: #fff;
+  background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 6px;
 }
 table.preview-sheet th,
 table.preview-sheet td {
-  border: 1px solid #e8e5de;
+  border: 1px solid var(--line-soft);
   padding: 4px 8px;
   text-align: start;
   vertical-align: top;
@@ -938,7 +970,7 @@ table.preview-sheet thead th {
   position: sticky;
   top: 0;
   z-index: 2;
-  background: #f4f2ec;
+  background: var(--paper-head);
   color: var(--ink-3);
   font-size: 11px;
   font-weight: 600;
@@ -951,7 +983,7 @@ table.preview-sheet .row-no {
   position: sticky;
   inset-inline-start: 0;
   z-index: 1;
-  background: #f4f2ec;
+  background: var(--paper-head);
   color: var(--ink-3);
   font-size: 11px;
   font-weight: 600;
@@ -959,7 +991,7 @@ table.preview-sheet .row-no {
   white-space: nowrap;
   min-width: 34px;
 }
-table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
+table.preview-sheet tbody tr:nth-child(even) td { background: var(--paper-row); }
 /* 宽屏把表摆在中间：表本身按内容宽，两侧留白对称，别一边贴墙一边空一大片。
    手机上不这样做——表比屏幕宽时居中会让 A 列和行号一开始就被切在左边外面。 */
 @media (min-width: 721px) {
@@ -1004,12 +1036,12 @@ table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
   padding: 0.35em 0.9em;
   border-inline-start: 3px solid var(--teal-100);
   color: var(--ink-2);
-  background: #f7f7f4;
+  background: var(--surface-3);
 }
 .md-body code {
   padding: 1px 4px;
   border-radius: 4px;
-  background: #f1f0ec;
+  background: var(--code-bg);
   font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
   font-size: 0.92em;
 }
@@ -1017,7 +1049,7 @@ table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
   margin: 0.8em 0;
   padding: 12px 14px;
   border-radius: var(--radius-sm);
-  background: #f1f0ec;
+  background: var(--code-bg);
   overflow: auto;
 }
 .md-body pre.md-code code { padding: 0; background: none; }
@@ -1034,7 +1066,7 @@ table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
   text-align: start;
   vertical-align: top;
 }
-.md-body table.md-table th { background: #f5f5f1; }
+.md-body table.md-table th { background: var(--paper-head); }
 .md-body hr { margin: 1.4em 0; border: 0; border-top: 1px solid var(--line); }
 .md-body a { color: var(--teal-600); }
 .preview-foot {
@@ -1062,9 +1094,9 @@ table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
   margin: 0;
   padding: 10px 14px;
   background: var(--amber-50);
-  color: #6b4a10;
+  color: var(--warn-ink-2);
   font-size: 13px;
-  border-top: 1px solid #f0e0c0;
+  border-top: 1px solid var(--warn-line);
 }
 /* 正文 + 缩略图导航。窄屏上下排（正文在上、缩略图条在下），
    宽屏左右排（缩略图在左侧竖着排一列），宽屏能腾出纵向高度给页面本身。 */
@@ -1095,23 +1127,23 @@ table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
 .preview-thumb {
   position: relative; flex: 0 0 auto; width: 62px; height: 84px;
   padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm, 6px);
-  background: #fff; cursor: pointer; overflow: hidden;
+  background: var(--paper); cursor: pointer; overflow: hidden;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .preview-thumb img {
   width: 100%; height: 100%; object-fit: contain; display: block;
-  background: #f7f7f5;
+  background: var(--paper-thumb);
 }
 .preview-thumb span {
   position: absolute; inset-inline-end: 2px; bottom: 2px;
   padding: 0 3px; font-size: 10px; line-height: 14px; border-radius: 3px;
-  color: #fff; background: rgba(0, 0, 0, 0.55);
+  color: var(--on-dark); background: rgba(0, 0, 0, 0.55);
 }
-.preview-thumb:hover { border-color: var(--teal, #1b7f6b); }
+.preview-thumb:hover { border-color: var(--teal-600); }
 .preview-thumb.active,
 .preview-thumb[aria-selected="true"] {
-  border-color: var(--teal, #1b7f6b);
-  box-shadow: 0 0 0 2px var(--teal-50, rgba(27, 127, 107, 0.18));
+  border-color: var(--teal-600);
+  box-shadow: 0 0 0 2px var(--teal-50);
 }
 @media (min-width: 721px) {
   /* 宽屏：缩略图站到正文左边，竖排一列，像阅读器的页面导轨 */
@@ -1263,7 +1295,7 @@ table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
   margin: 6px 0 0 22px;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--muted, #8b93a1);
+  color: var(--muted);
 }
 
 .error-action {
@@ -1272,14 +1304,14 @@ table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
   border: 0;
   background: none;
   font-size: 12px;
-  color: var(--accent, #4c8dff);
+  color: var(--accent);
   cursor: pointer;
   text-decoration: underline;
 }
 
 /* 耗时：失败/结束后的一行小字，不能抢错误原文的位置 */
 .task-slow {
-  color: #b45309;
+  color: var(--warn-ink-3);
 }
 
 .task-duration {
@@ -1319,7 +1351,7 @@ table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
   margin-top: 6px;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--text-dim, #6b7280);
+  color: var(--text-dim);
 }
 
 /* 产物抽检没过：要压过正文颜色，但别用红色渲染成「失败」，产物是真存在的 */
@@ -1329,16 +1361,12 @@ table.preview-sheet tbody tr:nth-child(even) td { background: #fbfaf7; }
   border-radius: 6px;
   font-size: 12px;
   line-height: 1.5;
-  color: #8a5a00;
-  background: #fff6e0;
-  border-left: 3px solid #e0a11b;
+  color: var(--verify-ink);
+  background: var(--verify-bg);
+  border-left: 3px solid var(--verify-accent);
 }
 
-html[data-theme="dark"] .task-verify {
-  color: #f3d08a;
-  background: rgba(224, 161, 27, 0.14);
-  border-left-color: #d99a1c;
-}
+/* 深色皮肤：只用令牌换色，不再写 html[data-theme] 死规则（见 skins.css） */
 
 /* 历史行是四列网格：插进去的说明/警告挂在 .history-main 里面（见 app.js），
    这里只管它在该列内的排版，别让长路径把整行挤坏 */
@@ -1656,8 +1684,8 @@ html[data-theme="dark"] .task-verify {
   max-width: min(520px, calc(100vw - 32px));
   padding: 9px 16px;
   border-radius: 999px;
-  background: rgba(26, 26, 25, 0.92);
-  color: #fff;
+  background: var(--toast-bg);
+  color: var(--toast-ink);
   font-size: 13px;
   line-height: 1.5;
   text-align: center;

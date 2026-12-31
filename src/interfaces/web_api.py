@@ -2038,6 +2038,9 @@ class APIHandler(BaseHTTPRequestHandler):
             self._serve_brand(route.removeprefix("/brand/"))
         elif route == "/app.css":
             self._serve_file(WEB_DIR / "app.css", "text/css; charset=utf-8")
+        elif route == "/skins.css":
+            # 皮肤表：换肤只换这一层，前端按下拉的 data-skin 生效
+            self._serve_file(WEB_DIR / "skins.css", "text/css; charset=utf-8")
         elif route == "/app.js":
             self._serve_file(WEB_DIR / "app.js", "application/javascript; charset=utf-8")
         elif route == "/i18n.js":

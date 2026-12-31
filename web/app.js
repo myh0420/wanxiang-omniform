@@ -85,6 +85,52 @@ const isImageEntry = (e) => IMAGE_EXTS.includes(
 
 const $ = (id) => document.getElementById(id);
 
+/* ---------- 界面皮肤 ----------
+   皮肤只记在这台浏览器里：同一份数据在电脑和手机上想用不同皮肤很常见，
+   没必要发到服务端同步。首屏那个属性由 index.html 里 <head> 那段早脚本
+   先挂好（否则会先闪一下默认皮肤），这里负责切换、回写与点亮设置页那排色块。 */
+const SKINS = ['paper', 'neon', 'deck', 'aurora'];
+const DEFAULT_SKIN = 'neon';
+const SKIN_KEY = 'omniform.skin';
+
+function readStoredSkin() {
+  try {
+    const value = localStorage.getItem(SKIN_KEY);
+    return SKINS.includes(value) ? value : null;
+  } catch (err) {
+    return null;   // 隐私模式读不到，照默认走
+  }
+}
+
+function syncSkinChips() {
+  const active = document.documentElement.getAttribute('data-skin') || DEFAULT_SKIN;
+  document.querySelectorAll('.skin-chip').forEach((chip) => {
+    chip.setAttribute('aria-checked', String(chip.dataset.swatch === active));
+  });
+}
+
+function applySkin(name) {
+  const skin = SKINS.includes(name) ? name : DEFAULT_SKIN;
+  document.documentElement.setAttribute('data-skin', skin);
+  try { localStorage.setItem(SKIN_KEY, skin); } catch (err) { /* 忽略 */ }
+  syncSkinChips();
+  // 现在没有 canvas 要重绘；留事件，将来加图表时按同一份变量取色
+  document.dispatchEvent(new CustomEvent('omniform:skinchange', { detail: { skin } }));
+}
+
+function initSkins() {
+  const skin = readStoredSkin()
+    || document.documentElement.getAttribute('data-skin')
+    || DEFAULT_SKIN;
+  document.documentElement.setAttribute('data-skin', skin);
+  syncSkinChips();
+  document.querySelectorAll('.skin-chip').forEach((chip) => {
+    chip.addEventListener('click', () => applySkin(chip.dataset.swatch));
+  });
+}
+
+initSkins();
+
 /* ---------- 文件/文件夹选择 ---------- */
 const dropzone = $('dropzone');
 const fileInput = $('fileInput');

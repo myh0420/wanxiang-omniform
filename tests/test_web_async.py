@@ -578,7 +578,10 @@ check("未知目标格式立即返回可读失败",
       code == 200 and bad.get("job_id") is None and bad.get("status") == "failed"
       and "暂不支持" in (bad.get("error") or ""), str(bad))
 code, rej, _ = post_convert(f"{PREFIX}_y.csv", b"a\n1\n", "docx")
-rej_final = wait_job(rej.get("job_id"), timeout=120) if rej.get("job_id") else rej
+# 两跳（csv → 中间格式 → docx）要连着起两次 LibreOffice，冷启动加排队能压到
+# 一分半以上；120 秒窗口在机器忙的时候会假红。给到 240 秒，失败时把最后状态
+# 原样打出来，一眼能看出是超时还是真失败。
+rej_final = wait_job(rej.get("job_id"), timeout=240) if rej.get("job_id") else rej
 check("csv→docx 可通过多跳路由完成",
       rej_final is not None and rej_final["status"] == "done"
       and (rej_final.get("output") or "").endswith(".docx"), str(rej_final))

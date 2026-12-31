@@ -117,6 +117,8 @@ python_files = [
   "test_housekeeping_async.py",
   # 网页历史按条删除
   "test_web_history_delete.py",
+  # 界面皮肤：结构信号、别用 backdrop-filter、手机页也能拿到皮肤表
+  "test_web_skins.py",
 ]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",
