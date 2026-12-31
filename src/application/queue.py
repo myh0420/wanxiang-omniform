@@ -349,6 +349,28 @@ class JobQueue:
         with self._lock:
             return self._jobs.get(jid)
 
+    def forget(self, job_ids) -> tuple[list[str], list[str]]:
+        """把已结束的任务从本次运行的内存台账里丢掉，返回（丢掉的, 动不了的）。
+
+        为什么必须有这一步：历史页合并「内存里的任务」和「磁盘上的记录」，
+        只删磁盘的话，用户在当前进程里转过的那些照样列出来 —— 点了删除、刷新
+        又回来，等于骗人。正在排队/正在跑的任务一律不动（把一条还在写产物的
+        记录删掉，既丢进度也没意义），原样报回去让界面说清「这条还在跑」。
+        """
+        removed: list[str] = []
+        running: list[str] = []
+        with self._lock:
+            for jid in job_ids:
+                job = self._jobs.get(jid)
+                if job is None:
+                    continue
+                if job.status in ("pending", "running"):
+                    running.append(jid)
+                    continue
+                self._jobs.pop(jid, None)
+                removed.append(jid)
+        return removed, running
+
     def restore(self, recent_seconds: float = 600.0,
                 recent_limit: int = 5) -> list[tuple[str, Job]]:
         """页面刷新后重建队列用：没结束的全给，已结束的只给最近一小段。

@@ -30,6 +30,11 @@ CODE_KW = re.compile(r"""code\s*=\s*["']([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)["']""
 # params 里的 "@field.render_dpi|渲染精度"：词条 key 内嵌在参数值里
 AT_KEY = re.compile(r"@([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)\|")
 PATTERN_NAMES = {"_EXACT", "_PATTERNS", "_NEEDLES"}
+# 发错误码的函数名：`self._err(400, "http.xxx")` 这种「码在第二个位置参数」的写法
+# 以前只算作「字面量出现过」，不算「源码发出」——于是它缺词条时审计照样说齐全。
+# 这个盲区是实测撞出来的：新加的 `_err(500, "http.history_delete_failed")` 没词条，
+# 审计仍然报「与后端一致」。
+EMITTERS = {"_err", "_fail", "_error", "fail", "err"}
 WEB = ROOT / "web"
 # 界面取词条的两种写法：data-i18n="x.y" 与 t('x.y')
 I18N_ATTR = re.compile(r'data-i18n(?:-placeholder)?="([^"]+)"')
@@ -88,7 +93,29 @@ def scan_sources() -> tuple[dict[str, set[str]], set[str], set[str]]:
                 literals.add(value)
             elif value.endswith(".") and re.fullmatch(r"[a-z][a-z0-9_]*\.", value):
                 prefixes.add(value)   # f"name.{key}" 这类拼接
+        for code in _positional_codes(tree):
+            emitted.setdefault(code, set()).add(path.name)
     return emitted, literals, prefixes
+
+
+def _positional_codes(tree: ast.AST) -> set[str]:
+    """`_err(400, "http.x")` 这类「码是位置参数」的调用：把它算成「源码发出」。
+
+    只认形状像错误码的字符串常量（`x.y` 小写点号），文案里的普通句子不会被误收。
+    """
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = getattr(func, "attr", None) or getattr(func, "id", None)
+        if name not in EMITTERS:
+            continue
+        for arg in node.args:
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str) \
+                    and CODE_SHAPE.match(arg.value):
+                found.add(arg.value)
+    return found
 
 
 def scan_web() -> set[str]:

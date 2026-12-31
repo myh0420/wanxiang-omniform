@@ -74,6 +74,7 @@ from infrastructure.engines.manager import (  # noqa: E402
     OcrPackManager,
     PyArrowManager,
 )
+from infrastructure.job_history import sequence_of  # noqa: E402
 from infrastructure.locale_packs import (  # noqa: E402
     LocalePackError,
     uninstall_pack,
@@ -723,6 +724,45 @@ def history_cleanup() -> dict:
         return {"cleared": store.clear()}
     except Exception:
         return {"cleared": 0}
+
+
+def history_delete(job_ids) -> dict:
+    """删掉点名的历史记录，返回「删了哪些 / 没找到哪些 / 还在跑哪些」。
+
+    三件事必须一起做，少一件用户就会发现「删了又回来」：
+
+    1. 磁盘那份走 `HistoryStore.remove()`——和命令行 `history --delete` 同一个实现，
+       序号口径一致，坏行原样保留；
+    2. 本次运行的内存台账也要丢（`forget_jobs`），否则历史页合并出来的列表里
+       这几条还在；
+    3. 缓存体量缓存作废，否则设置页还显示删之前的行数。
+
+    只接受 `job-<数字>` 这种形状的 id：历史页拿到的就是它，别的字符串既定位不到
+    记录，也容易被拼成意外的值。上限 200 条，防一次误点全删。
+    """
+    svc = get_service()
+    store = getattr(svc, "history_store", None)
+    picked: list[str] = []
+    for raw in list(job_ids)[:200]:
+        jid = str(raw or "").strip()
+        if jid.startswith("job-") and jid[4:].isdigit() and jid not in picked:
+            picked.append(jid)
+
+    forgotten, running = svc.forget_jobs(picked) if picked else ([], [])
+    # 还在跑的那几条不删记录：进度还没落定，删了等于把「正在转」抹掉
+    deletable = [jid for jid in picked if jid not in running]
+    deleted: list[int] = []
+    missing: list[int] = []
+    if store is not None and deletable:
+        deleted, missing = store.remove([sequence_of(jid) for jid in deletable])
+    _HOUSEKEEPING_CACHE["at"] = 0.0        # 行数变了，设置页的数字要重算
+    return {
+        "deleted": len(deleted),
+        "sequences": deleted,
+        "missing": missing,
+        "forgotten": len(forgotten),
+        "running": running,
+    }
 
 
 def settings_view() -> dict:
@@ -2328,6 +2368,34 @@ class APIHandler(BaseHTTPRequestHandler):
         view = job_view(svc, new_id, self.locale)
         self._json(200, view or {"job_id": new_id, "status": "pending"})
 
+    def _api_history_delete(self) -> None:
+        """删掉点名的几条历史记录：只删记录，产物文件一个都不动。
+
+        命令行 `history --delete` 的界面入口。以前网页这边只有「全部清空」，
+        想删两条混进来的样张得把想留的一起清掉；命令行先有了，界面没有，
+        同一个动作换个入口就做不到 —— 这里补上，并且走同一个 HistoryStore.remove，
+        免得两处对「删掉了什么」口径不一。
+        """
+        try:
+            raw = self._read_json(limit=32 * 1024)
+        except _RequestError as exc:
+            self._err(400, exc.code, exc.params)
+            return
+        except (ValueError, json.JSONDecodeError):
+            self._err(400, "http.request_parse_failed")
+            return
+        ids = raw.get("job_ids")
+        if not isinstance(ids, list) or not ids:
+            self._err(400, "http.missing_job_id")
+            return
+        try:
+            result = history_delete([str(item) for item in ids])
+        except Exception:                     # noqa: BLE001 - 删不动就说删不动，别 500
+            logging.exception("删除历史记录失败")
+            self._err(500, "http.history_delete_failed")
+            return
+        self._json(200, {"ok": True, **result})
+
     def _api_history(self, query: str) -> None:
         """转换历史：只列已结束的任务（成功 + 失败），新的在前。"""
         qs = parse_qs(query)
@@ -3773,6 +3841,9 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/settings/clear-history":
             self._api_clear_history()
+            return
+        if parsed.path == "/api/history/delete":
+            self._api_history_delete()
             return
         if parsed.path == "/api/reveal":
             self._api_reveal()

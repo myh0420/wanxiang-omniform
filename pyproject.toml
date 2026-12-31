@@ -115,6 +115,8 @@ python_files = [
   "test_pick_tests.py",
   # 设置页缓存统计不阻塞请求
   "test_housekeeping_async.py",
+  # 网页历史按条删除
+  "test_web_history_delete.py",
 ]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",

@@ -5,6 +5,8 @@
   "http.unknown_job": "Task not found or already cleaned up",
   "http.not_found": "The requested resource was not found",
   "http.missing_job_id": "Missing task ID",
+  "http.bad_files_workers": "\"Convert this many files at once\" only takes a whole number from 1 to 8; got {value}",
+  "http.history_delete_failed": "Could not delete those history rows: the history file may be held by another program. Try again.",
   "http.only_failed_retry": "Only failed tasks can be retried",
   "http.retry_failed": "Retry failed",
   "http.job_finished": "The task has already finished",

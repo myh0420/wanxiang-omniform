@@ -175,6 +175,10 @@ class ConversionService:
     def wait_all(self) -> None:
         self.queue.wait_all()
 
+    def forget_jobs(self, job_ids) -> tuple[list[str], list[str]]:
+        """从本次运行的内存台账里丢掉已结束的任务（删除历史记录时用）。"""
+        return self.queue.forget(job_ids)
+
     def history(self, limit: int = 50) -> list[tuple[str, Job]]:
         """转换历史：本次进程里的终态任务 + 从磁盘读回的历史，按时间倒序合并。
 

@@ -2977,6 +2977,35 @@ function toggleHistoryExport(hasItems) {
   }
 }
 
+// 删历史记录：只删记录，产物文件一个都不动。命令行那边是 `history --delete`，
+// 走的是同一个 HistoryStore.remove，所以序号口径与「删了什么」的回报一致。
+async function deleteHistoryRows(ids) {
+  const list = (ids || []).filter(Boolean);
+  if (!list.length) return;
+  if (!window.confirm(t('history.deleteConfirm', { count: num(list.length) }))) return;
+  try {
+    const res = await fetch('/api/history/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ job_ids: list }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || t('common.error'));
+      return;
+    }
+    if (data.running && data.running.length) {
+      // 还在排队/正在跑的那几条不删：进度没落定，删了等于把「正在转」抹掉
+      showToast(t('history.deleteRunning', { count: num(data.running.length) }));
+    } else {
+      showToast(t('history.deleted', { count: num(data.deleted || 0) }));
+    }
+    await loadHistory();
+  } catch (err) {
+    showToast(`${t('common.error')}${t('common.sep')}${err.message}`);
+  }
+}
+
 async function loadHistory() {
   const box = $('historyList');
   box.innerHTML = `<p class="hint">${t('common.loading')}</p>`;
@@ -3004,6 +3033,7 @@ async function loadHistory() {
         : (it.retryable
           ? `<button class="retry-btn history-retry" type="button" data-id="${escapeHtml(it.job_id)}">${t('task.retry')}</button>`
           : `<span class="hint">${escapeHtml(it.error || '—')}</span>`);
+      const deleteBtn = `<button class="link-btn history-delete" type="button" data-id="${escapeHtml(it.job_id)}">${t('history.delete')}</button>`;
       row.innerHTML = `
         <div class="history-main">${escapeHtml(it.source)} → ${escapeHtml(it.target)}</div>
         <div class="history-meta">${fmtTime(it.finished_at || it.created_at)}${it.duration != null
@@ -3011,6 +3041,12 @@ async function loadHistory() {
         <div class="history-status ${ok ? 'ok' : 'bad'}">${ok ? t('task.done') : t('task.failed')}</div>
         <div class="history-action">${action}</div>
       `;
+      // 删除只挂在这一条的 action 格里：整页列表已经有筛选和搜索，按条删不该再开
+      // 一个弹窗去搜；点之前问一句，并说清「只删记录、产物文件不动」
+      const deleteSlot = () => {
+        const cell = row.querySelector('.history-action');
+        if (cell) cell.insertAdjacentHTML('beforeend', deleteBtn);
+      };
       if (ok && it.note && it.note.text) {
         const note = document.createElement('div');
         note.className = 'task-note';
@@ -3072,7 +3108,13 @@ async function loadHistory() {
           }
         });
       }
+      deleteSlot();          // 排在下载/打开目录/预览之后：删除是最后才该点的那个
+      const del = row.querySelector('.history-delete');
+      if (del) {
+        del.addEventListener('click', () => deleteHistoryRows([it.job_id]));
+      }
       box.appendChild(row);
+      row.dataset.id = it.job_id;
       // 搜索用的底稿：文件名、格式、存到哪、备注、错误都放进去，
       // 用户找「上次那份教材」时打关键词就行，不用逐条读
       row.dataset.status = ok ? 'done' : 'failed';
@@ -3090,6 +3132,23 @@ async function loadHistory() {
   }
 }
 $('historyRefresh').addEventListener('click', loadHistory);
+
+// 批量删：删的是「当前筛选出来看得见的这些」，筛选条件由用户当场看着设，
+// 不另开一个「按条件删」的语法让他在弹窗里再描述一遍。
+const historyDeleteShownBtn = $('historyDeleteShown');
+if (historyDeleteShownBtn) {
+  historyDeleteShownBtn.addEventListener('click', () => {
+    const ids = Array.from($('historyList').querySelectorAll('.history-row'))
+      .filter(row => !row.hidden)
+      .map(row => row.dataset.id)
+      .filter(Boolean);
+    if (!ids.length) {
+      showToast(t('history.deleteNothingShown'));
+      return;
+    }
+    deleteHistoryRows(ids);
+  });
+}
 
 /* 历史里翻东西：按关键词 + 状态 + 目标格式过一遍已经渲染好的行，不重新请求。
    关键词命中范围是文件名、目标格式、存放位置、备注与错误原因——
@@ -3120,6 +3179,13 @@ function filterHistory() {
     count.textContent = filtered
       ? t('history.matched', { shown: num(shown), total: num(total) })
       : '';
+  }
+  // 批量删按钮上写清「删几条」：按钮文案是静态的，数字靠这行带出来，
+  // 免得用户以为它删的是全部历史
+  const delShown = $('historyDeleteShown');
+  if (delShown) {
+    delShown.hidden = shown === 0;
+    delShown.textContent = t('history.deleteShown', { count: num(shown) });
   }
   updateHistoryReportLinks();
 
