@@ -4016,7 +4016,10 @@ function renderEngines(engines, pending, error) {
     list.appendChild(row);
     return;
   }
-  enginePendingRetry = 0;
+  const anyBroken = (engines || []).some(e => e.probe_failed);
+  // 有引擎探不出来时别把自问次数清零：用户刚修好安装的那一刻，列表不该停在
+  // 红色上等人来点，自己回来问几轮就该变绿。
+  if (!anyBroken) enginePendingRetry = 0;
   (engines || []).forEach(e => {
     const busy = ['downloading', 'verifying', 'extracting'].includes(e.state);
     const failed = e.state === 'failed';
@@ -4053,6 +4056,7 @@ function renderEngines(engines, pending, error) {
   });
   const required = (engines || []).filter(e => !e.optional);
   syncEngineBadge(required.every(e => e.ready));
+  if (anyBroken) scheduleEngineRetry();
   // 从顶栏徽章跳过来的：列表这回有内容了，按真高度再摆一次，别停在半截
   if (engineJumpPending) {
     engineJumpPending = false;

@@ -26,8 +26,25 @@ def _rows(marker: int) -> list[dict]:
              "optional": False, "path": "/opt/soffice"}]
 
 
+def _wait_lock_free(timeout: float = 40.0) -> None:
+    """等上一个用例留下的后台探测真正跑完。
+
+    只看 `_ENGINE_REFRESHING` 不够：fixture 下一次开始时会把它抹成 False，
+    而那个线程可能仍在锁里跑 `soffice --version`（本机实测十几秒）。抹掉标记之后
+    再进来的用例就会在锁上排队——上一轮 `test_settings_view_carries_the_flag`
+    被拖到 14.39 秒、判据 `spent < 1.0` 假红，就是这么来的。
+    """
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if web_api._ENGINE_ROWS_LOCK.acquire(blocking=False):
+            web_api._ENGINE_ROWS_LOCK.release()
+            return
+        time.sleep(0.02)
+
+
 @pytest.fixture(autouse=True)
 def _clean_engine_state():
+    _wait_lock_free()
     with web_api._ENGINE_ROWS_LOCK:
         web_api._ENGINE_ROWS = (0.0, [])
         web_api._ENGINE_ROWS_GEN += 1
@@ -40,6 +57,7 @@ def _clean_engine_state():
             if not web_api._ENGINE_REFRESHING:
                 break
         time.sleep(0.02)
+    _wait_lock_free()
 
 
 def test_cold_page_call_returns_pending_without_probing(monkeypatch):
@@ -247,3 +265,77 @@ def test_refresh_route_exists_and_returns_the_same_shape():
     assert '"/api/engines/refresh"' in src, "重试按钮得有后端出口"
     assert "invalidate_engine_cache()" in src.split('"/api/engines/refresh"')[1][:400], \
         "重试要真作废缓存重探，不能只回个 ok"
+
+
+def test_probe_failure_survives_the_disk_cache(tmp_path):
+    """坏安装的结论必须跟着缓存走：读回来还是「探测失败」，不是「未安装」。"""
+    row = {"id": "jxl", "name": "JPEG XL", "path": "", "ready": False,
+           "optional": True, "source": "missing", "state": "failed",
+           "probe_failed": True,
+           "message": "探测出错：ImportError: missing DLL libjxl"}
+    web_api.engine_cache.save([row], root=tmp_path)
+    loaded = web_api.engine_cache.load(root=tmp_path)
+    assert loaded, "刚写的缓存读不回来"
+    saved = loaded[0]
+    assert saved.get("probe_failed") is True, "probe_failed 没落盘，重启就退化成「未安装」"
+    assert "探测出错" in saved.get("message", "")
+    filled = web_api._absolute_rows(loaded)[0]
+    assert filled["state"] == "failed", "读回来被写成了 idle/未安装"
+    assert filled["probe_failed"] is True
+    assert "探测出错" in filled["message"], "缓存行把原因换成了「未安装」"
+
+
+def test_failed_snapshot_gets_a_short_life(tmp_path):
+    """修好安装之后不该被一份失败快照按住 12 小时。"""
+    row = {"id": "jxl", "name": "JPEG XL", "path": "", "ready": False,
+           "optional": True, "probe_failed": True, "message": "探测出错"}
+    web_api.engine_cache.save([row], root=tmp_path)
+    path = web_api.engine_cache.cache_path(tmp_path)
+    import json
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["probed_at"] = time.time() - 60
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert web_api.engine_cache.load(root=tmp_path), "一分钟前的失败快照该还能用"
+    data["probed_at"] = time.time() - (web_api.engine_cache.FAILED_TTL + 60)
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert web_api.engine_cache.load(root=tmp_path) is None, "过了失败 TTL 必须作废重探"
+
+
+def test_healthy_snapshot_still_lives_long(tmp_path):
+    """健康结论不受失败 TTL 影响，仍按 12 小时走，别为了坏安装把加速全废了。"""
+    row = {"id": "pyarrow", "name": "PyArrow", "ready": False,
+           "optional": True, "path": ""}
+    web_api.engine_cache.save([row], root=tmp_path)
+    path = web_api.engine_cache.cache_path(tmp_path)
+    import json
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["probed_at"] = time.time() - 6 * 3600
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert web_api.engine_cache.load(root=tmp_path), "六小时前的健康快照不该作废"
+
+
+def test_cached_failure_kicks_another_probe(monkeypatch):
+    """缓存里带着「探不出来」的行时要补一次真探测：刚修好的安装该自己变绿。"""
+    failed = [{"id": "jxl", "name": "JPEG XL", "path": "", "ready": False,
+               "optional": True, "probe_failed": True, "message": "探测出错"}]
+    healed = [{"id": "jxl", "name": "JPEG XL", "path": "/x/pillow_jxl/__init__.py",
+               "ready": True, "optional": True, "path_exists": True}]
+    monkeypatch.setattr(web_api.engine_cache, "load", lambda *a, **k: [dict(r) for r in failed])
+    monkeypatch.setattr(web_api.engine_cache, "save", lambda *a, **k: None)
+    calls = {"n": 0}
+
+    def fake_status() -> list[dict]:
+        calls["n"] += 1
+        return healed
+
+    monkeypatch.setattr(web_api, "engine_status", fake_status)
+    rows, pending, error = web_api.engine_rows_for_page()
+    assert rows and rows[0]["probe_failed"] is True and pending is False
+    deadline = time.time() + 3
+    while time.time() < deadline:
+        rows, pending, error = web_api.engine_rows_for_page()
+        if rows and not rows[0].get("probe_failed"):
+            break
+        time.sleep(0.02)
+    assert calls["n"] >= 1, "缓存里的失败结论没有触发补探，修好后也不会自己变绿"
+    assert rows[0]["ready"] is True and not rows[0].get("probe_failed")

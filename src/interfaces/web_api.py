@@ -349,9 +349,12 @@ def _absolute_rows(rows: list[dict]) -> list[dict]:
     for row in rows:
         item = dict(row)
         ready = bool(item.get("ready"))
-        item.setdefault("state", "idle")
+        # 上次是「探不出来」的行，读回来仍得是失败态：写成 idle/「未安装」就等于
+        # 把一个坏安装谎报成没装，前端也不会再给「重新探测」。
+        item.setdefault("state", "failed" if item.get("probe_failed") else "idle")
         item.setdefault("progress", 100 if ready else 0)
-        item.setdefault("message", "已就位" if ready else "未安装")
+        item.setdefault("message", "已就位" if ready
+                        else ("探测出错" if item.get("probe_failed") else "未安装"))
         item["cached"] = True
         filled.append(item)
     return filled
@@ -454,7 +457,10 @@ def engine_rows_for_page() -> tuple[list[dict], bool, str]:
     error = "" if rows else _ENGINE_LAST_ERROR
     if error:
         pending = False      # 已经有结论了（失败），再报「正在探测」就是自相矛盾
-    if pending or stale or from_disk:
+    # 缓存里带着「探不出来」的行时也得补一次真探测：用户可能刚修好安装，
+    # 不该被一份已经写坏的快照按住（前端同时会按 probe_failed 继续回来问）。
+    cached_failure = any(row.get("probe_failed") for row in rows)
+    if pending or stale or from_disk or cached_failure:
         _refresh_engine_rows_in_background()   # 后台自己抢锁，抢不到就直接返回
     return rows, pending, error
 

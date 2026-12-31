@@ -34,10 +34,16 @@ ENV_DISABLE = "OMNIFORM_NO_ENGINE_CACHE"
 _ENV_KEYS = ("FFMPEG_PATH", "UNRAR_PATH", "SOFFICE_PATH", "OMNIFORM_HOME")
 
 # 只缓存稳定字段：state / progress 属于安装器的实时状态，由接口自己给。
+# 但「探不出来」必须跟着缓存走：不带上 probe_failed，下次启动同一个坏安装
+# 就会被读成「没装」，用户连「重新探测」的入口都看不到。
 _KEEP = (
     "id", "name", "path", "ready", "source", "version",
-    "optional", "installable", "download_mb", "message",
+    "optional", "installable", "download_mb", "message", "probe_failed",
 )
+
+# 带失败结论的缓存只能用这么一会儿：用户修好安装之后，下次启动应当自己恢复，
+# 而不是被一份 12 小时的成功/失败混合快照按住。
+FAILED_TTL = 300.0
 
 
 def cache_path(root: Path | None = None) -> Path:
@@ -105,11 +111,17 @@ def load(root: Path | None = None) -> list[dict] | None:
         if not isinstance(row.get("ready"), bool) or not row.get("id"):
             return None
         engine = {key: row[key] for key in _KEEP if key in row}
+        if "probe_failed" in engine and not isinstance(engine["probe_failed"], bool):
+            return None
         if engine["ready"]:
             location = str(engine.get("path") or "")
             if not location or not Path(location).exists():
                 return None
         cleaned.append(engine)
+    # 这份快照里只要有一条是「探不出来」，就别让它压 12 小时：修好安装之后，
+    # 下一个进程该自己重新探一遍，而不是继续显示失败。
+    if any(row.get("probe_failed") for row in cleaned) and age > FAILED_TTL:
+        return None
     return cleaned
 
 
