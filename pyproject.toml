@@ -121,6 +121,8 @@ python_files = [
   "test_web_skins.py",
   # 自绘下拉：原生 select 只当数据源，弹层跟皮肤走
   "test_web_picks.py",
+  # 引擎探测挪出请求路径：冷开先给 pending，后台探完再回填
+  "test_engine_lazy.py",
 ]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",

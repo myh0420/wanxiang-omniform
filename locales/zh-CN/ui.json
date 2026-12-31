@@ -235,6 +235,8 @@
   "settings.allowUnsignedConfirm": "开启后，未签名安装包也会被自动安装。Windows 无法验证发布者，确定继续？",
   "settings.allowUnsignedOn": "未签名通道已开启；仅建议用于测试或自托管发布。",
   "settings.engines": "引擎状态",
+  "settings.engineProbing": "正在探测引擎…",
+  "settings.engineProbingHint": "第一次要把引擎挨个探一遍，十几秒是正常的；探完这行会自己换成结果。",
   "settings.ready": "就位",
   "settings.missing": "缺失",
   "settings.optional": "未装（可选）",

@@ -236,6 +236,8 @@
   "settings.allowUnsignedConfirm": "Unsigned installers will also be installed automatically. Windows cannot verify the publisher. Continue?",
   "settings.allowUnsignedOn": "Unsigned channel enabled; intended for testing or self-hosted releases only.",
   "settings.engines": "Engines",
+  "settings.engineProbing": "Detecting engines…",
+  "settings.engineProbingHint": "The first pass probes every engine (a dozen seconds is normal); this line fills in by itself.",
   "settings.ready": "ready",
   "settings.missing": "missing",
   "settings.optional": "not installed (optional)",

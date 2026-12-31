@@ -362,10 +362,16 @@ def engine_status_cached(*, fresh: bool = False) -> list[dict]:
 
 def _refresh_engine_rows_in_background() -> None:
     global _ENGINE_REFRESHING
-    with _ENGINE_ROWS_LOCK:
+    # 抢不到锁就说明已经有人在探（启动预热就在跑 soffice --version），排队只会
+    # 让线程越摞越多，结论也一样：等他那份就好。
+    if not _ENGINE_ROWS_LOCK.acquire(blocking=False):
+        return
+    try:
         if _ENGINE_REFRESHING:
             return
         _ENGINE_REFRESHING = True
+    finally:
+        _ENGINE_ROWS_LOCK.release()
 
     def work() -> None:
         global _ENGINE_REFRESHING
@@ -378,6 +384,41 @@ def _refresh_engine_rows_in_background() -> None:
                 _ENGINE_REFRESHING = False
 
     threading.Thread(target=work, name="engine-rows-refresh", daemon=True).start()
+
+
+def engine_rows_for_page() -> tuple[list[dict], bool]:
+    """设置页专用：绝不在请求路径上做真实探测。
+
+    冷进程里 `engine_status()` 要 import pyarrow / pillow_jxl / rapidocr，本机实测
+    一轮 3.0 秒（ffmpeg 与 soffice 各要起一次子进程）。设置页一开就打这个接口，
+    用户看到的就是「点了设置没反应」——跟当初缓存统计堵界面是同一个毛病。
+    因此：有旧结论就先给旧的（过期了在后台补），一份都没有就踢后台、本次返回空，
+    让前端显示「正在探测」并自己回来问。
+    """
+    global _ENGINE_ROWS, _ENGINE_ROWS_GEN
+    # 无锁读一次快照：`_ENGINE_ROWS` 是元组整体赋值，读到的要么新要么旧，不会读到半份。
+    # 这里绝不能 `with _ENGINE_ROWS_LOCK` —— 启动预热线程正抱着这把锁跑 `soffice --version`，
+    # 本机实测十几秒，设置页就会陪着等十几秒（实测 12.5 秒）。
+    stamp, rows = _ENGINE_ROWS
+    from_disk = False
+    if not rows and _ENGINE_ROWS_LOCK.acquire(blocking=False):
+        try:
+            stamp, rows = _ENGINE_ROWS
+            if not rows:
+                cached = engine_cache.load()
+                if cached:
+                    rows = _absolute_rows(cached)
+                    _ENGINE_ROWS = (time.time(), rows)
+                    _ENGINE_ROWS_GEN += 1
+                    stamp = time.time()
+                    from_disk = True
+        finally:
+            _ENGINE_ROWS_LOCK.release()
+    pending = not rows
+    stale = bool(rows) and time.time() - stamp > _ENGINE_ROWS_TTL
+    if pending or stale or from_disk:
+        _refresh_engine_rows_in_background()   # 后台自己抢锁，抢不到就直接返回
+    return rows, pending
 
 
 def invalidate_engine_cache() -> None:
@@ -769,6 +810,7 @@ def settings_view() -> dict:
     cfg = get_config()
     current = output_root()
     previous = find_previous_installer(UPDATE_ROOT, __version__)
+    engine_rows, engines_pending = engine_rows_for_page()
     language = LOCALE_SERVICE.normalize(cfg.get("language"), allow_auto=True)
     if language is None:
         language = LOCALE_SERVICE.default
@@ -793,7 +835,9 @@ def settings_view() -> dict:
         "update_status": read_update_status(),
         "update_receipt": read_update_receipt(),
         "update_previous": previous.name if previous else "",
-        "engines": engine_status_cached(),
+        "engines": engine_rows,
+        # 探测还没跑完：前端据此先显示「正在探测」，过一会儿自己回来问
+        "engines_pending": engines_pending,
         "limits": {"max_upload_mb": MAX_UPLOAD_MB},
         # 产物抽检 / 输出规则 / 历史与缓存卫生（1.64.0）
         "verify_output": cfg.get("verify_output", True) is not False,

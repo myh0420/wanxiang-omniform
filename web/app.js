@@ -2767,7 +2767,7 @@ function refreshSettingsLabels() {
   if (state.localePackItems) {
     renderLocalePacks(state.localePackItems, state.localePackFromCatalog);
   }
-  renderEngines(s.engines || []);
+  renderEngines(s.engines || [], s.engines_pending === true);
   // 回执与「上次自动更新失败」都带版本号/退出码，切换语言后一起按新语言重画。
   renderUpdateState(s);
 }
@@ -3972,10 +3972,31 @@ $('watchPickDir').addEventListener('click', async () => {
 
 /* ---------- 设置 ---------- */
 let enginePoll = null;
+let enginePendingRetry = 0;
 
-function renderEngines(engines) {
+function renderEngines(engines, pending) {
   const list = $('engineList');
   list.innerHTML = '';
+  if (pending === true) {
+    // 后端不在请求里探引擎（冷探测 3.0 秒），这次先给一张「正在探测」的行，
+    // 探完自己回来问。徽章这轮不动，免得把「还没数完」显示成「全部就绪」。
+    const row = document.createElement('div');
+    row.className = 'engine-row';
+    row.innerHTML = `
+      <span class="dot amber"></span>
+      <span class="engine-name">${escapeHtml(t('settings.engineProbing'))}</span>
+      <span class="engine-state"></span>
+      <span class="engine-path">${escapeHtml(t('settings.engineProbingHint'))}</span>
+    `;
+    list.appendChild(row);
+    scheduleEngineRetry();
+    if (engineJumpPending) {
+      engineJumpPending = false;
+      requestAnimationFrame(centerEngines);
+    }
+    return;
+  }
+  enginePendingRetry = 0;
   (engines || []).forEach(e => {
     const busy = ['downloading', 'verifying', 'extracting'].includes(e.state);
     const failed = e.state === 'failed';
@@ -4040,12 +4061,33 @@ async function installEngine(engineId, btn) {
   }
 }
 
+function scheduleEngineRetry() {
+  // 冷环境里引擎预热要十几秒（挨个起 soffice / ffmpeg 探版本），所以别问两次就放弃：
+  // 最多 12 次，间隔先密后疏，累计约 17 秒，探完那一次就把这行换掉。
+  if (enginePendingRetry >= 12) return;
+  enginePendingRetry += 1;
+  const delay = Math.min(600 * enginePendingRetry, 1500);
+  setTimeout(async () => {
+    try {
+      const res = await fetch('/api/settings');
+      if (!res.ok) return;
+      const s = await res.json();
+      if (s && s.engines) {
+        state.settings = { ...(state.settings || {}), ...s };
+        renderEngines(s.engines, s.engines_pending === true);
+      }
+    } catch (err) {
+      scheduleEngineRetry();
+    }
+  }, delay);
+}
+
 function startEnginePolling() {
   if (enginePoll) clearInterval(enginePoll);
   enginePoll = setInterval(async () => {
     try {
       const s = await fetch('/api/settings').then(r => r.json());
-      renderEngines(s.engines || []);
+      renderEngines(s.engines || [], s.engines_pending === true);
       const busy = (s.engines || []).some(e =>
         ['downloading', 'verifying', 'extracting'].includes(e.state));
       if (!busy) {
@@ -4194,7 +4236,7 @@ async function loadSettings() {  try {
       $('updateHint').textContent = t('settings.updateNotConfigured');
     }
     renderUpdateState(s);
-    renderEngines(s.engines || []);
+    renderEngines(s.engines || [], s.engines_pending === true);
     // 设置页每次进来都取一次最新快照：开关刚点完、刚重启，这里都要对上
     loadLan();
     if ((s.engines || []).some(e =>

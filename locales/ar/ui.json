@@ -236,6 +236,8 @@
   "settings.allowUnsignedConfirm": "ستُثبّت المثبّتات غير الموقّعة تلقائيًا أيضًا. لا يستطيع Windows التحقق من الناشر. هل تريد المتابعة؟",
   "settings.allowUnsignedOn": "تم تفعيل قناة غير موقّعة؛ مخصصة للاختبار أو الإصدارات المستضافة ذاتيًا فقط.",
   "settings.engines": "المحركات",
+  "settings.engineProbing": "جارٍ فحص المحركات…",
+  "settings.engineProbingHint": "الفحص الأول يفحص كل المحركات (عشرات الثواني أمر طبيعي)؛ يُستبدل هذا السطر بالنتيجة تلقائيًا.",
   "settings.ready": "جاهز",
   "settings.missing": "مفقود",
   "settings.optional": "غير مثبت (اختياري)",
