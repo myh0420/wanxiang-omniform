@@ -676,5 +676,8 @@
   "http.watch_items_invalid": "Watch entries are malformed",
   "http.watch_items_too_many": "At most {max} folders can be watched",
   "http.watch_target_unknown": "No such target format: {ext} — check the spelling",
-  "http.watch_item_invalid": "Bad field in this watch entry: {detail}"
+  "http.watch_item_invalid": "Bad field in this watch entry: {detail}",
+  "cli.engines.install_needs_id": "Install which one? e.g. engines install libreoffice",
+  "cli.engines.not_installable": "{id} cannot be installed automatically: drop the portable build into the matching tools/ folder, or install it with your system package manager.",
+  "cli.engines.install_timeout": "Still not finished after {sec}s; the install may be running in the background — check with engines in a moment."
 }

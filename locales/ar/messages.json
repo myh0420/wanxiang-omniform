@@ -676,5 +676,8 @@
   "http.watch_items_invalid": "صيغة عناصر المراقبة غير صحيحة",
   "http.watch_items_too_many": "يمكن مراقبة {max} مجلدات كحد أقصى",
   "http.watch_target_unknown": "لا توجد صيغة هدف بهذا الاسم: {ext} — تحقق من الكتابة",
-  "http.watch_item_invalid": "حقل غير صالح في عنصر المراقبة: {detail}"
+  "http.watch_item_invalid": "حقل غير صالح في عنصر المراقبة: {detail}",
+  "cli.engines.install_needs_id": "أي محرك تريد تثبيته؟ مثال: engines install libreoffice",
+  "cli.engines.not_installable": "لا يمكن تثبيت {id} تلقائياً: ضع النسخة المحمولة في مجلد tools/ المطابق، أو ثبّتها بمدير حزم النظام.",
+  "cli.engines.install_timeout": "لم ينتهِ التثبيت بعد {sec} ثانية؛ قد يكون ما زال يعمل في الخلفية — تحقق بأمر engines بعد قليل."
 }

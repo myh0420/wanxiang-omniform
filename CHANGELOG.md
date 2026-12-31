@@ -5,6 +5,32 @@
 
 ## 下一版（未发布，版本号待定）
 
+- **命令行能直接把缺的引擎装掉，也能起服务了**：上一版只做到「看得出缺哪个」，装还得
+  回界面点一次，无头机器上等于卡在这一步；起网页版服务也只有 `python
+  src/interfaces/web_api.py` 一条源码路径，装好的包里没有 `src` 目录，换个端口或让手机
+  连一次都得翻文档。现在补齐两条：
+  - `omniform engines install <id>`（`libreoffice`/`soffice`、`pyarrow`、`jxl`、`ocr`/`rapidocr`）
+    复用页面同一个 `engine_manager().start_install()`，边下边打进度（每 10% 一行，重定向到
+    文件也不会只剩一个百分号），装好退出 0、失败或超时退出 1；已就位立刻返回、不白下一遍。
+    FFmpeg/UnRAR/Ghostscript 没有下载源，明确提示放 `tools/` 或走系统包管理器并退出 2，
+    不假装在装。`--timeout` 默认 1800 秒。
+  - `omniform serve [--host] [--port] [--lan] [--no-browser]` **不另写启动逻辑**，直接用
+    `启动-网页版.bat` 那份启动器（已提到 `src/interfaces/serve_launcher.py`，`scripts/serve.py`
+    变成薄壳）：挑真正空闲的端口（「连得上」判断，避开 Windows SO_REUSEADDR 试 bind 误判）、
+    绑上之后才开浏览器、`--lan` 时改绑 `0.0.0.0` 并报口令/手机地址/`lan-access.txt`。
+    局域网播报抽成 `web_api.announce_lan()`，`run()` 与启动器共用一份文案。
+  - 顺手修掉一个自己埋的坑：`--timeout 0` 原本被 `0 or 1800` 悄悄改成半小时（意思是
+    「踢一脚就走」却变成死等），现在 `0` 就是不等待；`_cli_text` 缺词条时占位符
+    `{id}`/`{sec}` 也不再原样打出来。三个新词条进三语（`messages.json` 各 681 条，
+    `locales_tool check` 三语 100%）。
+  - 真机验证：`engines install libreoffice`（已就位）→「已就位」退出 0；`install ffmpeg`
+    → 提示 + 退出 2；`install`（缺 id）→ 提示 + 退出 2；`--language en/ar` 出译文；
+    `serve --port 8803 --lan --no-browser` 起服务后 `/api/lan` 给出口令 `186030`、
+    `pair_url=http://192.168.0.100:8803/?t=186030`，`GET /` 返回 200 / 95688 字节；
+    8803 已占用时再起一次会自动改 8804 并明说「端口 8803 已被占用，改用 8804」。
+    新增 6 项测试（`test_engine_lazy.py` 合计 35 项）覆盖「不可自动装 / 缺 id / 已就位 /
+    进度到完成 / 下载失败 / 超时」，`test_serve.py` 加 2 项钉住「命令行参数原样交给启动器、
+    不带 --lan 就不会绑 0.0.0.0」。`--lan` 只对本次进程生效，这点写进了 README 与命令行手册。
 - **程序目录只读时引擎缓存改落到用户数据目录**：装到 `Program Files` 的全机器安装里
   `data/` 写不进去，`save()` 只是把异常吞掉，于是这类安装永远拿不到缓存——每次启动
   都要重新 import pyarrow / rapidocr / pillow_jxl 再探一遍（本机实测这段 import 1.86 秒）。

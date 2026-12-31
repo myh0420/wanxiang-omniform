@@ -169,8 +169,14 @@ _CLI_LOCALES = LocaleService()
 
 
 def _cli_text(locale: str | None, key: str, fallback: str, **params) -> str:
-    """CLI 提示语按 --language 取词条；缺词时退回中文原句。"""
-    return _CLI_LOCALES.translate(locale, key, params, fallback=fallback)
+    """CLI 提示语按 --language 取词条；缺词时退回中文原句（占位符照样替换）。"""
+    text = _CLI_LOCALES.translate(locale, key, params, fallback=fallback)
+    if params and text:
+        try:
+            return text.format(**params)
+        except (KeyError, IndexError, ValueError):
+            return text
+    return text
 
 
 def _failure_text(locale: str | None, job, error: str) -> str:
@@ -1144,15 +1150,21 @@ def cmd_targets(args) -> None:
 
 
 def cmd_engines(args) -> None:
-    """看外部引擎在不在：网页「设置 → 引擎状态」那张表的命令行版。
+    """看外部引擎在不在，需要的话当场装上：网页「设置 → 引擎状态」那张表的命令行版。
 
     以前这块只有界面能看到，无头机器（NAS、跳板机、CI）上要回答「PDF/A 为什么
-    转不了、缺哪个」，只能靠一次失败的转换去猜。探测实现不另写一份，直接用页面
-    同一个 `engine_status_cached()`，结论与界面必然一致。
+    转不了、缺哪个」，只能靠一次失败的转换去猜；看懂了也还得回界面点一次安装。
+    探测与安装都不另写一份实现，直接用页面同一套 `engine_status_cached()` /
+    `engine_manager().start_install()`，结论与进度必然一致。
     """
     import json as json_module
 
     from interfaces import web_api
+
+    action = (getattr(args, "action", None) or "list").strip().lower()
+    if action == "install":
+        _cli_engine_install(args, web_api, json_module)
+        return
 
     rows = web_api.engine_status_cached(fresh=bool(getattr(args, "refresh", False)))
     language = getattr(args, "language", None) or "zh-CN"
@@ -1181,6 +1193,88 @@ def cmd_engines(args) -> None:
     if missing:
         # 给脚本/巡检用：缺引擎就不是 0，别让 CI 把半残环境当成功
         sys.exit(1)
+
+
+# 能自动装的只有这几个：用管理器下载/校验/解包的那批。FFmpeg、UnRAR、
+# Ghostscript 走的是「自己放 tools/ 或装系统包」，界面里也没有安装按钮。
+_CLI_INSTALLABLE = {"libreoffice": "libreoffice", "soffice": "libreoffice",
+                    "pyarrow": "pyarrow", "jxl": "jxl", "ocr": "ocr", "rapidocr": "ocr"}
+
+
+def _cli_engine_install(args, web_api, json_module) -> None:
+    """`engines install <id>`：装完自己会变绿，所以这里跟着进度等到有结论。"""
+    wanted = (getattr(args, "target", None) or "").strip().lower()
+    language = getattr(args, "language", None) or "zh-CN"
+    if not wanted:
+        print(_cli_text(language, "cli.engines.install_needs_id",
+                        "要装哪个？例如：engines install libreoffice"))
+        sys.exit(2)
+    engine_id = _CLI_INSTALLABLE.get(wanted)
+    if not engine_id:
+        print(_cli_text(language, "cli.engines.not_installable",
+                        "{id} 不能自动装：把便携版放进 tools/ 对应目录，或用系统包管理器装。",
+                        id=wanted))
+        sys.exit(2)
+
+    manager = web_api.engine_manager(engine_id)
+    snapshot = manager.start_install()
+    if snapshot.get("ready"):
+        print(str(snapshot.get("message") or "已就位"))
+        if getattr(args, "json", False):
+            print(json_module.dumps(snapshot, ensure_ascii=False, indent=2))
+        return
+
+    # 进度：同一行覆盖着走（重定向到文件时每 10% 落一行，不会只剩一个百分号）
+    last_shown = -10
+    # `--timeout 0` 是「踢一脚就走」，不能被 `0 or 1800` 悄悄改成半小时
+    raw_timeout = getattr(args, "timeout", None)
+    timeout_sec = 1800 if raw_timeout is None else max(0, int(raw_timeout))
+    deadline = time.time() + timeout_sec
+    snapshot = manager.status()
+    while True:
+        state = str(snapshot.get("state") or "")
+        progress = int(snapshot.get("progress") or 0)
+        message = str(snapshot.get("message") or "")
+        if progress - last_shown >= 10 or state in ("done", "failed"):
+            last_shown = progress
+            print(f"[{progress:3d}%] {message}", flush=True)
+        if state in ("done", "failed") or snapshot.get("ready"):
+            break
+        if time.time() > deadline:
+            print(_cli_text(language, "cli.engines.install_timeout",
+                            "等了 {sec} 秒还没装完，安装可能还在后台跑；"
+                            "过一会儿用 engines 看结果。", sec=timeout_sec))
+            break
+        time.sleep(1.0)
+        snapshot = manager.status()
+
+    final = manager.status()
+    if getattr(args, "json", False):
+        print(json_module.dumps(final, ensure_ascii=False, indent=2))
+    if final.get("ready"):
+        return
+    sys.exit(1)
+
+
+
+def cmd_serve(args) -> None:
+    """起网页版服务：`omniform serve`，加 `--lan` 手机就能连。
+
+    以前只有 `python src/interfaces/web_api.py` 这一条路：装好的包里没有 src 目录，
+    桌面壳又是双击即用、不给参数，用户想换个端口或者让手机连一次，只能去翻文档、
+    改源码里的默认值。这里不另写一份启动逻辑，直接用 `启动-网页版.bat` 那份启动器
+    （挑空闲端口、绑上之后才开浏览器），两个入口的行为不会各长一个样。
+    """
+    from interfaces import serve_launcher
+
+    argv = ["--port", str(int(getattr(args, "port", 8766) or 0))]
+    if getattr(args, "host", None):
+        argv += ["--host", str(args.host)]
+    if getattr(args, "lan", False):
+        argv.append("--lan")
+    if getattr(args, "no_browser", False):
+        argv.append("--no-browser")
+    raise SystemExit(serve_launcher.main(argv))
 
 
 def _preset_config() -> ConfigStore:
@@ -3002,13 +3096,31 @@ def main() -> None:
     p_history.set_defaults(func=cmd_history)
 
     p_engines = sub.add_parser(
-        "engines", help="看外部引擎装没装（网页「设置 → 引擎状态」的命令行版）")
+        "engines", help="看外部引擎装没装，需要时当场装（网页「设置 → 引擎状态」的命令行版）")
+    p_engines.add_argument("action", nargs="?", default="list",
+                           choices=["list", "install"],
+                           help="list 看状态（默认）/ install 装一个")
+    p_engines.add_argument("target", nargs="?", default=None,
+                           help="install 时指定引擎：libreoffice / pyarrow / jxl / ocr")
     p_engines.add_argument("--json", action="store_true",
                            help="以 JSON 输出，便于脚本消费")
     p_engines.add_argument("--refresh", action="store_true",
                            help="跳过缓存，当场重探一遍（刚装完引擎时用）")
+    p_engines.add_argument("--timeout", type=int, default=1800,
+                           help="install 最多等几秒，默认 1800")
     p_engines.add_argument("--language", default=None, help="输出语言，如 zh-CN / en")
     p_engines.set_defaults(func=cmd_engines)
+
+    p_serve = sub.add_parser(
+        "serve", help="起网页版服务（本机 http://127.0.0.1:8766），加 --lan 让手机连")
+    p_serve.add_argument("--host", default=None,
+                         help="监听地址，默认仅本机 127.0.0.1；--lan 时会自动变 0.0.0.0")
+    p_serve.add_argument("--port", type=int, default=8766, help="端口，默认 8766")
+    p_serve.add_argument("--lan", action="store_true",
+                         help="允许同一局域网内的手机访问（随机口令 + 二维码）")
+    p_serve.add_argument("--no-browser", action="store_true",
+                         help="只起服务，不自动打开浏览器")
+    p_serve.set_defaults(func=cmd_serve)
 
     p_settings = sub.add_parser(
         "settings", help="看/改设置：默认输出目录、同名处理、并发、语言等")

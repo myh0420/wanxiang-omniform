@@ -676,5 +676,8 @@
   "http.watch_items_invalid": "监视项格式不对",
   "http.watch_items_too_many": "最多监视 {max} 个文件夹",
   "http.watch_target_unknown": "没有 {ext} 这个目标格式，检查一下拼写",
-  "http.watch_item_invalid": "这条监视项的字段不对：{detail}"
+  "http.watch_item_invalid": "这条监视项的字段不对：{detail}",
+  "cli.engines.install_needs_id": "要装哪个？例如：engines install libreoffice",
+  "cli.engines.not_installable": "{id} 不能自动装：把便携版放进 tools/ 对应目录，或用系统包管理器装。",
+  "cli.engines.install_timeout": "等了 {sec} 秒还没装完，安装可能还在后台跑；过一会儿用 engines 看结果。"
 }

@@ -511,3 +511,109 @@ def test_cli_engines_refresh_skips_the_cache_and_json_is_parseable(monkeypatch, 
     assert calls["fresh"] is True, "--refresh 要真去重探"
     payload = json.loads(capsys.readouterr().out)
     assert [row["id"] for row in payload] == ["ffmpeg", "libreoffice"]
+
+
+# --- engines install：看懂缺哪个之后，还得能在无头机器上直接装掉 ---
+
+class _FakeEngine:
+    """假装一个管理器：start_install() 立刻回快照，status() 每次推进一格。"""
+
+    def __init__(self, states, ready_at_end=False):
+        self._states = list(states)
+        self._index = 0
+        self.calls = {"start": 0, "status": 0}
+        self._ready_at_end = ready_at_end
+
+    def start_install(self):
+        self.calls["start"] += 1
+        return self.status()
+
+    def status(self):
+        self.calls["status"] += 1
+        index = min(self._index, len(self._states) - 1)
+        state, progress, message = self._states[index]
+        if self._index < len(self._states) - 1:
+            self._index += 1
+        ready = self._ready_at_end and index >= len(self._states) - 1
+        return {"id": "libreoffice", "name": "LibreOffice", "state": state,
+                "progress": progress, "message": message, "ready": ready}
+
+
+def test_cli_engines_install_refuses_engines_without_a_manager(monkeypatch, capsys):
+    """FFmpeg/UnRAR/Ghostscript 没有下载器，别让它假装在装。"""
+    from interfaces import cli
+
+    monkeypatch.setattr(sys, "argv", ["omniform", "engines", "install", "ghostscript"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+    out = capsys.readouterr().out
+    assert "ghostscript" in out and "tools/" in out, "要告诉人手动放哪"
+
+
+def test_cli_engines_install_needs_a_target_id(monkeypatch, capsys):
+    from interfaces import cli
+
+    monkeypatch.setattr(sys, "argv", ["omniform", "engines", "install"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+    assert "engines install libreoffice" in capsys.readouterr().out
+
+
+def test_cli_engines_install_returns_immediately_when_already_ready(monkeypatch, capsys):
+    """已经就位就别再走一遍下载，直接回 0。"""
+    from interfaces import cli
+
+    fake = _FakeEngine([("done", 100, "已就位")], ready_at_end=True)
+    monkeypatch.setattr(web_api, "engine_manager", lambda engine_id="": fake)
+    monkeypatch.setattr(sys, "argv", ["omniform", "engines", "install", "libreoffice"])
+    cli.main()
+    assert fake.calls["status"] <= 1, "已就位不该再轮询一轮"
+    assert "已就位" in capsys.readouterr().out
+
+
+def test_cli_engines_install_follows_progress_to_done(monkeypatch, capsys):
+    """真装的时候要等它有结论，不能启动完就报成功。"""
+    from interfaces import cli
+
+    fake = _FakeEngine([("downloading", 0, "开始下载"),
+                        ("downloading", 40, "下载 40%"),
+                        ("extracting", 90, "解包"),
+                        ("done", 100, "装好了")], ready_at_end=True)
+    monkeypatch.setattr(web_api, "engine_manager", lambda engine_id="": fake)
+    monkeypatch.setattr(cli.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(sys, "argv", ["omniform", "engines", "install", "soffice"])
+    cli.main()
+    assert fake.calls["start"] == 1
+    out = capsys.readouterr().out
+    assert "[ 40%]" in out and "[100%]" in out
+    assert "装好了" in out
+
+
+def test_cli_engines_install_fails_loudly_when_the_download_fails(monkeypatch, capsys):
+    from interfaces import cli
+
+    fake = _FakeEngine([("downloading", 10, "开始下载"), ("failed", 0, "网络断了")])
+    monkeypatch.setattr(web_api, "engine_manager", lambda engine_id="": fake)
+    monkeypatch.setattr(cli.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(sys, "argv", ["omniform", "engines", "install", "pyarrow"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 1, "装失败了不能算成功"
+    assert "网络断了" in capsys.readouterr().out
+
+
+def test_cli_engines_install_gives_up_after_the_timeout(monkeypatch, capsys):
+    """下载卡住时别把 CI 挂到天荒地老，超时要退出并提示去看结果。"""
+    from interfaces import cli
+
+    fake = _FakeEngine([("downloading", 5, "一直不动")])
+    monkeypatch.setattr(web_api, "engine_manager", lambda engine_id="": fake)
+    monkeypatch.setattr(cli.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(sys, "argv",
+                        ["omniform", "engines", "install", "ocr", "--timeout", "0"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 1
+    assert "0 秒" in capsys.readouterr().out

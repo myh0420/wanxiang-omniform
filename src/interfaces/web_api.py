@@ -4617,6 +4617,21 @@ def warmup_in_background() -> threading.Thread:
     return thread
 
 
+def announce_lan(port: int) -> None:
+    """局域网开着时把口令、手机地址报到终端，并写一份 lan-access.txt。
+
+    `run()` 与网页版启动器（`omniform serve`）都调这一份，别各自拼一套文案。
+    """
+    if not lan.bound_lan():
+        return
+    print(f"手机访问口令：{lan.code()}", flush=True)
+    for url in lan.urls(port):
+        print(f"手机访问地址：{url}", flush=True)
+    saved = lan.write_access_file(port, output_root() / "lan-access.txt")
+    if saved:
+        print(f"链接与口令已写入：{saved}", flush=True)
+
+
 def run(host: str = "127.0.0.1", port: int = 8766, lan_access: bool = False) -> None:
     if lan_access:
         host = "0.0.0.0"        # 开关一开就走局域网，命令行与桌面壳共用这条分支
@@ -4629,13 +4644,7 @@ def run(host: str = "127.0.0.1", port: int = 8766, lan_access: bool = False) -> 
         raise SystemExit(1) from exc
     actual = server.server_address[1]
     print(f"万象 OmniForm Web 服务已启动：http://127.0.0.1:{actual}", flush=True)
-    if lan.bound_lan():
-        print(f"手机访问口令：{lan.code()}", flush=True)
-        for url in lan.urls(actual):
-            print(f"手机访问地址：{url}", flush=True)
-        saved = lan.write_access_file(actual, output_root() / "lan-access.txt")
-        if saved:
-            print(f"链接与口令已写入：{saved}", flush=True)
+    announce_lan(actual)
     # 先服务、后预热：引擎探针要跑外部命令，同步跑会让首屏白等十几秒。
     warmup_in_background()
     try:

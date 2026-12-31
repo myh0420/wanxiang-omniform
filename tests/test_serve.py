@@ -69,3 +69,41 @@ def test_dry_run_prints_url(capsys):
     assert serve.main(["--dry-run", "--port", str(port)]) == 0
     out = capsys.readouterr().out.strip()
     assert out == f"http://127.0.0.1:{port}/"
+
+
+# --- 命令行 `omniform serve`：和双击启动是同一份实现 ---
+
+def test_cli_serve_delegates_to_the_same_launcher(monkeypatch):
+    """命令行没另写一套启动逻辑：参数原样交给启动器（挑端口 / 开浏览器都在那儿）。"""
+    import sys
+
+    sys.path.insert(0, str(ROOT / "src"))
+    from interfaces import cli, serve_launcher
+
+    seen = {}
+    monkeypatch.setattr(serve_launcher, "main", lambda argv: seen.update(argv=argv) or 0)
+    monkeypatch.setattr(sys, "argv",
+                        ["omniform", "serve", "--port", "8801", "--lan", "--no-browser"])
+    try:
+        cli.main()
+    except SystemExit as exc:
+        assert exc.code == 0, "启动器成功就要以 0 退出"
+    assert seen["argv"] == ["--port", "8801", "--lan", "--no-browser"]
+
+
+def test_cli_serve_keeps_the_no_lan_default(monkeypatch):
+    """默认只听本机：不带 --lan 就别把 0.0.0.0 传下去。"""
+    import sys
+
+    sys.path.insert(0, str(ROOT / "src"))
+    from interfaces import cli, serve_launcher
+
+    seen = {}
+    monkeypatch.setattr(serve_launcher, "main", lambda argv: seen.update(argv=argv) or 0)
+    monkeypatch.setattr(sys, "argv", ["omniform", "serve"])
+    try:
+        cli.main()
+    except SystemExit as exc:
+        assert exc.code == 0
+    assert seen["argv"] == ["--port", "8766"]
+
