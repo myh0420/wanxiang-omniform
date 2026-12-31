@@ -4,9 +4,12 @@
 表达“多种格式在本地互转、一个窗口收口”。配色取自 web/app.css。
 """
 import math
+from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFont
 
-OUT = r"E:\mayuh\AI\wanxiang-omniform\docs\brand"
+# 输出固定在脚本旁边，不写死某台机器上的仓库绝对路径
+OUT = Path(__file__).resolve().parent
 
 TEAL_900 = "#04342c"
 TEAL_800 = "#085041"

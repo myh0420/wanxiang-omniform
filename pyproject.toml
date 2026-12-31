@@ -107,6 +107,8 @@ python_files = [
   "test_cli_settings.py",
   # 命令行 --on-conflict：本次的同名处理，只对这次生效、不写配置
   "test_cli_conflict.py",
+  # 提交前/出包前的脱敏自查（凭据、用户名路径、邮箱、手机号）
+  "test_redact_audit.py",
 ]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",

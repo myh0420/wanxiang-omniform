@@ -18,6 +18,9 @@ EXE = "OmniForm.exe" if os.name == "nt" else "OmniForm"
 CLI_EXE = "OmniForm-cli.exe" if os.name == "nt" else "OmniForm-cli"
 
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+from redact_audit import audit_paths, package_files  # noqa: E402
+
 from version import __version__  # noqa: E402
 
 # Windows CI 控制台可能是 cp1252，中文进度会直接抛 UnicodeEncodeError。
@@ -113,6 +116,21 @@ def _make_macos_app() -> Path:
     return app
 
 
+def _redact_gate(root: Path) -> None:
+    """出包前的脱敏闸门：随包文本不许带凭据、用户名路径、邮箱、手机号。
+
+    README / LICENSE / 品牌资源都会被复制进安装包，任何一处带上了本机用户名或
+    示例里的真实信息，都会跟着包发到外网——发出去的包收不回来，所以宁可中止。
+    """
+    findings = audit_paths(package_files(root))
+    if not findings:
+        print("脱敏自查：包内文本通过")
+        return
+    for item in findings:
+        print("  " + item.as_text())
+    raise SystemExit(f"打包中止：{root} 里有 {len(findings)} 处需要脱敏（值已打码）")
+
+
 def main() -> int:
     try:
         import PyInstaller  # noqa: F401
@@ -153,9 +171,11 @@ def main() -> int:
         else:
             shutil.copy2(src, dest)
     (DIST / "data" / "output").mkdir(parents=True, exist_ok=True)
+    _redact_gate(DIST)
 
     if sys.platform == "darwin":
         app = _make_macos_app()
+        _redact_gate(app)
         print(f"\n完成：{app}")
         print("双击 OmniForm.app 开桌面版；也可运行 Contents/MacOS/OmniForm --web")
         print(f"命令行使用 Contents/MacOS/{CLI_EXE}（convert / targets / watch）。")

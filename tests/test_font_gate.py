@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -24,7 +25,10 @@ sys.path.insert(0, str(ROOT / "src"))
 from infrastructure import fonts as font_module  # noqa: E402
 from infrastructure.engines import fontpack  # noqa: E402
 
-PDF_SAMPLE = Path(r"C:\Users\mayuh\Desktop\九上道法教材补充题【补充简答题汇总】(1).pdf")
+# 真实样本 PDF 不入库（含个人文档内容）：需要时用环境变量指过去，没设就跳过。
+# 以前这里写死了某台机器桌面上的绝对路径，等于把用户名和一份具体文档名带进仓库。
+_PDF_ENV = os.environ.get("OMNIFORM_TEST_PDF", "").strip()
+PDF_SAMPLE = Path(_PDF_ENV) if _PDF_ENV else None
 NOTO_CACHE = ROOT / "data" / "fonts" / "cache" / "NotoSansSC-VF.ttf"
 ON_WINDOWS = sys.platform == "win32"
 
@@ -171,7 +175,9 @@ def test_preflight_reports_no_ready_substitute_when_none_installed(monkeypatch, 
     assert row["substitutes_missing"], "替代列表不该为空"
 
 
-@pytest.mark.skipif(not PDF_SAMPLE.is_file(), reason="需要用户桌面上的真实样本 PDF")
+@pytest.mark.skipif(
+    PDF_SAMPLE is None or not PDF_SAMPLE.is_file(),
+    reason="需要一份真实 PDF 样本：设 OMNIFORM_TEST_PDF 指过去")
 def test_preflight_on_real_pdf_separates_installed_and_missing():
     """真实样本：苹方判缺失、Times 判已装（本机 Office 自带）。"""
     report = font_module.preflight(PDF_SAMPLE)

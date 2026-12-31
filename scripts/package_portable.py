@@ -26,6 +26,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+from redact_audit import audit_paths, package_files  # noqa: E402
+
 from version import __version__  # noqa: E402
 
 APP_NAME = "万象 OmniForm"
@@ -241,6 +244,21 @@ def package_linux(make_deb: bool = True, appimage_tool: Path | None = None,
     return outputs
 
 
+def redact_gate(root: Path) -> None:
+    """打包前的脱敏闸门：产物里的文本不许带凭据、用户名路径、邮箱、手机号。
+
+    用户的要求是「打包也一样注意脱敏」——一个内测包发出去就收不回来，所以这里
+    宁可中止构建，也不带着疑似隐私的文本出包。
+    """
+    findings = audit_paths(package_files(root))
+    if not findings:
+        print("脱敏自查：产物文本通过")
+        return
+    for item in findings:
+        print("  " + item.as_text())
+    raise SystemExit(f"打包中止：{root} 里有 {len(findings)} 处需要脱敏（值已打码）")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="打包 macOS/Linux 产物")
     parser.add_argument("--no-dmg", action="store_true", help="不生成 macOS dmg")
@@ -251,8 +269,10 @@ def main() -> int:
     args = parser.parse_args()
 
     if sys.platform == "darwin":
+        redact_gate(DIST / "OmniForm.app")
         outputs = package_macos(make_dmg=not args.no_dmg)
     elif sys.platform.startswith("linux"):
+        redact_gate(DIST / "OmniForm")
         outputs = package_linux(
             make_deb=not args.no_deb, appimage_tool=args.appimage_tool,
             appimage_runtime=args.appimage_runtime)
