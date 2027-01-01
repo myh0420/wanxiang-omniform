@@ -5,6 +5,35 @@
 
 ## 下一版（未发布，版本号待定）
 
+- **直接把文件打到打印机（新目标 `print`）**：以前全项目只有「给打印用」的 PDF 工具
+  （分块打印、拼贴示意、印前体检），没有一条真的把东西送进打印机——用户要的是
+  「PDF / Word / 图片打到纸上」，不是把界面打成纸。现在四端都能：
+  - 路径统一成一条：源先排成 PDF（PDF 直接用、图片按物理尺寸装一页、Office / HTML /
+    TXT 走既有的 LibreOffice 无头转换），再把每页渲染成 200 dpi 位图交给系统打印驱动。
+    后端用 Windows 自带的 GDI（`.NET PrintDocument`），不额外装 Ghostscript / SumatraPDF，
+    HP、兄弟、佳能与各类虚拟打印机都通吃。
+  - `src/resources/print/pages.ps1` 读一份 JSON 配置（打印机 / 页图 / 输出文件 / 份数 /
+    单双面 / 纸张）逐页 `DrawImage`，页面按 `PageBounds` 等比缩放居中（不拉伸变形），
+    边距交给纸面、驱动不再额外缩一圈；失败回 `ERROR|printer_not_found|<名字>`。
+  - `src/infrastructure/printing.py`：打印机枚举（`Get-Printer` + 默认机排第一，60 秒缓存）、
+    PDF 逐页渲染、`print_pages()`；`src/plugins/print.py` 是插件本体，`produces_output = False`
+    让队列的产物抽检跳过它（成果是纸不是文件），成功返回 note「已送打印机：X · N 页 × M 份」。
+  - 命令行：`convert 文件 print --printer --copies --duplex --print-dpi --print-to-file`，
+    新增 `printers` 子命令列出本机打印机并标出系统默认（名字没法猜，尤其「发送至 OneNote
+    2010」这类中文名）。网页：格式墙搜「打印」即出现，参数行给打印机下拉（实时从
+    `/api/printers` 拉，标注「当前默认」）、份数、单双面、DPI；缺打印机时给一句能照做的提示。
+  - 真机验证（本机，打印机 `Microsoft Print to PDF`）：PDF 2 页 → 173.9 KB/2 页、
+    PNG 1653×2339 → 332.8 KB/1 页、docx → 76.6 KB/1 页；CLI 与 `POST /api/convert`
+    两条入口各跑一遍，note 文案与页数一致。
+  - 顺手修两个真问题：① PowerShell 输出没设 UTF-8 时，中文打印机名读回来是一串问号
+    （真机上「发送至 OneNote 2010」直接变成乱码，`list_printers` 与 `pages.ps1` 都补了
+    `[Console]::OutputEncoding`）；
+    ② 份数 `int(preset.get("copies") or 1)` 会把用户填的 0 静默当 1 份打出去，改成
+    `_copies()` 显式区分「没填」与「填了 0」，填 0 直接报错。
+  - 已知代价：Word / Excel / PPT 要过 LibreOffice 排版，第一次 47 秒、预热后 31 秒
+    （在 UI 与手册里都写明了）；打印页是位图，文字不可复制（200 dpi 激光够用，要更细
+    `--print-dpi 300`）。
+
 - **设置页首屏不再干等 40 秒**：`_scan_housekeeping` 一次要把 `.runtime/temp` 走一遍，
   本机 1.1 GB、历次上传残渣堆着，实测 **40.1 秒**；而这 40 秒里连「历史记录 500 条」
   这种读一个文件就能答的数字也一起挂着。拆成两面：

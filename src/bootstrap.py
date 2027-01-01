@@ -43,6 +43,7 @@ from plugins.image import ImageConverter  # noqa: E402
 from plugins.mail import MailConverter  # noqa: E402
 from plugins.media import MediaConverter  # noqa: E402
 from plugins.office import OfficeConverter  # noqa: E402
+from plugins.print import PrintConverter  # noqa: E402
 from plugins.structured import StructuredConverter  # noqa: E402
 from plugins.subtitle import SubtitleConverter  # noqa: E402
 from plugins.svg import SvgConverter  # noqa: E402
@@ -128,6 +129,12 @@ def build_service(max_jobs: int = 0, job_retries: int | None = None,
     # 字体域：TTF / OTF / WOFF / WOFF2 同一份轮廓换容器（fontTools）
     font_engine = FontEngine()
     registry.register(FontConverter(detector, font_engine, storage))
+
+    # 打印域：PDF / Word / PPT / Excel / 图片直接送打印机（Windows GDI）
+    # 放在最后注册：它只认 print 这个伪目标，不会抢别的转换
+    from infrastructure.printing import PrintEngine
+
+    registry.register(PrintConverter(detector, PrintEngine(), storage))
 
     return ConversionService(detector, registry, bus, max_jobs=max_jobs,
                              max_workers=files_workers,

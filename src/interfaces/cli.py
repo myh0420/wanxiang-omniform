@@ -79,6 +79,7 @@ from paths import BASE_ROOT, EXTERNAL_LOCALES_DIR, LOCALES_DIR, default_output_r
 from version import __version__  # noqa: E402
 
 _PSEUDO_CATEGORY = {
+    "print": "document",        # 真实类别由 resolve_target 按源裁定
     "image-grid": "image",
     "image-ocr": "image",
     "pdf-ocr": "document",
@@ -253,6 +254,11 @@ def resolve_target(svc, ext: str, sources: list[Path]) -> Format:
     ):
         # 表格直出 PDF：走数据引擎的 PyMuPDF 排版，不绕 xlsx + LibreOffice
         return Format("pdf", "data")
+    if ext == "print":
+        # 打印的类别跟着源走：图片的「打印」算图片组，PDF/Word 的算文档组。
+        # planner 按类别找插件，类别给错会报「不支持这种转换」。
+        cats = {svc.detector.detect(s).category for s in sources}
+        return Format(ext, cats.pop() if len(cats) == 1 else "document")
     if ext in _PSEUDO_CATEGORY:
         return Format(ext, _PSEUDO_CATEGORY[ext])
     known = svc.detector.EXT_MAP.get(ext)
@@ -1149,6 +1155,25 @@ def cmd_targets(args) -> None:
         print(f"  - {f.ext}")
 
 
+def cmd_printers(args) -> None:
+    """列出本机打印机，标出系统默认——`print` 目标的 `--printer` 填哪个名字看这里。
+
+    打印机名字没法靠猜（「发送至 OneNote 2010」这种中文名尤其），写错只会在
+    真打印时才得到一句「找不到打印机」。所以给一个纯查询命令，和 targets 并列。
+    """
+    from infrastructure import printing
+
+    rows = printing.list_printers(refresh=bool(getattr(args, "refresh", False)))
+    if not rows:
+        print("没找到打印机：确认系统里的打印机在线（Windows 设置 → 蓝牙和其他设备 → 打印机和扫描仪）")
+        return
+    print("本机打印机：")
+    for row in rows:
+        mark = "（系统默认）" if row.get("default") else ""
+        print(f"  - {row['name']}{mark}")
+    print("用法：convert 文件.pdf print --printer \"打印机名\"")
+
+
 def cmd_engines(args) -> None:
     """看外部引擎在不在，需要的话当场装上：网页「设置 → 引擎状态」那张表的命令行版。
 
@@ -1912,6 +1937,17 @@ def cmd_convert(args) -> None:
                                         f"[跳过] {result.output}（同名产物已存在，没重转）",
                                         path=str(result.output)))
                 return
+            if result.output is None and getattr(job, "note_code", None):
+                # 打印这类任务不进产出目录，没有产物路径；照原先打「[完成] None」
+                # 等于什么都没说。改打一句「送去了哪台机、几页几份」。
+                note = _cli_text(language, job.note_code,
+                                 "{printer} · {pages} 页 × {copies} 份",
+                                 **{key: value for key, value
+                                    in (getattr(job, "note_params", None) or {}).items()})
+                _print_line(_batch_prefix(progress, job_id)
+                            + _cli_text(language, "cli.done", f"[完成] {note}", path=note)
+                            + _elapsed_text(language, job))
+                return
             _print_line(_batch_prefix(progress, job_id)
                         + _cli_text(language, "cli.done", f"[完成] {result.output}",
                                     path=str(result.output))
@@ -2147,6 +2183,16 @@ def cmd_convert(args) -> None:
         preset["password"] = args.password
     if getattr(args, "volume_size", None):
         preset["volume_size"] = args.volume_size
+    if getattr(args, "printer", None):
+        preset["printer"] = args.printer
+    if getattr(args, "copies", None) is not None:
+        preset["copies"] = args.copies
+    if getattr(args, "duplex", None):
+        preset["duplex"] = args.duplex
+    if getattr(args, "print_dpi", None) is not None:
+        preset["print_dpi"] = args.print_dpi
+    if getattr(args, "print_to_file", None):
+        preset["print_to_file"] = args.print_to_file
     for item in getattr(args, "option", None) or []:
         if "=" not in item:
             raise SystemExit(f"--option 需要 KEY=VALUE 形式，当前：{item}")
@@ -3167,6 +3213,11 @@ def main() -> None:
                            help="路由最多几跳（默认读配置，缺省 3）")
     p_targets.set_defaults(func=cmd_targets)
 
+    p_printers = sub.add_parser("printers", help="列出本机打印机（打印目标用）")
+    p_printers.add_argument("--refresh", action="store_true",
+                           help="跳过 60 秒缓存，重新扫一遍系统打印机")
+    p_printers.set_defaults(func=cmd_printers)
+
     p_history = sub.add_parser(
         "history", help="看历史：转过哪些文件、产物在哪、哪些失败了")
     p_history.add_argument("--limit", type=int, default=20,
@@ -3741,6 +3792,26 @@ def main() -> None:
     p_conv.add_argument(
         "--pc-bleed", type=float, default=None,
         help="pdf-print-check 目标：最小出血要求毫米 0-20，默认 3",
+    )
+    p_conv.add_argument(
+        "--printer", default=None,
+        help="print 目标：打印机名称，默认用系统默认打印机；`printers` 子命令可列",
+    )
+    p_conv.add_argument(
+        "--copies", type=int, default=None,
+        help="print 目标：份数 1-99，默认 1",
+    )
+    p_conv.add_argument(
+        "--duplex", default=None,
+        help="print 目标：双面 default / simplex / long（长边翻转）/ short（短边翻转）",
+    )
+    p_conv.add_argument(
+        "--print-dpi", type=int, default=None,
+        help="print 目标：送打印机的渲染精度 72-600，默认 200（300 更细但更慢更占队列）",
+    )
+    p_conv.add_argument(
+        "--print-to-file", default=None,
+        help="print 目标：把输出写进这个文件（配 Microsoft Print to PDF 这类虚拟打印机）",
     )
     p_conv.add_argument(
         "--tile-paper", default=None,

@@ -157,7 +157,7 @@
 | --- | --- | --- |
 | 图片 | JPG / PNG / WebP / GIF / TIFF / BMP / HEIC / AVIF / TGA / PPM / JP2 / JXL / HDR / EXR / DDS 互转；PSD 只读与分层导出；多尺寸 ICO；多图合成 PDF | HEIC/AVIF 靠 pillow-heif；JXL、EXR 需可选依赖；HDR/EXR 按线性光处理，同格式不缩放时直接复制 |
 | 音视频 | MP4 / MKV / MOV / AVI / WMV / FLV / TS / MXF / M2TS 等互转；音频 15 种；视频转 GIF/WebP、抽帧、抽音轨、字幕烧录、响度标准化、截取、重编码参数 | 需要 FFmpeg（Windows/Linux 包内置，macOS 自备）；MKV 字幕原样保留，MP4/MOV 转 mov_text，WebM 不带字幕 |
-| 文档 | PDF ↔ docx 双向；Office/ODF/RTF/TXT/HTML/MD → PDF；PDF 拆分/合并/删页/重排/插页/解密/裁剪/水印/压缩/表单填写；PDF → PPTX（保版面或可编辑）、XLSX、EPUB、纯文本 | docx → PDF、PPT 逐页转图等依赖 LibreOffice（Windows/Linux 可在设置页一键装）；扫描件需先 OCR |
+| 文档 | PDF ↔ docx 双向；Office/ODF/RTF/TXT/HTML/MD → PDF；PDF 拆分/合并/删页/重排/插页/解密/裁剪/水印/压缩/表单填写；PDF → PPTX（保版面或可编辑）、XLSX、EPUB、纯文本；PDF / Word / Excel / PPT / 图片**直接送打印机** | docx → PDF、PPT 逐页转图等依赖 LibreOffice（Windows/Linux 可在设置页一键装）；扫描件需先 OCR |
 | 表格 | CSV / TSV / JSON / JSONL / XLSX / XLS / ODS / Avro 双向；Parquet / ORC 双向（可选 PyArrow）；DBF / SQLite 只读 | 公式与数字格式可随 xlsx 重存带走；xls 单表 65535 行上限会自动拆表并告知 |
 | 字幕 | SRT / VTT / ASS / TTML / SBV / SAMI / LRC 七种互转 | 颜色与位置在 ASS ↔ VTT ↔ TTML 之间保真，SRT 只保文本 |
 | 配置 | JSON ↔ YAML / TOML / INI / properties / XML | 多文档 YAML、XML 命名空间、注释与 CDATA 都能带回来；拒绝 DTD 与实体声明 |
@@ -230,6 +230,8 @@ Web 端默认只监听本机，并做同源校验：`Host` 必须是 `127.0.0.1`
 .venv\Scripts\python.exe src\interfaces\cli.py convert 大目录 zip-split --volume-size 100
 .venv\Scripts\python.exe src\interfaces\cli.py watch D:\inbox --target jpg --output D:\out
 .venv\Scripts\python.exe src\interfaces\cli.py targets 图片.jpg
+.venv\Scripts\python.exe src\interfaces\cli.py printers
+.venv\Scripts\python.exe src\interfaces\cli.py convert 合同.pdf print --printer "HP LaserJet Pro MFP M125-M126 PCLmS" --copies 2 --duplex long
 .venv\Scripts\python.exe src\interfaces\cli.py engines
 .venv\Scripts\python.exe src\interfaces\cli.py engines install libreoffice
 .venv\Scripts\python.exe src\interfaces\cli.py engines path --size
@@ -245,6 +247,7 @@ Web 端默认只监听本机，并做同源校验：`Host` 必须是 `127.0.0.1`
 - `engines path` 看各引擎落在哪个目录、是不是自动装的（`--size` 才算占用：LibreOffice 一棵树近两万文件，扫一遍大约 30 秒，所以不默认扫）；`engines uninstall <id> --yes` 只删我们自己下载解出来的 `tools/<引擎名>`，系统装的、pip 装的一个字节都不碰，不带 `--yes` 只报路径不动手，删完顺手作废引擎缓存并报腾出多少。设置页的引擎行上也有「卸载」，只出现在自动装的那几行（`source: bundled`），点之前会问清删哪个目录；命令行装到一半断了不会丢半成品，下次点安装会接着下，并先告诉你「已下多少、还差多少」。
 - `serve` 不用再记 `python src/interfaces/web_api.py` 这条源码路径：`omniform serve --port 8800` 起本机服务、`--lan` 让同一 Wi-Fi 的手机连（屏幕上会给口令、手机地址，并写一份 `lan-access.txt`，停下时自动清掉）、`--status` 只看那个端口上有没有在跑（连着口令和手机链接一起报）。`--lan` 只对这次进程生效，想长期开着还是去设置页把开关打开。同一端口上已经是自己在跑时不会再起第二个实例（双击两次 `启动-网页版.bat` 就是这种情况）：它报「已经在跑了 + 地址 + 口令 + 已连接手机数」然后退出 0，加 `--lan` 而现有实例只听本机时会说「得重起，或换 `--port` 另起」并退出 2——两个实例会抢着往同一份 `lan-access.txt` 写口令，后写的盖掉前面的。
 - `convert … auto` 与界面上的「✦ 按类型自动」同一套规则：每个文件按类型各挑目标（图片→webp、PDF→docx、表格→xlsx……），没有默认动作的压缩包、字体会如实报出来并以退出码 1 结束，不会静默漏转。
+- `convert 文件 print` 把 PDF、Word、Excel、PPT 或图片**直接送到打印机**（不是生成「给打印用」的 PDF，也不经过网页界面打印）。`printers` 列出本机都有哪些打印机、哪台是系统默认——打印机名没法猜，先看一眼再填。PDF 与图片几秒出纸；Office 要先经 LibreOffice 排版，第一次 30 秒上下。没有纸也能验：`--printer "Microsoft Print to PDF" --print-to-file 出纸.pdf` 会静默落一份 PDF，服务器/CI 上也能跑通。仅 Windows（走系统 GDI 打印驱动），Linux / macOS 上会明确报「没有可用的打印通道」。
 - `--option 键=值` 是通用透传口，参数不必逐个变成命令行选项。
 - 全部参数、按域的详细示例与边界写在 [docs/命令行手册.md](docs/命令行手册.md)。
 

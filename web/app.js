@@ -85,6 +85,53 @@ const isImageEntry = (e) => IMAGE_EXTS.includes(
 
 const $ = (id) => document.getElementById(id);
 
+/* ---------- 打印机列表 ----------
+   只在真选到「打印」时才去问一次，同一页里反复切目标不再请求(后端自己也有 60 秒缓存)。
+   第一项永远是「系统默认」：这台机器的默认打印机被系统设成了 Microsoft Print to PDF，
+   不写清是哪台，用户以为自己打给了纸，其实落了个 PDF 文件。 */
+let printersLoaded = false;
+let printersPending = null;
+async function loadPrinters(force) {
+  const sel = $('printPrinter');
+  if (!sel) return;
+  if (printersLoaded && !force) return;
+  if (printersPending) return printersPending;
+  printersPending = (async () => {
+    let data = null;
+    try {
+      const res = await fetch('/api/printers');
+      if (res.ok) data = await res.json();
+    } catch (err) {
+      data = null;
+    }
+    const keep = sel.value;
+    const rows = (data && data.printers) || [];
+    sel.innerHTML = '';
+    const auto = document.createElement('option');
+    auto.value = '';
+    auto.textContent = t('option.printer.auto', null, '系统默认打印机');
+    sel.appendChild(auto);
+    if (!rows.length) {
+      auto.textContent = t('option.printer.none', null, '没找到可用打印机');
+    }
+    for (const row of rows) {
+      const opt = document.createElement('option');
+      opt.value = row.name;
+      opt.textContent = row.default
+        ? `${row.name} · ${t('option.printer.defaultTag', null, '当前默认')}`
+        : row.name;
+      sel.appendChild(opt);
+    }
+    sel.value = rows.some((row) => row.name === keep) ? keep : '';
+    printersLoaded = true;
+  })();
+  try {
+    await printersPending;
+  } finally {
+    printersPending = null;
+  }
+}
+
 /* ---------- 界面皮肤 ----------
    皮肤只记在这台浏览器里：同一份数据在电脑和手机上想用不同皮肤很常见，
    没必要发到服务端同步。首屏那个属性由 index.html 里 <head> 那段早脚本
@@ -1011,6 +1058,20 @@ function selectTarget(target) {
     $('pcDpi').value = '';
     $('pcBleed').value = '';
   }
+  // 打印：参数只有「哪台机、几份、单双面、多细」。打印机列表走 /api/printers，
+  // 由系统装机情况决定，不在前端硬写。
+  const wantPrint = target === 'print';
+  $('printRow').hidden = !wantPrint;
+  $('printMoreRow').hidden = !wantPrint;
+  $('printHintRow').hidden = !wantPrint;
+  if (wantPrint) {
+    loadPrinters();
+  } else {
+    $('printPrinter').value = '';
+    $('printCopies').value = '';
+    $('printDuplex').value = 'default';
+    $('printDpi').value = '';
+  }
   $('colorRow').hidden = target !== 'pdf-color-report';
   if (target !== 'pdf-color-report') $('colorFormat').value = 'csv';
   const wantPoster = target === 'pdf-tile-poster';
@@ -1693,6 +1754,10 @@ function capturePayload(entries, target) {
       regBars: $('regBars') && $('regBars').value,
       pcDpi: $('pcDpi') && $('pcDpi').value.trim(),
       pcBleed: $('pcBleed') && $('pcBleed').value.trim(),
+      printer: $('printPrinter') && $('printPrinter').value,
+      printCopies: $('printCopies') && $('printCopies').value.trim(),
+      printDuplex: $('printDuplex') && $('printDuplex').value,
+      printDpi: $('printDpi') && $('printDpi').value.trim(),
       colorFormat: $('colorFormat') && $('colorFormat').value,
       tilePaper: $('tilePaper') && $('tilePaper').value,
       tileOverlap: $('tileOverlap') && $('tileOverlap').value.trim(),
@@ -1968,6 +2033,14 @@ async function submitJob(tid, entries, target, savedPayload) {
     }
     if (payload.fields.pcDpi) form.append('pc_dpi', payload.fields.pcDpi);
     if (payload.fields.pcBleed) form.append('pc_bleed', payload.fields.pcBleed);
+    if (payload.fields.printer) form.append('printer', payload.fields.printer);
+    if (payload.fields.printCopies) {
+      form.append('copies', payload.fields.printCopies);
+    }
+    if (payload.fields.printDuplex && payload.fields.printDuplex !== 'default') {
+      form.append('duplex', payload.fields.printDuplex);
+    }
+    if (payload.fields.printDpi) form.append('print_dpi', payload.fields.printDpi);
     if (payload.fields.colorFormat && payload.fields.colorFormat !== 'csv') {
       form.append('color_format', payload.fields.colorFormat);
     }

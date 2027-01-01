@@ -631,6 +631,31 @@
               <span class="hint" data-i18n="hint.printCheck">输出 JSON：成品尺寸、出血、有效精度、字体嵌入、颜色空间与风险清单</span>
             </div>
 
+            <div class="quality-row" id="printRow" hidden>
+              <label data-i18n="label.printer">打印机</label>
+              <select id="printPrinter" class="text-input">
+                <option value="" data-i18n="option.printer.auto">系统默认打印机</option>
+              </select>
+              <label data-i18n="label.printCopies">份数</label>
+              <input type="number" id="printCopies" class="text-input" min="1" max="99" step="1" data-i18n-placeholder="placeholder.printCopies" placeholder="默认 1" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="printMoreRow" hidden>
+              <label data-i18n="label.duplex">单双面</label>
+              <select id="printDuplex" class="text-input">
+                <option value="default" data-i18n="option.duplex.default" selected>跟打印机设置</option>
+                <option value="long" data-i18n="option.duplex.long">长边翻转（书页式）</option>
+                <option value="short" data-i18n="option.duplex.short">短边翻转（便签式）</option>
+                <option value="simplex" data-i18n="option.duplex.simplex">强制单面</option>
+              </select>
+              <label data-i18n="label.printDpi">清晰度(DPI)</label>
+              <input type="number" id="printDpi" class="text-input" min="72" max="600" step="50" data-i18n-placeholder="placeholder.printDpi" placeholder="默认 200" autocomplete="off">
+            </div>
+
+            <div class="quality-row" id="printHintRow" hidden>
+              <span class="hint" data-i18n="hint.print">把文件直接送到打印机，不打到本机文件夹。PDF 与图片几秒就出；Word / Excel / PPT 要先经 LibreOffice 排版，第一次要几十秒。</span>
+            </div>
+
             <div class="quality-row" id="colorRow" hidden>
               <label data-i18n="label.colorFormat">输出格式</label>
               <select id="colorFormat" class="text-input">

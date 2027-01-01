@@ -12,6 +12,9 @@ from .ports import Detector, Engine
 class BaseConverter:
     """模板方法：一次转换的固定流程。"""
 
+    # 打印这类动作的成果是纸，不是文件：产物校验要跳过它，否则会被判「产物为空」
+    produces_output = True
+
     def __init__(self, detector: Detector, engine: Engine) -> None:
         self.detector = detector
         self.engine = engine
@@ -87,7 +90,8 @@ class BaseConverter:
                                   params={"detail": exc})
 
         # 5. 结果校验：产物必须存在且非空（解压产物是目录：存在即可）
-        if result.ok:
+        #    打印这类「成果是纸不是文件」的动作没有产物，跳过这一步
+        if result.ok and self.produces_output:
             out = result.output
             if out is None or not out.exists():
                 return Result.failure("转换产物为空，请检查源文件。",

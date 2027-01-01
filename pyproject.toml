@@ -138,6 +138,8 @@ python_files = [
   "test_signature.py", "test_update_api.py", "test_update_progress.py",
   "test_update_selfheal_1436.py", "test_update_signing.py", "test_updater.py",
   "test_upload_names.py",
+  # 打印目标：打印机解析、回执解析、无产物也算成功、份数 0 要报错
+  "test_print.py",
 ]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",

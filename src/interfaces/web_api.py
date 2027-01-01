@@ -56,6 +56,7 @@ from domain.model import (  # noqa: E402
     elapsed_seconds,
 )
 from infrastructure import fonts as font_module  # noqa: E402
+from infrastructure import printing as printing_module  # noqa: E402
 from infrastructure import updater as updater_module  # noqa: E402
 from infrastructure.archive_codec import safe_parts  # noqa: E402
 from infrastructure.storage import CONFLICT_RULES  # noqa: E402
@@ -2375,6 +2376,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._api_locale_catalog()
         elif route == "/api/targets":
             self._api_targets(parsed.query)
+        elif route == "/api/printers":
+            self._api_printers(parsed.query)
         elif route == "/api/auto-rules":
             # 「按类型自动」的规则真源在 application/auto_dispatch.py，命令行与网页共用
             self._json(200, {"rules": auto_dispatch.rules_payload()})
@@ -2490,6 +2493,21 @@ class APIHandler(BaseHTTPRequestHandler):
             "items": items,
             "category": "folder" if is_folder else src.category,
             "reason": None if targets else self._t("http.no_targets"),
+        })
+
+    def _api_printers(self, query: str) -> None:
+        """本机打印机列表（打印目标的打印机下拉用）。
+
+        `?refresh=1` 强制重扫——用户刚在系统里加了打印机，不想等 60 秒缓存过期。
+        没有打印机不是错误：返回空列表 + available=false，界面显示「没有可用打印机」。
+        """
+        qs = parse_qs(query)
+        refresh = qs.get("refresh", [""])[0] in ("1", "true", "yes")
+        rows = printing_module.list_printers(refresh=refresh)
+        self._json(200, {
+            "printers": rows,
+            "default": printing_module.default_printer(rows) if rows else "",
+            "available": printing_module.available(),
         })
 
     def _api_jobs(self, query: str) -> None:
@@ -4460,7 +4478,8 @@ class APIHandler(BaseHTTPRequestHandler):
                     "mirror_size", "mirror_dpi",
                     "grid_cols", "grid_cell", "grid_gap",
                     "ocr_dpi", "ocr_lang", "ocr_min_chars", "ocr_pages",
-                    "grid_bg", "grid_fit"):
+                    "grid_bg", "grid_fit",
+                    "printer", "copies", "duplex", "print_dpi", "print_to_file"):
             raw = (fields.get(key) or "").strip()
             if raw:
                 preset[key] = raw                    # 页码/书签/加密/拼版/小册子参数
@@ -4536,6 +4555,11 @@ class APIHandler(BaseHTTPRequestHandler):
         ext = ext.lower().lstrip(".")
         if ext == "unzip":
             return Formats.UNZIP
+        if ext == "print":
+            # 打印是伪目标，不在 EXT_MAP 里；类别跟着源走（图片的打印归图片组，
+            # PDF/Word 的归文档组），给错类别 planner 会找不到插件
+            return Format("print", src_category if src_category in
+                          ("image", "document") else "document")
         if ext == "zip-split":
             return Formats.ZIP_SPLIT
         if ext == "7z-split":

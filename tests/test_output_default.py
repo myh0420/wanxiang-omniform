@@ -25,8 +25,11 @@ def _clean_output_env(monkeypatch):
 
     `tests/conftest.py` 为了不把产物写进用户目录，收集前就设了 `OMNIFORM_OUTPUT`
     （它压过配置与默认值）；这里必须清掉，否则测的是那个隔离变量而不是被测逻辑。
+    工作根同理：机器上真设了 `OMNIFORM_WORK_ROOT` 时，「只有一块系统盘 → 没有
+    候选」那条断言会被它顶掉，测的就不是盘符逻辑了。
     """
     monkeypatch.delenv("OMNIFORM_OUTPUT", raising=False)
+    monkeypatch.delenv("OMNIFORM_WORK_ROOT", raising=False)
 
 
 def test_ensure_dir_accepts_real_directory(tmp_path):

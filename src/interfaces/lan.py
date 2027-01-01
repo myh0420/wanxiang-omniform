@@ -43,6 +43,9 @@ MOBILE_GET = {
     "/api/share", "/api/settings", "/api/presets", "/api/fonts",
     "/api/fonts/install/progress", "/api/lan", "/api/lan/qr.png",
     "/api/locales",
+    # 打印机列表是只读查询：手机当遥控器时也要能选「打哪台」，否则只能默默
+    # 落到电脑的系统默认机上（那台可能是 Microsoft Print to PDF）
+    "/api/printers",
     # 产物预览：手机上直接翻页看稿、听音频、看视频（只读，且只认任务号反查）
     "/api/preview", "/api/preview/meta", "/api/preview/page",
     "/api/preview/pages",
