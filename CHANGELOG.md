@@ -17,6 +17,9 @@
     合计约 11 分钟），登记进 `test_suites.SUITES`（47 → 74 项），并把其中 8 个便宜的
     并进快档（+13 秒）。每项都补了实测耗时注释；`test_preview_sheet.py` 那行特别写了
     「别当它挂了」。
+  - **凑在一起跑也验过**：74 项串行全量实跑 **74 passed / 28 分 59 秒**（此前只并行验过
+    几个便宜的），确认这批新收编的长尾项（本次实测 `test_preview_sheet` 296s、
+    `test_web_async` 158s、`test_document_pdf` 133s）不会互相抢端口与临时目录。
   - **CI 之前只点名跑 6 个文件**（`test_smoke` / `test_updater` / `test_update_*` /
     `test_signature` / `test_ocr_pack`），665 项函数式用例在云端一项都不跑，本地绿、
     推上去烂掉没人知道。新增 `unit` 作业：`pytest -q -m "not suite"` 全量跑一遍。

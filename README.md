@@ -300,7 +300,7 @@ powershell Get-Content .runtime\temp\suite_progress.log -Wait
 
 `pick_tests.py` 不猜命名约定，而是去测试文件正文里找「到底提到了哪个模块」，顺带的把脚本式套件（`test_suites.py::test_suite[...]`）一起挑出来，并把命中依据（提到 `infrastructure.job_history` 所以挑中）打出来给你核对。它不会把「没覆盖」说成「不用跑」：改动落在 `bootstrap.py`、`domain/model.py`、`paths.py` 这类扇出面很宽的文件，或者有改动文件一个测试都没提到时，直接建议跑全量。
 
-全量档串行本来就要四十多分钟（单套件最重的 `test_web_async` 约 3 分钟，没有卡死），所以每项开始/结束都会打一行 `[开始]/[结束]` 并同步写 `.runtime/temp/suite_progress.log`，单套件完整输出在 `.runtime/temp/suite_logs/`。超时走 `taskkill /F /T` 连同套件拉起的 FFmpeg / LibreOffice 孙进程一起杀，不会因为管道没关而假死。
+全量档串行本来就要半小时上下（74 项实测 28 分 59 秒；单套件最重的 `test_preview_sheet` 约 5 分钟、`test_web_async` 约 2.6 分钟，都没有卡死），所以每项开始/结束都会打一行 `[开始]/[结束]` 并同步写 `.runtime/temp/suite_progress.log`，单套件完整输出在 `.runtime/temp/suite_logs/`。超时走 `taskkill /F /T` 连同套件拉起的 FFmpeg / LibreOffice 孙进程一起杀，不会因为管道没关而假死。
 
 **别用 `-n` 并行**：本机 12 核实测 14 分钟出结果，但 `test_svg` 从 41 秒涨到 300 秒、`test_document_pdf` 从 100 秒涨到 588 秒并失败——它们抢同一个 LibreOffice。串行慢但可信。
 
