@@ -141,7 +141,10 @@ def test_desktop_window_icon_goes_through_win32() -> None:
         assert token in source, f"桌面壳缺 {token}"
     # start 必须带回调：图标要在窗口建好之后才装得上去
     assert "webview.start(on_started" in source
-    assert '"icon" in inspect.signature(webview.start).parameters' in source
+    # icon= 只在签名叫它时才传（更早的 pywebview 没这个参数，传了就 TypeError 起不来），
+    # 所以要先取签名再判；不要求写成一行，只看两个要点都在。
+    assert "inspect.signature(webview.start).parameters" in source
+    assert '"icon" in params' in source
 
 
 def test_desktop_icon_helper_is_safe_without_window() -> None:

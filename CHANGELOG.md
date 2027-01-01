@@ -5,6 +5,24 @@
 
 ## 下一版（未发布，版本号待定）
 
+- **273 项测试从来没被跑过**：这仓库的 pytest 是白名单收集（`python_files`），当初为
+  了绕开一堆「自己跑完 `sys.exit`」的老脚本。副作用是白名单外的函数式测试文件永远只在
+  有人手工单跑时才执行——扫了一遍，**51 个带 `def test_` 的文件既不在白名单也不在
+  `test_suites.SUITES`**，等于全量回归只覆盖了一半。
+  - 逐个单跑这 51 个：24 个有可收集用例（合计 273 项：`test_updater` 35 项最多，
+    `test_auto_dispatch` 20、`test_font_gate` 19、`test_output_default` 18、
+    `test_cli_dir` 16、`test_output_paths` 16、`test_serve` 14…），全部通过后并入白名单；
+    另外 27 个是模块级脚本（自建 `check()` 顶层跑，pytest 本来收不到），原样不动。
+  - 顺手抓到两条**早就腐烂的断言**（正说明「没人跑」这件事本身是问题）：
+    `test_brand_assets::test_desktop_window_icon_goes_through_win32` 要求源码里逐字写着
+    `'"icon" in inspect.signature(webview.start).parameters'`，实现早已改成先取 `params`
+    再判；`test_cli_update::test_install_rejects_non_windows` 还断言「只支持 Windows」，
+    而 `_install_package` 现在支持 Windows/macOS/AppImage 三平台。两条都改成按语义断言。
+  - 全量：**392 项 → 665 项**（661 passed / 4 skipped / 47 deselected，3 分 33 秒）。
+    多花的 2 分钟买的是「这 273 项以后不会再烂在角落里没人知道」。
+  - 新增 `tests/test_collect_guard.py` 钉住这条：任何一个写了 `def test_` 的文件，既不在
+    `python_files` 也不在 `SUITES`，它就直接红，并在报错里点名缺哪些文件。
+
 - **设置页能卸引擎、断了能接着下、重复起服务不再起第二个**：三条都是上一轮留下的
   半截路——装有了、卸只在命令行；下载断了只说「下次接着下」不说还差多少；双击两次
   启动脚本会起两个实例，各自往同一份 `lan-access.txt` 里写口令，后写的盖掉前面的。

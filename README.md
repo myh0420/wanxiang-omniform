@@ -287,9 +287,14 @@ set OMNIFORM_SUITE_SET=fast
 .venv\Scripts\python.exe scripts\pick_tests.py --explain
 .venv\Scripts\python.exe scripts\pick_tests.py --run
 
+:: 函数式用例全量（约 3.5 分钟，665 项；不跑脚本式套件）
+.venv\Scripts\python.exe -m pytest tests -m "not suite" -q
+
 :: 看全量档跑到哪了（另开一个窗口）
 powershell Get-Content .runtime\temp\suite_progress.log -Wait
 ```
+
+用例文件是**白名单**收集（`pyproject.toml` 的 `python_files`）：这个仓库里有一大批自己跑完 `sys.exit` 的老脚本、还有一堆模块级脚本（自建 `check()` 顶层跑），pytest 直接收会炸。代价是「忘了登记 = 全量永远不跑它」，`tests/test_collect_guard.py` 就是钉这条的：任何一个写了 `def test_` 的文件既不在 `python_files` 也不在 `test_suites.SUITES`，它就红。
 
 `pick_tests.py` 不猜命名约定，而是去测试文件正文里找「到底提到了哪个模块」，顺带的把脚本式套件（`test_suites.py::test_suite[...]`）一起挑出来，并把命中依据（提到 `infrastructure.job_history` 所以挑中）打出来给你核对。它不会把「没覆盖」说成「不用跑」：改动落在 `bootstrap.py`、`domain/model.py`、`paths.py` 这类扇出面很宽的文件，或者有改动文件一个测试都没提到时，直接建议跑全量。
 

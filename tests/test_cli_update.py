@@ -128,12 +128,19 @@ def _package(tmp_path, payload=b"setup-bytes"):
     return package, app, hashlib.sha256(payload).hexdigest()
 
 
-def test_install_rejects_non_windows(monkeypatch, tmp_path, capsys):
+def test_install_rejects_unsupported_platform(monkeypatch, tmp_path, capsys):
+    """非 Win/macOS/Linux 一律拒绝（退出码 4）。
+
+    文案已从「只支持 Windows」扩到三平台，断言跟着改：测的是「拒绝 + 说清支持
+    哪些平台」，不钉具体措辞。
+    """
     monkeypatch.setattr(cli.os, "name", "posix")
+    monkeypatch.setattr(cli.sys, "platform", "freebsd14")
     with pytest.raises(SystemExit) as exc:
         cli._install_package(_install_args(), _info(), tmp_path / "x.exe", "0" * 64)
     assert exc.value.code == 4
-    assert "只支持 Windows" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "自动安装支持" in err and "Windows" in err and "AppImage" in err
 
 
 def test_install_rejects_portable_build(monkeypatch, tmp_path, capsys):

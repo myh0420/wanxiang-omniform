@@ -125,6 +125,19 @@ python_files = [
   "test_engine_lazy.py",
   # 首页静态资源带 mtime 版本号 + 卸载接口的空 id 与 reason 透传
   "test_static_assets.py",
+  # 守卫：函数式测试文件必须进白名单，否则全量回归根本收不到它
+  "test_collect_guard.py",
+  # ↓↓↓ 2026-12 收编：这批用例一直没人调度（白名单与 SUITES 都没有），
+  #     逐个单跑确认可过之后并进全量；其中两条断言早已落后于实现，已一并修正。
+  "test_auto_dispatch.py", "test_batch_report.py", "test_brand_assets.py",
+  "test_cli_dir.py", "test_cli_update.py", "test_desktop_shell.py",
+  "test_downloader.py", "test_engine_cache.py", "test_engine_install.py",
+  "test_font_gate.py", "test_history_report.py", "test_job_history.py",
+  "test_launchers.py", "test_ocr_pack.py", "test_output_default.py",
+  "test_output_paths.py", "test_retry_api.py", "test_serve.py",
+  "test_signature.py", "test_update_api.py", "test_update_progress.py",
+  "test_update_selfheal_1436.py", "test_update_signing.py", "test_updater.py",
+  "test_upload_names.py",
 ]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",
