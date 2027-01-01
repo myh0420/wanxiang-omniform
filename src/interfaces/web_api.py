@@ -657,31 +657,22 @@ def tray_available() -> bool:
 # 界面就卡在「设置打不开」上，`test_web_async` 甚至因为它超时。
 # 现在：结果缓存 60 秒，过期就在后台线程重算，接口永远不阻塞；清理动作
 # 那种「用户确实要看新数字」的场合才同步重算。
-_HOUSEKEEPING_TTL = 60.0
+_HOUSEKEEPING_TTL = 60.0          # 历史行数：只读一个文件，60 秒足够新
+# 缓存体量实测 1.1 GB 要 40 秒（本机 .runtime/temp 里堆着历次上传的残渣）。
+# 它不是实时指标：设置页打开时看一眼就够，10 分钟内不必再走一遍磁盘。
+_HOUSEKEEPING_CACHE_TTL = 600.0
 _HOUSEKEEPING_LOCK = threading.Lock()
-_HOUSEKEEPING_CACHE: dict = {"at": 0.0, "payload": None}
+_HOUSEKEEPING_CACHE: dict = {"at": 0.0, "payload": None}    # 慢面：缓存目录体量
+_HOUSEKEEPING_HISTORY: dict = {"at": 0.0, "payload": None}  # 快面：历史行数与大小
 _HOUSEKEEPING_BUSY = False
 
 
-def _housekeeping_pending() -> dict:
-    """还没算出来时给的形状：字段一个不少，值表示「还不知道」。"""
-    svc = get_service()
-    store = getattr(svc, "history_store", None)
-    history_path = Path(getattr(store, "path", "")) if store is not None else None
-    return {
-        "pending": True,
-        "history_path": str(history_path) if history_path else "",
-        "history_bytes": None,
-        "history_size": "",
-        "history_rows": None,
-        "caches": [],
-        "cache_bytes": None,
-        "cache_size": "",
-    }
+def _scan_history() -> dict:
+    """快面：历史文件的行数与大小。读一个文件，毫秒级，可以在请求里算。
 
-
-def _scan_housekeeping() -> dict:
-    """真去走目录算体量。只在后台线程或用户点清理后调用。"""
+    以前这两面和缓存体量一起算，于是设置页首屏要等 40 秒才知道「历史记录
+    500 条」——一条本来随手就能答的数字。拆开：这面同步给，缓存体量后台补。
+    """
     from infrastructure.maintenance import dir_usage, human_size
 
     svc = get_service()
@@ -698,6 +689,17 @@ def _scan_housekeeping() -> dict:
                                if line.strip())
         except OSError:
             history_rows = 0
+    return {
+        "history_path": str(history_path) if history_path else "",
+        "history_bytes": history_bytes,
+        "history_size": human_size(history_bytes),
+        "history_rows": history_rows,
+    }
+
+
+def _scan_cache_usage() -> dict:
+    """慢面：缓存目录体量。只在后台线程或用户点清理后调用（本机实测 40 秒）。"""
+    from infrastructure.maintenance import dir_usage, human_size
 
     entries = []
     for key, path in _cache_dirs().items():
@@ -710,30 +712,33 @@ def _scan_housekeeping() -> dict:
             "exists": Path(path).exists(),
         })
     total = sum(item["bytes"] for item in entries)
-    retry = retry_cache_view()
-    return {
-        "pending": False,
-        "history_path": str(history_path) if history_path else "",
-        "history_bytes": history_bytes,
-        "history_size": human_size(history_bytes),
-        "history_rows": history_rows,
-        "caches": entries,
-        "cache_bytes": total,
-        "cache_size": human_size(total),
-        "retry": retry,
+    return {"caches": entries, "cache_bytes": total, "cache_size": human_size(total)}
+
+
+def _compose_housekeeping(history: dict | None, caches: dict | None,
+                          stale: bool = False) -> dict:
+    """两面的数字拼成设置页要的那一份；缺哪面就用「还不知道」的形状占位。"""
+    history = history or {}
+    caches = caches or {}
+    payload = {
+        "pending": history.get("history_rows") is None,
+        "caches_pending": "cache_bytes" not in caches,
+        "history_path": history.get("history_path", ""),
+        "history_bytes": history.get("history_bytes"),
+        "history_size": history.get("history_size", ""),
+        "history_rows": history.get("history_rows"),
+        "caches": caches.get("caches", []),
+        "cache_bytes": caches.get("cache_bytes"),
+        "cache_size": caches.get("cache_size", ""),
+        "retry": retry_cache_view(),
     }
-
-
-def _store_housekeeping(payload: dict) -> None:
-    global _HOUSEKEEPING_BUSY
-    with _HOUSEKEEPING_LOCK:
-        _HOUSEKEEPING_CACHE["payload"] = payload
-        _HOUSEKEEPING_CACHE["at"] = time.time()
-        _HOUSEKEEPING_BUSY = False
+    if stale:
+        payload["stale"] = True
+    return payload
 
 
 def _warm_housekeeping() -> None:
-    """起一个后台线程重算；已在算就不重复起。"""
+    """起一个后台线程重算缓存体量；已在算就不重复起。"""
     global _HOUSEKEEPING_BUSY
     with _HOUSEKEEPING_LOCK:
         if _HOUSEKEEPING_BUSY:
@@ -741,11 +746,15 @@ def _warm_housekeeping() -> None:
         _HOUSEKEEPING_BUSY = True
 
     def work() -> None:
+        global _HOUSEKEEPING_BUSY
         try:
-            _store_housekeeping(_scan_housekeeping())
+            caches = _scan_cache_usage()
+            with _HOUSEKEEPING_LOCK:
+                _HOUSEKEEPING_CACHE["payload"] = caches
+                _HOUSEKEEPING_CACHE["at"] = time.time()
+                _HOUSEKEEPING_BUSY = False
         except Exception:                     # noqa: BLE001 - 统计失败不该拖垮设置页
             logging.exception("缓存体量统计失败")
-            global _HOUSEKEEPING_BUSY
             with _HOUSEKEEPING_LOCK:
                 _HOUSEKEEPING_BUSY = False
 
@@ -755,23 +764,32 @@ def _warm_housekeeping() -> None:
 def housekeeping_view(refresh: bool = False) -> dict:
     """历史与缓存的体量与位置：设置页「清理」区直接展示这些数字。
 
-    ``refresh=True`` 同步重算（清理完要马上看到新数字）；否则尽量给缓存，
-    过期只会在后台重算，绝不把 HTTP 请求堵在磁盘上。
+    ``refresh=True`` 同步重算两面（清理完要马上看到新数字）；否则历史同步算、
+    缓存体量走缓存：过期只会在后台重算，绝不把 HTTP 请求堵在磁盘上。
     """
+    now = time.time()
     if refresh:
-        payload = _scan_housekeeping()
-        _store_housekeeping(payload)
-        return payload
+        history = _scan_history()
+        caches = _scan_cache_usage()
+        with _HOUSEKEEPING_LOCK:
+            _HOUSEKEEPING_HISTORY.update({"payload": history, "at": now})
+            _HOUSEKEEPING_CACHE.update({"payload": caches, "at": now})
+        return _compose_housekeeping(history, caches)
 
     with _HOUSEKEEPING_LOCK:
-        cached = _HOUSEKEEPING_CACHE["payload"]
-        age = time.time() - float(_HOUSEKEEPING_CACHE["at"] or 0)
-    if cached is not None and age < _HOUSEKEEPING_TTL:
-        return cached
-    _warm_housekeeping()
-    if cached is None:
-        return _housekeeping_pending()
-    return dict(cached, stale=True)
+        history = _HOUSEKEEPING_HISTORY["payload"]
+        history_age = now - float(_HOUSEKEEPING_HISTORY["at"] or 0)
+        caches = _HOUSEKEEPING_CACHE["payload"]
+        caches_age = now - float(_HOUSEKEEPING_CACHE["at"] or 0)
+    if history is None or history_age >= _HOUSEKEEPING_TTL:
+        history = _scan_history()
+        with _HOUSEKEEPING_LOCK:
+            _HOUSEKEEPING_HISTORY.update({"payload": history, "at": now})
+    stale = False
+    if caches is None or caches_age >= _HOUSEKEEPING_CACHE_TTL:
+        stale = caches is not None
+        _warm_housekeeping()
+    return _compose_housekeeping(history, caches, stale=stale)
 
 
 def _cache_dirs() -> dict[str, Path]:
@@ -843,7 +861,10 @@ def history_delete(job_ids) -> dict:
     missing: list[int] = []
     if store is not None and deletable:
         deleted, missing = store.remove([sequence_of(jid) for jid in deletable])
-    _HOUSEKEEPING_CACHE["at"] = 0.0        # 行数变了，设置页的数字要重算
+    with _HOUSEKEEPING_LOCK:
+        # 行数变了，设置页那两个数字都要重算（历史大小直接变，缓存体量也含一次性残留）
+        _HOUSEKEEPING_HISTORY["at"] = 0.0
+        _HOUSEKEEPING_CACHE["at"] = 0.0
     return {
         "deleted": len(deleted),
         "sequences": deleted,
@@ -1240,17 +1261,46 @@ def _sweep_stale_retries(max_age: float = 0,
     return removed
 
 
+# 重试缓存的体量要递归走目录（实测 6000 个小文件 1.2 秒），不能让每次 /api/settings 都付
+# 这个钱：条数现算（只列一层目录，毫秒），体量后台算、缓存 30 秒。条数变了或缓存过期就
+# 标 stale，前端过一会儿再来问一次——跟 /api/history 那张「正在统计」是同一套办法。
+_RETRY_SIZE = {"count": -1, "bytes": 0, "at": 0.0, "busy": False}
+_RETRY_SIZE_TTL = 30.0
+_RETRY_SIZE_LOCK = threading.Lock()
+
+
+def _warm_retry_size(count: int) -> None:
+    """后台算一次重试缓存的体量；已经在算就不重复起。"""
+    with _RETRY_SIZE_LOCK:
+        if _RETRY_SIZE["busy"]:
+            return
+        _RETRY_SIZE["busy"] = True
+
+    def work() -> None:
+        from infrastructure.maintenance import dir_usage
+
+        try:
+            size, _files = dir_usage(Path(RETRY_ROOT))
+        except OSError:
+            size = 0
+        with _RETRY_SIZE_LOCK:
+            _RETRY_SIZE.update({"count": count, "bytes": size,
+                                "at": time.time(), "busy": False})
+
+    threading.Thread(target=work, daemon=True).start()
+
+
 def retry_cache_view() -> dict:
     """失败任务的重试副本占多少：批次数 + 体量。设置页「历史与缓存」展示这一行。
 
     它本来就在 `.runtime/temp` 里（清缓存的范围内），但混在「缓存」一个总数里，
-    用户看不出这是「失败任务留着的原稿」。单独露出来才好判断要不要清。
+    用户看不出这是「失败任务留着的原稿」；单独露出来才好判断要不要清。
+    条数是现算的（只列一层），体量走后台缓存：太多次上传批次时递归会很慢。
     """
-    root = Path(RETRY_ROOT)
-    from infrastructure.maintenance import dir_usage, human_size
+    from infrastructure.maintenance import human_size
 
+    root = Path(RETRY_ROOT)
     count = 0
-    size = 0
     if root.is_dir():
         for entry in root.iterdir():
             try:
@@ -1259,12 +1309,19 @@ def retry_cache_view() -> dict:
             except OSError:
                 continue
             count += 1
-        try:
-            size, _files = dir_usage(root)
-        except OSError:
-            size = 0
-    return {"count": count, "bytes": size,
-            "size": human_size(size), "ttl": RETRY_TTL_SECONDS}
+    with _RETRY_SIZE_LOCK:
+        cached = dict(_RETRY_SIZE)
+    # 量过（count 对得上且有值）就一直拿得到数字：过了 30 秒只是「该重算了」，
+    # 不该把界面回退成「统计中…」——那会让这一行每半分钟闪一下。
+    measured = count > 0 and cached["count"] == count and cached["at"] > 0
+    fresh = measured and time.time() - cached["at"] < _RETRY_SIZE_TTL
+    if count > 0 and not fresh:
+        _warm_retry_size(count)
+    return {"count": count,
+            "bytes": cached["bytes"] if measured else 0,
+            "size": human_size(cached["bytes"]) if measured else "",
+            "ttl": RETRY_TTL_SECONDS,
+            "stale": bool(count > 0 and not fresh)}
 
 
 def retry_cache_cleanup() -> dict:
@@ -1278,7 +1335,16 @@ def retry_cache_cleanup() -> dict:
         _retry_timers.clear()
     for timer in timers:
         timer.cancel()
-    before = retry_cache_view()
+    # 清理是要把目录真走一遍的，顺便现算一次体量——回给用户的「释放了多少」得是真的，
+    # 不能拿后台缓存里那个（可能还是上一轮的数，甚至 0）。
+    from infrastructure.maintenance import dir_usage, human_size
+
+    try:
+        freed_bytes, _files = dir_usage(Path(RETRY_ROOT))
+    except OSError:
+        freed_bytes = 0
+    with _RETRY_SIZE_LOCK:
+        _RETRY_SIZE.update({"count": -1, "bytes": 0, "at": 0.0})
     root = Path(RETRY_ROOT)
     removed = 0
     if root.is_dir():
@@ -1290,8 +1356,8 @@ def retry_cache_cleanup() -> dict:
                 continue
             if _rmtree_retry(entry):
                 removed += 1
-    return {"removed": removed, "freed_bytes": before["bytes"],
-            "freed": before["size"]}
+    return {"removed": removed, "freed_bytes": freed_bytes,
+            "freed": human_size(freed_bytes)}
 
 
 def _cleanup_upload(job) -> None:
@@ -1405,6 +1471,9 @@ def _retain_failed_upload(job_id: str, job) -> None:
         if isinstance(job.retry_preset, dict):
             job.retry_preset["upload_dir"] = str(dest)
     _schedule_retry_cleanup(dest)
+    # 多了一个待重试批次：让设置页那行的体量作废，下次进设置页会重算（条数本来就算得出来）
+    with _RETRY_SIZE_LOCK:
+        _RETRY_SIZE.update({"count": -1, "bytes": 0, "at": 0.0})
 
 
 def _job_retryable(job) -> bool:
@@ -4756,16 +4825,18 @@ def create_server(host: str = "127.0.0.1", port: int = 8766) -> ThreadingHTTPSer
         lan.set_enabled(get_config().get("lan_access") is True)
     except Exception:
         pass
-    # 上次被杀/断电留下的半截上传批次，开机扫一次，别让 .runtime/temp 一路涨
-    try:
-        _sweep_stale_uploads()
-    except Exception:
-        pass
-    # 重试缓存的定时清理随进程一起没了，过期的批次目录在这里补一次
-    try:
-        _sweep_stale_retries()
-    except Exception:
-        pass
+    # 上次被杀/断电留下的半截上传批次、以及进程退出时没来得及清的重试副本：
+    # 开机扫一遍，别让 .runtime/temp 一路涨。放到后台线程里做——扫几千个陈年目录
+    # 可能几秒，不能让首屏等着（OC 极慢盘上更明显）。
+    def _startup_sweep() -> None:
+        for sweep in (_sweep_stale_uploads, _sweep_stale_retries):
+            try:
+                sweep()
+            except Exception:          # noqa: BLE001 - 清扫失败不影响启动
+                LOGGER.exception("开机清扫失败：%s", sweep.__name__)
+
+    threading.Thread(target=_startup_sweep, daemon=True,
+                     name="omniform-sweep").start()
     return ThreadingHTTPServer((host, port), APIHandler)
 
 

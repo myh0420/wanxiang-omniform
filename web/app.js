@@ -4306,12 +4306,36 @@ function renderFilesWorkers(s) {
   }
 }
 
+// 重试缓存的体量在后端后台算（递归走目录可能上秒），这里隔一会儿回头问一次，
+// 问到不再是 stale 为止；条数不用等，第一次渲染就显示出来了。
+let retrySizingRetry = 0;
+
+function pollRetrySizing() {
+  if (retrySizingRetry >= 5) return;
+  retrySizingRetry += 1;
+  setTimeout(async () => {
+    try {
+      const res = await fetch('/api/settings');
+      if (!res.ok) return;
+      const s = await res.json();
+      if (s && s.retry_cache) {
+        state.settings = { ...(state.settings || {}), ...s };
+        renderHousekeeping({ ...(s.housekeeping || {}), history_limit: s.history_limit });
+      }
+    } catch (err) {
+      pollRetrySizing();
+    }
+  }, 900 * retrySizingRetry);
+}
+
 // 缓存体量要递归走目录，后端不再让请求等它（等过一次 20 秒，设置页打不开）。
 // 所以这里可能先拿到 pending：显示「统计中」，然后自己隔一会儿再问，问到为止。
 let housekeepingRetry = 0;
 
+/* 缓存体量是后台线程递归走目录算的，本机 1.1 GB 要 40 秒。这里退避着问，
+   覆盖到 70 秒左右（1+2+…+8+8+8+8+8 秒），问够了就停手，不再骚扰接口。 */
 function scheduleHousekeepingRetry() {
-  if (housekeepingRetry >= 6) return;
+  if (housekeepingRetry >= 12) return;
   housekeepingRetry += 1;
   setTimeout(async () => {
     try {
@@ -4325,7 +4349,7 @@ function scheduleHousekeepingRetry() {
     } catch (err) {
       scheduleHousekeepingRetry();
     }
-  }, 700 * housekeepingRetry);
+  }, Math.min(1000 * housekeepingRetry, 8000));
 }
 
 function renderHousekeeping(info) {
@@ -4338,8 +4362,11 @@ function renderHousekeeping(info) {
         size: info.history_size || '0 B',
       });
   }
+  // 缓存体量单独一面：它要递归走目录（本机 1.1 GB 要 40 秒），先回「统计中」，
+  // 后台算完再刷一次。历史行数是毫秒级的，不该陪着一起等。
+  const cachesPending = info.caches_pending === true;
   if ($('cacheUsage')) {
-    $('cacheUsage').textContent = pending
+    $('cacheUsage').textContent = (pending || cachesPending)
       ? t('settings.housekeepingPending')
       : t('settings.cacheUsage', { size: info.cache_size || '0 B' });
   }
@@ -4351,13 +4378,24 @@ function renderHousekeeping(info) {
     const rows = retry ? Number(retry.count || 0) : 0;
     $('retryUsage').hidden = !rows;
     if (rows) {
+      // 体量是后台算的（递归走目录），没量过先写「统计中」，量过就一直显示数字，
+      // 只是到点会悄悄重算（stale）——别让这一行每半分钟闪回「统计中」。
+      const size = retry.size || t('settings.retryCacheSizing');
       $('retryUsage').textContent = t('settings.retryCacheUsage', {
-        count: num(rows), size: retry.size || '0 B',
+        count: num(rows), size,
       });
+      if (retry.stale && !retry.size) pollRetrySizing();
     }
-    if ($('clearRetryCacheBtn')) $('clearRetryCacheBtn').hidden = !rows;
+    if ($('clearRetryCacheBtn')) $('clearRetryCacheBtn').hidden = !rows || isLanView();
   }
-  if (pending) scheduleHousekeepingRetry();
+  // 手机/局域网页清不了（POST /api/settings/clear-retry-cache 不在白名单里）：
+  // 不给按钮，改一句「到电脑上清」，别让人点了没反应。没失败任务时这句也照旧说明用途。
+  if ($('retryCacheHint')) {
+    $('retryCacheHint').textContent = isLanView()
+      ? t('settings.retryCachePc')
+      : t('settings.retryCacheHint');
+  }
+  if (pending || cachesPending) scheduleHousekeepingRetry();
   else housekeepingRetry = 0;
   if ($('historyLimitSelect') && info.history_limit) {
     const value = String(info.history_limit);

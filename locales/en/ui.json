@@ -989,7 +989,7 @@
   "settings.historyClearConfirm": "After clearing, the history page only shows this session's jobs. Continue?",
   "settings.historyCleared": "Cleared {rows} history entries",
   "settings.cacheUsage": "Cache in use: {size}",
-  "settings.housekeepingPending": "Counting… (first open walks the cache folders)",
+  "settings.housekeepingPending": "Counting… (large cache folders take tens of seconds)",
   "settings.cacheClear": "Clear cache",
   "settings.cacheCleared": "Freed {size}",
   "settings.cacheHint": "Only preview cache, temp files and downloads are removed; outputs and installed language packs stay.",
@@ -1107,5 +1107,7 @@
   "settings.retryCacheClear": "Clear retry cache",
   "settings.retryCacheHint": "Sources of failed jobs are kept here until you press Retry in history; clearing them makes those jobs non-retryable.",
   "settings.retryCacheConfirm": "Clearing makes these failed jobs non-retryable. Clear anyway?",
-  "settings.retryCacheCleared": "Retry cache cleared, freed {size}"
+  "settings.retryCacheCleared": "Retry cache cleared, freed {size}",
+  "settings.retryCacheSizing": "counting…",
+  "settings.retryCachePc": "View only on phone — clear the retry cache on the computer."
 }

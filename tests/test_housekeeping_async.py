@@ -39,9 +39,8 @@ def _reset_cache():
 
 
 def _payload(marker: int = 1) -> dict:
-    return {"pending": False, "history_path": "", "history_bytes": marker,
-            "history_size": f"{marker} B", "history_rows": 1, "caches": [],
-            "cache_bytes": marker, "cache_size": f"{marker} B"}
+    """慢面（缓存体量）那块的形状，跟 _scan_cache_usage 的返回一致。"""
+    return {"caches": [], "cache_bytes": marker, "cache_size": f"{marker} B"}
 
 
 def test_cold_request_is_not_blocked_by_the_disk_walk(monkeypatch):
@@ -52,25 +51,32 @@ def test_cold_request_is_not_blocked_by_the_disk_walk(monkeypatch):
         time.sleep(0.6)          # 假装目录很大
         return _payload(7)
 
-    monkeypatch.setattr(web_api, "_scan_housekeeping", slow_scan)
+    monkeypatch.setattr(web_api, "_scan_cache_usage", slow_scan)
     started = time.time()
     first = web_api.housekeeping_view()
     spent = time.time() - started
     assert spent < 0.3, f"接口等了 {spent:.2f}s，等于又把界面堵住了"
-    assert first["pending"] is True
+    assert first["caches_pending"] is True
     assert first["cache_bytes"] is None
     assert isinstance(first["history_path"], str)   # 形状齐全，前端不用判空
-    assert set(first) == set(_payload())            # 字段一个不少
+    assert {"caches", "cache_bytes", "cache_size", "history_rows",
+            "history_bytes", "history_path", "retry"} <= set(first)
+
+
+def test_history_numbers_do_not_wait_for_the_slow_half():
+    """历史行数是读一个文件就能答的，没理由陪着 40 秒的缓存体量一起挂「统计中」。"""
+    assert web_api.housekeeping_view()["history_rows"] is not None
+    assert web_api.housekeeping_view()["caches_pending"] is True
 
 
 def test_background_warm_fills_the_numbers(monkeypatch):
-    monkeypatch.setattr(web_api, "_scan_housekeeping", lambda: _payload(9))
-    assert web_api.housekeeping_view()["pending"] is True
+    monkeypatch.setattr(web_api, "_scan_cache_usage", lambda: _payload(9))
+    assert web_api.housekeeping_view()["caches_pending"] is True
     deadline = time.time() + 3
     second = None
     while time.time() < deadline:
         second = web_api.housekeeping_view()
-        if second.get("pending") is False and not second.get("stale"):
+        if second.get("caches_pending") is False and not second.get("stale"):
             break
         time.sleep(0.02)
     assert second is not None
@@ -85,16 +91,16 @@ def test_fresh_cache_is_reused_without_rescanning(monkeypatch):
         calls["n"] += 1
         return _payload(calls["n"])
 
-    monkeypatch.setattr(web_api, "_scan_housekeeping", scan)
+    monkeypatch.setattr(web_api, "_scan_cache_usage", scan)
     first = web_api.housekeeping_view(refresh=True)
     assert first["cache_bytes"] == 1
     for _ in range(5):
         assert web_api.housekeeping_view()["cache_bytes"] == 1
-    assert calls["n"] == 1, "60 秒内不该再走一遍目录"
+    assert calls["n"] == 1, "10 分钟内不该再走一遍目录"
 
 
 def test_stale_cache_is_served_immediately_and_refreshed_behind(monkeypatch):
-    monkeypatch.setattr(web_api, "_scan_housekeeping", lambda: _payload(5))
+    monkeypatch.setattr(web_api, "_scan_cache_usage", lambda: _payload(5))
     with web_api._HOUSEKEEPING_LOCK:
         web_api._HOUSEKEEPING_CACHE["payload"] = _payload(4)
         web_api._HOUSEKEEPING_CACHE["at"] = time.time() - 3600
@@ -116,7 +122,7 @@ def test_refresh_recomputes_synchronously(monkeypatch):
         calls["n"] += 1
         return _payload(calls["n"])
 
-    monkeypatch.setattr(web_api, "_scan_housekeeping", scan)
+    monkeypatch.setattr(web_api, "_scan_cache_usage", scan)
     assert web_api.housekeeping_view(refresh=True)["cache_bytes"] == 1
     assert web_api.housekeeping_view(refresh=True)["cache_bytes"] == 2
     assert calls["n"] == 2
@@ -129,11 +135,15 @@ def test_settings_view_carries_housekeeping_without_waiting(monkeypatch):
     # 假扫描睡 3 秒：它若真在请求路径上，spent 必然 >= 3；只剩读配置、包信息、
     # 队列设置这些毫秒级活儿时，spent 该在零点几秒。
     monkeypatch.setattr(web_api, "engine_status_cached", lambda **kw: [])
-    monkeypatch.setattr(web_api, "_scan_housekeeping", lambda: (
+    monkeypatch.setattr(web_api, "_scan_cache_usage", lambda: (
         time.sleep(3.0) or _payload(3)))
     started = time.time()
     view = web_api.settings_view()
     spent = time.time() - started
-    assert spent < 1.0, f"/api/settings 被统计堵了 {spent:.2f}s（假扫描本身要 3s）"
-    assert view["housekeeping"]["pending"] is True
+    # 上限放到 2 秒：这台机器上 /api/settings 本身就有 1 秒左右的抖动（引擎探测
+    # 一轮 3 秒那类活儿虽然 patch 掉了，字体、语言包、托盘这些还在），但假扫描
+    # 若真在请求里就是整 3 秒，2 秒这个坎仍然分得开。
+    assert spent < 2.0, f"/api/settings 被统计堵了 {spent:.2f}s（假扫描本身要 3s）"
+    assert view["housekeeping"]["caches_pending"] is True
+    assert view["housekeeping"]["history_rows"] is not None   # 快面已经在
     assert "output_dir" in view and "language" in view

@@ -254,6 +254,74 @@ def test_clear_retry_cache_drops_batches_and_their_timers():
         server.server_close()
 
 
+def test_retry_cache_view_never_walks_the_tree_on_request(tmp_path, monkeypatch):
+    """设置页那行不能等递归：6000 个小文件实测 1.2 秒，每次 /api/settings 都付不起。
+
+    条数现算（只列一层目录），体量交给后台线程 + 30 秒缓存，算之前先回 stale，
+    让前端过一会儿再问。这里把 dir_usage 换成睡 1.5 秒的假函数，验证请求不等它。
+    """
+    import infrastructure.maintenance as maint
+
+    base = tmp_path / "retry-view"
+    batch = base / "job-view-probe"
+    batch.mkdir(parents=True)
+    (batch / "src.jpg").write_bytes(b"x" * 100)
+    monkeypatch.setattr(wa, "RETRY_ROOT", base)
+    monkeypatch.setattr(wa, "_RETRY_SIZE",
+                        {"count": -1, "bytes": 0, "at": 0.0, "busy": False})
+
+    def slow_usage(path):
+        time.sleep(1.5)
+        return 100, 1
+
+    monkeypatch.setattr(maint, "dir_usage", slow_usage)
+
+    started = time.perf_counter()
+    view = wa.retry_cache_view()
+    elapsed = time.perf_counter() - started
+    assert elapsed < 0.3, f"请求里又去递归了：{elapsed:.2f}s"
+    assert view["count"] == 1
+    assert view["stale"] is True, "体量还没算出来，得让前端知道要再问一次"
+
+    deadline = time.time() + 6
+    while time.time() < deadline:
+        view = wa.retry_cache_view()
+        if not view["stale"]:
+            break
+        time.sleep(0.1)
+    assert view["stale"] is False, "后台那次没算回来"
+    assert view["bytes"] == 100 and view["size"] == "100 B"
+
+
+def test_startup_sweep_does_not_block_listening(monkeypatch):
+    """开机清扫放后台：扫几千个陈年目录要几秒，不能让首屏等它。"""
+    calls = []
+    gate = threading.Event()
+
+    def slow_sweep(*_a, **_k):
+        gate.wait(5)
+        calls.append(1)
+        return 0
+
+    monkeypatch.setattr(wa, "_sweep_stale_uploads", slow_sweep)
+    monkeypatch.setattr(wa, "_sweep_stale_retries", slow_sweep)
+
+    started = time.perf_counter()
+    server = wa.create_server("127.0.0.1", 0)
+    elapsed = time.perf_counter() - started
+    try:
+        assert elapsed < 1.5, f"create_server 被清扫拖住了：{elapsed:.2f}s"
+        assert calls == [], "清扫还没放行，这里不该已经有结果"
+        assert server.server_address[1] > 0, "监听该已经起来了"
+    finally:
+        gate.set()
+        server.server_close()
+    deadline = time.time() + 3
+    while time.time() < deadline and len(calls) < 2:
+        time.sleep(0.05)
+    assert len(calls) == 2, "清扫该在后台被叫到（上传死档 + 重试缓存）"
+
+
 def test_retry_api_after_failed_upload(tmp_path):
     svc = wa.get_service()
     flaky = FlakyImage(tmp_path / "retry-api-out.webp")

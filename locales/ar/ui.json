@@ -989,7 +989,7 @@
   "settings.historyClearConfirm": "بعد التفريغ لن يبقى في صفحة السجل سوى مهام هذه الجلسة. متابعة؟",
   "settings.historyCleared": "تم تفريغ {rows} سجلًا",
   "settings.cacheUsage": "حجم الذاكرة المؤقتة: {size}",
-  "settings.housekeepingPending": "جارٍ الحساب… (الفتح الأول يمر على مجلدات التخزين المؤقت)",
+  "settings.housekeepingPending": "جارٍ الحساب… (المجلدات الكبيرة تستغرق عشرات الثواني)",
   "settings.cacheClear": "تنظيف الذاكرة المؤقتة",
   "settings.cacheCleared": "تم تحرير {size}",
   "settings.cacheHint": "تُنظَّف فقط ذاكرة المعاينة والملفات المؤقتة والتنزيلات؛ لا تُمس المخرجات وحزم اللغات المثبتة.",
@@ -1107,5 +1107,7 @@
   "settings.retryCacheClear": "تفريغ ذاكرة إعادة المحاولة",
   "settings.retryCacheHint": "تُحفظ مصادر المهام الفاشلة هنا حتى تضغط «إعادة المحاولة» في السجلات؛ بعد تفريغها لا يمكن إعادة تلك المهام.",
   "settings.retryCacheConfirm": "بعد التفريغ لن تتمكن من إعادة محاولة هذه المهام. هل تريد المتابعة؟",
-  "settings.retryCacheCleared": "تم تفريغ ذاكرة إعادة المحاولة، وتحرير {size}"
+  "settings.retryCacheCleared": "تم تفريغ ذاكرة إعادة المحاولة، وتحرير {size}",
+  "settings.retryCacheSizing": "جارٍ الحساب…",
+  "settings.retryCachePc": "على الهاتف يمكن العرض فقط؛ تفريغ ذاكرة إعادة المحاولة من الحاسوب."
 }

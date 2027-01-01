@@ -989,7 +989,7 @@
   "settings.historyClearConfirm": "清空后历史页只剩本次运行的任务记录，确定？",
   "settings.historyCleared": "已清空 {rows} 条历史记录",
   "settings.cacheUsage": "缓存占用：{size}",
-  "settings.housekeepingPending": "正在统计…（第一次打开要数一遍缓存目录）",
+  "settings.housekeepingPending": "正在统计…（缓存目录大时要几十秒）",
   "settings.cacheClear": "清理缓存",
   "settings.cacheCleared": "已释放 {size}",
   "settings.cacheHint": "只清预览排版缓存、临时文件与下载缓存；转换产物和已装语言包不动。",
@@ -1107,5 +1107,7 @@
   "settings.retryCacheClear": "清空重试缓存",
   "settings.retryCacheHint": "失败任务的原稿会先留在这里，等你在历史里点「重试」；清掉之后这些任务就不能再重试了。",
   "settings.retryCacheConfirm": "清空后这些失败任务就不能再重试了，确定清空？",
-  "settings.retryCacheCleared": "重试缓存已清空，释放 {size}"
+  "settings.retryCacheCleared": "重试缓存已清空，释放 {size}",
+  "settings.retryCacheSizing": "统计中…",
+  "settings.retryCachePc": "在手机上只能看，清空重试缓存要到电脑上做。"
 }
