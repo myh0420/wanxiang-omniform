@@ -1237,7 +1237,13 @@ def _schedule_retry_cleanup(raw) -> None:
 
 
 def _retain_failed_upload(job_id: str, job) -> None:
-    """把失败任务的上传目录移到重试缓存；原上传目录仍会被清空。"""
+    """把失败任务的上传目录移到重试缓存；原上传目录仍会被清空。
+
+    搬目录是「改名 + 改 sources」两步，中间那一刻目录已在新位置、sources 还指旧位置，
+    同一进程里的 /api/history 正好读到这里就会列出一条 retryable=false 的记录，页面上的
+    「重试」按钮一闪就没（CI 上就是这么丢的）。所以整段搬移连同 sources 更新都放在队列锁
+    里做完——history 的 recent() 与 status() 都在同一把锁上，等不到中间态。
+    """
     raw = job.preset.get("upload_dir") if isinstance(job.preset, dict) else None
     if not raw:
         return
@@ -1254,41 +1260,52 @@ def _retain_failed_upload(job_id: str, job) -> None:
     if not (upload_base in resolved.parents and resolved.is_dir()):
         return
     dest = RETRY_ROOT / str(job_id).replace("/", "_").replace("\\", "_")
-    try:
-        RETRY_ROOT.mkdir(parents=True, exist_ok=True)
-        if dest.exists():
-            shutil.rmtree(dest, ignore_errors=True)
-        shutil.move(str(resolved), str(dest))
-    except OSError:
-        _safe_rmtree(resolved, (UPLOAD_ROOT,))
-        return
-    # 源路径跟着目录走，否则重试时仍指向已被搬走的旧路径
-    moved = []
-    for source in job.sources:
+    with _queue_lock():
         try:
-            rel = Path(source).resolve().relative_to(resolved)
-            moved.append(dest / rel)
-        except (OSError, ValueError):
-            moved.append(Path(source))
-    job.sources = moved
-    # 字幕、签名图片同样落在批目录里，路径要跟着搬，否则重试时找不到
-    for holder in (job.preset, job.retry_preset):
-        if not isinstance(holder, dict):
-            continue
-        for extra in ("subtitle", "stamp_image"):
-            value = holder.get(extra)
-            if not value:
-                continue
+            RETRY_ROOT.mkdir(parents=True, exist_ok=True)
+            if dest.exists():
+                shutil.rmtree(dest, ignore_errors=True)
+            shutil.move(str(resolved), str(dest))
+        except OSError as exc:
+            # 搬不动别把源删掉：目录还在原地，sources 就还指得着，用户照样能重试。
+            # 以前这里无条件 rmtree，等于把「重试」这条路悄悄拆掉。
+            LOGGER.warning("失败任务的上传目录搬不进重试缓存，保留原地：%s", exc)
+            if not resolved.is_dir():
+                _safe_rmtree(resolved, (UPLOAD_ROOT,))
+            return
+        # 源路径跟着目录走，否则重试时仍指向已被搬走的旧路径
+        moved = []
+        for source in job.sources:
             try:
-                holder[extra] = str(
-                    dest / Path(value).resolve().relative_to(resolved)
-                )
+                rel = Path(source).resolve().relative_to(resolved)
+                moved.append(dest / rel)
             except (OSError, ValueError):
-                pass
-    job.preset["upload_dir"] = str(dest)
-    if isinstance(job.retry_preset, dict):
-        job.retry_preset["upload_dir"] = str(dest)
+                moved.append(Path(source))
+        job.sources = moved
+        # 字幕、签名图片同样落在批目录里，路径要跟着搬，否则重试时找不到
+        for holder in (job.preset, job.retry_preset):
+            if not isinstance(holder, dict):
+                continue
+            for extra in ("subtitle", "stamp_image"):
+                value = holder.get(extra)
+                if not value:
+                    continue
+                try:
+                    holder[extra] = str(
+                        dest / Path(value).resolve().relative_to(resolved)
+                    )
+                except (OSError, ValueError):
+                    pass
+        job.preset["upload_dir"] = str(dest)
+        if isinstance(job.retry_preset, dict):
+            job.retry_preset["upload_dir"] = str(dest)
     _schedule_retry_cleanup(dest)
+
+
+def _queue_lock():
+    """队列锁（history/status 都在这把锁上）：搬上传目录时用它挡住中间态读取。"""
+    svc = _service if _service is not None else get_service()
+    return svc.queue.locked()
 
 
 def _handle_failed(job_id: str, job, error: str) -> None:

@@ -99,6 +99,58 @@ def _retry_diag(jid: str, row: dict) -> str:
     return " || ".join(parts)
 
 
+def test_history_never_reports_a_half_moved_job(tmp_path):
+    """搬上传目录期间，history 不能读到「目录已走、sources 还指旧位置」的半截状态。
+
+    CI 上就是这么丢的重试按钮：rename 成功、job.sources 还没改，/api/history 正好插进
+    这个空档，retryable 变 False。现在搬移连同改 sources 一起在队列锁里做完，
+    history 的 recent() 也在同一把锁上，读到的要么是搬之前、要么是搬之后。
+    """
+    from domain.model import Format, Job
+
+    svc = wa.get_service()
+    old = tmp_path / "batch-probe" / "src.jpg"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_bytes(b"x")
+    new = tmp_path / "moved" / "src.jpg"
+    new.parent.mkdir(parents=True, exist_ok=True)
+
+    job = Job(sources=[old], target_format=Format("webp", "image", None),
+              status="failed", output=None, error="图片损坏")
+    jid = "job-probe-half-move"
+    svc.queue._jobs[jid] = job
+
+    server = wa.create_server("127.0.0.1", 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+
+    def mover() -> None:
+        with svc.queue.locked():
+            old.rename(new)
+            job.sources = [new]
+            time.sleep(0.15)          # 故意拖长，让任何中间态都跑不掉
+
+    try:
+        worker = threading.Thread(target=mover)
+        worker.start()
+        seen = []
+        for _ in range(8):
+            code, data = _get(conn, "/api/history?limit=50")
+            assert code == 200
+            row = next(it for it in data["items"] if it["job_id"] == jid)
+            seen.append((row["retryable"], row["restored"]))
+            time.sleep(0.02)
+        worker.join()
+        assert seen, "一条都没读到，测试本身没跑起来"
+        assert all(retryable for retryable, _ in seen), f"读到过半截状态：{seen}"
+    finally:
+        conn.close()
+        server.shutdown()
+        server.server_close()
+        svc.queue._jobs.pop(jid, None)
+
+
 def test_retry_api_after_failed_upload(tmp_path):
     svc = wa.get_service()
     flaky = FlakyImage(tmp_path / "retry-api-out.webp")

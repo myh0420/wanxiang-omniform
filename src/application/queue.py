@@ -345,6 +345,17 @@ class JobQueue:
         items.sort(key=lambda kv: kv[1].created_at, reverse=True)
         return items[:max(1, limit)]
 
+    def locked(self):
+        """借用队列锁：改 job 的可见状态时用它把「半截状态」挡在 history 与 status 之外。
+
+        起因：失败任务的上传目录要先 rename 进重试缓存，再改 job.sources；这两步之间
+        目录已在新位置、sources 还指着旧路径，此刻被 /api/history 读到就是一条
+        「失败但点不了重试」的假记录（CI 上就这么丢的重试按钮）。history 的
+        recent() 与 status() 都在这把锁里，所以包进去就再没有中间态可看。
+        只做属性赋值与 rename 这类毫秒级动作，别在锁里做删目录、拷大文件。
+        """
+        return self._lock
+
     def status(self, jid: str) -> Job | None:
         with self._lock:
             return self._jobs.get(jid)
