@@ -41,6 +41,17 @@ SOURCE_FORMATS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _print_channel(monkeypatch):
+    """默认假定打印通道在位。
+
+    CI 的 ubuntu / macos 上没有 Windows GDI，`printing.available()` 会返回假，
+    那样 `supported_targets` 会（按设计）不列 print，测的就成了「看不到目标」。
+    """
+    monkeypatch.setattr(printing, "available", lambda: True)
+    monkeypatch.setattr(printing, "_resource_dir", lambda: Path(ROOT / "src" / "resources" / "print"))
+
+
 @pytest.fixture
 def conv() -> PrintConverter:
     return PrintConverter(FakeDetector(SOURCE_FORMATS), printing.PrintEngine())
@@ -49,6 +60,14 @@ def conv() -> PrintConverter:
 def _job(path: Path, preset: dict | None = None) -> Job:
     return Job(sources=[path], target_format=Format(PRINT_EXT, DOCUMENT),
                preset=preset or {})
+
+
+def test_no_channel_hides_target_and_explains(conv, monkeypatch):
+    """没有打印通道（非 Windows / 缺 PowerShell）就别挂墙，直调也要说清原因。"""
+    monkeypatch.setattr(printing, "available", lambda: False)
+    assert conv.supported_targets(Format("pdf", DOCUMENT)) == []
+    got = conv.precheck(_job(Path("C:/tmp/a.pdf")))
+    assert got is not None and got.error_code == "print.no_channel"
 
 
 # ---------- 打印机列表解析 ----------

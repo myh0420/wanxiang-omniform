@@ -473,6 +473,7 @@
   "print.sent": "أُرسل إلى الطابعة: {printer} · {pages} صفحة × {copies} نسخة",
   "print.printer_missing": "لم يُعثر على الطابعة «{printer}»، ربما غير متصلة أو محذوفة",
   "print.copies_invalid": "عدد النسخ يجب أن يكون عددًا صحيحًا بين 1 و99",
+  "print.no_channel": "لا توجد قناة طباعة على هذا الجهاز: الطباعة المباشرة تستخدم مشغّل الطباعة في Windows وتحتاج إلى Windows وPowerShell؛ على الأنظمة الأخرى حوّل إلى PDF أولًا",
   "print.no_printer": "لا توجد طابعة متاحة على هذا الجهاز",
   "print.no_pages": "هذا الملف ليس فيه صفحات قابلة للطباعة",
   "print.failed": "فشلت الطباعة: {detail}",

@@ -60,6 +60,10 @@ class PrintConverter(BaseConverter):
     def supported_targets(self, src: Format) -> list[Format]:
         if src.ext not in _PRINTABLE_EXTS:
             return []
+        if not printing.available():
+            # 没有打印通道（不是 Windows、缺 PowerShell、脚本没随包）就别把它挂上墙：
+            # 挂上去只会在点了以后得到一句「没有可用的打印通道」，等于假承诺
+            return []
         # 类别跟随源：图片的「打印」出现在图片组里，PDF/Word 的出现在文档组里
         return [Format(PRINT_EXT, src.category if src.category else DOCUMENT)]
 
@@ -69,6 +73,13 @@ class PrintConverter(BaseConverter):
 
     def precheck(self, job: Job) -> Result | None:
         preset = job.preset or {}
+        if not printing.available():
+            # 明确说是「没有打印通道」而不是「不支持这种转换」：Linux/macOS 上
+            # 这条走的是 Windows 系统打印驱动，用户需要知道换台机器才有用
+            return Result.failure(
+                "这台机器上没有可用的打印通道：直接打印走 Windows 系统打印驱动，"
+                "需要 Windows 与 PowerShell；其它平台请先转成 PDF 再打",
+                code="print.no_channel")
         printer = str(preset.get("printer") or "").strip()
         if printer:
             names = {row["name"] for row in printing.list_printers()}

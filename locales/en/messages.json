@@ -473,6 +473,7 @@
   "print.sent": "Sent to printer: {printer} · {pages} pages × {copies} copies",
   "print.printer_missing": "Printer \"{printer}\" not found — it may be offline or removed",
   "print.copies_invalid": "Copies must be a whole number from 1 to 99",
+  "print.no_channel": "No printing channel on this machine: direct printing uses the Windows print driver and needs Windows and PowerShell; on other platforms convert to PDF first",
   "print.no_printer": "No printer is available on this machine",
   "print.no_pages": "This file has no printable pages",
   "print.failed": "Printing failed: {detail}",

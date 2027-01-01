@@ -473,6 +473,7 @@
   "print.sent": "已送打印机：{printer} · {pages} 页 × {copies} 份",
   "print.printer_missing": "找不到打印机「{printer}」，可能已离线或被删除",
   "print.copies_invalid": "份数要填 1–99 的整数",
+  "print.no_channel": "这台机器上没有可用的打印通道：直接打印走 Windows 系统打印驱动，需要 Windows 与 PowerShell；其它平台请先转成 PDF 再打",
   "print.no_printer": "这台机器上没有可用的打印机",
   "print.no_pages": "这份文件没有可打印的页面",
   "print.failed": "打印失败：{detail}",
