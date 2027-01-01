@@ -1193,6 +1193,34 @@ def _sweep_stale_uploads(max_age: float = UPLOAD_SWEEP_AGE) -> int:
     return removed
 
 
+def _sweep_stale_retries(max_age: float = 0) -> int:
+    """清掉重试缓存里过期的批次目录；返回删掉的目录数。
+
+    重试缓存用的是 threading.Timer，进程一退定时器就跟着没了，失败任务留下的
+    `.runtime/temp/retry/<job>` 会一直躺在盘上；而且重启之后这些任务已经不在内存台账里，
+    重试链接本来就失效（retryable 要求 not restored），留着纯粹占地方。所以开机扫一遍。
+    只按「多久没动过」判，不认名字：retry 下只有任务批次，不像 uploads 混着 fontcheck。
+    """
+    if max_age <= 0:
+        max_age = RETRY_TTL_SECONDS
+    root = Path(RETRY_ROOT)
+    if not root.is_dir():
+        return 0
+    now = time.time()
+    removed = 0
+    for entry in list(root.iterdir()):
+        try:
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            if now - entry.stat().st_mtime < max_age:
+                continue
+        except OSError:
+            continue
+        if _rmtree_retry(entry):
+            removed += 1
+    return removed
+
+
 def _cleanup_upload(job) -> None:
     """任务成功/取消后删除本次上传的临时副本（含重试缓存）。"""
     raw = job.preset.get("upload_dir") if isinstance(job.preset, dict) else None
@@ -1260,11 +1288,15 @@ def _retain_failed_upload(job_id: str, job) -> None:
     if not (upload_base in resolved.parents and resolved.is_dir()):
         return
     dest = RETRY_ROOT / str(job_id).replace("/", "_").replace("\\", "_")
+    try:
+        RETRY_ROOT.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            # 上一个同名批次的残留：锁外删掉，别让 vm 里删一堆文件把 history 挡住
+            shutil.rmtree(dest, ignore_errors=True)
+    except OSError:
+        pass
     with _queue_lock():
         try:
-            RETRY_ROOT.mkdir(parents=True, exist_ok=True)
-            if dest.exists():
-                shutil.rmtree(dest, ignore_errors=True)
             shutil.move(str(resolved), str(dest))
         except OSError as exc:
             # 搬不动别把源删掉：目录还在原地，sources 就还指得着，用户照样能重试。
@@ -2489,7 +2521,14 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         raw = old.preset.get("upload_dir") if isinstance(old.preset, dict) else None
         _cancel_retry_timer(raw)   # 重试期间不要让缓存清理撞上新任务
-        new_id, error, code, params = svc.retry_detail(job_id)
+        try:
+            new_id, error, code, params = svc.retry_detail(job_id)
+        except Exception:          # noqa: BLE001 - 重试炸了也得把缓存租约还回去
+            logging.exception("重试任务失败")
+            if raw:
+                _schedule_retry_cleanup(raw)
+            self._err(500, "http.retry_failed", {}, fallback="重试失败")
+            return
         if error or not new_id:
             if raw:
                 _schedule_retry_cleanup(raw)
@@ -4620,6 +4659,11 @@ def create_server(host: str = "127.0.0.1", port: int = 8766) -> ThreadingHTTPSer
     # 上次被杀/断电留下的半截上传批次，开机扫一次，别让 .runtime/temp 一路涨
     try:
         _sweep_stale_uploads()
+    except Exception:
+        pass
+    # 重试缓存的定时清理随进程一起没了，过期的批次目录在这里补一次
+    try:
+        _sweep_stale_retries()
     except Exception:
         pass
     return ThreadingHTTPServer((host, port), APIHandler)

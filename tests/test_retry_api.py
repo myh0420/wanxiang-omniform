@@ -151,6 +151,74 @@ def test_history_never_reports_a_half_moved_job(tmp_path):
         svc.queue._jobs.pop(jid, None)
 
 
+def test_stale_retry_dirs_are_swept_on_startup():
+    """重试缓存的定时清理会随进程消失，所以开机要补扫；只扫过期的，别碰刚放进去的。"""
+    import os
+    import shutil
+
+    root = wa.RETRY_ROOT
+    root.mkdir(parents=True, exist_ok=True)
+    stale = root / "job-sweep-stale"
+    fresh = root / "job-sweep-fresh"
+    for d in (stale, fresh):
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir()
+        (d / "src.jpg").write_bytes(b"x")
+    old = time.time() - 7200            # 两小时没动过，远超 TTL
+    os.utime(stale, (old, old))
+    os.utime(stale / "src.jpg", (old, old))
+
+    try:
+        assert wa._sweep_stale_retries() >= 1
+        assert not stale.exists(), "过期批次该被清掉"
+        assert fresh.is_dir(), "刚失败的批次还在等用户重试，别当垃圾扫了"
+    finally:
+        shutil.rmtree(fresh, ignore_errors=True)
+
+
+def test_retry_hands_the_cache_lease_back_when_submit_blows_up(
+        tmp_path, monkeypatch):
+    """重试中途炸了也要把缓存目录的租约还回去。
+
+    重试前会先撤掉旧任务「TTL 后删缓存」的定时器，免得清理线程撞上新任务。
+    但新任务如果提交失败（队列满、识别抛异常），租约就没还回去——那份失败副本
+    从此再没有清理者，只能等下次开机扫描。这条盯住它是还回去的。
+    """
+    from domain.model import Format, Job
+
+    svc = wa.get_service()
+    d = tmp_path / "retry-lease"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "src.jpg").write_bytes(b"x")
+    job = Job(sources=[d / "src.jpg"], target_format=Format("webp", "image", None),
+              status="failed", output=None, error="图片损坏")
+    job.preset = {"upload_dir": str(d)}
+    jid = "job-lease-probe"
+    svc.queue._jobs[jid] = job
+
+    def boom(*_a, **_k):
+        raise RuntimeError("队列满了")
+
+    monkeypatch.setattr(svc, "retry_detail", boom)
+    key = str(d.resolve())
+    wa._retry_timers.pop(key, None)
+
+    server = wa.create_server("127.0.0.1", 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    try:
+        code, data = _post(conn, f"/api/retry?id={jid}")
+        assert code == 500, data
+        assert key in wa._retry_timers, "提交失败后缓存目录没人管了"
+    finally:
+        conn.close()
+        server.shutdown()
+        server.server_close()
+        svc.queue._jobs.pop(jid, None)
+        wa._cancel_retry_timer(d)
+
+
 def test_retry_api_after_failed_upload(tmp_path):
     svc = wa.get_service()
     flaky = FlakyImage(tmp_path / "retry-api-out.webp")
