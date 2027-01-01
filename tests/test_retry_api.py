@@ -70,6 +70,35 @@ def _wait(conn, jid: str, timeout: float = 10.0) -> dict:
     raise AssertionError(f"job {jid} 超时")
 
 
+def _retry_diag(jid: str, row: dict) -> str:
+    """不可重试时把「到底哪一条不满足」摊开。
+
+    retryable 要求同时满足：非磁盘读回、状态 failed、不是取消、sources 非空且都还在。
+    这几个条件里只要有一个不成立，页面上的「重试」就没了，光看 assert 只能靠猜；
+    CI 上曾经只在云端红、本机怎么跑都绿，所以把判据全打出来。
+    """
+    parts = [f"row={row}"]
+    job = None
+    try:
+        job = wa.get_service().status(jid)
+    except Exception as exc:                     # noqa: BLE001
+        parts.append(f"取 job 失败: {exc}")
+    if job is not None:
+        srcs = list(getattr(job, "sources", []) or [])
+        preset = job.preset if isinstance(job.preset, dict) else {}
+        parts.append(
+            f"restored={getattr(job, 'restored', None)} status={job.status} "
+            f"error={job.error!r} code={job.error_code!r} "
+            f"sources={[str(p) for p in srcs]} exists={[Path(p).exists() for p in srcs]} "
+            f"upload_dir={preset.get('upload_dir')}"
+        )
+    for name in ("UPLOAD_ROOT", "RETRY_ROOT"):
+        root = Path(getattr(wa, name))
+        kids = sorted(p.name for p in root.iterdir()) if root.is_dir() else None
+        parts.append(f"{name}={root} exists={root.is_dir()} kids={kids}")
+    return " || ".join(parts)
+
+
 def test_retry_api_after_failed_upload(tmp_path):
     svc = wa.get_service()
     flaky = FlakyImage(tmp_path / "retry-api-out.webp")
@@ -94,7 +123,7 @@ def test_retry_api_after_failed_upload(tmp_path):
         code, hist = _get(conn, "/api/history?limit=10")
         assert code == 200
         row = next(it for it in hist["items"] if it["job_id"] == old_id)
-        assert row["retryable"] is True
+        assert row["retryable"] is True, _retry_diag(old_id, row)
 
         code, new = _post(conn, f"/api/retry?id={old_id}")
         assert code == 200 and new["job_id"] and new["job_id"] != old_id
@@ -107,4 +136,8 @@ def test_retry_api_after_failed_upload(tmp_path):
         server.server_close()
         import shutil
         shutil.rmtree(wa.RETRY_ROOT, ignore_errors=True)
-        (tmp_path / "retry-api-out.webp").unlink(missing_ok=True)
+        try:
+            (tmp_path / "retry-api-out.webp").unlink(missing_ok=True)
+        except PermissionError:
+            # 服务线程可能还没松手，收尾时删不掉不算失败（文件在 pytest 的临时目录里）
+            pass
