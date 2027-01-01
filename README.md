@@ -123,13 +123,13 @@
 
 ## ⬇️ 下载
 
-当前版本 **1.66.4**，三平台同时出包。每个包旁边都有同名 `.sha256` 文件，下载后可以自己核。
+当前版本 **1.66.5**，三平台同时出包。每个包旁边都有同名 `.sha256` 文件，下载后可以自己核。
 
 | 平台 | 包 | 大小 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64 | [Setup exe](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.4/OmniForm-Setup-1.66.4.exe) | 200 MB | 内置 FFmpeg 与 UnRAR，装上就能转音视频、解 RAR |
-| Linux x64 | [AppImage](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.4/OmniForm-1.66.4-linux-x86_64.AppImage) · [deb](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.4/OmniForm-1.66.4-linux-amd64.deb) · [tar.gz](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.4/OmniForm-1.66.4-linux-x86_64.tar.gz) | 277 / 239 / 299 MB | AppImage 可在应用内升级；deb 用 `sudo dpkg -i` |
-| macOS arm64 | [dmg](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.4/OmniForm-1.66.4-macos-arm64.dmg) · [zip](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.4/OmniForm-1.66.4-macos-arm64.zip) | 160 / 150 MB | 不含引擎，先 `brew install ffmpeg unrar` |
+| Windows x64 | [Setup exe](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.5/OmniForm-Setup-1.66.5.exe) | 200 MB | 内置 FFmpeg 与 UnRAR，装上就能转音视频、解 RAR |
+| Linux x64 | [AppImage](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.5/OmniForm-1.66.5-linux-x86_64.AppImage) · [deb](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.5/OmniForm-1.66.5-linux-amd64.deb) · [tar.gz](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.5/OmniForm-1.66.5-linux-x86_64.tar.gz) | 277 / 239 / 299 MB | AppImage 可在应用内升级；deb 用 `sudo dpkg -i` |
+| macOS arm64 | [dmg](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.5/OmniForm-1.66.5-macos-arm64.dmg) · [zip](https://github.com/myh0420/wanxiang-omniform-releases/releases/download/v1.66.5/OmniForm-1.66.5-macos-arm64.zip) | 160 / 150 MB | 不含引擎，先 `brew install ffmpeg unrar` |
 
 三个包都**没有代码签名**：Windows 会提示「未知发布者」，macOS 首次需右键 → 打开绕过 Gatekeeper。应用内升级不依赖签名 —— 清单用 Ed25519 签名、安装包与清单里的 SHA-256 逐字节一致才放行，缺的只是操作系统的证书。
 
