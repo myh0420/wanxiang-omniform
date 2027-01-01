@@ -16,7 +16,7 @@
   两种产物布局都能识别）。首发那一轮 v1.66.5 只发出 Windows / macOS 七个资产
   （publish 按既有设计「缺平台的格子不写」），Linux 三个包在补上这条后重跑 CI 补齐同一版本。
 
-- **Linux 包比上一版大约 25%（原因已核实）**：CI 当天主引擎源（johnvansickle 静态包，
+- **Linux 包比上一版大约 27%（原因已核实）**：CI 当天主引擎源（johnvansickle 静态包，
   39.9 MB）连续三次没下来，`fetch_tools.py` 回退到 BtbN 的 GPL 完整构建（62.1 MB，解出的
   ffmpeg / ffprobe 更大），于是 AppImage / deb / tar.gz 从 277 / 239 / 299 MB 变成
   352 / 305 / 380 MB；Windows（200 MB）与 macOS（161 / 151 MB）不受影响。数字取自发布仓库
