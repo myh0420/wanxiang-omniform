@@ -4343,6 +4343,20 @@ function renderHousekeeping(info) {
       ? t('settings.housekeepingPending')
       : t('settings.cacheUsage', { size: info.cache_size || '0 B' });
   }
+  // 失败任务的重试副本：有多少条就露一行 + 一个只清这一块的按钮。
+  // 没有失败任务时整行藏起来，不留「0 条」这种没信息量的字。
+  if ($('retryUsage')) {
+    // 重试缓存不走 60 秒的体量缓存（后端单独给 retry_cache），刚失败也能立刻看到
+    const retry = info.retry || (state.settings && state.settings.retry_cache) || null;
+    const rows = retry ? Number(retry.count || 0) : 0;
+    $('retryUsage').hidden = !rows;
+    if (rows) {
+      $('retryUsage').textContent = t('settings.retryCacheUsage', {
+        count: num(rows), size: retry.size || '0 B',
+      });
+    }
+    if ($('clearRetryCacheBtn')) $('clearRetryCacheBtn').hidden = !rows;
+  }
   if (pending) scheduleHousekeepingRetry();
   else housekeepingRetry = 0;
   if ($('historyLimitSelect') && info.history_limit) {
@@ -5160,6 +5174,32 @@ if ($('clearCacheBtn')) {
       renderHousekeeping(data.housekeeping || {});
     } catch (err) {
       $('cacheUsage').textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+if ($('clearRetryCacheBtn')) {
+  $('clearRetryCacheBtn').addEventListener('click', async () => {
+    if (!window.confirm(t('settings.retryCacheConfirm'))) return;
+    const btn = $('clearRetryCacheBtn');
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/settings/clear-retry-cache', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || t('common.error'));
+      // 只更新这一行：housekeeping 的体量另有后台重算，不拿它盖掉「已清空」的结果
+      $('retryUsage').hidden = false;
+      $('retryUsage').textContent = t('settings.retryCacheCleared', {
+        size: data.freed || '0 B',
+      });
+      if ($('clearRetryCacheBtn')) $('clearRetryCacheBtn').hidden = true;
+      // 记下清空后的状态，免得下次 renderHousekeeping 拿旧值把按钮又摆出来
+      if (state.settings && data.retry) state.settings.retry_cache = data.retry;
+    } catch (err) {
+      $('retryUsage').hidden = false;
+      $('retryUsage').textContent = err.message;
     } finally {
       btn.disabled = false;
     }

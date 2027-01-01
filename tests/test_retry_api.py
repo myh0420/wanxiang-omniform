@@ -219,6 +219,41 @@ def test_retry_hands_the_cache_lease_back_when_submit_blows_up(
         wa._cancel_retry_timer(d)
 
 
+def test_clear_retry_cache_drops_batches_and_their_timers():
+    """「清空重试缓存」：批次目录要真删掉，挂在它们身上的清理定时器也要撤掉。
+
+    清完还留着定时器的话，几十分钟后它会对着一堆已经不存在的路径干活；
+    更麻烦的是界面上还显示「有 N 条待重试」。
+    """
+    import shutil
+
+    root = wa.RETRY_ROOT
+    root.mkdir(parents=True, exist_ok=True)
+    batch = root / "job-clear-probe"
+    shutil.rmtree(batch, ignore_errors=True)
+    batch.mkdir()
+    (batch / "src.jpg").write_bytes(b"x" * 1024)
+    wa._schedule_retry_cleanup(batch)
+    key = str(batch.resolve())
+    assert key in wa._retry_timers
+    assert wa.retry_cache_view()["count"] >= 1
+
+    server = wa.create_server("127.0.0.1", 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    try:
+        code, data = _post(conn, "/api/settings/clear-retry-cache")
+        assert code == 200, data
+        assert not batch.exists(), "批次目录该被删掉"
+        assert key not in wa._retry_timers, "定时器该跟着撤掉"
+        assert data["retry"]["count"] == 0
+    finally:
+        conn.close()
+        server.shutdown()
+        server.server_close()
+
+
 def test_retry_api_after_failed_upload(tmp_path):
     svc = wa.get_service()
     flaky = FlakyImage(tmp_path / "retry-api-out.webp")

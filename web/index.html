@@ -1109,6 +1109,13 @@
             <button class="ghost-btn" id="clearCacheBtn" type="button" data-i18n="settings.cacheClear">清理缓存</button>
           </div>
           <p class="hint" data-i18n="settings.cacheHint"></p>
+          <!-- 失败任务留在重试缓存里的原稿：单独一行，免得「清缓存」把能重试的任务一起清掉 -->
+          <p class="hint retry-usage" id="retryUsage" hidden></p>
+          <div class="btn-row">
+            <button class="ghost-btn" id="clearRetryCacheBtn" type="button" hidden
+                    data-i18n="settings.retryCacheClear">清空重试缓存</button>
+          </div>
+          <p class="hint" data-i18n="settings.retryCacheHint">失败任务的原稿会先留在这里，等你在历史里点「重试」；清掉之后这些任务就不能再重试了。</p>
 
           <h2 class="panel-title" data-i18n="settings.lan">手机访问</h2>
           <label class="check-label" for="lanToggle">

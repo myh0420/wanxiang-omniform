@@ -710,6 +710,7 @@ def _scan_housekeeping() -> dict:
             "exists": Path(path).exists(),
         })
     total = sum(item["bytes"] for item in entries)
+    retry = retry_cache_view()
     return {
         "pending": False,
         "history_path": str(history_path) if history_path else "",
@@ -719,6 +720,7 @@ def _scan_housekeeping() -> dict:
         "caches": entries,
         "cache_bytes": total,
         "cache_size": human_size(total),
+        "retry": retry,
     }
 
 
@@ -898,6 +900,9 @@ def settings_view() -> dict:
         "files_workers_default": default_files_workers(),
         "files_workers_max": FILES_WORKERS_MAX,
         "housekeeping": housekeeping_view(),
+        # 重试缓存单独给：它只有一两层目录，不必跟缓存体量一起等 60 秒缓存过期，
+        # 否则用户刚弄出一个失败任务、进设置页却看不到这一行。
+        "retry_cache": retry_cache_view(),
         # 桌面壳的托盘与完成通知（1.65.0）：网页版只回 desktop_shell=false，
         # 前端据此整块隐藏，不让浏览器用户看到无效开关。
         "desktop_shell": DESKTOP_SHELL,
@@ -1163,19 +1168,25 @@ def _safe_rmtree(raw, roots) -> None:
 
 
 # 超过这个岁数的上传批次目录视作「死档」：进程被杀、断电、机器休眠硬关。
-UPLOAD_SWEEP_AGE = 3600.0
+UPLOAD_SWEEP_AGE = float(os.environ.get("OMNIFORM_UPLOAD_TTL", "3600"))
+# 开机清扫的耗时预算：累积几千个批次时，扫一遍几十秒会把首屏拖住，
+# 超预算就先停手，剩下的留给下次启动。
+SWEEP_BUDGET = float(os.environ.get("OMNIFORM_SWEEP_BUDGET", "5"))
 
 
-def _sweep_stale_uploads(max_age: float = UPLOAD_SWEEP_AGE) -> int:
+def _sweep_stale_uploads(max_age: float = 0, budget: float = SWEEP_BUDGET) -> int:
     """清掉上传目录里的陈旧批次；返回删掉的目录数。
 
     只碰 batch-* / fontcheck-*，且只碰「一小时没动过」的：正在传的那一批
     mtime 是刚刚，不会被误删。这条是给崩溃/强退收尾的，正常任务结束会自己清。
     """
+    if max_age <= 0:
+        max_age = UPLOAD_SWEEP_AGE
     root = Path(UPLOAD_ROOT)
     if not root.is_dir():
         return 0
     now = time.time()
+    deadline = now + budget
     removed = 0
     for entry in list(root.iterdir()):
         if not (entry.name.startswith("batch-")
@@ -1190,10 +1201,14 @@ def _sweep_stale_uploads(max_age: float = UPLOAD_SWEEP_AGE) -> int:
             continue
         if _rmtree_retry(entry):
             removed += 1
+        if time.time() > deadline:
+            LOGGER.info("上传死档扫描超时，剩下的留到下次启动：已删 %d 个", removed)
+            break
     return removed
 
 
-def _sweep_stale_retries(max_age: float = 0) -> int:
+def _sweep_stale_retries(max_age: float = 0,
+                         budget: float = SWEEP_BUDGET) -> int:
     """清掉重试缓存里过期的批次目录；返回删掉的目录数。
 
     重试缓存用的是 threading.Timer，进程一退定时器就跟着没了，失败任务留下的
@@ -1207,6 +1222,7 @@ def _sweep_stale_retries(max_age: float = 0) -> int:
     if not root.is_dir():
         return 0
     now = time.time()
+    deadline = now + budget
     removed = 0
     for entry in list(root.iterdir()):
         try:
@@ -1218,7 +1234,64 @@ def _sweep_stale_retries(max_age: float = 0) -> int:
             continue
         if _rmtree_retry(entry):
             removed += 1
+        if time.time() > deadline:
+            LOGGER.info("重试缓存扫描超时，剩下的留到下次启动：已删 %d 个", removed)
+            break
     return removed
+
+
+def retry_cache_view() -> dict:
+    """失败任务的重试副本占多少：批次数 + 体量。设置页「历史与缓存」展示这一行。
+
+    它本来就在 `.runtime/temp` 里（清缓存的范围内），但混在「缓存」一个总数里，
+    用户看不出这是「失败任务留着的原稿」。单独露出来才好判断要不要清。
+    """
+    root = Path(RETRY_ROOT)
+    from infrastructure.maintenance import dir_usage, human_size
+
+    count = 0
+    size = 0
+    if root.is_dir():
+        for entry in root.iterdir():
+            try:
+                if entry.is_symlink() or not entry.is_dir():
+                    continue
+            except OSError:
+                continue
+            count += 1
+        try:
+            size, _files = dir_usage(root)
+        except OSError:
+            size = 0
+    return {"count": count, "bytes": size,
+            "size": human_size(size), "ttl": RETRY_TTL_SECONDS}
+
+
+def retry_cache_cleanup() -> dict:
+    """手动清空重试缓存：撤掉待执行的清理定时器，再删掉各批次目录。
+
+    清楚写明白：清完这些失败任务就不能再点「重试」了（源文件没了），
+    适合「我不想重试了，把地方腾出来」。
+    """
+    with _retry_lock:
+        timers = list(_retry_timers.values())
+        _retry_timers.clear()
+    for timer in timers:
+        timer.cancel()
+    before = retry_cache_view()
+    root = Path(RETRY_ROOT)
+    removed = 0
+    if root.is_dir():
+        for entry in list(root.iterdir()):
+            try:
+                if entry.is_symlink() or not entry.is_dir():
+                    continue
+            except OSError:
+                continue
+            if _rmtree_retry(entry):
+                removed += 1
+    return {"removed": removed, "freed_bytes": before["bytes"],
+            "freed": before["size"]}
 
 
 def _cleanup_upload(job) -> None:
@@ -1332,6 +1405,26 @@ def _retain_failed_upload(job_id: str, job) -> None:
         if isinstance(job.retry_preset, dict):
             job.retry_preset["upload_dir"] = str(dest)
     _schedule_retry_cleanup(dest)
+
+
+def _job_retryable(job) -> bool:
+    """这条失败任务现在能不能点「重试」。
+
+    必须在队列锁里判：搬上传目录是「rename 目录 + 改 job.sources」两步，
+    如果只把 recent() 的快照锁住，读字段这一步照样能在两次改之间发生——
+    那时目录已经走了、sources 还指旧位置，`exists()` 为假，页面上的重试按钮就没了。
+    锁内只做几次 stat，毫秒级。
+    """
+    try:
+        with _queue_lock():
+            return bool(not getattr(job, "restored", False)
+                        and job.status == "failed"
+                        and job.error_code != "common.canceled"
+                        and job.error != "已取消"
+                        and job.sources
+                        and all(Path(p).exists() for p in job.sources))
+    except OSError:
+        return False
 
 
 def _queue_lock():
@@ -2421,6 +2514,15 @@ class APIHandler(BaseHTTPRequestHandler):
         result = cache_cleanup()
         self._json(200, {"ok": True, **result, "housekeeping": housekeeping_view(refresh=True)})
 
+    def _api_clear_retry_cache(self) -> None:
+        """只清「失败任务的重试副本」这一块；真要清全部缓存走 clear-cache。
+
+        不在这里顺手重算 housekeeping：那一步要把 .runtime/temp 与下载目录整个走一遍，
+        用户点一下按钮等十几秒不值当。体量交给后台重算，这里只回清掉多少。
+        """
+        result = retry_cache_cleanup()
+        self._json(200, {"ok": True, **result, "retry": retry_cache_view()})
+
     def _api_clear_history(self) -> None:
         """清空转换历史（磁盘那份）；本次运行的任务列表还在内存里，不受影响。"""
         result = history_cleanup()
@@ -2601,12 +2703,7 @@ class APIHandler(BaseHTTPRequestHandler):
                                  if job.status == "failed" else None),
                 # 从磁盘读回的历史项不给重试：preset 没落盘，重跑会丢编码/范围参数，
                 # 与其静默按默认参数再转一遍，不如让人回转换页重新选一次
-                "retryable": bool(not getattr(job, "restored", False)
-                                  and job.status == "failed"
-                                  and job.error_code != "common.canceled"
-                                  and job.error != "已取消"
-                                  and job.sources
-                                  and all(Path(p).exists() for p in job.sources)),
+                "retryable": _job_retryable(job),
                 "restored": bool(getattr(job, "restored", False)),
                 "duration": _duration_of(job),
                 "diagnostics": (_diagnostics(jid, job)
@@ -4027,6 +4124,9 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/settings/clear-cache":
             self._api_clear_cache()
+            return
+        if parsed.path == "/api/settings/clear-retry-cache":
+            self._api_clear_retry_cache()
             return
         if parsed.path == "/api/settings/clear-history":
             self._api_clear_history()
