@@ -250,9 +250,13 @@ def redact_gate(root: Path) -> None:
     用户的要求是「打包也一样注意脱敏」——一个内测包发出去就收不回来，所以这里
     宁可中止构建，也不带着疑似隐私的文本出包。
     """
-    findings = audit_paths(package_files(root))
+    exempted: list[str] = []
+    findings = audit_paths(package_files(root), exempted)
     if not findings:
         print("脱敏自查：产物文本通过")
+        if exempted:
+            print(f"  第三方引擎文档 {len(set(exempted))} 个：只查凭据/本机路径/手机号，"
+                  f"厂商邮箱按原厂文本放过")
         return
     for item in findings:
         print("  " + item.as_text())

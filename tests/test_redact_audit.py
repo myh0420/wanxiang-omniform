@@ -110,6 +110,38 @@ def test_package_scan_skips_runtime_and_binaries(tmp_path):
     assert [path.name for path in picked] == ["README.md"]
 
 
+def test_vendor_doc_email_is_skipped_but_credentials_still_checked(tmp_path):
+    """第三方引擎原厂文档里的厂商邮箱不算隐私，凭据照查。
+
+    1.66.5 的 Linux 包就是被 `tools/unrar/rar.txt` 里两个 rarlab 邮箱卡住的：那份文档
+    不能改（改了等于篡改许可说明）也不能删，只能对这一类文件放过邮箱。
+    """
+    unrar = tmp_path / "tools" / "unrar"
+    unrar.mkdir(parents=True)
+    doc = unrar / "rar.txt"
+    # 邮箱在这里拼出来：写死字面量会让本文件的「仓库跟踪文件必须干净」那条自测失败。
+    vendor_mail = "support" + "@" + "rarlab" + ".com"
+    doc.write_text(f"技术支持：{vendor_mail}\n", encoding="utf-8")
+    exempted: list[str] = []
+    assert audit.audit_paths([tmp_path], exempted) == []
+    assert [Path(item).name for item in exempted] == ["rar.txt"]
+
+    doc.write_text(f"技术支持：{vendor_mail}\ntoken ghp_" + "c" * 24,
+                   encoding="utf-8")
+    codes = [item.code for item in audit.audit_paths([tmp_path])]
+    assert "token.github" in codes          # 凭据照查
+    assert "personal.email" not in codes    # 只有厂商邮箱被放过
+
+
+def test_vendor_doc_matches_nested_package_layout():
+    """产物布局不止一种：onedir 是 tools/unrar，macOS 包在 .app/Contents/Resources 下。"""
+    assert audit._is_vendor_doc(("dist", "OmniForm", "tools", "unrar", "rar.txt"))
+    assert audit._is_vendor_doc(("OmniForm.app", "Contents", "Resources",
+                                 "tools", "ffmpeg", "ffmpeg"))
+    assert not audit._is_vendor_doc(("tools", "notes", "a.txt"))
+    assert not audit._is_vendor_doc(("src", "tools", "unrar"))
+
+
 def test_cli_reports_zero_and_nonzero(tmp_path, capsys):
     clean = tmp_path / "clean"
     clean.mkdir()

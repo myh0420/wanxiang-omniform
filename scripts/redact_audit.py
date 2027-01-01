@@ -41,6 +41,13 @@ ALLOW_MARKER = "redact-allow"   # 该行确实要保留示例值时，行尾写�
 # 打包产物里跟运行时无关的大目录：Python 运行时/库里的字符串不是我们的内容。
 PACKAGE_SKIP_DIRS = {"_internal", "Frameworks", "frameworks", "__pycache__"}
 
+# 第三方引擎的原厂分发包文档（UnRAR 的 rar.txt、FFmpeg 的授权说明）里写着厂商邮箱。
+# 那是原厂文本：改了就成篡改许可说明，删了分发不完整。所以只对这类目录放过「邮箱」
+# 一类，凭据 / 本机用户目录 / 手机号照查——风险面本来也不在 rarlab 的邮箱上。
+# 1.66.5 发版时 Linux 包正是被 rar.txt 第 1627、2616 行的两个厂商邮箱卡住的。
+VENDOR_DOC_DIRS = {("tools", "unrar"), ("tools", "ffmpeg")}
+VENDOR_DOC_SKIP_RULES = frozenset({"personal.email"})
+
 @dataclass(frozen=True)
 class Rule:
     """一条检查规则：类别、正则、以及给用户的说明。"""
@@ -142,13 +149,29 @@ def _is_placeholder_mobile(text: str) -> bool:
     return set(digits[3:]) <= {"0"} or digits == "13800138000"
 
 
-def audit_text(rel: str, text: str) -> list[Finding]:
-    """逐行跑规则；命中行里带允许标记的整行放过，明显占位的示例值也放过。"""
+def _is_vendor_doc(parts: tuple[str, ...]) -> bool:
+    """路径是否落在第三方引擎文档目录。
+
+    按「相邻两段」匹配而不是前缀：打包产物可能是 `dist/OmniForm/tools/unrar/rar.txt`，
+    也可能是 `OmniForm.app/Contents/Resources/tools/unrar/rar.txt`，前缀各不相同。
+    """
+    dirs = tuple(part.lower() for part in parts[:-1])
+    return any(dirs[i:i + 2] in VENDOR_DOC_DIRS for i in range(len(dirs) - 1))
+
+
+def audit_text(rel: str, text: str,
+               skip_rules: frozenset[str] = frozenset()) -> list[Finding]:
+    """逐行跑规则；命中行里带允许标记的整行放过，明显占位的示例值也放过。
+
+    skip_rules 里的类别不查，只给第三方引擎原厂文档用（见 VENDOR_DOC_SKIP_RULES）。
+    """
     found: list[Finding] = []
     for number, line in enumerate(text.splitlines(), start=1):
         if ALLOW_MARKER in line:
             continue
         for rule in RULES:
+            if rule.code in skip_rules:
+                continue
             match = rule.pattern.search(line)
             if match is None:
                 continue
@@ -160,8 +183,13 @@ def audit_text(rel: str, text: str) -> list[Finding]:
     return found
 
 
-def audit_paths(paths: list[Path]) -> list[Finding]:
-    """扫给定路径（文件逐个、目录递归）；二进制与超大文件跳过。"""
+def audit_paths(paths: list[Path],
+                exempted: list[str] | None = None) -> list[Finding]:
+    """扫给定路径（文件逐个、目录递归）；二进制与超大文件跳过。
+
+    第三方引擎原厂文档只查凭据 / 本机路径 / 手机号，被放过的文件名收进 `exempted`
+    （调用方打印出来，别做成静默放行）。
+    """
     found: list[Finding] = []
     for target in paths:
         files = [target] if target.is_file() else sorted(target.rglob("*"))
@@ -180,7 +208,13 @@ def audit_paths(paths: list[Path]) -> list[Finding]:
                 rel = str(path.resolve().relative_to(ROOT))
             except ValueError:
                 rel = str(path)
-            found.extend(audit_text(rel.replace("\\", "/"), text))
+            rel = rel.replace("\\", "/")
+            skip = frozenset()
+            if _is_vendor_doc(path.parts):
+                skip = VENDOR_DOC_SKIP_RULES
+                if exempted is not None:
+                    exempted.append(rel)
+            found.extend(audit_text(rel, text, skip_rules=skip))
     return found
 
 
@@ -224,13 +258,16 @@ def main(argv: list[str] | None = None) -> int:
         files: list[Path] = []
         for item in targets:
             files.extend([item] if item.is_file() else package_files(item))
-        findings = audit_paths(files) if files else []
+        exempted: list[str] = []
+        findings = audit_paths(files, exempted) if files else []
     else:
+        exempted = []
         findings = audit_paths(tracked_files())
 
     if args.json:
         print(json.dumps({"count": len(findings),
-                          "findings": [item.as_dict() for item in findings]},
+                          "findings": [item.as_dict() for item in findings],
+                          "vendor_docs": sorted(set(exempted))},
                          ensure_ascii=False, indent=2))
     elif findings:
         for item in findings:
@@ -239,6 +276,9 @@ def main(argv: list[str] | None = None) -> int:
               f"`{ALLOW_MARKER}` 标注（只用于确实是示例值的行）。")
     else:
         print("脱敏自查通过：没有凭据、个人路径、邮箱或手机号。")
+    if exempted and not args.json:
+        print(f"第三方引擎文档 {len(set(exempted))} 个只查凭据/本机路径/手机号，"
+              f"厂商邮箱按原厂文本放过：{', '.join(sorted(set(exempted))[:3])}")
     return 1 if findings else 0
 
 

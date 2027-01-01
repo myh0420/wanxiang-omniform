@@ -5,6 +5,17 @@
 
 ## 1.66.5（2027-01-01）
 
+- **脱敏闸门不再把厂商邮箱当成隐私泄漏**：发 1.66.5 时 Linux 构建在出包闸门被中止——
+  `tools/unrar/rar.txt`（UnRAR 原厂说明，`fetch_tools.py` 按分发合规随包带上）第 1627、
+  2616 行有 rarlab 的邮箱，被判成 `personal.email`。这份文本不能改（改了就成篡改厂商
+  许可说明），也不能删（分发不完整），所以对第三方引擎文档目录（`tools/unrar`、
+  `tools/ffmpeg`；onedir 与 `.app/Contents/Resources` 两种布局都认）只放过邮箱一类：
+  凭据、本机用户目录、手机号照查；被放过的文件名会在闸门输出里列出来，不做静默放行。
+  验证：本机 `redact_audit.py --path dist/OmniForm` exit 0 且打印豁免清单；
+  `tests/test_redact_audit.py` 新增 2 项（放过厂商邮箱但不放过同文件里的 token、
+  两种产物布局都能识别）。首发那一轮 v1.66.5 只发出 Windows / macOS 七个资产
+  （publish 按既有设计「缺平台的格子不写」），Linux 三个包在补上这条后重跑 CI 补齐同一版本。
+
 - **直接把文件打到打印机（新目标 `print`）**：以前全项目只有「给打印用」的 PDF 工具
   （分块打印、拼贴示意、印前体检），没有一条真的把东西送进打印机——用户要的是
   「PDF / Word / 图片打到纸上」，不是把界面打成纸。现在四端都能：

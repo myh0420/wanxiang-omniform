@@ -122,9 +122,13 @@ def _redact_gate(root: Path) -> None:
     README / LICENSE / 品牌资源都会被复制进安装包，任何一处带上了本机用户名或
     示例里的真实信息，都会跟着包发到外网——发出去的包收不回来，所以宁可中止。
     """
-    findings = audit_paths(package_files(root))
+    exempted: list[str] = []
+    findings = audit_paths(package_files(root), exempted)
     if not findings:
         print("脱敏自查：包内文本通过")
+        if exempted:
+            print(f"  第三方引擎文档 {len(set(exempted))} 个：只查凭据/本机路径/手机号，"
+                  f"厂商邮箱按原厂文本放过")
         return
     for item in findings:
         print("  " + item.as_text())
