@@ -652,6 +652,9 @@ body {
 .history-status.bad { color: var(--red); }
 .engine-state { color: var(--ink-2); font-size: 12px; }
 .engine-install { white-space: nowrap; }
+/* 卸载是「删东西」的动作：同排但颜色偏警示，别做得跟下载安装一样显眼 */
+.engine-remove { white-space: nowrap; color: var(--red); opacity: .82; }
+.engine-remove:hover { opacity: 1; }
 
 .lang-btn {
   margin-inline-start: auto;

@@ -371,7 +371,10 @@ def test_lan_view_gets_a_hint_not_a_dead_button():
     assert js.count("engineRetryNode()") >= 3, "失败行与 helper 内部各一处"
     start = js.index("function engineRetryNode()")
     block = js[start:start + 700]
-    assert "isLanView()" in block and "refreshEngineProbe(btn)" in block
+    assert "isLanView()" in block and "engine-retry" in block
+    # 动作改由文档级委托接管（行会被反复重画，绑在节点上容易跟旧节点一起丢）
+    assert "dataset.engineRetry" in block
+    assert js.count("refreshEngineProbe(") >= 2, "定义与委托回收各一处"
 
 
 def test_engine_failure_on_task_card_lands_on_the_engine_panel():
@@ -781,3 +784,70 @@ def test_cli_engines_uninstall_absent_exits_one(monkeypatch, capsys, tmp_path):
         cli.main()
     assert exc.value.code == 1
     assert "不存在" in capsys.readouterr().out
+
+
+def test_start_install_says_it_will_resume_the_partial_download(tmp_path):
+    """半成品还在时，点安装第一句就得说「接着下、还差多少」，别让人以为要从头来。"""
+    from infrastructure.engines import downloader, manager
+
+    root = tmp_path
+    downloads = root / "data" / "downloads" / "libreoffice"
+    downloads.mkdir(parents=True)
+    engine = manager.EngineManager(root)
+    part = downloader.partial_path(downloads / engine.spec.filename)
+    part.write_bytes(b"x" * (8 << 20))
+    downloader._save_meta(part, {"total": 30 << 20})
+
+    started = {}
+    # 别真起线程去下 359MB：只验「开工时那句话」
+    monkeypatch_ok = True
+    engine._worker = lambda: started.setdefault("ran", True)
+    snapshot = engine.start_install()
+    assert "接着下" in snapshot["message"]
+    assert "还差" in snapshot["message"]
+    assert monkeypatch_ok and started.get("ran") is True
+
+
+def test_start_install_without_partial_says_plain_prepare(tmp_path):
+    """没有半成品时别硬说「接着下」——那会让人以为上次真下过。"""
+    from infrastructure.engines import manager
+
+    engine = manager.EngineManager(tmp_path)
+    engine._worker = lambda: None
+    snapshot = engine.start_install()
+    assert "接着下" not in snapshot["message"]
+    assert "准备下载" in snapshot["message"]
+
+def test_uninstall_renames_first_so_a_failed_delete_cannot_leave_half_a_tree(tmp_path, monkeypatch):
+    """删一半最糟：Windows 上被占用时，tools/<引擎名> 里会剩半棵树，探测还认成「装着」。
+
+    所以先整目录改名（瞬时），删不动就把残留报出来——引擎名那一层必须干净消失。
+    """
+    from infrastructure.engines import manager as engine_manager_mod
+
+    tools = tmp_path / "tools"
+    target = tools / "libreoffice"
+    (target / "program").mkdir(parents=True)
+    (target / "program" / "soffice.com").write_text("x", encoding="utf-8")
+
+    class _Fake:
+        root = tmp_path
+        _state = "idle"
+
+        def install_dir(self):
+            return target
+
+    real_rmtree = engine_manager_mod.shutil.rmtree
+    calls = {"n": 0}
+
+    def flaky_rmtree(path, *a, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise PermissionError(13, "拒绝访问。", str(path))
+        return real_rmtree(path, *a, **kw)
+
+    monkeypatch.setattr(engine_manager_mod.shutil, "rmtree", flaky_rmtree)
+    result = engine_manager_mod.uninstall_tree(_Fake())
+    assert result["removed"] is True, "名字摘掉了就算卸载成功，否则引擎那一层会留半棵树"
+    assert not target.exists(), "tools/libreoffice 必须消失"
+    assert "残留" in result["detail"] or result["detail"] == ""

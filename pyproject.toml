@@ -123,6 +123,8 @@ python_files = [
   "test_web_picks.py",
   # 引擎探测挪出请求路径：冷开先给 pending，后台探完再回填
   "test_engine_lazy.py",
+  # 首页静态资源带 mtime 版本号 + 卸载接口的空 id 与 reason 透传
+  "test_static_assets.py",
 ]
 markers = [
   "suite: 以子进程方式跑整套脚本式测试（慢，覆盖真实引擎）",

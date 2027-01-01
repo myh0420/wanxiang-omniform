@@ -5,6 +5,7 @@
   "http.unknown_job": "任务不存在或已被清理",
   "http.not_found": "请求的资源不存在",
   "http.missing_job_id": "缺少任务 id",
+  "http.missing_engine_id": "缺少引擎 id（例如 id=libreoffice）",
   "http.bad_files_workers": "浏览器里「同时转几个文件」只接受 1 到 8 之间的整数，收到的是 {value}",
   "http.history_delete_failed": "删不掉这几条历史记录：历史文件可能被别的程序占着，稍后再试一次",
   "http.only_failed_retry": "只有失败任务可以重试",

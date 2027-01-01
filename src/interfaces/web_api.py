@@ -2077,6 +2077,26 @@ class APIHandler(BaseHTTPRequestHandler):
             return
         self._send(200, path.read_bytes(), content_type)
 
+    # 首页引用的四个前端文件带着 `?v=<mtime>`：桌面壳（WebView2）与手机浏览器的缓存
+    # 策略不受我们控制，改了 app.js 却拿到旧副本就是「按钮在、点了没反应」这类怪事。
+    # 版本参数跟着文件修改时间走，文件一改 URL 就变，旧缓存自然失效。
+    _VERSIONED_ASSETS = ("/app.css", "/skins.css", "/i18n.js", "/app.js")
+
+    def _serve_index(self) -> None:
+        path = WEB_DIR / "index.html"
+        if not path.exists():
+            self._err(404, "http.not_found")
+            return
+        html = path.read_text(encoding="utf-8")
+        for rel in self._VERSIONED_ASSETS:
+            asset = WEB_DIR / rel.lstrip("/")
+            try:
+                stamp = int(asset.stat().st_mtime)
+            except OSError:
+                continue
+            html = html.replace(f'"{rel}"', f'"{rel}?v={stamp}"')
+        self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+
     def _serve_brand(self, name: str) -> None:
         """发品牌图：名字必须命中白名单，所以 `../` 与目录枚举天然无效。
 
@@ -2122,7 +2142,7 @@ class APIHandler(BaseHTTPRequestHandler):
             return
 
         if route == "/":
-            self._serve_file(WEB_DIR / "index.html", "text/html; charset=utf-8")
+            self._serve_index()
         elif route == "/favicon.ico":
             self._serve_brand("logo.ico")      # 缺文件时回 204，浏览器不会反复重试
         elif route.startswith("/brand/"):
@@ -3896,6 +3916,17 @@ class APIHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/engines/install":
             engine_id = parse_qs(parsed.query).get("id", [""])[0]
             self._json(200, engine_manager(engine_id).start_install())
+            return
+        if parsed.path == "/api/engines/uninstall":
+            # 只删我们自己下载解出来的 tools/<引擎名>；其余情况原样回报原因，不猜着删
+            engine_id = parse_qs(parsed.query).get("id", [""])[0].strip()
+            if not engine_id:
+                # 空 id 会落到默认引擎上——一个手滑的空请求不该有能力删掉 1.6GB
+                self._err(400, "http.missing_engine_id")
+                return
+            result = engine_manager(engine_id).uninstall()
+            invalidate_engine_cache()
+            self._json(200, result)
             return
         if parsed.path == "/api/engines/refresh":
             # 「探测失败」那行的重试按钮：作废两层缓存、立刻踢一次后台探测。

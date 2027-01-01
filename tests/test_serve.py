@@ -210,3 +210,53 @@ def test_drop_lan_handoff_only_removes_our_own_file(tmp_path):
 def test_drop_lan_handoff_ignores_missing_file(tmp_path):
     serve_launcher._drop_lan_handoff(tmp_path / "nope.txt", "123456")
     serve_launcher._drop_lan_handoff(None, "123456")
+
+
+def test_serve_reuses_the_instance_already_listening(monkeypatch, capsys):
+    """双击两次启动脚本不该起第二个实例（两个实例会抢写同一份口令文件）。"""
+    import interfaces.serve_launcher as launcher
+
+    monkeypatch.setattr(launcher, "port_busy", lambda host, port, timeout=0.35: True)
+    monkeypatch.setattr(launcher, "_lan_snapshot",
+                        lambda port: {"active": True, "code": "135790",
+                                      "pair_url": "http://192.168.0.9:8766/?t=135790",
+                                      "sessions": 2})
+    opened = []
+    monkeypatch.setattr(launcher.webbrowser, "open", lambda url: opened.append(url))
+    code = launcher._reuse_running(8766, want_lan=False, no_browser=False)
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "已经在跑" in out and "http://127.0.0.1:8766/" in out
+    assert "135790" in out
+    assert opened == ["http://127.0.0.1:8766/"]
+
+
+def test_serve_reuse_stays_quiet_when_no_browser(monkeypatch):
+    import interfaces.serve_launcher as launcher
+
+    monkeypatch.setattr(launcher, "port_busy", lambda host, port, timeout=0.35: True)
+    monkeypatch.setattr(launcher, "_lan_snapshot", lambda port: {"active": False})
+    opened = []
+    monkeypatch.setattr(launcher.webbrowser, "open", lambda url: opened.append(url))
+    assert launcher._reuse_running(8766, want_lan=False, no_browser=True) == 0
+    assert opened == []
+
+
+def test_serve_reuse_refuses_lan_when_the_running_one_is_local_only(monkeypatch, capsys):
+    """现有实例只听本机、这次又要 --lan：不硬起第二个，把「得重起」说清楚。"""
+    import interfaces.serve_launcher as launcher
+
+    monkeypatch.setattr(launcher, "port_busy", lambda host, port, timeout=0.35: True)
+    monkeypatch.setattr(launcher, "_lan_snapshot", lambda port: {"active": False})
+    assert launcher._reuse_running(8766, want_lan=True, no_browser=False) == 2
+    out = capsys.readouterr().out
+    assert "只听本机" in out and "--lan" in out
+
+
+def test_serve_reuse_ignores_a_foreign_program_on_the_port(monkeypatch):
+    """端口上不是自己：照旧换端口，不能把别人的服务认成自己的。"""
+    import interfaces.serve_launcher as launcher
+
+    monkeypatch.setattr(launcher, "port_busy", lambda host, port, timeout=0.35: True)
+    monkeypatch.setattr(launcher, "_lan_snapshot", lambda port: None)
+    assert launcher._reuse_running(8766, want_lan=False, no_browser=False) is None

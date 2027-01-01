@@ -3328,7 +3328,7 @@ function engineRetryNode() {
   const btn = document.createElement('button');
   btn.className = 'link-btn engine-retry';
   btn.textContent = t('settings.engineProbeRetry');
-  btn.addEventListener('click', () => refreshEngineProbe(btn));
+  btn.dataset.engineRetry = '1';   // 动作由文档级委托接管，见 uninstallEngine 上方那段
   return btn;
 }
 
@@ -4119,8 +4119,22 @@ function renderEngines(engines, pending, error) {
     if (e.installable && !e.ready && !busy) {
       const btn = document.createElement('button');
       btn.className = 'link-btn engine-install';
-      btn.textContent = t('settings.install');
-      btn.addEventListener('click', () => installEngine(e.id, btn));
+      // 失败过就不是「装」而是「重试」：文案得跟着状态走，不然读起来像第一次装
+      btn.textContent = t(failed ? 'settings.installRetry' : 'settings.install');
+      btn.dataset.engineInstall = e.id || '';
+      row.appendChild(btn);
+    } else if (e.ready && e.source === 'bundled' && !busy) {
+      // 只有「我们自己下载解出来那份」才给卸载：系统装的、pip 装的不归我们删
+      const btn = document.createElement('button');
+      btn.className = 'link-btn engine-remove';
+      btn.textContent = t('settings.uninstall');
+      btn.title = t('settings.uninstallHint', { path: e.path || '' });
+      // 动作不绑在按钮上：这行会被懒加载与探测轮询反复重画，绑在节点上的监听器跟着
+      // 旧节点一起没了（真机实测「按钮画出来了、点了没反应」）。改成留 data 标记 +
+      // 文档级委托，重画多少次都接得住。
+      btn.dataset.engineId = e.id || '';
+      btn.dataset.engineName = displayName;
+      btn.dataset.enginePath = e.path || '';
       row.appendChild(btn);
     } else if (e.probe_failed) {
       // 坏安装/缺 DLL 这种「探不出来」：装好之后点一下就能变绿，不必整页刷新。
@@ -4153,6 +4167,28 @@ function syncEngineBadge(allReady) {
   if (badge) badge.dataset.missing = allReady ? '0' : '1';
 }
 
+/* 引擎行上的两个动作（下载安装 / 卸载 / 重新探测）走文档级委托。
+   引擎行是懒加载 + 探测轮询反复重画出来的，每画一次都新建按钮节点；委托挂在
+   document 上一次就够，省掉逐次绑定的开销，也不会因为行被重画而丢掉动作。 */
+document.addEventListener('click', (ev) => {
+  const node = ev.target instanceof Element ? ev.target : null;
+  if (!node) return;
+  const install = node.closest('.engine-install');
+  if (install && !install.disabled) {
+    installEngine(install.dataset.engineInstall || '', install);
+    return;
+  }
+  const remove = node.closest('.engine-remove');
+  if (remove && !remove.disabled) {
+    uninstallEngine({ id: remove.dataset.engineId || '',
+                      name: remove.dataset.engineName || '',
+                      path: remove.dataset.enginePath || '' }, remove);
+    return;
+  }
+  const retry = node.closest('.engine-retry');
+  if (retry && !retry.disabled) refreshEngineProbe(retry);
+});
+
 async function installEngine(engineId, btn) {
   btn.disabled = true;
   btn.textContent = t('settings.installing');
@@ -4163,6 +4199,32 @@ async function installEngine(engineId, btn) {
   } catch (err) {
     btn.disabled = false;
     btn.textContent = t('settings.install');
+  }
+}
+
+/* 卸载：LibreOffice 一份就 1.6 GB，点一下就得先问清楚删的是什么、多大。
+   后端只删 tools/<引擎名> 那一层，删完回报腾出多少；结果照实说，不美化。 */
+async function uninstallEngine(engine, btn) {
+  const name = t(`engine.name.${engine.id}`, null, engine.name);
+  const ask = t('settings.uninstallConfirm', { name, path: engine.path || '' });
+  if (!window.confirm(ask)) return;
+  btn.disabled = true;
+  btn.textContent = t('settings.uninstalling');
+  try {
+    const res = await fetch(`/api/engines/uninstall?id=${encodeURIComponent(engine.id || '')}`, { method: 'POST' });
+    if (!res.ok) throw new Error('uninstall request failed');
+    const data = await res.json();
+    if (data && data.removed) {
+      showToast(t('settings.uninstalled', { name, mb: num(Math.round(data.freed_mb || 0)) }));
+    } else if (data && data.reason === 'absent') {
+      showToast(t('settings.uninstallAbsent', { name }));
+    } else {
+      showToast(t('settings.uninstallRefused', { detail: (data && data.detail) || (data && data.reason) || '' }));
+    }
+    await loadSettings();
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = t('settings.uninstall');
   }
 }
 

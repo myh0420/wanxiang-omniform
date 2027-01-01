@@ -356,12 +356,23 @@ def uninstall_tree(manager) -> dict:
         free_before = shutil.disk_usage(tools).free
     except OSError:
         free_before = 0
+    # 先整目录改名再删：Windows 上 soffice.bin 开着、杀毒在扫都会让 rmtree 半路失败，
+    # 直接 rmtree 会在 tools/<引擎名> 里留下「一半还在」的树——探测会认成还装着、实际已经坏了。
+    # 改名只是挪目录项，瞬时完成；改成了这个引擎就算「从这一层消失」，剩下的慢慢清。
+    trash = tools / f".trash-{target.name}-{uuid.uuid4().hex[:8]}"
     try:
-        shutil.rmtree(target)
+        target.rename(trash)
     except OSError as exc:
-        # Windows 上最常见的是 soffice.bin 还开着或杀毒在扫，删一半最糟，所以报出来让人关掉再试
         return {"removed": False, "reason": "locked", "path": str(target),
                 "freed_mb": 0.0, "detail": str(exc)}
+    leftover = ""
+    try:
+        shutil.rmtree(trash)
+    except OSError as exc:
+        # 名字已经摘掉了，删不掉的按「残留」报出来，别假装干净
+        shutil.rmtree(trash, ignore_errors=True)
+        if trash.exists():
+            leftover = (f"{exc}；剩下的在 {trash}，关掉占用它的程序后可手动删除")
     freed = 0.0
     if free_before:
         try:
@@ -375,7 +386,7 @@ def uninstall_tree(manager) -> dict:
         except (OSError, ValueError):
             continue
     return {"removed": True, "reason": "removed", "path": str(target),
-            "freed_mb": max(0.0, freed), "detail": ""}
+            "freed_mb": max(0.0, freed), "detail": leftover}
 
 
 class EngineManager:
@@ -476,7 +487,11 @@ class EngineManager:
             if not active:
                 self._state = "downloading"
                 self._progress = 0
-                self._message = "准备下载官方安装包"
+                # 上一次断在半路时，先告诉人「会接着下、还差多少」，别让人以为要从头来
+                partial = describe_partial(
+                    self.root / "data" / "downloads" / "libreoffice" / self.spec.filename)
+                self._message = (f"接着下上次没下完的：{partial}" if partial
+                                 else "准备下载官方安装包")
                 self._started_at = time.time()
         if active:
             return self.status()
@@ -665,7 +680,10 @@ class PyArrowManager:
             if not active:
                 self._state = "downloading"
                 self._progress = 0
-                self._message = "准备下载官方 wheel"
+                # 同上：有半成品就先说清楚会接着下，失败文案里的那段提示别等失败才看见
+                partial = self._partial_hint()
+                self._message = (f"接着下上次没下完的：{partial}" if partial
+                                 else "准备下载官方 wheel")
         if active:
             return self.status()
         threading.Thread(target=self._worker,

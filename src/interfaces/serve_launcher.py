@@ -108,11 +108,48 @@ def _drop_lan_handoff(saved: Path | None, code: str) -> None:
     print(f"已清掉这次的口令文件：{saved}", flush=True)
 
 
+def _reuse_running(port: int, want_lan: bool, no_browser: bool) -> int | None:
+    """这个端口上已经是自己的服务时，别悄悄再起一个。
+
+    `pick_port()` 遇到占用会静默换下一个端口：双击两次 `启动-网页版.bat` 就有两个
+    实例，各自往同一份 `lan-access.txt` 里写口令，后写的盖掉前面的——手机上拿着前
+    一个口令还是连不上。所以先问一句「是不是自己」，是就报地址、开页面、收工。
+
+    返回 None 表示该往下走正常启动流程。
+    """
+    if not port_busy(LOOPBACK, port):
+        return None
+    info = _lan_snapshot(port)
+    if info is None:
+        return None  # 端口上别的程序：照旧换端口
+    url = f"http://{LOOPBACK}:{port}/"
+    lan_active = bool(info.get("active"))
+    if want_lan and not lan_active:
+        # 这次要开局域网，可现有实例只听本机。监听方式改不了（得重起），
+        # 硬起第二个又会让口令文件互相覆盖——把选择权交回用户。
+        print(f"{url} 上已经有一个万象 OmniForm 在跑，但它只听本机。", flush=True)
+        print("加 --lan 需要重起：关掉那个窗口（或 Ctrl+C）再来一次；"
+              "想同时开两个就换 --port 另起。", flush=True)
+        return 2
+    print(f"万象 OmniForm 已经在跑了：{url}", flush=True)
+    if lan_active:
+        if info.get("pair_url"):
+            print(f"手机打开：{info['pair_url']}", flush=True)
+        print(f"口令 {info.get('code') or '-'}，已连接手机数 "
+              f"{int(info.get('sessions') or 0)}", flush=True)
+    else:
+        print("局域网未开放（想给手机连就关掉它、加 --lan 重起一次）。", flush=True)
+    if not no_browser:
+        webbrowser.open(url)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="万象 OmniForm 网页版启动器")
     parser.add_argument("--host", default=LOOPBACK, help="监听地址（默认仅本机）")
     parser.add_argument("--port", type=int, default=8766,
-                        help="起始端口；被占用自动 +1（默认 8766）")
+                        help="起始端口（默认 8766）；被别的程序占了自动 +1，"
+                             "已经是自己在跑就直接打开那个实例")
     parser.add_argument("--lan", action="store_true",
                         help="同一局域网内的手机也能访问（随机口令 + 二维码）")
     parser.add_argument("--no-browser", action="store_true", help="只起服务，不开浏览器")
@@ -126,6 +163,12 @@ def main(argv: list[str] | None = None) -> int:
         return status_report(args.port)
 
     # 端口判断走回环：bind 0.0.0.0 时若拿 0.0.0.0 去连，结果随系统而异。
+    # 显式绑了别的地址（--host 192.168.x.x）时不按回环判断，免得把别人的服务认成自己。
+    loopback_only = args.host.strip().lower() in ("", LOOPBACK, "localhost", "::1")
+    if not args.dry_run and loopback_only:
+        reuse = _reuse_running(args.port, args.lan, args.no_browser)
+        if reuse is not None:
+            return reuse
     port = pick_port(LOOPBACK, args.port)
     url = f"http://{LOOPBACK}:{port}/"
     if args.dry_run:
