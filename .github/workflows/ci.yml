@@ -51,6 +51,35 @@ jobs:
       - name: Compile all
         run: python -m compileall -q src scripts
 
+  # 上面那个 test 作业只点名跑了 6 个文件（历史原因：CI 机器没有 FFmpeg /
+  # LibreOffice，重套件一跑就红）。代价是 600 多项函数式用例在云端一项都不跑——
+  # 本地绿、推上去之后烂掉没人知道。这个作业补上：665 项函数式用例全部跑一遍，
+  # 实测不依赖随包引擎（本机把 OMNIFORM_HOME 指向空目录跑过同样的命令，661 通过）。
+  # 真实引擎那些套件依旧只在本地 `-m suite` 跑。
+  unit:
+    name: 函数式用例（不起真实引擎）
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Function-style tests
+        env:
+          PYTHONUTF8: "1"
+          OMNIFORM_OUTPUT: ${{ runner.temp }}\unit-out
+        run: |
+          python -m pytest -q -m "not suite" --durations=10
+
   package-smoke:
     name: PyInstaller smoke
     runs-on: windows-latest

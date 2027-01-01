@@ -77,6 +77,37 @@ SUITES = [
     "test_capabilities_doc.py",
     "test_release_workflow.py",
     "test_fetch_tools.py",
+
+    # ↓↓↓ 2026-12 收编：27 个模块级脚本（自建 check() 顶层跑，pytest 收不到它们，
+    #     既不在 python_files 也不在这里，等于从来没人跑）。逐个 `python tests/<文件>`
+    #     确认全绿后接进调度；耗时是单跑实测值，合计约 11 分钟。
+    "test_batch_report.py",         # 2.5s 36 项：批量转换报告
+    "test_concurrency.py",          # 42s 并发独占与排队
+    "test_export_text.py",          # 175s 55 项：整份导出 txt（大样张，慢）
+    "test_lan_access.py",           # 5.5s 30 项：局域网口令与文件
+    "test_maintenance.py",          # 0.3s 14 项：缓存清理
+    "test_output_rules.py",         # 0.6s 27 项：产物命名与冲突
+    "test_pdf_archive.py",          # 8.6s 38 项：可访问性 PDF
+    "test_pdf_outline.py",          # 5.1s 33 项：书签与目录
+    "test_pdf_pair.py",             # 6.1s 37 项：双页/折页
+    "test_pdf_publish.py",          # 4.5s 41 项：印刷出血与裁切
+    "test_pdf_tools.py",            # 3.8s 42 项：合并/拆分/加密
+    "test_preset_pin.py",           # 2.7s 快捷预设钉住
+    "test_preview.py",              # 6.9s 44 项：预览骨架
+    "test_preview_docx.py",         # 43s 24 项：docx 预览
+    "test_preview_pages.py",        # 4.6s 20 项：分页
+    "test_preview_png.py",          # 4.3s PNG 预览
+    "test_preview_search.py",       # 17.7s 50 项：选字与搜索
+    "test_preview_sheet.py",        # 256s 51 项：表格预览（最慢的一项，别当它挂了）
+    "test_queue_cancel.py",         # 1.6s 12 项：取消队列
+    "test_restore.py",              # 10s 16 项：恢复上次状态
+    "test_skip_conflict.py",        # 0.9s 19 项：同名跳过档
+    "test_target_groups.py",        # 4.8s 24 项：目标分组
+    "test_tray.py",                 # 2.1s 27 项：托盘与通知
+    "test_upload_abort.py",         # 6.9s 13 项：上传中断
+    "test_verify.py",               # 2.0s 16 项：产物抽检
+    "test_watch.py",                # 8.1s 监视目录
+    "test_watch_preset.py",         # 9.4s 28 项：监视 + 预设
 ]
 
 
@@ -100,6 +131,15 @@ FAST_SUITES = {
     "test_fetch_tools.py",          # 1.1s 产物核对
     "test_job_note.py",             # 本批新增：备注与高级参数
     "test_ui_locale.py",            # 1.57.1 新增：界面语言包覆盖与一致性
+    # 收编的模块级脚本里最便宜的几个，快档顺手带上（合计约 13s）
+    "test_maintenance.py",
+    "test_output_rules.py",
+    "test_skip_conflict.py",
+    "test_queue_cancel.py",
+    "test_verify.py",
+    "test_tray.py",
+    "test_batch_report.py",
+    "test_preset_pin.py",
     "test_pdf_run_size.py",         # 1.58.0 新增：PDF→docx 段内字号归一
     "test_rar_password.py",         # 16.4s 加密压缩包（曾经会挂，靠超时兜）
 }

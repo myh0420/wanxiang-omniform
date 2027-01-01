@@ -276,7 +276,7 @@ Web 端默认只监听本机，并做同源校验：`Host` 必须是 `127.0.0.1`
 
 ```bat
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
-.venv\Scripts\python.exe -m pytest                       :: 冒烟 + 四十多套真实引擎测试
+.venv\Scripts\python.exe -m pytest                       :: 冒烟 + 七十多个套件（含 27 个模块级脚本）
 .venv\Scripts\python.exe -m pytest tests\test_smoke.py   :: 只跑快的
 
 :: 快档：只跑和改动面相关的套件，约 4 分钟
@@ -295,6 +295,8 @@ powershell Get-Content .runtime\temp\suite_progress.log -Wait
 ```
 
 用例文件是**白名单**收集（`pyproject.toml` 的 `python_files`）：这个仓库里有一大批自己跑完 `sys.exit` 的老脚本、还有一堆模块级脚本（自建 `check()` 顶层跑），pytest 直接收会炸。代价是「忘了登记 = 全量永远不跑它」，`tests/test_collect_guard.py` 就是钉这条的：任何一个写了 `def test_` 的文件既不在 `python_files` 也不在 `test_suites.SUITES`，它就红。
+
+模块级脚本走 `test_suites.SUITES`（`python tests/<文件>` 子进程调度，74 项，全量档约多 11 分钟）。CI 上有一个 `unit` 作业跑 665 项函数式用例（`-m "not suite"`）；真实引擎的套件只在本地跑，因为 CI 机器没有 FFmpeg / LibreOffice。
 
 `pick_tests.py` 不猜命名约定，而是去测试文件正文里找「到底提到了哪个模块」，顺带的把脚本式套件（`test_suites.py::test_suite[...]`）一起挑出来，并把命中依据（提到 `infrastructure.job_history` 所以挑中）打出来给你核对。它不会把「没覆盖」说成「不用跑」：改动落在 `bootstrap.py`、`domain/model.py`、`paths.py` 这类扇出面很宽的文件，或者有改动文件一个测试都没提到时，直接建议跑全量。
 

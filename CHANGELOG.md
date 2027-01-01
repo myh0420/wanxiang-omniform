@@ -5,6 +5,19 @@
 
 ## 下一版（未发布，版本号待定）
 
+- **剩下那 27 个脚本也接进调度，CI 补上全量函数式用例**：上一条把 24 个函数式文件
+  收编了（665 项），但还有 27 个模块级脚本悬着——它们自建 `check()` 在顶层跑，
+  pytest 根本收不到，「全量」和「套件」都不含它们，只能靠人记得 `python tests/xxx.py`。
+  - 逐个直跑确认 27 个全绿（`test_preview_sheet` 256s 与 `test_export_text` 175s 最慢，
+    合计约 11 分钟），登记进 `test_suites.SUITES`（47 → 74 项），并把其中 8 个便宜的
+    并进快档（+13 秒）。每项都补了实测耗时注释；`test_preview_sheet.py` 那行特别写了
+    「别当它挂了」。
+  - **CI 之前只点名跑 6 个文件**（`test_smoke` / `test_updater` / `test_update_*` /
+    `test_signature` / `test_ocr_pack`），665 项函数式用例在云端一项都不跑，本地绿、
+    推上去烂掉没人知道。新增 `unit` 作业：`pytest -q -m "not suite"` 全量跑一遍。
+    敢这么开是因为先验过它不依赖随包引擎——本机把 `OMNIFORM_HOME` 指向空目录跑同一条
+    命令，照样 661 passed / 4 skipped。真实引擎的套件仍只在本地 `-m suite` 跑。
+
 - **273 项测试从来没被跑过**：这仓库的 pytest 是白名单收集（`python_files`），当初为
   了绕开一堆「自己跑完 `sys.exit`」的老脚本。副作用是白名单外的函数式测试文件永远只在
   有人手工单跑时才执行——扫了一遍，**51 个带 `def test_` 的文件既不在白名单也不在
