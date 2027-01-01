@@ -679,5 +679,11 @@
   "http.watch_item_invalid": "这条监视项的字段不对：{detail}",
   "cli.engines.install_needs_id": "要装哪个？例如：engines install libreoffice",
   "cli.engines.not_installable": "{id} 不能自动装：把便携版放进 tools/ 对应目录，或用系统包管理器装。",
-  "cli.engines.install_timeout": "等了 {sec} 秒还没装完，安装可能还在后台跑；过一会儿用 engines 看结果。"
+  "cli.engines.install_timeout": "等了 {sec} 秒还没装完，安装可能还在后台跑；过一会儿用 engines 看结果。",
+  "cli.engines.uninstall_needs_id": "要卸哪个？例如：engines uninstall libreoffice --yes",
+  "cli.engines.uninstall_not_managed": "{id} 不是自动装的，没有可卸的目录：自己放的直接删文件，系统包装的用系统卸载。",
+  "cli.engines.uninstall_confirm": "将删除 {path}（目录不存在就什么也不做）。确认要卸就加 --yes；先想看占多少，跑 engines path --size。",
+  "cli.engines.uninstall_absent": "{path} 不存在，没有可卸的。",
+  "cli.engines.uninstall_refused": "没有删除：{detail}",
+  "cli.engines.uninstalled": "已卸载，腾出约 {mb} MB：{path}"
 }

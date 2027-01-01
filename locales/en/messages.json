@@ -679,5 +679,11 @@
   "http.watch_item_invalid": "Bad field in this watch entry: {detail}",
   "cli.engines.install_needs_id": "Install which one? e.g. engines install libreoffice",
   "cli.engines.not_installable": "{id} cannot be installed automatically: drop the portable build into the matching tools/ folder, or install it with your system package manager.",
-  "cli.engines.install_timeout": "Still not finished after {sec}s; the install may be running in the background — check with engines in a moment."
+  "cli.engines.install_timeout": "Still not finished after {sec}s; the install may be running in the background — check with engines in a moment.",
+  "cli.engines.uninstall_needs_id": "Remove which one? e.g. engines uninstall libreoffice --yes",
+  "cli.engines.uninstall_not_managed": "{id} was not installed by OmniForm, so there is nothing of ours to remove: delete your own copy, or uninstall it with your system package manager.",
+  "cli.engines.uninstall_confirm": "This removes {path} (nothing happens if it does not exist). Add --yes to go ahead; run engines path --size first if you want to see how much space it takes.",
+  "cli.engines.uninstall_absent": "{path} does not exist — nothing to remove.",
+  "cli.engines.uninstall_refused": "Nothing was removed: {detail}",
+  "cli.engines.uninstalled": "Removed, freeing about {mb} MB: {path}"
 }

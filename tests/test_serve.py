@@ -107,3 +107,106 @@ def test_cli_serve_keeps_the_no_lan_default(monkeypatch):
         assert exc.code == 0
     assert seen["argv"] == ["--port", "8766"]
 
+"""追加到 tests/test_serve.py：`--status` 与停下时清口令文件。"""
+import json as _json  # noqa: E402
+import sys  # noqa: E402
+import threading  # noqa: E402
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "src"))
+from interfaces import serve_launcher  # noqa: E402
+
+
+def _fake_omniform(payload):
+    """一个只回 /api/lan 的假服务，替身够用：status_report 只问这一个接口。"""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - 基类命名
+            if self.path != "/api/lan":
+                self.send_error(404)
+                return
+            body = _json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def test_serve_status_reports_a_running_lan_instance(capsys):
+    srv = _fake_omniform({"active": True, "enabled": False, "bound_host": "0.0.0.0",
+                          "code": "123456", "pair_url": "http://192.168.0.9:1/?t=123456",
+                          "sessions": 2})
+    try:
+        port = srv.server_address[1]
+        assert serve_launcher.main(["--status", "--port", str(port)]) == 0
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    out = capsys.readouterr().out
+    assert "正在运行" in out and "123456" in out
+    assert "已连接手机数：2" in out
+
+
+def test_serve_status_says_nothing_is_running(capsys):
+    sock = _listen()
+    port = sock.getsockname()[1]
+    sock.close()
+    assert serve_launcher.main(["--status", "--port", str(port)]) == 1
+    out = capsys.readouterr().out
+    assert "没有服务在跑" in out and f"--port {port}" in out
+
+
+def test_serve_status_tells_foreign_listeners_apart(capsys):
+    """端口有东西在听但不是 OmniForm：不能顺着说「正在运行」。"""
+    srv = _fake_omniform({"whatever": True})
+    try:
+        port = srv.server_address[1]
+        # 换掉路由行为：任何路径都 404
+        assert serve_launcher._lan_snapshot(port) is not None
+        handler_404 = ThreadingHTTPServer(("127.0.0.1", 0), _not_found())
+        threading.Thread(target=handler_404.serve_forever, daemon=True).start()
+        try:
+            other = handler_404.server_address[1]
+            assert serve_launcher.main(["--status", "--port", str(other)]) == 1
+        finally:
+            handler_404.shutdown()
+            handler_404.server_close()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert "不是 OmniForm" in capsys.readouterr().out
+
+
+def _not_found():
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_error(404)
+
+        def log_message(self, *args):
+            pass
+
+    return Handler
+
+
+def test_drop_lan_handoff_only_removes_our_own_file(tmp_path):
+    """口令文件只在那串口令还是这一份时才删；被别的实例改写过就不碰。"""
+    saved = tmp_path / "lan-access.txt"
+    saved.write_text("口令：654321\n地址：http://192.168.0.9:8766\n", encoding="utf-8")
+    serve_launcher._drop_lan_handoff(saved, "123456")
+    assert saved.is_file(), "内容已经是别人的口令，删了就是把别人的交接弄丢"
+
+    serve_launcher._drop_lan_handoff(saved, "654321")
+    assert not saved.exists()
+
+
+def test_drop_lan_handoff_ignores_missing_file(tmp_path):
+    serve_launcher._drop_lan_handoff(tmp_path / "nope.txt", "123456")
+    serve_launcher._drop_lan_handoff(None, "123456")

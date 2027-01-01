@@ -1165,6 +1165,13 @@ def cmd_engines(args) -> None:
     if action == "install":
         _cli_engine_install(args, web_api, json_module)
         return
+    if action == "uninstall":
+        _cli_engine_uninstall(args, web_api, json_module)
+        return
+    if action == "path":
+        _cli_engine_path(web_api, json_module, bool(getattr(args, "json", False)),
+                         bool(getattr(args, "size", False)))
+        return
 
     rows = web_api.engine_status_cached(fresh=bool(getattr(args, "refresh", False)))
     language = getattr(args, "language", None) or "zh-CN"
@@ -1256,6 +1263,93 @@ def _cli_engine_install(args, web_api, json_module) -> None:
     sys.exit(1)
 
 
+# `engines path` / `engines uninstall` 认这四个：它们的目录是我们自己下载解出来的
+_CLI_MANAGED = ("libreoffice", "pyarrow", "jxl", "ocr")
+
+
+def _cli_engine_path(web_api, json_module, want_json: bool = False,
+                     with_size: bool = False) -> None:
+    """自动装的引擎都在哪个目录、占多大，卸之前先看清楚。
+
+    `--size` 是显式开关：LibreOffice 一棵树 1.9 万个文件，扫一遍 30 秒，不能默认扫。
+    """
+    from infrastructure.engines.manager import tree_size
+
+    rows = {row.get("id"): row for row in web_api.engine_status_cached()}
+    payload = []
+    for engine_id in _CLI_MANAGED:
+        manager = web_api.engine_manager(engine_id)
+        target = Path(manager.install_dir())
+        exists = target.is_dir()
+        payload.append({
+            "id": engine_id,
+            "name": (rows.get(engine_id) or {}).get("name") or engine_id,
+            "ready": bool((rows.get(engine_id) or {}).get("ready")),
+            "dir": str(target),
+            "exists": exists,
+            "mb": round(tree_size(target) / 1_000_000, 1) if (exists and with_size) else None,
+        })
+    if want_json:
+        print(json_module.dumps(payload, ensure_ascii=False, indent=2))
+        return
+    for item in payload:
+        state = "就位" if item["ready"] else "未装"
+        if item["mb"] is not None:
+            size = f"{item['mb']} MB"
+        elif item["exists"]:
+            size = "—"            # 存在但没让扫（加 --size 才数）
+        elif item["ready"]:
+            size = "pip/系统装的"  # 就位但不是我们这条目录
+        else:
+            size = "-"
+        print(f"{item['name']}	{state}	{size}	{item['dir']}")
+
+
+def _cli_engine_uninstall(args, web_api, json_module) -> None:
+    """卸掉自动装的那份引擎：删之前先告诉人删什么，并要求 `--yes`。"""
+    wanted = (getattr(args, "target", None) or "").strip().lower()
+    language = getattr(args, "language", None) or "zh-CN"
+    if not wanted:
+        print(_cli_text(language, "cli.engines.uninstall_needs_id",
+                        "要卸哪个？例如：engines uninstall libreoffice --yes"))
+        sys.exit(2)
+    engine_id = _CLI_INSTALLABLE.get(wanted)
+    if not engine_id:
+        print(_cli_text(language, "cli.engines.uninstall_not_managed",
+                        "{id} 不是自动装的，没有可卸的目录：自己放的直接删文件，"
+                        "系统包装的用系统卸载。", id=wanted))
+        sys.exit(2)
+
+    manager = web_api.engine_manager(engine_id)
+    target = Path(manager.install_dir())
+    if not getattr(args, "yes", False):
+        # 删几百 MB 之前先报清楚路径并要求 --yes，误敲一下不会就没了。
+        # 这里不数大小：LibreOffice 那棵树数一遍 30 秒，确认阶段不该让人干等。
+        print(_cli_text(language, "cli.engines.uninstall_confirm",
+                        "将删除 {path}（目录不存在就什么也不做）。确认要卸就加 --yes；"
+                        "先想看占多少，跑 engines path --size。", path=str(target)))
+        sys.exit(2)
+
+    result = manager.uninstall()
+    # 卸完把引擎缓存作废：不然下一次 `engines` 还会照旧念「就位」
+    web_api.invalidate_engine_cache()
+    if getattr(args, "json", False):
+        print(json_module.dumps(result, ensure_ascii=False, indent=2))
+    reason = str(result.get("reason") or "")
+    if reason == "removed":
+        print(_cli_text(language, "cli.engines.uninstalled",
+                        "已卸载，腾出约 {mb} MB：{path}",
+                        mb=result.get("freed_mb"), path=result.get("path")))
+        return
+    if reason == "absent":
+        print(_cli_text(language, "cli.engines.uninstall_absent",
+                        "{path} 不存在，没有可卸的。", path=result.get("path")))
+        sys.exit(1)
+    print(_cli_text(language, "cli.engines.uninstall_refused",
+                    "没有删除：{detail}", detail=result.get("detail") or reason))
+    sys.exit(1)
+
+
 
 def cmd_serve(args) -> None:
     """起网页版服务：`omniform serve`，加 `--lan` 手机就能连。
@@ -1274,6 +1368,8 @@ def cmd_serve(args) -> None:
         argv.append("--lan")
     if getattr(args, "no_browser", False):
         argv.append("--no-browser")
+    if getattr(args, "status", False):
+        argv.append("--status")
     raise SystemExit(serve_launcher.main(argv))
 
 
@@ -3098,16 +3194,23 @@ def main() -> None:
     p_engines = sub.add_parser(
         "engines", help="看外部引擎装没装，需要时当场装（网页「设置 → 引擎状态」的命令行版）")
     p_engines.add_argument("action", nargs="?", default="list",
-                           choices=["list", "install"],
-                           help="list 看状态（默认）/ install 装一个")
+                           choices=["list", "install", "uninstall", "path"],
+                           help="list 看状态（默认）/ install 装一个 / uninstall 卸掉"
+                                "自动装的那份 / path 看各引擎目录与占用")
     p_engines.add_argument("target", nargs="?", default=None,
-                           help="install 时指定引擎：libreoffice / pyarrow / jxl / ocr")
+                           help="install / uninstall 时指定引擎："
+                                "libreoffice / pyarrow / jxl / ocr")
     p_engines.add_argument("--json", action="store_true",
                            help="以 JSON 输出，便于脚本消费")
     p_engines.add_argument("--refresh", action="store_true",
                            help="跳过缓存，当场重探一遍（刚装完引擎时用）")
     p_engines.add_argument("--timeout", type=int, default=1800,
                            help="install 最多等几秒，默认 1800")
+    p_engines.add_argument("--yes", action="store_true",
+                           help="uninstall 时确认真的删（不带只报路径）")
+    p_engines.add_argument("--size", action="store_true",
+                           help="path / uninstall 时把目录扫一遍算占用"
+                                "（几万文件，可能要几十秒）")
     p_engines.add_argument("--language", default=None, help="输出语言，如 zh-CN / en")
     p_engines.set_defaults(func=cmd_engines)
 
@@ -3120,6 +3223,8 @@ def main() -> None:
                          help="允许同一局域网内的手机访问（随机口令 + 二维码）")
     p_serve.add_argument("--no-browser", action="store_true",
                          help="只起服务，不自动打开浏览器")
+    p_serve.add_argument("--status", action="store_true",
+                         help="只看这个端口上有没有在跑（连着几台机器时省得开浏览器）")
     p_serve.set_defaults(func=cmd_serve)
 
     p_settings = sub.add_parser(

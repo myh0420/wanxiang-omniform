@@ -679,5 +679,11 @@
   "http.watch_item_invalid": "حقل غير صالح في عنصر المراقبة: {detail}",
   "cli.engines.install_needs_id": "أي محرك تريد تثبيته؟ مثال: engines install libreoffice",
   "cli.engines.not_installable": "لا يمكن تثبيت {id} تلقائياً: ضع النسخة المحمولة في مجلد tools/ المطابق، أو ثبّتها بمدير حزم النظام.",
-  "cli.engines.install_timeout": "لم ينتهِ التثبيت بعد {sec} ثانية؛ قد يكون ما زال يعمل في الخلفية — تحقق بأمر engines بعد قليل."
+  "cli.engines.install_timeout": "لم ينتهِ التثبيت بعد {sec} ثانية؛ قد يكون ما زال يعمل في الخلفية — تحقق بأمر engines بعد قليل.",
+  "cli.engines.uninstall_needs_id": "أي محرك تريد إزالته؟ مثال: engines uninstall libreoffice --yes",
+  "cli.engines.uninstall_not_managed": "{id} لم يُثبَّت بواسطة OmniForm، فلا يوجد مجلد لنا لحذفه: احذف نسختك بنفسك أو أزله بمدير حزم النظام.",
+  "cli.engines.uninstall_confirm": "سيُحذف {path} (لن يحدث شيء إن لم يكن موجوداً). أضف --yes للمتابعة؛ شغّل engines path --size أولاً إن أردت معرفة المساحة.",
+  "cli.engines.uninstall_absent": "{path} غير موجود — لا شيء لحذفه.",
+  "cli.engines.uninstall_refused": "لم يُحذف شيء: {detail}",
+  "cli.engines.uninstalled": "تمت الإزالة، وتحرر نحو {mb} ميغابايت: {path}"
 }

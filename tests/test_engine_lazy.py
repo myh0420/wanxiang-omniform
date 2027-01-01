@@ -617,3 +617,167 @@ def test_cli_engines_install_gives_up_after_the_timeout(monkeypatch, capsys):
         cli.main()
     assert exc.value.code == 1
     assert "0 秒" in capsys.readouterr().out
+
+"""追加到 tests/test_engine_lazy.py 的 engines path / uninstall 用例。"""
+
+
+class _ManagedEngine:
+    """假装一个管理器：只关心它的安装目录与卸载结果。"""
+
+    def __init__(self, install_dir, ready=True, name="JXL"):
+        self._dir = install_dir
+        self._ready = ready
+        self.name = name
+        self.uninstalled = 0
+
+    def install_dir(self):
+        return self._dir
+
+    def uninstall(self):
+        from infrastructure.engines.manager import uninstall_tree
+
+        self.uninstalled += 1
+        return uninstall_tree(self)
+
+
+def _rows_for_path(*keys):
+    return [{"id": key, "name": key.upper(), "ready": True, "path": "", "source": "bundled"}
+            for key in keys]
+
+
+def test_cli_engines_path_does_not_scan_sizes_by_default(monkeypatch, capsys):
+    """数一棵 LibreOffice 要 30 秒：默认不扫，只有 --size 才扫。"""
+    from interfaces import cli
+
+    calls = []
+    fake_dirs = {key: tmp_home(monkeypatch, key) for key in ("libreoffice", "pyarrow", "jxl", "ocr")}
+    monkeypatch.setattr(web_api, "engine_status_cached", lambda **_: _rows_for_path(*fake_dirs))
+    monkeypatch.setattr(web_api, "engine_manager", lambda engine_id="": _ManagedEngine(fake_dirs[engine_id]))
+    from infrastructure.engines import manager as manager_module
+
+    monkeypatch.setattr(manager_module, "tree_size", lambda path: calls.append(path) or 12345678)
+    monkeypatch.setattr(sys, "argv", ["omniform", "engines", "path"])
+    cli.main()
+    assert calls == [], "默认不该遍历目录"
+    out = capsys.readouterr().out
+    assert "libreoffice" in out.lower() or "LibreOffice".lower() in out.lower()
+    assert "—" in out, "存在但没扫要给个占位符，不能假装是 0"
+
+
+def test_cli_engines_path_with_size_reports_megabytes(monkeypatch, capsys):
+    from interfaces import cli
+
+    fake_dirs = {key: tmp_home(monkeypatch, key) for key in ("libreoffice", "pyarrow", "jxl", "ocr")}
+    monkeypatch.setattr(web_api, "engine_status_cached", lambda **_: _rows_for_path(*fake_dirs))
+    monkeypatch.setattr(web_api, "engine_manager", lambda engine_id="": _ManagedEngine(fake_dirs[engine_id]))
+    from infrastructure.engines import manager as manager_module
+
+    monkeypatch.setattr(manager_module, "tree_size", lambda path: 12_300_000)
+    monkeypatch.setattr(sys, "argv", ["omniform", "engines", "path", "--size"])
+    cli.main()
+    assert "12.3 MB" in capsys.readouterr().out
+
+
+def tmp_home(monkeypatch, key):
+    """一个真实存在的小目录，冒充某个引擎的安装目录。"""
+    import tempfile
+
+    path = Path(tempfile.mkdtemp()) / "tools" / key
+    path.mkdir(parents=True)
+    (path / "placeholder.txt").write_text("x", encoding="utf-8")
+    return path
+
+
+def test_cli_engines_uninstall_refuses_without_yes(monkeypatch, capsys, tmp_path):
+    """不带 --yes 只报路径，一个字节都不动。"""
+    from interfaces import cli
+
+    home = tmp_path / "tools" / "jxl"
+    home.mkdir(parents=True)
+    (home / "keep.txt").write_text("still here", encoding="utf-8")
+    engine = _ManagedEngine(home)
+    monkeypatch.setattr(web_api, "engine_manager", lambda engine_id="": engine)
+    monkeypatch.setattr(sys, "argv", ["omniform", "engines", "uninstall", "jxl"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+    out = capsys.readouterr().out
+    assert str(home) in out and "--yes" in out
+    assert (home / "keep.txt").is_file(), "没确认就删了就是事故"
+    assert engine.uninstalled == 0
+
+
+def test_cli_engines_uninstall_removes_the_tools_dir_and_drops_the_cache(monkeypatch, capsys, tmp_path):
+    from interfaces import cli
+
+    tools = tmp_path / "tools"
+    home = tools / "jxl"
+    home.mkdir(parents=True)
+    (home / "lib").mkdir()
+    (home / "lib" / "big.bin").write_bytes(b"0" * 4096)
+    neighbour = tools / "pyarrow"
+    neighbour.mkdir()
+    (neighbour / "keep.txt").write_text("keep", encoding="utf-8")
+    engine = _ManagedEngine(home)
+    engine.root = tmp_path
+    invalidated = []
+    monkeypatch.setattr(web_api, "engine_manager", lambda engine_id="": engine)
+    monkeypatch.setattr(web_api, "invalidate_engine_cache", lambda: invalidated.append(True))
+    monkeypatch.setattr(sys, "argv", ["omniform", "engines", "uninstall", "jxl", "--yes"])
+    cli.main()
+    assert not home.exists(), "确认之后要真删"
+    assert (neighbour / "keep.txt").is_file(), "别的引擎目录不许碰"
+    assert invalidated, "删完要作废引擎缓存，不然下一次还念「就位」"
+    assert "已卸载" in capsys.readouterr().out
+
+
+def test_uninstall_refuses_a_dir_outside_tools(tmp_path):
+    """安装目录形状不对就别动手：宁可不删，也不删到 tools 外面去。"""
+    from infrastructure.engines.manager import uninstall_tree
+
+    outside = tmp_path / "not-tools" / "jxl"
+    outside.mkdir(parents=True)
+    (outside / "keep.txt").write_text("keep", encoding="utf-8")
+
+    class _Engine:
+        root = tmp_path
+        _state = "idle"
+
+        def install_dir(self):
+            return outside
+
+    result = uninstall_tree(_Engine())
+    assert result["removed"] is False and result["reason"] == "refused"
+    assert (outside / "keep.txt").is_file()
+
+
+def test_uninstall_reports_absent_and_busy(tmp_path):
+    from infrastructure.engines.manager import uninstall_tree
+
+    class _Engine:
+        root = tmp_path
+        _state = "idle"
+
+        def install_dir(self):
+            return tmp_path / "tools" / "jxl"
+
+    assert uninstall_tree(_Engine())["reason"] == "absent"
+
+    class _Busy(_Engine):
+        _state = "downloading"
+
+    assert uninstall_tree(_Busy())["reason"] == "busy", "正在装的时候删目录只会删出半份"
+
+
+def test_cli_engines_uninstall_absent_exits_one(monkeypatch, capsys, tmp_path):
+    from interfaces import cli
+
+    engine = _ManagedEngine(tmp_path / "tools" / "jxl")
+    engine.root = tmp_path
+    monkeypatch.setattr(web_api, "engine_manager", lambda engine_id="": engine)
+    monkeypatch.setattr(web_api, "invalidate_engine_cache", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["omniform", "engines", "uninstall", "jxl", "--yes"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 1
+    assert "不存在" in capsys.readouterr().out

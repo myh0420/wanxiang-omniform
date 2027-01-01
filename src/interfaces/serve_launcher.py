@@ -18,10 +18,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import socket
 import sys
 import threading
+import urllib.error
+import urllib.request
 import webbrowser
+from pathlib import Path
 
 LOOPBACK = "127.0.0.1"
 
@@ -45,6 +49,65 @@ def pick_port(host: str, start: int, tries: int = 50) -> int:
         f"请用 --port 指定别的起始端口")
 
 
+def _lan_snapshot(port: int) -> dict | None:
+    """问在跑的那个服务要一份 /api/lan；不是 OmniForm 或没响应就返回 None。"""
+    try:
+        with urllib.request.urlopen(f"http://{LOOPBACK}:{port}/api/lan",
+                                    timeout=2.0) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, ValueError, TimeoutError):
+        return None
+
+
+def status_report(port: int) -> int:
+    """`serve --status`：现在到底有没有在跑、手机还能不能连。
+
+    以前只能靠「浏览器打开看看」回答这个问题，还得先记住上次用的是哪个端口。
+    """
+    url = f"http://{LOOPBACK}:{port}/"
+    if not port_busy(LOOPBACK, port):
+        print(f"{url} 上没有服务在跑。起一个：omniform serve --port {port}")
+        return 1
+    info = _lan_snapshot(port)
+    if info is None:
+        print(f"{url} 有程序在听，但它不是 OmniForm 网页版（拿不到 /api/lan）。")
+        return 1
+    print(f"正在运行：{url}")
+    if info.get("active"):
+        print(f"局域网：已开放（绑在 {info.get('bound_host') or '0.0.0.0'}），"
+              f"口令 {info.get('code') or '-'}")
+        if info.get("pair_url"):
+            print(f"手机打开：{info['pair_url']}")
+    else:
+        print("局域网：未开放（只有本机能访问，想给手机连就加 --lan 重起一次）")
+    if info.get("enabled") is False and info.get("active"):
+        print("提示：本次是命令行或桌面壳开的，设置页里的开关还是关的；"
+              "要长期开着，去设置页把「局域网访问」打开。")
+    print(f"已连接手机数：{int(info.get('sessions') or 0)}")
+    return 0
+
+
+def _drop_lan_handoff(saved: Path | None, code: str) -> None:
+    """服务停了就把口令交接文件删掉。
+
+    留着它最误导：手机上打开还是「连不上」，但文件里写着口令，看着像还能用。
+    只在内容里还是我们这串口令时才删——中途被另一个实例改写过的，不碰。
+    """
+    if not saved:
+        return
+    try:
+        text = saved.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    if not code or code not in text:
+        return
+    try:
+        saved.unlink()
+    except OSError:
+        return
+    print(f"已清掉这次的口令文件：{saved}", flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="万象 OmniForm 网页版启动器")
     parser.add_argument("--host", default=LOOPBACK, help="监听地址（默认仅本机）")
@@ -53,9 +116,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lan", action="store_true",
                         help="同一局域网内的手机也能访问（随机口令 + 二维码）")
     parser.add_argument("--no-browser", action="store_true", help="只起服务，不开浏览器")
+    parser.add_argument("--status", action="store_true",
+                        help="只看这个端口上有没有在跑，不启动服务")
     parser.add_argument("--dry-run", action="store_true",
                         help="只打印将使用的地址后退出（给脚本自检用）")
     args = parser.parse_args(argv)
+
+    if args.status:
+        return status_report(args.port)
 
     # 端口判断走回环：bind 0.0.0.0 时若拿 0.0.0.0 去连，结果随系统而异。
     port = pick_port(LOOPBACK, args.port)
@@ -78,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"端口 {args.port} 已被占用，改用 {port}。", flush=True)
     print(f"万象 OmniForm 网页版：{url}", flush=True)
     # 口令与手机地址由 web_api 统一报，别在这里另写一份格式。
-    web_api.announce_lan(server.server_address[1])
+    saved = web_api.announce_lan(server.server_address[1])
     print("关闭此窗口（或按 Ctrl+C）即可停止服务。", flush=True)
 
     if not args.no_browser:
@@ -93,6 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         server.shutdown()
         server.server_close()
+        _drop_lan_handoff(saved, web_api.lan.code() if saved else "")
     return 0
 
 

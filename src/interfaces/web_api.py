@@ -4617,19 +4617,22 @@ def warmup_in_background() -> threading.Thread:
     return thread
 
 
-def announce_lan(port: int) -> None:
+def announce_lan(port: int) -> Path | None:
     """局域网开着时把口令、手机地址报到终端，并写一份 lan-access.txt。
 
     `run()` 与网页版启动器（`omniform serve`）都调这一份，别各自拼一套文案。
+    返回写出去的那个文件（没开局域网就是 None），启动器拿它在停下时清掉——
+    一份「看着还能连」的口令留在产物目录里比没有更误导。
     """
     if not lan.bound_lan():
-        return
+        return None
     print(f"手机访问口令：{lan.code()}", flush=True)
     for url in lan.urls(port):
         print(f"手机访问地址：{url}", flush=True)
     saved = lan.write_access_file(port, output_root() / "lan-access.txt")
     if saved:
         print(f"链接与口令已写入：{saved}", flush=True)
+    return Path(saved) if saved else None
 
 
 def run(host: str = "127.0.0.1", port: int = 8766, lan_access: bool = False) -> None:

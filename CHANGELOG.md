@@ -5,6 +5,38 @@
 
 ## 下一版（未发布，版本号待定）
 
+- **引擎能装也能卸，服务能查在不在跑**：上一条补齐了「装」，但装完占着 1.6 GB 没有
+  出口；`serve` 起来之后也没有一条命令能回答「现在还在跑吗、手机还能连吗」。
+  这轮把两头补齐，顺手验证了早就有的 `history --delete <序号>`：
+  - `omniform engines path [--size]`：列出四个可自动装引擎的目录、是不是我们装的那份，
+    `--size` 才真去数占用。**默认不扫**——同一棵 `tools/libreoffice` 用 `Path.rglob`
+    实测 219 秒、`os.walk`+stat 30 秒、`os.scandir` 30 秒，把这种代价放进默认输出
+    等于让 `path` 变成一条不能用的命令；`tree_size()` 也因此改用 `os.scandir`
+    且不跟目录联接。
+  - `omniform engines uninstall <id> [--yes]`：只删我们自己下载解出来的 `tools/<引擎名>`，
+    删前校验目录确实在 `tools/` 下（不在就 `refused`），正在安装时 `busy` 拒绝，
+    目录不存在 `absent`、退出码 1；不带 `--yes` 只报路径、退出码 2，一个字节不动。
+    腾出多少改用「删前删后的磁盘剩余差」，不再为了一个数字先遍历几万文件。
+    删完 `invalidate_engine_cache()`，下一次 `engines` 不会还念「就位」。
+  - `omniform serve --status`：问一次 `/api/lan` 就回，跑着退出 0（顺带报口令、手机链接、
+    已连接手机数、以及「本次是命令行开的、设置页开关还是关的」这条实情），没跑或端口上
+    是别的程序退出 1。停服务时把这次写出去的 `lan-access.txt` 清掉——内容里还是
+    这串口令才删，被别的实例改写过的（或多个实例并存时）不碰。
+  - `history --delete <序号>` 本来就有，这次用隔离历史目录真跑了一遍：转 jpg/webp/bmp
+    三条得序号 3/2/1，`history --delete 2` 之后列表只剩 3 和 1，输出「已删除 1 条历史：
+    序号 2」——所以这一项不重复做，只把它验清楚。
+  - 真机验证：`engines path` 2 秒（走引擎缓存）、`--size` 报 1604.7 MB；
+    `uninstall libreoffice`（不带 `--yes`）→ 报路径 + 退出 2；`uninstall ffmpeg` →
+    「不是自动装的」+ 退出 2；`uninstall jxl --yes`（本机是 pip 装的、没有 tools 目录）→
+    「不存在，没有可卸的」+ 退出 1；`serve --port 8809 --lan` 起来后
+    `serve --port 8809 --status` 报「正在运行 / 局域网已开放 / 口令 942367 /
+    pair_url / 已连接手机数 0」；同一条退出路径（真起服务 + 主线程 KeyboardInterrupt）
+    实测打印「已停止。」「已清掉这次的口令文件」且文件确实不在。
+  - 新增 15 项测试：`test_engine_lazy.py` 7 项（默认不扫大小、`--size` 出 MB、不带
+    `--yes` 不动手、删后不碰隔壁目录并作废缓存、`tools/` 外拒绝、`absent`/`busy`、
+    不存在时退出 1），`test_serve.py` 5 项（在跑/没跑/端口上是别的程序、口令文件
+    只删自己那份、文件不存在也不炸）。三语各补 6 条词条（687/687），`locales_tool`
+    100%、`error_code_audit` 无孤儿码。
 - **命令行能直接把缺的引擎装掉，也能起服务了**：上一版只做到「看得出缺哪个」，装还得
   回界面点一次，无头机器上等于卡在这一步；起网页版服务也只有 `python
   src/interfaces/web_api.py` 一条源码路径，装好的包里没有 `src` 目录，换个端口或让手机

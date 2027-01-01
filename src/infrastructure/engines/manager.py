@@ -302,6 +302,82 @@ def admin_extract_msi(msi: Path, target: Path, timeout: int = 900) -> Path:
     return found.parent.parent if found.parent.name.lower() == "program" else found.parent
 
 
+def tree_size(path: Path) -> int:
+    """目录里所有常规文件加起来多少字节（读不到的跳过，不为了让数字好看去报错）。
+
+    用 `os.scandir` 而不是 `Path.rglob`：同一棵 LibreOffice（1.9 万个文件、1.6 GB）
+    实测 rglob 要 219 秒、scandir 30 秒，前者每个文件都多绕几层 PurePath 对象。
+    即便是后者也够慢，所以调用方（`engines path --size`）把它做成显式开关。
+    """
+    total = 0
+    stack = [str(path)]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)      # 不跟软链接/目录联接，防止绕圈
+                        elif entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
+def uninstall_tree(manager) -> dict:
+    """删掉「自动装进来的那个目录」，返回删了什么、腾了多少。
+
+    只删 `tools/<引擎名>` 这一层：系统包管理器装的、用户自己放别处的、pip 装进
+    解释器的，都不是我们的东西，一个字节都不碰。删完顺手把 `sys.path` 里指向它的
+    那条摘掉——同一进程里后面再探一次，就不会还从已删目录里认出一个「就位」。
+    腾出的空间用「删前删后的磁盘剩余差」算，不再先遍历一遍几万个文件（实测 30 秒）。
+    """
+    if getattr(manager, "_state", "idle") in _ACTIVE:
+        return {"removed": False, "reason": "busy", "path": "", "freed_mb": 0.0,
+                "detail": ""}
+    target = Path(manager.install_dir())
+    if not target.is_dir():
+        return {"removed": False, "reason": "absent", "path": str(target),
+                "freed_mb": 0.0, "detail": ""}
+    tools = Path(manager.root) / "tools"
+    try:
+        inside = target.parent.resolve() == tools.resolve() and target.name not in ("", ".", "..")
+    except OSError:
+        inside = False
+    if not inside:
+        # 目录形状不对就别动手：宁可不删，也不删到 tools 外面去
+        return {"removed": False, "reason": "refused", "path": str(target),
+                "freed_mb": 0.0, "detail": "安装目录不在 tools/ 下，出于安全没有删除"}
+    try:
+        free_before = shutil.disk_usage(tools).free
+    except OSError:
+        free_before = 0
+    try:
+        shutil.rmtree(target)
+    except OSError as exc:
+        # Windows 上最常见的是 soffice.bin 还开着或杀毒在扫，删一半最糟，所以报出来让人关掉再试
+        return {"removed": False, "reason": "locked", "path": str(target),
+                "freed_mb": 0.0, "detail": str(exc)}
+    freed = 0.0
+    if free_before:
+        try:
+            freed = round((shutil.disk_usage(tools).free - free_before) / 1_000_000, 1)
+        except OSError:
+            freed = 0.0
+    for entry in list(sys.path):
+        try:
+            if Path(entry) == target:
+                sys.path.remove(entry)
+        except (OSError, ValueError):
+            continue
+    return {"removed": True, "reason": "removed", "path": str(target),
+            "freed_mb": max(0.0, freed), "detail": ""}
+
+
 class EngineManager:
     """单引擎安装管理器；Web 进程内共用一个实例。"""
 
@@ -350,6 +426,13 @@ class EngineManager:
     def _snapshot(self) -> tuple[str, int, str]:
         with self._lock:
             return self._state, self._progress, self._message
+
+    def install_dir(self) -> Path:
+        """自动装的那份落在哪：`tools/libreoffice`。系统装的、别处放的不算。"""
+        return self.root / "tools" / "libreoffice"
+
+    def uninstall(self) -> dict:
+        return uninstall_tree(self)
 
     def status(self) -> dict:
         exe = find_soffice(self.root)
@@ -507,6 +590,13 @@ class PyArrowManager:
 
     def _target(self) -> Path:
         return self.root / "tools" / self.target_name
+
+    def install_dir(self) -> Path:
+        """自动装的那份落在哪：`tools/<引擎名>`（pip 装进解释器的不算）。"""
+        return self._target()
+
+    def uninstall(self) -> dict:
+        return uninstall_tree(self)
 
     def _installable(self) -> bool:
         return (sys.platform == "win32"
