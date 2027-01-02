@@ -142,7 +142,6 @@
                 <div class="target-chips" id="targetChips"></div>
               </div>
             </div>
-            <div class="chip-tip" id="chipTip" role="tooltip" hidden></div>
             <div class="quality-row" id="qualityRow" hidden>
               <label><span data-i18n="label.quality">质量</span> <span id="qualityValue">85</span></label>
               <input type="range" id="quality" min="1" max="100" value="85">
@@ -989,17 +988,28 @@
               </div>
             </div>
             <div class="watch-field">
-              <label class="watch-label" for="watchTarget" data-i18n="watch.lTarget">统一转成</label>
-              <input id="watchTarget" class="text-input" data-i18n-placeholder="watch.target" placeholder="如 pdf" maxlength="16" list="watchTargetList" autocomplete="off">
-              <datalist id="watchTargetList"></datalist>
+              <div class="watch-label-row">
+                <label class="watch-label" for="watchTarget" data-i18n="watch.lTarget">统一转成</label>
+                <button class="info-dot" type="button" data-tip-key="watch.targetTip" data-i18n-aria-label="watch.targetInfoLabel" aria-label="格式说明">i</button>
+              </div>
+              <div class="combo" id="watchTargetCombo">
+                <input id="watchTarget" class="text-input" data-i18n-placeholder="watch.target" placeholder="如 pdf" maxlength="16" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="watchTargetMenu">
+                <button class="combo-btn" type="button" id="watchTargetToggle" data-i18n-aria-label="watch.targetPick" aria-label="展开候选格式">▾</button>
+                <div class="combo-menu" id="watchTargetMenu" role="listbox" hidden></div>
+              </div>
             </div>
             <div class="watch-field">
-              <label class="watch-label" for="watchPreset" data-i18n="watch.lParams">参数（可选）</label>
-              <select id="watchPreset" class="text-input" data-i18n-title="watch.paramsHint"
-                      title="只取预设里的质量、编码档位和高级参数；转成什么格式仍由上面的目标与规则决定。"></select>
+              <div class="watch-label-row">
+                <label class="watch-label" for="watchPreset" data-i18n="watch.lParams">参数（可选）</label>
+                <button class="info-dot" type="button" data-tip-key="watch.paramsTip" data-i18n-aria-label="watch.paramsPick" aria-label="参数说明">i</button>
+              </div>
+              <select id="watchPreset" class="text-input"></select>
             </div>
             <div class="watch-field">
-              <label class="watch-label" for="watchRules" data-i18n="watch.lRules">分类型规则（可选）</label>
+              <div class="watch-label-row">
+                <label class="watch-label" for="watchRules" data-i18n="watch.lRules">分类型规则（可选）</label>
+                <button class="info-dot" type="button" data-tip-key="watch.rulesTip" data-i18n-aria-label="watch.rulesPick" aria-label="规则说明">i</button>
+              </div>
               <input id="watchRules" class="text-input" data-i18n-placeholder="watch.rules" placeholder="如 png=webp, docx=pdf" autocomplete="off">
             </div>
             <div class="watch-field">
@@ -1406,6 +1416,8 @@
     </div>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <!-- 说明浮层跟着 body，不挂在某个页面里：它固定定位，用它的地方哪一页都有 -->
+  <div class="chip-tip" id="chipTip" role="tooltip" hidden></div>
   <script src="/i18n.js"></script>
   <script src="/app.js"></script>
 </body>

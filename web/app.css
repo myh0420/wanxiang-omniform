@@ -247,10 +247,11 @@ body {
   border: 0.5px solid rgba(255, 255, 255, .16);
   font-size: 12px; line-height: 1.55; text-transform: none;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .22);
-  pointer-events: none; transition: opacity .12s ease;
+  pointer-events: none;
   white-space: normal; text-align: start;
+  /* 不用 opacity 过渡：浮层从 display:none 出来那一帧过渡不推进，
+     会出现「DOM 在、屏幕上看不见」。说明文字要立刻能读，不做淡入。 */
 }
-@media (prefers-reduced-motion: reduce) { .chip-tip { transition: none; } }
 .chip {
   padding: 6px 14px; border: 0.5px solid var(--line); border-radius: 999px;
   background: var(--surface); cursor: pointer; font-size: 12px; font-family: inherit;
@@ -323,6 +324,13 @@ body {
   content: "✓"; float: right; color: var(--teal-600); font-size: 11px;
 }
 .pick-option[disabled] { color: var(--ink-3); cursor: not-allowed; }
+/* optgroup 标题：自绘菜单里把「内置档 / 我的预设」这类分组露出来，
+   不然一长串选项平铺，看不出哪几个是自带、哪几个是自己存的 */
+.pick-group {
+  padding: 7px 10px 3px; font-size: 11px; line-height: 1.4;
+  color: var(--ink-3); text-align: start; letter-spacing: .02em;
+}
+.pick-group + .pick-option { margin-top: 0; }
 .text-input {
   flex: 1; padding: 6px 12px; border: 0.5px solid var(--line); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--ink); font-family: inherit; font-size: 12px;
@@ -708,6 +716,51 @@ html.i18n-loading body { visibility: hidden; }
 .watch-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .watch-field.wide { grid-column: 1 / -1; }
 .watch-label { font-size: 12px; color: var(--ink-3); }
+/* 小标签 + 一个「i」：说明太长塞不进 placeholder，点一下或悬停出气泡 */
+.watch-label-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.watch-label-row .watch-label { min-width: 0; }
+.info-dot {
+  flex: 0 0 auto; width: 15px; height: 15px; padding: 0; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font: inherit; font-size: 10px; line-height: 1; cursor: help;
+  background: transparent; border: 0.5px solid var(--line); color: var(--ink-3);
+  transition: color .15s, border-color .15s, background .15s;
+}
+.info-dot:hover, .info-dot:focus-visible, .info-dot.on {
+  color: var(--teal-600); border-color: var(--teal-500);
+  background: color-mix(in srgb, var(--teal-500) 12%, transparent);
+}
+/* 格式候选：原生 datalist 框里有值时只列匹配项，想换格式得先清空——改成自绘下拉 */
+.combo { position: relative; display: flex; align-items: center; min-width: 0; }
+.combo .text-input { flex: 1 1 auto; min-width: 0; padding-right: 30px; }
+.combo-btn {
+  position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
+  width: 22px; height: 22px; padding: 0; border-radius: 6px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  font: inherit; font-size: 10px; line-height: 1;
+  background: transparent; border: 0; color: var(--ink-3);
+}
+.combo-btn:hover, .combo-btn:focus-visible { color: var(--ink); background: var(--bg); }
+.combo-menu {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 40;
+  max-height: 234px; overflow-y: auto; padding: 4px;
+  background: var(--surface); border: 0.5px solid var(--line);
+  border-radius: var(--radius-sm); box-shadow: 0 12px 30px rgba(0, 0, 0, .32);
+}
+.combo-item {
+  display: flex; align-items: baseline; gap: 8px; min-width: 0;
+  padding: 6px 9px; border-radius: 6px; cursor: pointer;
+  font-size: 12px; color: var(--ink);
+}
+.combo-item .ext { flex: 0 0 auto; font-weight: 500; }
+.combo-item .desc {
+  flex: 1 1 auto; min-width: 0; font-size: 11px; color: var(--ink-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.combo-item.active, .combo-item:hover {
+  background: color-mix(in srgb, var(--teal-500) 16%, transparent);
+}
+.combo-empty { padding: 8px 9px; font-size: 12px; color: var(--ink-3); }
 .watch-inline { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .watch-inline .text-input { flex: 1 1 auto; min-width: 0; }
 .watch-inline .ghost-btn { flex: 0 0 auto; }

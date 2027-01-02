@@ -1528,6 +1528,19 @@ def get_service():
 _watch = None
 _watch_lock = threading.Lock()
 
+# 监视项的内置参数档：界面上「参数（可选）」除了用户存过的预设，还常驻这几个
+# 质量取向。名字带 builtin: 前缀，存在监听项里就是这个字符串——不写配置，
+# 也就不会被「删预设」连带清掉。quality 只对图片 / PDF 瘦身 / 音视频有意义，
+# 纯格式转换（docx→pdf 之类）本来就不吃这个参数。
+WATCH_BUILTIN_PREFIX = "builtin:"
+WATCH_BUILTIN_PRESETS: dict[str, dict] = {
+    "small": {"quality": 60, "profile": "compat"},
+    "balanced": {"quality": 80, "profile": "compat"},
+    "high": {"quality": 95, "profile": "compat"},
+    "lossless": {"quality": 100, "profile": "compat"},
+    "web": {"quality": 75, "profile": "web"},
+}
+
 
 def watch_preset(name: str) -> tuple[dict, bool]:
     """把一个保存过的预设翻成转换参数：名字 → (preset, 是否找到)。
@@ -1535,7 +1548,14 @@ def watch_preset(name: str) -> tuple[dict, bool]:
     监视条目只记预设名，参数每次现取——改了预设，正在跑的监视跟着变，
     不用去监视页重填一遍。目标格式不从这里取：监视条目自己的 target / 规则
     说了算，预设只贡献质量、编码档位、字体子集和高级参数。
+
+    名字带 ``builtin:`` 前缀的是内置档（balanced / small …）：不读配置文件，
+    新机器一个预设都没存过时也能选到质量取向，删预设不会把它们一起删掉。
     """
+    text = str(name or "").strip()
+    if text.startswith(WATCH_BUILTIN_PREFIX):
+        builtin = WATCH_BUILTIN_PRESETS.get(text[len(WATCH_BUILTIN_PREFIX):])
+        return (dict(builtin), True) if builtin else ({}, False)
     entry = next((p for p in get_config().get("presets", [])
                   if isinstance(p, dict) and p.get("name") == name), None)
     if entry is None:

@@ -238,7 +238,9 @@ function openPick(sel, trigger, menu) {
   closePick();
   if (sameTrigger) return;
   menu.textContent = '';
-  Array.from(sel.options).forEach((opt) => {
+  // 按 sel 的原始顺序铺：碰到 optgroup 就先立一个分组标题，
+  // 组里的 option 照旧渲染（.pick-option 之外的东西 pickOptions 不会当成可选项）
+  const addOption = (opt) => {
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'pick-option';
@@ -253,6 +255,19 @@ function openPick(sel, trigger, menu) {
       choosePick(sel, trigger, opt.value);
     });
     menu.appendChild(item);
+  };
+  Array.from(sel.children).forEach((child) => {
+    if (child.tagName === 'OPTGROUP') {
+      if (child.disabled || !child.children.length) return;
+      const head = document.createElement('div');
+      head.className = 'pick-group';
+      head.setAttribute('role', 'presentation');
+      head.textContent = String(child.label || '').trim();
+      menu.appendChild(head);
+      Array.from(child.children).forEach(addOption);
+      return;
+    }
+    if (child.tagName === 'OPTION') addOption(child);
   });
   document.body.appendChild(menu);
   placePick(trigger, menu);
@@ -1234,17 +1249,23 @@ function bindChipTip(chip) {
   chip.addEventListener('blur', hideChipTip);
 }
 
-function showChipTip(chip) {
-  const text = chip.dataset.tip;
+/* 说明文字的两种来源：data-tip 是当场写好的句子，data-tip-key 是词条键。
+   用键的那种换了语言还在——所以长说明一律走键，别把中文烤进 DOM。 */
+function chipTipText(el) {
+  const key = el.dataset.tipKey;
+  if (key) return hasText(key) ? String(t(key)) : '';
+  return el.dataset.tip || '';
+}
+
+function showChipTip(chip, immediate) {
+  const text = chipTipText(chip);
   if (!text) return;
   clearTimeout(chipTipTimer);
-  // 250ms 后才弹：沿着一排格式划过去时，不会被一串浮层追着跑
-  chipTipTimer = setTimeout(() => {
+  const paint = () => {
     if (!chip.isConnected) return;
     const el = chipTipEl();
     el.textContent = text;
     el.hidden = false;
-    el.style.opacity = '0';
     const rect = chip.getBoundingClientRect();
     const pad = 8;
     const width = el.offsetWidth;
@@ -1258,15 +1279,59 @@ function showChipTip(chip) {
     }
     el.style.left = `${Math.round(left)}px`;
     el.style.top = `${Math.round(top)}px`;
-    el.style.opacity = '1';
-  }, 250);
+  };
+  if (immediate) paint();
+  // 250ms 后才弹：沿着一排格式划过去时，不会被一串浮层追着跑
+  else chipTipTimer = setTimeout(paint, 250);
 }
+
+/* 小标签旁的「i」：悬停就弹，点一下钉住（说明长，鼠标一动就消失没法读），
+   再点它自己或点页面别处收起。 */
+let infoTipLock = null;
+
+function bindInfoTip(btn) {
+  if (btn.dataset.tipBound === '1') return;
+  btn.dataset.tipBound = '1';
+  btn.addEventListener('mouseenter', () => showChipTip(btn));
+  btn.addEventListener('mouseleave', () => {
+    if (infoTipLock !== btn) hideChipTip();
+  });
+  btn.addEventListener('focus', () => showChipTip(btn));
+  btn.addEventListener('blur', () => {
+    if (infoTipLock !== btn) hideChipTip();
+  });
+  btn.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (infoTipLock === btn) {
+      infoTipLock = null;
+      btn.classList.remove('on');
+      hideChipTip();
+      return;
+    }
+    if (infoTipLock) infoTipLock.classList.remove('on');
+    infoTipLock = btn;
+    btn.classList.add('on');
+    showChipTip(btn, true);
+  });
+}
+
+function initInfoTips(root) {
+  (root || document).querySelectorAll('.info-dot[data-tip-key]')
+    .forEach(bindInfoTip);
+}
+
+document.addEventListener('click', () => {
+  if (!infoTipLock) return;
+  infoTipLock.classList.remove('on');
+  infoTipLock = null;
+  hideChipTip();
+});
 
 function hideChipTip() {
   clearTimeout(chipTipTimer);
   const el = $('chipTip');
   if (!el) return;
-  el.style.opacity = '0';
   el.hidden = true;
 }
 
@@ -3871,13 +3936,152 @@ const WATCH_TARGET_HINTS = [
   'mp4', 'mp3', 'wav', 'flac', 'zip', '7z', 'tar.gz',
 ];
 
-function fillWatchTargetHints() {
-  const list = $('watchTargetList');
-  if (!list || list.childElementCount) return;
-  // auto 放第一条并带上说明，否则用户得先知道这个关键字才用得上
-  list.innerHTML = `<option value="auto" label="${escapeHtml(t('ui.target.auto'))}"></option>`
-    + WATCH_TARGET_HINTS
-      .map(v => `<option value="${v}"></option>`).join('');
+/* 内置参数档：不用先存预设也能给监视项一个质量取向。
+   名字带 builtin: 前缀，后端 watch_preset 认这几个键——不写配置文件，
+   页面上永远可选，也不会被删掉后变成「预设丢了」。 */
+const WATCH_BUILTIN_PRESETS = [
+  { key: 'small', quality: 60 },
+  { key: 'balanced', quality: 80 },
+  { key: 'high', quality: 95 },
+  { key: 'lossless', quality: 100 },
+  { key: 'web', quality: 75 },
+];
+
+function watchBuiltinLabel(entry) {
+  const key = `watch.builtin.${entry.key}`;
+  return hasText(key) ? String(t(key)) : `builtin:${entry.key}`;
+}
+
+/* 一个候选的说明：优先用格式墙那份 ui.tip.*，没有就不写，别硬造句 */
+function watchTargetDesc(value) {
+  const key = `ui.tip.${String(value || '').toLowerCase()}`;
+  return hasText(key) ? String(t(key)) : '';
+}
+
+function watchTargetOptions() {
+  return [{ value: 'auto', label: t('ui.target.auto'),
+            desc: watchTargetDesc('auto') }]
+    .concat(WATCH_TARGET_HINTS.map(v => ({ value: v, label: v,
+                                           desc: watchTargetDesc(v) })));
+}
+
+let watchTargetActive = 0;
+let watchTargetOpen = false;
+// all = 全量候选（点箭头/刚聚焦来的），filter = 打字过滤后的
+let watchTargetMode = 'all';
+
+function watchTargetRows(filter) {
+  const q = String(filter || '').trim().toLowerCase();
+  const rows = watchTargetOptions();
+  if (!q) return rows;
+  return rows.filter(o => o.value.toLowerCase().includes(q)
+    || String(o.label).toLowerCase().includes(q)
+    || String(o.desc || '').toLowerCase().includes(q));
+}
+
+/* 原生 datalist 框里有值时就只剩匹配项：选过一次再想换格式，得先把输入清空。
+   这里自己画菜单——点箭头永远给全量候选，打字才过滤。 */
+function openWatchTargetMenu(filter) {
+  const menu = $('watchTargetMenu');
+  const input = $('watchTarget');
+  if (!menu || !input) return;
+  const rows = watchTargetRows(filter);
+  menu.innerHTML = rows.length
+    ? rows.map(o => `<div class="combo-item" role="option" data-value="${escapeHtml(o.value)}">`
+        + `<span class="ext">${escapeHtml(o.label)}</span>`
+        + (o.desc ? `<span class="desc">${escapeHtml(o.desc)}</span>` : '')
+        + '</div>').join('')
+    : `<div class="combo-empty">${escapeHtml(t('watch.targetNoMatch'))}</div>`;
+  menu.hidden = false;
+  watchTargetOpen = true;
+  watchTargetMode = filter ? 'filter' : 'all';
+  input.setAttribute('aria-expanded', 'true');
+  // 当前值在候选里就把高亮落在它上面，不在就落到第一项
+  const current = input.value.trim().toLowerCase();
+  const hit = rows.findIndex(o => o.value.toLowerCase() === current);
+  watchTargetActive = hit >= 0 ? hit : 0;
+  paintWatchTargetActive();
+}
+
+function closeWatchTargetMenu() {
+  const menu = $('watchTargetMenu');
+  const input = $('watchTarget');
+  if (menu) menu.hidden = true;
+  watchTargetOpen = false;
+  if (input) input.setAttribute('aria-expanded', 'false');
+}
+
+function paintWatchTargetActive() {
+  const menu = $('watchTargetMenu');
+  if (!menu) return;
+  const items = [...menu.querySelectorAll('.combo-item')];
+  items.forEach((el, i) => el.classList.toggle('active', i === watchTargetActive));
+  const active = items[watchTargetActive];
+  if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
+}
+
+function pickWatchTarget(value) {
+  const input = $('watchTarget');
+  if (!input) return;
+  input.value = String(value || '');
+  closeWatchTargetMenu();
+  input.focus();
+}
+
+function initWatchTargetCombo() {
+  const input = $('watchTarget');
+  const toggle = $('watchTargetToggle');
+  const menu = $('watchTargetMenu');
+  if (!input || !toggle || !menu) return;
+  // renderWatch 会被轮询反复调用：事件只绑一次，否则一次点击会开合好几次
+  if (input.dataset.comboReady === '1') return;
+  input.dataset.comboReady = '1';
+
+  // 点箭头：正在过滤就切回全量（「选过一次就换不了」的出口），已经是全量才收起
+  toggle.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    if (watchTargetOpen && watchTargetMode === 'all') { closeWatchTargetMenu(); return; }
+    openWatchTargetMenu('');
+    input.focus();
+  });
+  input.addEventListener('focus', () => {
+    if (!watchTargetOpen) openWatchTargetMenu('');
+  });
+  input.addEventListener('click', () => {
+    if (!watchTargetOpen) openWatchTargetMenu('');
+  });
+  input.addEventListener('input', () => openWatchTargetMenu(input.value));
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      if (!watchTargetOpen) { openWatchTargetMenu(''); return; }
+      ev.preventDefault();
+      const rows = watchTargetRows(input.value);
+      if (!rows.length) return;
+      const step = ev.key === 'ArrowDown' ? 1 : -1;
+      watchTargetActive = (watchTargetActive + step + rows.length) % rows.length;
+      paintWatchTargetActive();
+      return;
+    }
+    if (ev.key === 'Enter') {
+      if (!watchTargetOpen) return;
+      const row = watchTargetRows(input.value)[watchTargetActive];
+      if (row) { ev.preventDefault(); pickWatchTarget(row.value); }
+      return;
+    }
+    if (ev.key === 'Escape') closeWatchTargetMenu();
+  });
+  // 用 mousedown：blur 会先跑，click 到不了菜单里的项
+  menu.addEventListener('mousedown', (ev) => {
+    const item = ev.target.closest('.combo-item');
+    if (!item) return;
+    ev.preventDefault();
+    pickWatchTarget(item.dataset.value);
+  });
+  document.addEventListener('mousedown', (ev) => {
+    if (!watchTargetOpen) return;
+    if (ev.target.closest('#watchTargetCombo')) return;
+    closeWatchTargetMenu();
+  });
 }
 
 /* 监视项里写的目标可能不是格式（auto），显示时换成一句话 */
@@ -3900,11 +4104,32 @@ function fillWatchPresetOptions(presets) {
   if (!sel) return;
   const keep = sel.value;
   const rows = Array.isArray(presets) ? presets.filter(p => p && p.name) : [];
+  // 内置档永远在最上面：新机器一个预设都没存过，只给「默认参数」等于没得选
+  const builtin = WATCH_BUILTIN_PRESETS
+    .map(b => `<option value="builtin:${b.key}">${escapeHtml(watchBuiltinLabel(b))}</option>`)
+    .join('');
+  const mine = rows
+    .map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(watchPresetLabel(p))}</option>`)
+    .join('');
   sel.innerHTML = `<option value="">${escapeHtml(t('watch.presetNone'))}</option>`
-    + rows.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(watchPresetLabel(p))}</option>`).join('');
+    + `<optgroup label="${escapeHtml(t('watch.presetGroupBuiltin'))}">${builtin}</optgroup>`
+    + (rows.length
+        ? `<optgroup label="${escapeHtml(t('watch.presetGroupMine'))}">${mine}</optgroup>`
+        : '');
   // 轮询会反复重填：用户刚选的那一项要留在原位，不能被刷回默认
-  if (keep && rows.some(p => p.name === keep)) sel.value = keep;
-  else if (keep) sel.value = '';
+  if (keep) sel.value = keep;
+  if (sel.value !== keep) sel.value = '';
+}
+
+/* 列表里显示「套「内置：均衡」」而不是「套「builtin:balanced」」 */
+function watchPresetText(name) {
+  const text = String(name || '');
+  if (!text) return '';
+  if (text.startsWith('builtin:')) {
+    const entry = WATCH_BUILTIN_PRESETS.find(b => b.key === text.slice(8));
+    if (entry) return t('watch.presetTag', { name: watchBuiltinLabel(entry) });
+  }
+  return t('watch.presetTag', { name: text });
 }
 
 async function fetchPresetsForWatch() {
@@ -3945,7 +4170,7 @@ function renderWatch(data) {
   if (!data) return;
   watchState = { items: data.items || [], running: !!data.running };
   const running = watchState.running;
-  fillWatchTargetHints();
+  initWatchTargetCombo();
 
   $('watchState').textContent = running
     ? t('watch.running', { count: num(watchState.items.length) })
@@ -3971,7 +4196,7 @@ function renderWatch(data) {
       const meta = [
         item.target ? `${t('watch.to')} ${watchTargetText(item.target)}` : '',
         rules,
-        item.preset ? t('watch.presetTag', { name: item.preset }) : '',
+        item.preset ? watchPresetText(item.preset) : '',
         item.output ? `${t('watch.out')} ${item.output}` : t('watch.sameDir'),
         item.recursive ? '' : t('watch.topOnly'),
       ].filter(Boolean).join(' · ');
@@ -5522,6 +5747,8 @@ document.addEventListener('paste', (event) => {
   bindLanControls();
   bindShareControls();
   bindPreviewControls();
+  // 监视页那三个「i」：说明句子塞不进 placeholder，悬停/点击才给全
+  initInfoTips();
   loadLan();
   loadPinnedQuick();
   loadAutoRules();          // 按类型自动的规则以服务端为准（命令行共用同一份）

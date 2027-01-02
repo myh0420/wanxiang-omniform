@@ -128,7 +128,9 @@ def main() -> int:
     inbox = TMP / "in"
     plain_inbox = TMP / "in_plain"
     gone_inbox = TMP / "in_gone"
-    for folder in (inbox, plain_inbox, gone_inbox):
+    small_inbox = TMP / "in_small"
+    max_inbox = TMP / "in_max"
+    for folder in (inbox, plain_inbox, gone_inbox, small_inbox, max_inbox):
         folder.mkdir(parents=True, exist_ok=True)
     outbox = TMP / "out"
 
@@ -182,6 +184,18 @@ def main() -> int:
         preset, _ = web_api.watch_preset("字体")
         ok(preset.get("font_subset") == "4E00-9FFF", "带出字体子集", str(preset))
 
+        print("\n=== 2.5 内置参数档（新机器没存过预设也能选） ===")
+        preset, found = web_api.watch_preset("builtin:small")
+        ok(found is True and preset.get("quality") == 60,
+           "内置「小体积」→ 质量 60", str(preset))
+        preset, found = web_api.watch_preset("builtin:web")
+        ok(found is True and preset.get("profile") == "web",
+           "内置「网页用」带 web 档位", str(preset))
+        preset, found = web_api.watch_preset("builtin:nope")
+        ok(found is False and preset == {}, "不认识的内置档 → ({}, False)", str(preset))
+        ok(web_api.watch_preset("  builtin:high  ")[1] is True,
+           "内置档名前后空格要认得出")
+
         print("\n=== 3. 端到端：套预设真的生效 ===")
         web_api.get_config().set("presets", [{
             "name": "小图压 webp", "target": "webp", "quality": 35,
@@ -191,13 +205,19 @@ def main() -> int:
             {"root": str(inbox), "target": "webp", "preset": "小图压 webp",
              "output": str(outbox)},
             {"root": str(plain_inbox), "target": "webp", "output": str(outbox / "plain")},
+            {"root": str(small_inbox), "target": "webp", "preset": "builtin:small",
+             "output": str(outbox / "small")},
+            {"root": str(max_inbox), "target": "webp", "preset": "builtin:lossless",
+             "output": str(outbox / "max")},
         ], "auto_start": False})
-        ok(status == 200, "两项保存成功", str(data)[:120])
-        ok(len(data.get("items", [])) == 2, "两项都在", str(len(data.get("items", []))))
+        ok(status == 200, "四项保存成功", str(data)[:120])
+        ok(len(data.get("items", [])) == 4, "四项都在", str(len(data.get("items", []))))
         ok(data["items"][0].get("preset") == "小图压 webp", "视图带回预设名",
            str(data["items"][0].get("preset")))
         ok(data["items"][1].get("preset") == "", "另一项没有预设",
            repr(data["items"][1].get("preset")))
+        ok(data["items"][2].get("preset") == "builtin:small",
+           "内置档名原样存回", repr(data["items"][2].get("preset")))
 
         call(port, "/api/watch/start", {})
         time.sleep(0.5)
@@ -216,8 +236,22 @@ def main() -> int:
             with Image.open(plain[0]) as im:
                 ok(max(im.size) == 1200, "没套预设时保持原尺寸（行为没变）", str(im.size))
 
+        print("\n=== 3.5 内置档真影响产物：同一张图，小体积 vs 最高质量 ===")
+        noisy_png(TMP / "same.png")
+        for folder in (small_inbox, max_inbox):
+            shutil.copy(TMP / "same.png", folder / "same.png")
+        small = wait_dir(outbox / "small", "*.webp")
+        big = wait_dir(outbox / "max", "*.webp")
+        ok(bool(small) and bool(big), "两个内置档都转好了", f"{small} / {big}")
+        if small and big:
+            a, b = small[0].stat().st_size, big[0].stat().st_size
+            ok(a < b * 0.9, "小体积档明显小于最高质量档", f"{a} vs {b} 字节")
+
         print("\n=== 4. 预设被删：照转，但要说话 ===")
         web_api.get_config().set("presets", [])
+        preset, found = web_api.watch_preset("builtin:balanced")
+        ok(found is True and preset.get("quality") == 80,
+           "预设清空后内置档照样可选（不读配置）", str(preset))
         call(port, "/api/watch/save", {"items": [
             {"root": str(inbox), "target": "webp", "preset": "小图压 webp",
              "output": str(outbox)},
