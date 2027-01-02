@@ -23,6 +23,7 @@ import base64
 import http.client
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -47,6 +48,10 @@ from version import __version__  # noqa: E402
 
 API = "https://api.github.com"
 UA = "OmniForm-Release/1.0"
+
+# 三平台是「完整一版」的定义，用来在说明里标出缺了什么。缺平台照样发（既有策略：
+# 别让一次 runner 抢占白等一整轮），但发布页必须一眼看出这不是完整版本。
+REQUIRED_PLATFORMS = ("windows-x64", "linux-x64", "macos-arm64")
 
 
 class ReleaseError(RuntimeError):
@@ -163,6 +168,111 @@ def _delete_asset(repo: str, release: dict, name: str, token: str) -> None:
             _request("DELETE", f"{API}/repos/{repo}/releases/assets/{asset['id']}", token)
 
 
+def missing_platforms(platform_files: dict[str, list[Path]],
+                      required: tuple[str, ...] = REQUIRED_PLATFORMS) -> list[str]:
+    """清单里缺哪些必需平台，按 REQUIRED_PLATFORMS 的顺序给出。"""
+    return [name for name in required if not platform_files.get(name)]
+
+
+def incomplete_note(notes: str, missing: list[str]) -> str:
+    """缺平台时在说明最前面加一句：发布页上先看到「这不是完整版本」。"""
+    if not missing:
+        return notes
+    head = (f"**本版暂缺 {'、'.join(missing)} 的包**：该平台构建失败或缺资产，"
+            "补齐后会重传同一版本，其余平台可正常下载。")
+    return f"{head}\n\n{notes}".strip() if notes else head
+
+
+def readme_links(text: str, tag: str) -> list[str]:
+    """README 里指向该 tag 的下载链接（去重排序），发版后逐个核对别留死链。"""
+    pattern = re.compile(
+        r"https://github\.com/[\w.-]+/[\w.-]+/releases/download/"
+        + re.escape(tag) + r"/[^\s)\"'<>]+")
+    return sorted(set(pattern.findall(text)))
+
+
+def _json_get(url: str, token: str = "") -> dict:
+    """匿名或带 token 的 GET；公开仓库的 latest 清单不需要 token。"""
+    headers = {"User-Agent": UA, "Accept": "application/vnd.github+json"}
+    if token:
+        headers["Authorization"] = f"token {token}"
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.loads(resp.read() or b"{}")
+    except Exception as exc:
+        raise ReleaseError(f"取 {url} 失败：{exc}") from exc
+
+
+def _head_status(url: str, timeout: int = 40) -> tuple[bool, str]:
+    """HEAD 探一个下载链接：跟随重定向后 2xx 才算活。"""
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return True, str(resp.status)
+    except urllib.error.HTTPError as exc:
+        return False, f"HTTP {exc.code}"
+    except Exception as exc:
+        return False, f"请求失败：{exc}"
+
+
+def verify_published(repo: str, tag: str, manifest: dict, token: str,
+                     readme: Path | None = None) -> tuple[list[str], list[str]]:
+    """发版后自检：资产齐不齐、latest 上的清单是不是本版、README 链接活不活。
+
+    返回 (需要处理, 提示)。需要处理的是「发了但东西不对」：清单登记的主下载没上传、
+    Release 里缺 update.json、Release 根本没建起来。缺平台造成的死链只进提示——
+    既有策略允许缺平台先发，那种情况不算发布失败，但必须被看见。
+    """
+    serious: list[str] = []
+    hints: list[str] = []
+    release = None
+    for _ in range(2):
+        try:
+            release = _release_by_tag(repo, tag, token)
+        except ReleaseError as exc:
+            return [f"查 Release 失败：{exc}"], hints
+        if release is not None:
+            break
+        time.sleep(2)
+    if release is None:
+        return [f"发布仓库里找不到 {tag}"], hints
+
+    names = {asset.get("name") for asset in release.get("assets", [])}
+    for platform, entry in manifest.get("platforms", {}).items():
+        assets = entry.get("assets") or [{}]
+        main = assets[0].get("name")
+        if main and main not in names:
+            serious.append(f"{platform} 的主下载没在 Release 资产里：{main}")
+    if "update.json" not in names:
+        serious.append("Release 里没有 update.json（客户端拿不到更新清单）")
+
+    latest_url = (f"https://github.com/{repo}/releases/latest/download/"
+                  "update.json")
+    try:
+        latest = _json_get(latest_url, token)
+        version = latest.get("version")
+        if version != manifest.get("version"):
+            hints.append(f"latest 上的清单是 {version}，不是本次的 "
+                         f"{manifest.get('version')}")
+        latest_platforms = set(latest.get("platforms", {}))
+        for platform in manifest.get("platforms", {}):
+            if platform not in latest_platforms:
+                hints.append(f"latest 清单里没有 {platform} 这一格")
+    except ReleaseError as exc:
+        hints.append(str(exc))
+
+    if readme is not None and readme.is_file():
+        links = readme_links(readme.read_text(encoding="utf-8"), tag)
+        if not links:
+            hints.append(f"README 里没有 {tag} 的下载链接（发版前记得更新下载表）")
+        for url in links:
+            ok, detail = _head_status(url)
+            if not ok:
+                hints.append(f"README 链接不可达（{detail}）：{url}")
+    return serious, hints
+
+
 def publish(repo: str, tag: str, installer: Path | None, manifest: Path,
             notes: str, token: str,
             extras: list[Path] | None = None) -> dict:
@@ -233,6 +343,8 @@ def main() -> int:
     parser.add_argument("--publisher", default="",
                         help="安装包证书主体中必须包含的文本；默认取实际证书 Subject")
     parser.add_argument("--allow-unsigned", action="store_true")
+    parser.add_argument("--no-verify", action="store_true",
+                        help="发布后不做自检（资产 / latest 清单 / README 链接）；默认会做")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -280,6 +392,12 @@ def main() -> int:
         notes = args.notes_file.read_text(encoding="utf-8")
     else:
         notes = args.notes
+
+    missing = missing_platforms(platform_files)
+    if missing:
+        notes = incomplete_note(notes, missing)
+        print(f"本次缺平台：{'、'.join(missing)}；Release 说明里会标注，"
+              "补齐后重跑同一版本即可")
 
     sig = None
     if installer is not None:
@@ -361,6 +479,21 @@ def main() -> int:
         print(str(exc))
         return 5
     print(f"发布完成：{release.get('html_url', '')}")
+    if not args.no_verify:
+        # 发了却缺资产、latest 清单还指着旧版本、README 链接是死的——这些都只有
+        # 发布之后才看得见。1.66.5 那次就是人工 curl 才发现的，这里固化成一步。
+        serious, hints = verify_published(args.repo, tag, manifest, token,
+                                          readme=ROOT / "README.md")
+        for item in serious:
+            print(f"自检失败：{item}")
+        for item in hints:
+            print(f"提示：{item}")
+        if serious:
+            return 6
+        if hints:
+            print(f"发版自检：可用，但有 {len(hints)} 条提示")
+        else:
+            print("发版自检：Release 资产、latest 清单与 README 链接都对得上")
     return 0
 
 

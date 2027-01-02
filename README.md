@@ -325,6 +325,8 @@ powershell Get-Content .runtime\temp\suite_progress.log -Wait
 
 本机手动打包、签名、清单生成与回滚的步骤在 `scripts/` 里有对应脚本；打包配置在 `packaging/omniform.spec`。
 
+发布这一步结束时会自检：Release 里有没有清单登记的各平台主下载、latest 上的 `update.json` 是不是本版、README 下载表里指向该版本的链接是否都通。缺平台时 Release 说明顶部会直接写出缺哪个平台（`--no-verify` 可跳过自检）。
+
 ## 🗺️ 目录
 
 ```
