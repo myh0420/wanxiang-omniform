@@ -5,6 +5,19 @@
 
 ## 下一版（未发布，版本号待定）
 
+- **引擎的来源与体积留在包里，CI 不再因为源站抖动把包换胖**：1.66.5 的 Linux 三包各胖
+  约 27%（277→352、239→305、299→380 MB），原因是 johnvansickle 主源连挂三次、回退到
+  BtbN 的 GPL 构建（62.1 MB vs 39.9 MB 的包，解出的 ffmpeg / ffprobe 更大），当时只能
+  翻 CI 日志的下载行才看出来。两处改动：
+  - `fetch_tools.py` 下载完把「来源 / 每个二进制的体积 / 下载时间」写进
+    `tools/ffmpeg/SOURCE.txt` 并打进日志（`engine_sizes`、`write_source`），事后一条
+    `cat` 就能答包为什么变大。
+  - `release.yml` 的 Windows 与 Linux 两个 job 加 `actions/cache` 缓存 `tools/`
+    （key 带 `hashFiles('scripts/fetch_tools.py')`，脚本一改就失效）：引擎下成功一次即长期
+    复用，主源抖动不会再让包体跟着变。
+  - 验证：`test_fetch_tools.py` 新增 5 条（体积摘要、SOURCE.txt 内容、只统计存在的二进制、
+    两个构建 job 都缓存 tools/），脚本式跑全过；本机 `fetch_tools.py --check` 仍两引擎就绪。
+
 - **发版后自检；缺平台在发布页上一眼看得见**：1.66.5 首发时 Linux 三个包没出来，发布页
   上毫无痕迹，README 的 Linux 链接成了死链，靠人工 curl 才发现。两处补强：
   - 清单缺必需平台时，`publish_release.py` 会把「**本版暂缺 linux-x64 的包**……补齐后会

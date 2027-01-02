@@ -141,6 +141,33 @@ def _find(root: Path, name: str) -> Path | None:
     return hits[0] if hits else None
 
 
+def engine_sizes(target: Path, names: tuple[str, ...]) -> str:
+    """引擎体积写成一行：日志和 SOURCE.txt 共用，包变大时不用再靠猜。"""
+    parts = []
+    for name in names:
+        path = target / name
+        if path.is_file():
+            parts.append(f"{name} {path.stat().st_size / (1024 * 1024):.1f} MB")
+    return "、".join(parts) if parts else "（没有二进制）"
+
+
+def write_source(target: Path, label: str, names: tuple[str, ...]) -> str:
+    """把「从哪个源下的、多大」写进 tools/<引擎>/SOURCE.txt，随包带走。
+
+    主源抖动时会回退到 BtbN 的 GPL 构建，解出的二进制明显更大——1.66.5 的三个
+    Linux 包因此各胖约 27%（277→352、239→305、299→380 MB），当时只能翻 CI 日志的
+    下载行才看出来。把来源与体积留在包里，事后一条 cat 就能答。
+    """
+    summary = engine_sizes(target, names)
+    text = (f"来源：{label}\n体积：{summary}\n"
+            f"下载时间：{time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+    try:
+        (target / "SOURCE.txt").write_text(text, encoding="utf-8")
+    except OSError as exc:
+        print(f"  写入 SOURCE.txt 失败（不影响打包）：{exc}")
+    return summary
+
+
 def _runs(exe: Path, flag: str = "-version") -> bool:
     try:
         proc = subprocess.run([str(exe), flag], capture_output=True, timeout=60)
@@ -239,6 +266,7 @@ def fetch_ffmpeg(force: bool) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         if sys.platform.startswith("win"):
+            label = "gyan.dev essentials"
             archive = tmp_dir / "ffmpeg.zip"
             _download(FFMPEG_WIN, archive)
             with zipfile.ZipFile(archive) as zf:
@@ -259,13 +287,15 @@ def fetch_ffmpeg(force: bool) -> None:
         else:
             archive = tmp_dir / "ffmpeg.tar.xz"
             sources = [("johnvansickle", FFMPEG_LINUX), *FFMPEG_LINUX_FALLBACKS]
-            _download_any(sources, archive, "Linux FFmpeg 静态包")
+            label = _download_any(sources, archive, "Linux FFmpeg 静态包")
             _extract_tar(archive, {"ffmpeg", "ffprobe"},
                          target, {"ffmpeg", "ffprobe"},
                          ("GPLv3.txt", "LICENSE", "LICENSE.txt", "README.txt"))
     if not status()["ffmpeg"]:
         raise SystemExit("FFmpeg 放进 tools/ffmpeg 后仍无法运行")
+    summary = write_source(target, label, ("ffmpeg", "ffprobe"))
     print("FFmpeg 就绪：", target)
+    print(f"FFmpeg 来源：{label}；体积：{summary}")
 
 
 def _extract_with_7z(archive: Path, dest: Path) -> bool:

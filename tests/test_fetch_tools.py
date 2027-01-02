@@ -218,6 +218,29 @@ def main() -> int:
               block.find("fetch_tools.py") < block.find(anchor)
               if "fetch_tools.py" in block and anchor in block else False)
 
+    # 引擎来源与体积随包带走：1.66.5 那次 Linux 三包各胖约 27%，只能翻 CI 日志的
+    # 下载行才看出是回退到了 BtbN。写进 tools/ffmpeg/SOURCE.txt 后，事后一条 cat 就能答。
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp)
+        (target / "ffmpeg").write_bytes(b"x" * (12 * 1024 * 1024))
+        (target / "ffprobe").write_bytes(b"y" * (3 * 1024 * 1024))
+        summary = ft.write_source(target, "BtbN n9.1", ("ffmpeg", "ffprobe"))
+        check("体积摘要带两个二进制",
+              "ffmpeg 12.0 MB" in summary and "ffprobe 3.0 MB" in summary, summary)
+        text = (target / "SOURCE.txt").read_text(encoding="utf-8")
+        check("SOURCE.txt 记下来源与体积",
+              "BtbN n9.1" in text and "ffprobe 3.0 MB" in text,
+              text.replace("\n", " | "))
+        check("只统计存在的二进制",
+              ft.engine_sizes(target, ("ffmpeg", "missing")) == "ffmpeg 12.0 MB",
+              ft.engine_sizes(target, ("ffmpeg", "missing")))
+
+    # 缓存 tools/：引擎每次现抓，主源一抖就换成更大的备源，缓存后下成功即长期复用
+    for job in ("windows", "linux"):
+        block = workflow.split(f"  {job}:", 1)[-1].split("Prepare engines")[0]
+        check(f"{job} job 缓存 tools/",
+              "actions/cache" in block and "path: tools" in block, block[-160:])
+
     total = len(failures)
     print(f"\n{'fetch_tools 测试全部通过' if total == 0 else f'{total} 项失败'}")
     return 1 if total else 0
