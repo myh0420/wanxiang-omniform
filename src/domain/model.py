@@ -73,6 +73,11 @@ class Job:
     # 可本地化的错误身份：error 始终保留原始兜底文案，前端/接口按 code+params 翻译。
     error_code: str | None = None
     error_params: dict[str, Any] = field(default_factory=dict)
+    # 长任务的分阶段提示（不是错误，也不是进度数字）：界面在「运行中」旁边补一句
+    # 「用 LibreOffice 排版，第一次要几十秒」，而不是让用户盯着 0% 猜是不是卡住了。
+    # 打印最需要它：Word/Excel/PPT 首次要几十秒，PDF 几百页也要慢慢渲染。
+    stage_code: str | None = None
+    stage_params: dict[str, Any] = field(default_factory=dict)
     # 成功后的补充说明（不是错误）：服务端按 code + params 渲染成本地化文本。
     # 例如 xls 行超上限被自动拆成多张工作表，用户得知道产物为什么多了两张表。
     note_code: str | None = None

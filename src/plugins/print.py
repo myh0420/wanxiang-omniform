@@ -21,6 +21,11 @@ from paths import BASE_ROOT
 
 PRINT_EXT = "print"
 
+# Office 排版（LibreOffice 无头）的超时：普通转换是 180 秒，但打印这条链更长——
+# 冷启动实测能到 176 秒，正好卡在 180 秒线上，第一次打必然超时失败一次、靠重试才成。
+# 这里放到 300 秒：让「第一次」也能一口气打完，而不是先吃一次失败。
+LAYOUT_TIMEOUT = 300.0
+
 # 能直接排成纸的源：PDF、位图、Office 文档、纯文本与 HTML
 _PRINTABLE_EXTS = {
     "pdf",
@@ -42,6 +47,14 @@ def _copies(raw) -> int:
     if raw in (None, ""):
         return 1
     return int(raw)
+
+
+def _stage(job: Job, code: str, percent: float, **params) -> None:
+    """写一条阶段提示并推进进度（界面按 code 本地化，这里不拼句子）。"""
+    job.stage_code = code
+    job.stage_params = {key: value for key, value in params.items()
+                        if isinstance(value, (str, int, float, bool))}
+    job.progress = max(float(job.progress or 0.0), float(percent))
 
 
 class PrintConverter(BaseConverter):
@@ -117,13 +130,27 @@ class PrintConverter(BaseConverter):
         work = Path(tempfile.mkdtemp(prefix="print-",
                                      dir=str(BASE_ROOT / ".runtime" / "temp")))
         try:
+            # 打印是几十秒级的动作（Word 首次甚至要 47 秒），全程 0% 会让任务卡
+            # 看起来像死掉。这里按三段填出真实进度：排版 → 渲染页面 → 送打印机。
+            _stage(job, "print.stage.prepare", 3, ext=src.ext)
             pdf = self._to_pdf(job, src, work)
             if isinstance(pdf, Result):
                 return pdf
-            pages = printing.render_pages(pdf, work / "pages", dpi=dpi)
+            _stage(job, "print.stage.render", 55, ext=src.ext)
+
+            def _tick(done: int, total: int) -> None:
+                # 渲染占 55%→80%：页数多的时候界面能一页一页往上走
+                job.progress = 55.0 + 25.0 * done / max(1, total)
+                job.stage_code = "print.stage.render_pages"
+                job.stage_params = {"done": done, "pages": total}
+
+            pages = printing.render_pages(pdf, work / "pages", dpi=dpi,
+                                          on_progress=_tick)
             if not pages:
                 return Result.failure("这份文件没有可打印的页面",
                                       code="print.no_pages")
+            _stage(job, "print.stage.send", 82, printer=printer,
+                   pages=len(pages))
             # 虚拟打印机可以直接落文件（用于校验与「打印成 PDF」）
             to_file = str(preset.get("print_to_file") or "").strip()
             got = printing.print_pages(pages, printer=printer, copies=copies,
@@ -154,6 +181,9 @@ class PrintConverter(BaseConverter):
                 "jpg", "jpeg", "png", "webp", "bmp", "gif", "tif", "tiff",
                 "heic", "heif", "avif", "jxl", "jp2", "ppm", "pgm", "ico"}:
             return self._image_to_pdf(source, work / "image.pdf")
+        # Office 走 LibreOffice 无头排版：第一次调用要几十秒（预热后 31 秒），
+        # 先把「在排版」说出来，比让用户盯着一动不动的卡片强
+        _stage(job, "print.stage.layout", 12, ext=src.ext)
         return self._office_to_pdf(job, source, work / "office.pdf")
 
     def _image_to_pdf(self, source: Path, target: Path) -> Path | Result:
@@ -189,7 +219,8 @@ class PrintConverter(BaseConverter):
 
         sub = Job(sources=[source], target_format=Format("pdf", DOCUMENT),
                   preset=dict(job.preset or {}), language=job.language)
-        result = DocumentEngine().convert_office_to(sub, source, target, "pdf")
+        result = DocumentEngine().convert_office_to(sub, source, target, "pdf",
+                                                    timeout=LAYOUT_TIMEOUT)
         if not result.ok:
             return Result.failure(result.error or "转成可打印的 PDF 失败",
                                  code=result.error_code or "print.pdf_failed",

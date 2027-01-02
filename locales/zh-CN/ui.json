@@ -659,7 +659,7 @@
   "option.duplex.long": "长边翻转（书页式）",
   "option.duplex.short": "短边翻转（便签式）",
   "option.duplex.simplex": "强制单面",
-  "hint.print": "把文件直接送到打印机，不打到本机文件夹。PDF 与图片几秒就出；Word / Excel / PPT 要先经 LibreOffice 排版，第一次要几十秒。",
+  "hint.print": "把文件直接送到打印机，不打到本机文件夹。PDF 与图片几秒就出；Word / Excel / PPT 要先经 LibreOffice 排版，本机第一次实测要两三分钟，之后就快。",
   "label.colorFormat": "输出格式",
   "option.color.csv": "CSV",
   "option.color.json": "JSON",

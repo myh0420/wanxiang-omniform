@@ -1626,7 +1626,7 @@ async function pollJob(tid, jid) {
       return;
     }
     updateTaskProgress(tid, data.progress || 0, data.status,
-                       data.attempt, data.max_attempts, data.retrying);
+                       data.attempt, data.max_attempts, data.retrying, data.stage);
     await sleep(POLL_MS);
   }
 }
@@ -2127,7 +2127,7 @@ async function submitJob(tid, entries, target, savedPayload) {
       return;
     }
     updateTaskProgress(tid, data.progress || 0, data.status,
-                       data.attempt, data.max_attempts, data.retrying);
+                       data.attempt, data.max_attempts, data.retrying, data.stage);
     await pollJob(tid, data.job_id);
   } catch (err) {
     updateTaskCard(tid, 'failed', null, 'Network error: ' + err.message);
@@ -2630,7 +2630,7 @@ async function restoreQueue() {
     restored += 1;
     if (job.status === 'pending' || job.status === 'running') {
       updateTaskProgress(tid, job.progress || 0, job.status,
-                         job.attempt, job.max_attempts, job.retrying);
+                         job.attempt, job.max_attempts, job.retrying, job.stage);
       pollJob(tid, job.job_id);              // 不 await：恢复不该挡住页面
     } else if (job.status === 'done') {
       updateTaskCard(tid, 'done', job.output, null, !!job.is_dir, null, null, null,
@@ -2662,7 +2662,8 @@ function refreshDynamicLabels() {
                        card.dataset.progressStatus || 'running',
                        Number(card.dataset.attempt || 0),
                        Number(card.dataset.maxAttempts || 0),
-                       card.dataset.retrying === '1');
+                       card.dataset.retrying === '1',
+                       card.dataset.stage || '');
   });
   if (state.entries.length) renderSelection();
   document.querySelectorAll('#targetChips .chip[data-target]').forEach(chip => {
@@ -2740,7 +2741,7 @@ function refreshTargetsText() {
    卡片里「完成/Canceled」这类状态是本地词条，但错误原因、补充说明、抽检警告、「下一步」
    按钮文案全是后端按 Accept-Language 渲染好的句子，本地没有词条可翻，所以只能重取。 */
 const TASK_VOLATILE = '.output-path, .task-actions, .task-note, .task-verify,'
-                    + ' .task-duration, .error-hint, .error-action, .retry-btn';
+                    + ' .task-stage, .task-duration, .error-hint, .error-action, .retry-btn';
 
 /* 上一轮渲染追加的节点先摘掉：不摘就会越切语言越多份 */
 function stripTaskVolatile(card) {
@@ -2799,7 +2800,7 @@ async function redrawTaskCards() {
     stripTaskVolatile(card);
     if (data.status === 'pending' || data.status === 'running') {
       updateTaskProgress(id, data.progress || 0, data.status,
-                         data.attempt, data.max_attempts, data.retrying);
+                         data.attempt, data.max_attempts, data.retrying, data.stage);
       return;
     }
     if (data.status === 'done') {
@@ -2846,7 +2847,30 @@ function refreshSettingsLabels() {
 }
 
 /* 更新进度条宽度与状态文字（status: pending / running） */
-function updateTaskProgress(id, percent, status, attempt, maxAttempts, retrying) {
+/* 阶段提示行：服务端给的是已本地化的句子（打印排版要几十秒，得让人知道在等什么）。
+   文本存进 dataset.stage，切语言重画时从这里恢复，不必为一行字再问一次接口。 */
+function renderTaskStage(card, stage) {
+  const text = typeof stage === 'string'
+    ? stage
+    : (stage && stage.text ? stage.text : '');
+  card.dataset.stage = text;
+  let el = card.querySelector('.task-stage');
+  if (!text) {
+    if (el) el.hidden = true;
+    return;
+  }
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'task-stage';
+    const track = card.querySelector('.progress-track');
+    if (track && track.parentNode) track.parentNode.insertBefore(el, track.nextSibling);
+    else card.appendChild(el);
+  }
+  el.hidden = false;
+  el.textContent = text;
+}
+
+function updateTaskProgress(id, percent, status, attempt, maxAttempts, retrying, stage) {
   const card = $(`task-${id}`);
   const s = $(`status-${id}`);
   if (!card || !s) return;
@@ -2858,6 +2882,7 @@ function updateTaskProgress(id, percent, status, attempt, maxAttempts, retrying)
   card.dataset.retrying = retrying ? '1' : '0';
   const fill = card.querySelector('.progress-fill');
   if (fill) fill.style.width = pct + '%';
+  renderTaskStage(card, stage);
   const label = s.querySelector('span:last-child');
   if (label && s.classList.contains('running')) {
     if (status === 'pending') {
@@ -2966,6 +2991,10 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
   const card = $(`task-${id}`);
   if (!s || !card) return;
   card.dataset.uploading = '0';       // 已经有结论了，别再按「上传中」重画
+  // 有结论了，「正在渲染 3/240 页」这类阶段提示必须撤掉，否则会和「完成」并排显示
+  const stageEl = card.querySelector('.task-stage');
+  if (stageEl) stageEl.remove();
+  delete card.dataset.stage;
   const track = card.querySelector('.progress-track');
   if (track) track.style.display = 'none';
   const cancelBtn = card.querySelector('.cancel-btn');
@@ -3138,7 +3167,7 @@ function updateTaskCard(id, status, output, error, isDir, kind, kindText, action
                 return;
               }
               updateTaskProgress(id, data.progress || 0, data.status,
-                                 data.attempt, data.max_attempts, data.retrying);
+                                 data.attempt, data.max_attempts, data.retrying, data.stage);
               await pollJob(id, data.job_id);
               return;
             }

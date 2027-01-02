@@ -163,11 +163,15 @@ def default_printer(printers: list[dict] | None = None) -> str:
     return rows[0]["name"] if rows else ""
 
 
-def render_pages(pdf_path: Path, out_dir: Path, dpi: int = 200) -> list[Path]:
+def render_pages(pdf_path: Path, out_dir: Path, dpi: int = 200,
+                 on_progress=None) -> list[Path]:
     """把 PDF 每页渲染成 PNG，交给打印脚本逐页画。
 
     dpi 200 在 A4 上是 1654×2339，激光打出来字口干净；再高只会让临时文件
     和打印队列变大，肉眼分辨不出来。
+
+    on_progress(done, total) 每渲完一页回调一次：几百页的 PDF 光渲染就要半分钟，
+    界面得知道「13/240 页」而不是停在 55% 不动（回调抛异常不影响渲染本身）。
     """
     import pymupdf as fitz
 
@@ -176,11 +180,17 @@ def render_pages(pdf_path: Path, out_dir: Path, dpi: int = 200) -> list[Path]:
     with fitz.open(str(pdf_path)) as doc:
         if doc.page_count == 0:
             return []
+        total = doc.page_count
         for index, page in enumerate(doc):
             pix = page.get_pixmap(dpi=max(72, min(600, int(dpi))))
             target = out_dir / f"page{index + 1:04d}.png"
             pix.save(str(target))
             pages.append(target)
+            if on_progress is not None:
+                try:
+                    on_progress(len(pages), total)
+                except Exception:          # noqa: BLE001 - 进度回调坏了不能拖垮打印
+                    pass
     return pages
 
 

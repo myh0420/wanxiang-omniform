@@ -9992,11 +9992,15 @@ section.epub-chapter + section.epub-chapter {
         return self.convert_office_to(job, src, output, "pdf")
 
     def convert_office_to(self, job: Job, src: Path, output: Path,
-                          target_ext: str) -> Result:
-        """Office/ODF/RTF/TXT/HTML → PDF/docx，统一走 LibreOffice。"""
+                          target_ext: str, timeout: float = 180.0) -> Result:
+        """Office/ODF/RTF/TXT/HTML → PDF/docx，统一走 LibreOffice。
+
+        timeout 可放宽：打印要先排版再送打印机，链条更长，值得比普通转换多等一会。
+        """
         ext = src.suffix.lower().lstrip(".") or "office"
         return self._libreoffice_export(
-            job, src, output, target_ext, label=f"{ext} → {target_ext}"
+            job, src, output, target_ext, label=f"{ext} → {target_ext}",
+            timeout=timeout,
         )
 
     def convert_office_to_images(self, job: Job, src: Path, output: Path,
@@ -10152,7 +10156,8 @@ section.epub-chapter + section.epub-chapter {
         return self._libreoffice_export(job, src, output, "pdf", label=label)
 
     def _libreoffice_export(self, job: Job, src: Path, output: Path,
-                            target_ext: str, label: str) -> Result:
+                            target_ext: str, label: str,
+                            timeout: float = 180.0) -> Result:
         exe = _find_soffice()
         if exe is None:
             return Result.failure(
@@ -10196,7 +10201,7 @@ section.epub-chapter + section.epub-chapter {
             with _soffice_run_lock(root):
                 proc = subprocess.run(
                     cmd, capture_output=True, text=True, encoding="utf-8",
-                    errors="replace", timeout=180, env=env,
+                    errors="replace", timeout=timeout, env=env,
                     creationflags=creationflags,
                 )
             job.progress = 0.85
@@ -10220,9 +10225,9 @@ section.epub-chapter + section.epub-chapter {
                 code="engine.soffice_busy")
         except subprocess.TimeoutExpired:
             return Result.failure(
-                f"LibreOffice 转换超时（{label} 超过 180 秒），请检查文档是否过大或损坏。",
+                f"LibreOffice 转换超时（{label} 超过 {int(timeout)} 秒），请检查文档是否过大或损坏。",
                 code="document.libreoffice_timeout",
-                params={"source": label, "seconds": 180})
+                params={"source": label, "seconds": int(timeout)})
         except OSError as exc:
             return Result.failure(
                 f"无法启动 LibreOffice：{exc}",

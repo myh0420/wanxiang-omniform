@@ -215,7 +215,7 @@ def test_do_convert_reports_pages_and_printer(conv, monkeypatch, tmp_path):
     sent: dict = {}
 
     monkeypatch.setattr(printing, "render_pages",
-                        lambda pdf, out_dir, dpi=200: [page])
+                        lambda pdf, out_dir, dpi=200, on_progress=None: [page])
     monkeypatch.setattr(printing, "_resource_dir", lambda: tmp_path)
     (tmp_path / "pages.ps1").write_text("", encoding="utf-8")
 
@@ -239,7 +239,7 @@ def test_do_convert_surfaces_print_failure(conv, monkeypatch, tmp_path):
     page = tmp_path / "page1.png"
     page.write_bytes(b"png")
     monkeypatch.setattr(printing, "render_pages",
-                        lambda pdf, out_dir, dpi=200: [page])
+                        lambda pdf, out_dir, dpi=200, on_progress=None: [page])
     monkeypatch.setattr(printing, "print_pages",
                         lambda *a, **kw: {"ok": False, "printed": 0,
                                           "error": "打印机脱机"})
@@ -274,3 +274,150 @@ def test_web_resolve_target_keeps_print_category():
     # 类别不认识时按文档处理，至少不会崩在 None 上
     got = server._resolve_target(None, "print", "media")
     assert got == Format(PRINT_EXT, DOCUMENT)
+
+
+# ---------- 阶段提示 ----------
+
+
+def test_do_convert_walks_through_stages(conv, monkeypatch, tmp_path):
+    """打印几十秒，界面得看得到「在排版 / 渲染到第几页 / 正在发送」。"""
+    src = tmp_path / "a.docx"
+    src.write_bytes(b"docx")
+    page = tmp_path / "page1.png"
+    page.write_bytes(b"png")
+    marks: dict = {}
+
+    def fake_to_pdf(job, source, work):
+        marks["prepare"] = (job.stage_code, job.stage_params.get("ext"), job.progress)
+        return tmp_path / "x.pdf"
+
+    def fake_render(pdf, out_dir, dpi=200, on_progress=None):
+        marks["render"] = (job.stage_code, job.progress)
+        if on_progress:
+            on_progress(1, 4)
+            marks["tick"] = (job.stage_code, job.stage_params, round(job.progress, 1))
+        return [page, page, page, page]
+
+    def fake_print(*args, **kwargs):
+        marks["send"] = (job.stage_code, job.stage_params.get("printer"),
+                         job.stage_params.get("pages"))
+        return {"ok": True, "printed": 4, "error": None}
+
+    monkeypatch.setattr(conv, "_to_pdf", fake_to_pdf)
+    monkeypatch.setattr(printing, "render_pages", fake_render)
+    monkeypatch.setattr(printing, "print_pages", fake_print)
+    job = _job(src, {"printer": "HP"})
+    got = conv.do_convert(job, printing.PrintEngine(), Format("docx", DOCUMENT))
+
+    assert got.ok is True
+    assert marks["prepare"] == ("print.stage.prepare", "docx", 3)
+    assert marks["render"][0] == "print.stage.render" and marks["render"][1] == 55
+    # 每渲一页往前走一格：1/4 页时 55 + 25×0.25 = 61.2
+    assert marks["tick"] == ("print.stage.render_pages",
+                             {"done": 1, "pages": 4}, 61.2)
+    assert marks["send"] == ("print.stage.send", "HP", 4)
+
+
+def test_office_source_marks_layout_stage(conv, monkeypatch, tmp_path):
+    """Word/Excel/PPT 要先过 LibreOffice：界面得明说在排版。"""
+    src = tmp_path / "a.docx"
+    src.write_bytes(b"docx")
+    seen: dict = {}
+
+    def fake_office(job, source, target, timeout=180.0):
+        seen["stage"] = (job.stage_code, job.progress)
+        return target
+
+    monkeypatch.setattr(conv, "_office_to_pdf", fake_office)
+    job = _job(src)
+    conv._to_pdf(job, Format("docx", DOCUMENT), tmp_path)
+    assert seen["stage"] == ("print.stage.layout", 12)
+
+
+def test_print_office_layout_gets_300_seconds(conv, monkeypatch, tmp_path):
+    """本机冷启动实测 176 秒，正好卡在普通转换的 180 秒线上。
+
+    不放宽就等于「第一次必失败、靠自动重试才成」，所以打印这条链要 300 秒。
+    """
+    from infrastructure.engines.document import DocumentEngine
+
+    got: dict = {}
+
+    def fake_convert(self, job, src, output, target_ext, timeout=180.0):
+        got.update(target=target_ext, timeout=timeout)
+        from domain.model import Result
+
+        Path(output).write_bytes(b"%PDF-1.4 fake")
+        return Result.success(output)
+
+    monkeypatch.setattr(DocumentEngine, "convert_office_to", fake_convert)
+    src = tmp_path / "a.docx"
+    src.write_bytes(b"docx")
+    got_result = conv._office_to_pdf(_job(src), src, tmp_path / "a.pdf")
+    assert got == {"target": "pdf", "timeout": 300.0}
+    assert got_result == tmp_path / "a.pdf"
+
+
+def test_office_export_passes_timeout_through(monkeypatch, tmp_path):
+    """convert_office_to 的 timeout 要真的落到 LibreOffice 子进程那一层。"""
+    from infrastructure.engines.document import DocumentEngine
+
+    got: dict = {}
+
+    def fake_export(self, job, src, output, target_ext, label, timeout=180.0):
+        got.update(label=label, timeout=timeout)
+        from domain.model import Result
+
+        return Result.success(output)
+
+    monkeypatch.setattr(DocumentEngine, "_libreoffice_export", fake_export)
+    job = _job(tmp_path / "a.docx")
+    DocumentEngine().convert_office_to(job, tmp_path / "a.docx", tmp_path / "a.pdf",
+                                       "pdf", timeout=300.0)
+    assert got["timeout"] == 300.0 and got["label"] == "docx → pdf"
+    # 不传就走原来的 180 秒，其它转换的行为不能被顺手改掉
+    DocumentEngine().convert_office_to(job, tmp_path / "a.docx", tmp_path / "a.pdf", "pdf")
+    assert got["timeout"] == 180.0
+
+
+def test_pdf_source_skips_layout_stage(conv, tmp_path):
+    """PDF 不用排版，别给它挂一条「正在用 LibreOffice 排版」的假话。"""
+    src = tmp_path / "a.pdf"
+    src.write_bytes(b"%PDF-1.4 fake")
+    job = _job(src)
+    assert conv._to_pdf(job, Format("pdf", DOCUMENT), tmp_path) == src
+    assert job.stage_code is None
+
+
+def test_render_pages_reports_each_page(tmp_path):
+    """渲染回调要按页报数：240 页的 PDF 不能只在最后跳一下。"""
+    import pymupdf as fitz
+
+    doc = fitz.open()
+    for _ in range(3):
+        doc.new_page()
+    pdf = tmp_path / "x.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    got: list = []
+    pages = printing.render_pages(pdf, tmp_path / "out", dpi=72,
+                                  on_progress=lambda done, total: got.append((done, total)))
+    assert len(pages) == 3
+    assert got == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_stage_text_is_localized_and_optional():
+    """阶段句子由服务端按 code 翻：英文界面不能冒出中文，没阶段就别造一句。"""
+    from interfaces import web_api
+
+    job = _job(Path("x.pdf"))
+    job.stage_code = "print.stage.render_pages"
+    job.stage_params = {"done": 3, "pages": 240}
+    zh = web_api._stage_text(job, "zh-CN")
+    en = web_api._stage_text(job, "en")
+    assert zh["code"] == "print.stage.render_pages"
+    assert "3/240" in zh["text"]
+    assert "3" in en["text"] and "240" in en["text"]
+    assert zh["text"] != en["text"]
+    assert web_api._stage_text(_job(Path("x.pdf")), "zh-CN") is None

@@ -659,7 +659,7 @@
   "option.duplex.long": "Flip on long edge (book)",
   "option.duplex.short": "Flip on short edge (pad)",
   "option.duplex.simplex": "Force single-sided",
-  "hint.print": "Sends the file straight to a printer instead of a folder. PDFs and images take seconds; Word / Excel / PPT go through LibreOffice first, so the first job can take half a minute.",
+  "hint.print": "Sends the file straight to a printer instead of a folder. PDFs and images take seconds; Word / Excel / PPT go through LibreOffice first, which took two to three minutes on the first run here and is quick afterwards.",
   "label.colorFormat": "Output format",
   "option.color.csv": "CSV",
   "option.color.json": "JSON",

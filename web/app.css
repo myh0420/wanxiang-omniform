@@ -1402,6 +1402,16 @@ table.preview-sheet tbody tr:nth-child(even) td { background: var(--paper-row); 
   color: var(--text-dim);
 }
 
+/* 执行中的阶段提示：「正在用 LibreOffice 排版 · 第一次要几十秒」。
+   排在进度条下面、比状态行淡一档：它是解释，不是结论，别抢完成/失败的视线 */
+.task-stage {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+  opacity: .85;
+}
+
 /* 产物抽检没过：要压过正文颜色，但别用红色渲染成「失败」，产物是真存在的 */
 .task-verify {
   margin-top: 6px;

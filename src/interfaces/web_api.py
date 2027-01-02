@@ -1663,6 +1663,26 @@ def _kind_text(code: str | None, locale: str | None) -> str | None:
     return LOCALE_SERVICE.translate(target, key, None, fallback=None)
 
 
+def _coded_text(code: str, params: dict | None, locale: str | None) -> dict:
+    """把「code + params」渲染成当前语言的一句话（note / verify / stage 共用）。"""
+    clean = {key: value for key, value in (params or {}).items()
+             if isinstance(value, (str, int, float, bool))}
+    target = LOCALE_SERVICE.normalize(locale) if locale else LOCALE_SERVICE.default
+    text = LOCALE_SERVICE.translate(target, code, clean or None, fallback=None)
+    return {"code": code, "text": text or "", "params": clean}
+
+
+def _stage_text(job, locale: str | None) -> dict | None:
+    """执行中的阶段提示：打印这类几十秒没有产出的动作要让人知道卡在哪一步。
+
+    与 note 分开：stage 只在 running 时出现，是「现在在干什么」，不是结论。
+    """
+    code = getattr(job, "stage_code", None)
+    if not code:
+        return None
+    return _coded_text(code, getattr(job, "stage_params", None), locale)
+
+
 def _note_text(job, locale: str | None) -> dict | None:
     """成功任务的补充说明：按 code + params 渲染成当前语言的一句话。
 
@@ -1974,6 +1994,8 @@ def job_view(svc, job_id: str, locale: str | None = None) -> dict | None:
         # 目标格式也回给调用方：--json 与同格式耗时基准都要靠它
         "target": job.target_format.ext,
         "progress": round(max(0.0, min(100.0, percent)), 1),
+        # 执行中的阶段提示（服务端按 code 本地化）：打印排版要几十秒，得让人知道在等什么
+        "stage": (_stage_text(job, locale) if status == "running" else None),
         "output": out.name if out is not None else None,
         "output_path": output_path_of(job),
         "is_dir": bool(out is not None and out.is_dir()),

@@ -659,7 +659,7 @@
   "option.duplex.long": "قلب على الحافة الطويلة (كتاب)",
   "option.duplex.short": "قلب على الحافة القصيرة (دفتر)",
   "option.duplex.simplex": "وجه واحد إجباريًا",
-  "hint.print": "يرسل الملف مباشرة إلى الطابعة بدل مجلد على الجهاز. ملفات PDF والصور تخرج في ثوانٍ؛ أما Word وExcel وPPT فتمر أولًا عبر LibreOffice، لذا قد تستغرق المهمة الأولى نصف دقيقة.",
+  "hint.print": "يرسل الملف مباشرة إلى الطابعة بدل مجلد على الجهاز. ملفات PDF والصور تخرج في ثوانٍ؛ أما Word وExcel وPPT فتمر أولًا عبر LibreOffice، وقد استغرق التشغيل الأول هنا دقيقتين إلى ثلاث ثم يصبح سريعًا.",
   "label.colorFormat": "صيغة المخرج",
   "option.color.csv": "CSV",
   "option.color.json": "JSON",
