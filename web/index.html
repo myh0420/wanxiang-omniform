@@ -1007,10 +1007,19 @@
             </div>
             <div class="watch-field">
               <div class="watch-label-row">
-                <label class="watch-label" for="watchRules" data-i18n="watch.lRules">分类型规则（可选）</label>
+                <span class="watch-label" data-i18n="watch.lRules">分类型规则（可选）</span>
                 <button class="info-dot" type="button" data-tip-key="watch.rulesTip" data-i18n-aria-label="watch.rulesPick" aria-label="规则说明">i</button>
               </div>
-              <input id="watchRules" class="text-input" data-i18n-placeholder="watch.rules" placeholder="如 png=webp, docx=pdf" autocomplete="off">
+              <div class="rules-editor" id="watchRulesEditor">
+                <div class="rules-rows" id="watchRulesRows"></div>
+                <div class="rules-foot">
+                  <button class="rules-add" type="button" id="watchRulesAdd">
+                    <span aria-hidden="true">＋</span>
+                    <span data-i18n="watch.rulesAdd">加一条规则</span>
+                  </button>
+                </div>
+                <input id="watchRules" type="hidden" value="">
+              </div>
             </div>
             <div class="watch-field">
               <label class="watch-label" for="watchOutput" data-i18n="watch.lOutput">输出到（留空就放在源文件旁边）</label>

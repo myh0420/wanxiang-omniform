@@ -29,6 +29,7 @@ from application import auto_dispatch  # noqa: E402
 from application.events import Events  # noqa: E402
 from application.watcher import FolderWatcher  # noqa: E402
 from bootstrap import build_service  # noqa: E402
+from domain.builtin_presets import builtin_names, resolve_builtin  # noqa: E402
 from domain.model import (  # noqa: E402
     ARCHIVE,
     Format,
@@ -399,6 +400,7 @@ def _load_watch_file(path: Path) -> tuple[list[dict], float | None, float | None
 def _watch_specs(args) -> tuple[list[dict], float, float]:
     specs: list[dict] = []
     config_interval = config_settle = None
+    cli_preset = str(getattr(args, "preset", "") or "").strip()
     if getattr(args, "config", None):
         cfg_path = Path(args.config).expanduser()
         items, config_interval, config_settle = _load_watch_file(cfg_path)
@@ -429,6 +431,8 @@ def _watch_specs(args) -> tuple[list[dict], float, float]:
                 "target": (str(item["target"]).lower().lstrip(".") if item.get("target") else None),
                 "recursive": bool(item.get("recursive", True)),
                 "flatten": bool(item.get("flatten", False)),
+                # 配置文件里一项一项可以各套各的预设；命令行 --preset 兜底
+                "preset": str(item.get("preset") or "").strip() or cli_preset,
             })
 
     cli_rules = _parse_rules(args.rule)
@@ -440,6 +444,7 @@ def _watch_specs(args) -> tuple[list[dict], float, float]:
             "target": (args.target.lower().lstrip(".") if args.target else None),
             "recursive": not args.no_recursive,
             "flatten": args.flatten,
+            "preset": cli_preset,
         })
     if not specs:
         raise SystemExit("请给出监听目录，或用 --config 指定监听配置")
@@ -452,6 +457,37 @@ def _watch_specs(args) -> tuple[list[dict], float, float]:
         if not spec["root"].is_dir():
             raise SystemExit(f"监听目录不存在：{spec['root']}")
     return specs, float(interval), float(settle)
+
+
+def _watch_preset_params(language: str, name: str) -> dict:
+    """命令行/配置里的 preset 名字 → 转换参数。
+
+    先认内置档（`builtin:small` 这类，不读配置），再找界面里存过的预设。
+    名字写了却找不到就直接退出：监听是长期跑的东西，让用户以为套上了、
+    实际按默认参数转了几个月，比当场报错难查得多。
+    """
+    text = str(name or "").strip()
+    if not text:
+        return {}
+    builtin = resolve_builtin(text)
+    if builtin is not None:
+        return builtin
+    entry = find_preset(text)
+    if entry is None:
+        names = "、".join([*builtin_names(),
+                          *[str(p.get("name")) for p in cli_presets()[:8]]])
+        print(_cli_text(
+            language, "cli.watch_preset_missing",
+            f"找不到预设「{text}」。可用：{names}",
+            name=text, names=names))
+        raise SystemExit(2)
+    try:
+        return preset_payload(entry)
+    except ValueError as exc:
+        print(_cli_text(language, "cli.preset_broken",
+                        f"预设「{text}」的高级参数有问题：{exc}",
+                        name=text, detail=str(exc)))
+        raise SystemExit(2) from exc
 
 
 def _relative_dest(root: Path, source: Path, output: Path | None,
@@ -548,6 +584,8 @@ def cmd_watch(args) -> None:
     )
     watchers: list[tuple[FolderWatcher, dict]] = []
     for spec in specs:
+        # 参数一次解析好：每个文件都去查配置既慢，也会让中途改预设的语义变模糊
+        spec["preset_params"] = _watch_preset_params(language, spec.get("preset", ""))
         ignore: tuple[Path, ...] = ()
         output = spec["output"]
         if output is not None and output != spec["root"]:
@@ -571,6 +609,10 @@ def cmd_watch(args) -> None:
                 language, "cli.watch_source",
                 f"监听：{spec['root']}（输出到源目录）",
                 path=str(spec["root"])))
+        if spec.get("preset"):
+            print("  " + _cli_text(
+                language, "cli.watch_preset", f"参数：套「{spec['preset']}」",
+                name=spec["preset"]))
 
     svc.subscribe(Events.DONE, lambda job_id, job, result: _print_line(
         "  " + _cli_text(language, "cli.done", f"[完成] {result.output}",
@@ -623,7 +665,8 @@ def cmd_watch(args) -> None:
             try:
                 target = resolve_target(svc, target_ext, [source])
                 svc.storage.set_default_dir(dest_dir)
-                jid = svc.convert_one(source, target, preset={},
+                jid = svc.convert_one(source, target,
+                                      preset=dict(spec.get("preset_params") or {}),
                                       language=language)
                 svc.wait_all()
                 job = svc.status(jid)
@@ -1496,8 +1539,20 @@ def cmd_presets(args) -> None:
         return
     entries = cli_presets()
     if getattr(args, "json", False):
-        print(json.dumps({"presets": entries}, ensure_ascii=False, indent=2))
+        print(json.dumps({
+            "presets": entries,
+            "builtin": [{"name": name, "preset": resolve_builtin(name)}
+                        for name in builtin_names()],
+        }, ensure_ascii=False, indent=2))
         return
+    # 内置档先亮出来：新机器一套预设都没有时，也得让人知道
+    # `watch --preset builtin:small` 这种写法是可用的
+    print(_cli_text(language, "cli.presets_builtin_head",
+                    "内置档（不占预设名额，删预设不会带走）："))
+    for name in builtin_names():
+        preset = resolve_builtin(name) or {}
+        print(f"   {name} · 质量 {preset.get('quality', 85)}"
+              f" · {preset.get('profile', 'compat')}")
     if not entries:
         print(_cli_text(
             language, "cli.presets_empty",
@@ -4067,6 +4122,10 @@ def main() -> None:
     p_watch.add_argument("--target", default=None,
                          help="未命中规则时的默认目标格式；写 auto 则每个文件"
                               "按自己的类型各挑默认目标")
+    p_watch.add_argument("--preset", default=None, metavar="NAME",
+                         help="转换参数：界面存过的预设名，或内置档 "
+                              "builtin:small / balanced / high / lossless / web"
+                              "（内置档不读配置，删预设不会带走）")
     p_watch.add_argument("--output", default=None,
                          help="输出根目录；默认输出到源文件所在目录")
     p_watch.add_argument("--no-recursive", action="store_true",

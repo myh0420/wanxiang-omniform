@@ -3965,11 +3965,6 @@ function watchTargetOptions() {
                                            desc: watchTargetDesc(v) })));
 }
 
-let watchTargetActive = 0;
-let watchTargetOpen = false;
-// all = 全量候选（点箭头/刚聚焦来的），filter = 打字过滤后的
-let watchTargetMode = 'all';
-
 function watchTargetRows(filter) {
   const q = String(filter || '').trim().toLowerCase();
   const rows = watchTargetOptions();
@@ -3979,109 +3974,268 @@ function watchTargetRows(filter) {
     || String(o.desc || '').toLowerCase().includes(q));
 }
 
-/* 原生 datalist 框里有值时就只剩匹配项：选过一次再想换格式，得先把输入清空。
-   这里自己画菜单——点箭头永远给全量候选，打字才过滤。 */
-function openWatchTargetMenu(filter) {
-  const menu = $('watchTargetMenu');
-  const input = $('watchTarget');
-  if (!menu || !input) return;
-  const rows = watchTargetRows(filter);
-  menu.innerHTML = rows.length
-    ? rows.map(o => `<div class="combo-item" role="option" data-value="${escapeHtml(o.value)}">`
-        + `<span class="ext">${escapeHtml(o.label)}</span>`
-        + (o.desc ? `<span class="desc">${escapeHtml(o.desc)}</span>` : '')
-        + '</div>').join('')
-    : `<div class="combo-empty">${escapeHtml(t('watch.targetNoMatch'))}</div>`;
-  menu.hidden = false;
-  watchTargetOpen = true;
-  watchTargetMode = filter ? 'filter' : 'all';
-  input.setAttribute('aria-expanded', 'true');
-  // 当前值在候选里就把高亮落在它上面，不在就落到第一项
-  const current = input.value.trim().toLowerCase();
-  const hit = rows.findIndex(o => o.value.toLowerCase() === current);
-  watchTargetActive = hit >= 0 ? hit : 0;
-  paintWatchTargetActive();
-}
-
-function closeWatchTargetMenu() {
-  const menu = $('watchTargetMenu');
-  const input = $('watchTarget');
-  if (menu) menu.hidden = true;
-  watchTargetOpen = false;
-  if (input) input.setAttribute('aria-expanded', 'false');
-}
-
-function paintWatchTargetActive() {
-  const menu = $('watchTargetMenu');
-  if (!menu) return;
-  const items = [...menu.querySelectorAll('.combo-item')];
-  items.forEach((el, i) => el.classList.toggle('active', i === watchTargetActive));
-  const active = items[watchTargetActive];
-  if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
-}
-
-function pickWatchTarget(value) {
-  const input = $('watchTarget');
-  if (!input) return;
-  input.value = String(value || '');
-  closeWatchTargetMenu();
-  input.focus();
-}
-
-function initWatchTargetCombo() {
-  const input = $('watchTarget');
-  const toggle = $('watchTargetToggle');
-  const menu = $('watchTargetMenu');
-  if (!input || !toggle || !menu) return;
+/* 一个「可手打 + 点箭头看全量」的格式下拉。监视表单里两处用它：
+   统一的「统一转成」和每条分类型规则的目标列——逻辑只写一份。 */
+function makeTargetCombo(input, toggle, menu) {
+  if (!input || !toggle || !menu) return null;
   // renderWatch 会被轮询反复调用：事件只绑一次，否则一次点击会开合好几次
-  if (input.dataset.comboReady === '1') return;
+  if (input.dataset.comboReady === '1') return null;
   input.dataset.comboReady = '1';
+  const host = menu.parentElement;   // 菜单打开时会临时挪到 body，关掉要放回原处
+  const st = { active: 0, open: false, mode: 'all' };
+
+  const paint = () => {
+    const items = [...menu.querySelectorAll('.combo-item')];
+    items.forEach((el, i) => el.classList.toggle('active', i === st.active));
+    const active = items[st.active];
+    if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
+  };
+
+  /* 菜单挂在 body 上按视口定位：皮肤给面板加的分层效果会让面板里的绝对定位元素
+     被后面的行盖住，菜单看起来像被切断（字浮在菜单上面）。挪到 body 就没这问题。 */
+  const place = () => {
+    const r = input.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth;
+    const vh = document.documentElement.clientHeight;
+    const width = Math.max(180, Math.min(Math.max(r.width, 300), vw - 16));
+    let left = r.left;
+    if (left + width > vw - 8) left = Math.max(8, vw - 8 - width);
+    const top = r.bottom + 4;
+    menu.style.position = 'fixed';
+    menu.style.width = width + 'px';
+    menu.style.minWidth = '0';
+    menu.style.left = left + 'px';
+    menu.style.right = 'auto';
+    menu.style.top = top + 'px';
+    menu.style.maxHeight = Math.max(120, Math.min(234, vh - top - 8)) + 'px';
+  };
+
+  /* 原生 datalist 框里有值时就只剩匹配项：选过一次再想换格式，得先把输入清空。
+     这里自己画菜单——点箭头永远给全量候选，打字才过滤。 */
+  const open = (filter) => {
+    // 一次只开一个：手里这个还没开时，先把别处开着的关掉
+    if (comboOpenClose && comboOpenClose !== close) comboOpenClose();
+    const rows = watchTargetRows(filter);
+    menu.innerHTML = rows.length
+      ? rows.map(o => `<div class="combo-item" role="option" data-value="${escapeHtml(o.value)}">`
+          + `<span class="ext">${escapeHtml(o.label)}</span>`
+          + (o.desc ? `<span class="desc">${escapeHtml(o.desc)}</span>` : '')
+          + '</div>').join('')
+      : `<div class="combo-empty">${escapeHtml(t('watch.targetNoMatch'))}</div>`;
+    if (menu.parentElement !== document.body) document.body.appendChild(menu);
+    menu.hidden = false;
+    st.open = true;
+    // all = 全量候选（点箭头/刚聚焦来的），filter = 打字过滤后的
+    st.mode = filter ? 'filter' : 'all';
+    input.setAttribute('aria-expanded', 'true');
+    place();
+    comboOpenClose = close;
+    // 当前值在候选里就把高亮落在它上面，不在就落到第一项
+    const current = input.value.trim().toLowerCase();
+    const hit = rows.findIndex(o => o.value.toLowerCase() === current);
+    st.active = hit >= 0 ? hit : 0;
+    paint();
+  };
+
+  const close = () => {
+    menu.hidden = true;
+    st.open = false;
+    input.setAttribute('aria-expanded', 'false');
+    if (comboOpenClose === close) comboOpenClose = null;
+    if (host && menu.parentElement !== host) host.appendChild(menu);
+  };
+
+  const pick = (value) => {
+    input.value = String(value || '');
+    // 用 change 而不是 input：input 事件会让上面那条「打字就过滤」的监听把菜单又打开
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    close();
+    if (input.isConnected) input.focus();
+  };
 
   // 点箭头：正在过滤就切回全量（「选过一次就换不了」的出口），已经是全量才收起
   toggle.addEventListener('click', (ev) => {
     ev.preventDefault();
-    if (watchTargetOpen && watchTargetMode === 'all') { closeWatchTargetMenu(); return; }
-    openWatchTargetMenu('');
+    if (st.open && st.mode === 'all') { close(); return; }
+    open('');
     input.focus();
   });
   input.addEventListener('focus', () => {
-    if (!watchTargetOpen) openWatchTargetMenu('');
+    if (!st.open) open('');
   });
   input.addEventListener('click', () => {
-    if (!watchTargetOpen) openWatchTargetMenu('');
+    if (!st.open) open('');
   });
-  input.addEventListener('input', () => openWatchTargetMenu(input.value));
+  input.addEventListener('input', () => open(input.value));
   input.addEventListener('keydown', (ev) => {
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-      if (!watchTargetOpen) { openWatchTargetMenu(''); return; }
+      if (!st.open) { open(''); return; }
       ev.preventDefault();
       const rows = watchTargetRows(input.value);
       if (!rows.length) return;
       const step = ev.key === 'ArrowDown' ? 1 : -1;
-      watchTargetActive = (watchTargetActive + step + rows.length) % rows.length;
-      paintWatchTargetActive();
+      st.active = (st.active + step + rows.length) % rows.length;
+      paint();
       return;
     }
     if (ev.key === 'Enter') {
-      if (!watchTargetOpen) return;
-      const row = watchTargetRows(input.value)[watchTargetActive];
-      if (row) { ev.preventDefault(); pickWatchTarget(row.value); }
+      if (!st.open) return;
+      const row = watchTargetRows(input.value)[st.active];
+      if (row) { ev.preventDefault(); pick(row.value); }
       return;
     }
-    if (ev.key === 'Escape') closeWatchTargetMenu();
+    if (ev.key === 'Escape') close();
   });
   // 用 mousedown：blur 会先跑，click 到不了菜单里的项
   menu.addEventListener('mousedown', (ev) => {
     const item = ev.target.closest('.combo-item');
     if (!item) return;
     ev.preventDefault();
-    pickWatchTarget(item.dataset.value);
+    pick(item.dataset.value);
   });
   document.addEventListener('mousedown', (ev) => {
-    if (!watchTargetOpen) return;
-    if (ev.target.closest('#watchTargetCombo')) return;
-    closeWatchTargetMenu();
+    if (!st.open) return;
+    // 菜单此刻挂在 body 上，不再在自己那一格里
+    if (host && host.contains(ev.target)) return;
+    if (menu.contains(ev.target)) return;
+    close();
   });
+  // 页面一滚菜单就跟丢了位置：直接收起，比让它飘在错地方好
+  window.addEventListener('scroll', (ev) => {
+    if (st.open && ev.target !== menu) close();
+  }, true);
+  window.addEventListener('resize', () => {
+    if (st.open) close();
+  });
+  return { open, close, pick };
+}
+
+/* 同一时间只允许一个格式菜单开着 */
+let comboOpenClose = null;
+
+function initWatchTargetCombo() {
+  makeTargetCombo($('watchTarget'), $('watchTargetToggle'), $('watchTargetMenu'));
+}
+
+/* 分类型规则：一行一条「源类型 → 目标类型」。
+   以前让用户照着 placeholder 手写 `png=webp, docx=pdf`，打错一个括号就静默不生效；
+   现在每行两个框、一个删除，最后拼成后端认的那串交给 rules 字段。 */
+function ruleRow(from, to) {
+  const row = document.createElement('div');
+  row.className = 'rule-row';
+
+  const fromEl = document.createElement('input');
+  fromEl.className = 'text-input rule-from';
+  fromEl.maxLength = 8;
+  fromEl.autocomplete = 'off';
+  fromEl.spellcheck = false;
+  fromEl.value = String(from || '');
+  fromEl.placeholder = t('watch.rulesFrom');
+  fromEl.setAttribute('data-i18n-placeholder', 'watch.rulesFrom');
+  fromEl.setAttribute('aria-label', t('watch.rulesFrom'));
+  fromEl.setAttribute('data-i18n-aria-label', 'watch.rulesFrom');
+
+  const arrow = document.createElement('span');
+  arrow.className = 'rule-arrow';
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.textContent = '→';
+
+  const combo = document.createElement('div');
+  combo.className = 'combo rule-to-combo';
+  const toEl = document.createElement('input');
+  toEl.className = 'text-input rule-to';
+  toEl.maxLength = 16;
+  toEl.autocomplete = 'off';
+  toEl.spellcheck = false;
+  toEl.value = String(to || '');
+  toEl.placeholder = t('watch.rulesTo');
+  toEl.setAttribute('data-i18n-placeholder', 'watch.rulesTo');
+  toEl.setAttribute('aria-label', t('watch.rulesTo'));
+  toEl.setAttribute('data-i18n-aria-label', 'watch.rulesTo');
+  toEl.setAttribute('role', 'combobox');
+  toEl.setAttribute('aria-expanded', 'false');
+  toEl.setAttribute('aria-autocomplete', 'list');
+  const toggle = document.createElement('button');
+  toggle.className = 'combo-btn';
+  toggle.type = 'button';
+  toggle.textContent = '▾';
+  toggle.setAttribute('aria-label', t('watch.targetPick'));
+  toggle.setAttribute('data-i18n-aria-label', 'watch.targetPick');
+  const menu = document.createElement('div');
+  menu.className = 'combo-menu';
+  menu.setAttribute('role', 'listbox');
+  menu.hidden = true;
+  combo.append(toEl, toggle, menu);
+
+  const del = document.createElement('button');
+  del.className = 'rule-del';
+  del.type = 'button';
+  del.textContent = '×';
+  del.setAttribute('aria-label', t('watch.rulesRemove'));
+  del.setAttribute('data-i18n-aria-label', 'watch.rulesRemove');
+
+  row.append(fromEl, arrow, combo, del);
+  makeTargetCombo(toEl, toggle, menu);
+  fromEl.addEventListener('input', syncWatchRules);
+  toEl.addEventListener('change', syncWatchRules);
+  del.addEventListener('click', () => {
+    row.remove();
+    ensureRuleRows();   // 删到一条不剩时补一个空行，否则这块没法再填
+    syncWatchRules();
+  });
+  return row;
+}
+
+function ensureRuleRows() {
+  const host = $('watchRulesRows');
+  if (host && !host.querySelector('.rule-row')) host.appendChild(ruleRow('', ''));
+}
+
+function addRuleRow(from, to, focus) {
+  const host = $('watchRulesRows');
+  if (!host) return null;
+  const row = ruleRow(from, to);
+  host.appendChild(row);
+  syncWatchRules();
+  if (focus) row.querySelector('.rule-from').focus();
+  return row;
+}
+
+/* 行 → 后端认的 "a=b, c=d"。空行、只填一半的行都跳过；
+   同一个源类型写了多条时只认第一条（后写的不该悄悄覆盖前面的）。 */
+function watchRulesText() {
+  const host = $('watchRulesRows');
+  if (!host) return '';
+  const seen = new Set();
+  const parts = [];
+  [...host.querySelectorAll('.rule-row')].forEach((row) => {
+    const from = row.querySelector('.rule-from').value.trim()
+      .replace(/^\./, '').toLowerCase();
+    const to = row.querySelector('.rule-to').value.trim()
+      .replace(/^\./, '').toLowerCase();
+    if (!from || !to || seen.has(from)) return;
+    seen.add(from);
+    parts.push(`${from}=${to}`);
+  });
+  return parts.join(', ');
+}
+
+function syncWatchRules() {
+  const field = $('watchRules');
+  if (field) field.value = watchRulesText();
+}
+
+function initWatchRulesEditor() {
+  const host = $('watchRulesRows');
+  const add = $('watchRulesAdd');
+  if (!host || !add) return;
+  // renderWatch 会被轮询反复调用：只绑一次，否则点一下「加一条」会冒出好几行
+  if (host.dataset.rulesReady !== '1') {
+    host.dataset.rulesReady = '1';
+    add.addEventListener('click', () => addRuleRow('', '', true));
+  }
+  ensureRuleRows();
+  syncWatchRules();
 }
 
 /* 监视项里写的目标可能不是格式（auto），显示时换成一句话 */
@@ -4171,6 +4325,7 @@ function renderWatch(data) {
   watchState = { items: data.items || [], running: !!data.running };
   const running = watchState.running;
   initWatchTargetCombo();
+  initWatchRulesEditor();
 
   $('watchState').textContent = running
     ? t('watch.running', { count: num(watchState.items.length) })
@@ -4299,7 +4454,7 @@ $('watchAddBtn').addEventListener('click', async () => {
     return;
   }
   const target = $('watchTarget').value.trim().replace(/^\./, '').toLowerCase();
-  const rules = $('watchRules').value.trim();
+  const rules = watchRulesText();
   if (!target && !rules) {
     showToast(t('watch.needTarget'));
     $('watchTarget').focus();

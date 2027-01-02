@@ -743,10 +743,14 @@ html.i18n-loading body { visibility: hidden; }
 .combo-btn:hover, .combo-btn:focus-visible { color: var(--ink); background: var(--bg); }
 .combo-menu {
   position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 40;
+  /* 候选列表比输入框宽：输入框只有半列宽，一条候选的说明塞不下就剩「每个文件按自…」 */
+  min-width: min(300px, 78vw);
   max-height: 234px; overflow-y: auto; padding: 4px;
   background: var(--surface); border: 0.5px solid var(--line);
   border-radius: var(--radius-sm); box-shadow: 0 12px 30px rgba(0, 0, 0, .32);
 }
+/* 展开时菜单会被挪到 body 上按视口定位（见 app.js place()），
+   因为皮肤的分层效果会让面板内的绝对定位浮层被后面的行盖住 */
 .combo-item {
   display: flex; align-items: baseline; gap: 8px; min-width: 0;
   padding: 6px 9px; border-radius: 6px; cursor: pointer;
@@ -761,6 +765,41 @@ html.i18n-loading body { visibility: hidden; }
   background: color-mix(in srgb, var(--teal-500) 16%, transparent);
 }
 .combo-empty { padding: 8px 9px; font-size: 12px; color: var(--ink-3); }
+/* 分类型规则：一行「源类型 → 目标类型 ×」，不再让用户手写信箱语法 */
+.rules-editor { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rules-rows { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rule-row {
+  display: grid; grid-template-columns: minmax(58px, 86px) auto 1fr auto;
+  gap: 6px; align-items: center; min-width: 0;
+}
+.rule-row .text-input { min-width: 0; }
+.rule-row .rule-from { text-align: left; }
+.rule-arrow { flex: 0 0 auto; font-size: 12px; color: var(--ink-3); user-select: none; }
+.rule-to-combo { min-width: 0; }
+.rule-del {
+  flex: 0 0 auto; width: 24px; height: 24px; padding: 0; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font: inherit; font-size: 14px; line-height: 1; cursor: pointer;
+  background: transparent; border: 0.5px solid transparent; color: var(--ink-3);
+  transition: color .15s, border-color .15s, background .15s;
+}
+.rule-del:hover, .rule-del:focus-visible {
+  color: var(--rose-600, #e5484d); border-color: color-mix(in srgb, var(--rose-600, #e5484d) 45%, transparent);
+  background: color-mix(in srgb, var(--rose-600, #e5484d) 12%, transparent);
+}
+.rules-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.rules-add {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 10px; border-radius: var(--radius-sm); cursor: pointer;
+  font: inherit; font-size: 12px; line-height: 1;
+  background: transparent; border: 0.5px dashed var(--line-strong, var(--line)); color: var(--ink-2, var(--ink-3));
+  transition: color .15s, border-color .15s, background .15s;
+}
+.rules-add:hover, .rules-add:focus-visible {
+  color: var(--teal-600); border-color: var(--teal-500);
+  background: color-mix(in srgb, var(--teal-500) 10%, transparent);
+}
+.rules-hint { font-size: 11px; color: var(--ink-3); min-width: 0; }
 .watch-inline { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .watch-inline .text-input { flex: 1 1 auto; min-width: 0; }
 .watch-inline .ghost-btn { flex: 0 0 auto; }

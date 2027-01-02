@@ -125,6 +125,30 @@ def main() -> int:
     if TMP.exists():
         shutil.rmtree(TMP, ignore_errors=True)
     TMP.mkdir(parents=True, exist_ok=True)
+
+    print("\n=== 0. 分类型规则的可视化编辑器（静态结构） ===")
+    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    css = (ROOT / "web" / "app.css").read_text(encoding="utf-8")
+    ok('id="watchRulesRows"' in html, "规则行容器在页面里")
+    ok('id="watchRulesAdd"' in html, "「加一条规则」按钮在页面里")
+    ok('id="watchRules" type="hidden"' in html,
+       "隐藏的 watchRules 还在（提交源不变，后端接口不用改）")
+    ok("function makeTargetCombo" in js, "格式下拉抽成了通用一份")
+    ok("makeTargetCombo(toEl, toggle, menu)" in js, "规则行也用它，不再各写一套")
+    ok("document.body.appendChild(menu)" in js,
+       "菜单打开时挂 body（否则被下面的行盖住）")
+    ok("function watchRulesText" in js and "function addRuleRow" in js,
+       "有行 → 文本的合成与加行函数")
+    ok("const rules = watchRulesText();" in js,
+       "提交时读的是行，不是那个隐藏框")
+    ok(".rule-row" in css and ".rules-add" in css, "规则行有自己的样式")
+    for lang in ("zh-CN", "en", "ar"):
+        ui = json.loads((ROOT / "locales" / lang / "ui.json").read_text(encoding="utf-8"))
+        missing = [k for k in ("watch.rulesFrom", "watch.rulesTo",
+                               "watch.rulesAdd", "watch.rulesRemove") if not ui.get(k)]
+        ok(not missing, f"{lang} 规则行四个词条都在", str(missing))
+
     inbox = TMP / "in"
     plain_inbox = TMP / "in_plain"
     gone_inbox = TMP / "in_gone"

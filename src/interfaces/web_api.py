@@ -48,6 +48,12 @@ from application import auto_dispatch  # noqa: E402
 from application.events import Events  # noqa: E402
 from application.queue import FILES_WORKERS_MAX, default_files_workers  # noqa: E402
 from bootstrap import ROOT, build_config, build_service  # noqa: E402
+from domain.builtin_presets import (  # noqa: E402
+    BUILTIN_PREFIX,
+    BUILTIN_PRESETS,
+    builtin_key,
+    resolve_builtin,
+)
 from domain.model import (  # noqa: E402
     ARCHIVE,
     MEDIA,
@@ -1529,17 +1535,10 @@ _watch = None
 _watch_lock = threading.Lock()
 
 # 监视项的内置参数档：界面上「参数（可选）」除了用户存过的预设，还常驻这几个
-# 质量取向。名字带 builtin: 前缀，存在监听项里就是这个字符串——不写配置，
-# 也就不会被「删预设」连带清掉。quality 只对图片 / PDF 瘦身 / 音视频有意义，
-# 纯格式转换（docx→pdf 之类）本来就不吃这个参数。
-WATCH_BUILTIN_PREFIX = "builtin:"
-WATCH_BUILTIN_PRESETS: dict[str, dict] = {
-    "small": {"quality": 60, "profile": "compat"},
-    "balanced": {"quality": 80, "profile": "compat"},
-    "high": {"quality": 95, "profile": "compat"},
-    "lossless": {"quality": 100, "profile": "compat"},
-    "web": {"quality": 75, "profile": "web"},
-}
+# 质量取向。表与查表函数在 domain.builtin_presets，命令行 `watch --preset` 共用
+# 同一份；这里保留同名的两个别名，别的模块仍按老名字引用也不会断。
+WATCH_BUILTIN_PREFIX = BUILTIN_PREFIX
+WATCH_BUILTIN_PRESETS = BUILTIN_PRESETS
 
 
 def watch_preset(name: str) -> tuple[dict, bool]:
@@ -1552,10 +1551,9 @@ def watch_preset(name: str) -> tuple[dict, bool]:
     名字带 ``builtin:`` 前缀的是内置档（balanced / small …）：不读配置文件，
     新机器一个预设都没存过时也能选到质量取向，删预设不会把它们一起删掉。
     """
-    text = str(name or "").strip()
-    if text.startswith(WATCH_BUILTIN_PREFIX):
-        builtin = WATCH_BUILTIN_PRESETS.get(text[len(WATCH_BUILTIN_PREFIX):])
-        return (dict(builtin), True) if builtin else ({}, False)
+    if builtin_key(name):
+        builtin = resolve_builtin(name)
+        return (builtin, True) if builtin else ({}, False)
     entry = next((p for p in get_config().get("presets", [])
                   if isinstance(p, dict) and p.get("name") == name), None)
     if entry is None:
